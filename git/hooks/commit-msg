@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Global commit-msg: optional ticket-id check. Active only when the repo sets
 #   git config hooks.ticketPattern '^[A-Z]+-[0-9]+ '     (ERE, matched against the subject line)
-# Merge / fixup! / squash! commits are exempt. Escape hatch: git commit --no-verify
+# Subject over 50 chars is rejected (always on).
+# Merge / fixup! / squash! / Revert commits are exempt from both checks. Escape hatch: git commit --no-verify
 # 게임 저장소(lg_applies)는 이어서 AI 흔적 줄(AI 공동 작성자·Generated with)을 메시지에서 지움. 규칙은 lib/ai_trace.sh 한 곳.
 HOOK_NAME=commit-msg "$(dirname "$0")/_chain" "$@" || exit $?
 LIB="${CLAUDE_HOOKS_DIR:-$HOME/.claude/hooks}/lib"
@@ -19,9 +20,17 @@ if [ -f "$LIB/local_gate_repo.sh" ] && [ -f "$LIB/ai_trace.sh" ]; then
     rm -f "$tmp"
   fi
 fi
-pat=$(git config --get hooks.ticketPattern 2>/dev/null); [ -n "$pat" ] || exit 0
 subject=$(grep -v '^#' "$1" | sed '/^[[:space:]]*$/d' | head -1)
 case "$subject" in "Merge "*|"fixup! "*|"squash! "*|"Revert "*) exit 0;; esac
+# 글자 수 = 바이트 - UTF-8 이어짐 바이트(0x80-0xBF). 로케일마다 wc -m·${#}이 달라 C 로 고정
+SUBJECT_MAX=50
+len=$(printf '%s' "$subject" | LC_ALL=C tr -d '\200-\277' | LC_ALL=C wc -c | tr -d ' ')
+if [ "$len" -gt "$SUBJECT_MAX" ]; then
+  echo "commit-msg: 제목이 ${len}자 (최대 ${SUBJECT_MAX}자): \"$subject\"" >&2
+  echo "            제목을 줄이고 내용은 본문으로   (우회: git commit --no-verify)" >&2
+  exit 1
+fi
+pat=$(git config --get hooks.ticketPattern 2>/dev/null); [ -n "$pat" ] || exit 0
 printf '%s' "$subject" | grep -Eq "$pat" && exit 0
 echo "commit-msg: 제목이 티켓 규칙 '$pat' 에 맞지 않습니다: \"$subject\"" >&2
 echo "            예) BFM-100 로그인 화면 레이아웃 생성   (해제: git config --unset hooks.ticketPattern)" >&2
