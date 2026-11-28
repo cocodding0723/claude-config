@@ -40,6 +40,7 @@ import board_slack  # noqa: E402
 import ask_open  # noqa: E402
 import card_actions as actions  # noqa: E402
 import ledger  # noqa: E402
+import event_dedup  # noqa: E402
 import ledger_sync  # noqa: E402
 import main_terminal as mt  # noqa: E402
 
@@ -664,6 +665,7 @@ def main() -> int:
     decide = Decide(web, me)
     ledgers = LedgerTick(web, me)
     cards = DocsiteCards(web)
+    seen = event_dedup.EventDedup(os.path.join(DIR, "state", "events.db"))
 
     def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
         pulse.touch()
@@ -675,6 +677,9 @@ def main() -> int:
                 log(f"버튼 처리 실패 {type(err).__name__}")
             return
         if req.type != "events_api":
+            return
+        if not seen.first((req.payload or {}).get("event_id") or ""):
+            log("중복 이벤트 무시")  # Slack 재전송. id·본문은 남기지 않음
             return
         event = (req.payload or {}).get("event", {})
         kind = event.get("type")

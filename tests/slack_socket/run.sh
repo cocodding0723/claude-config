@@ -334,6 +334,17 @@ qst=$(cd "$BD" && bd show "$QCARD" --json | jq -r 'if type=="array" then .[0] el
 grep -q "\"state\": \"board\"" "$SB/s40/hub/answer-delivery.jsonl" && ok "전달 기록 state=board" || ko "전달 기록" "$(cat "$SB/s40/hub/answer-delivery.jsonl" 2>/dev/null)"
 stop s40
 
+# ---- 8b. 같은 event_id 재전송은 한 번만 처리 ----------------------------------------------------
+evid() { # 시각 envelope event_id
+  printf '{"at":%s,"type":"events_api","envelope_id":"%s","payload":{"event_id":"%s","event":{"type":"message","user":"%s","channel_type":"im"}}}' "$1" "$2" "$3" "$ME"
+}
+start s50 "{\"events\":[$(evid 0.4 x1 Ev1),$(evid 1.0 x2 Ev1),$(evid 1.6 x3 Ev2)]}"
+sleep 2.4
+[ "$(count s50 out 'DM → 수집 rc=0')" = 2 ] && [ "$(count s50 out '중복 이벤트 무시$')" = 1 ] && ok "같은 event_id 두 번 → 처리 1번·'중복 이벤트 무시' 1줄, 다른 id 는 처리" || ko "중복 제거" "$(grep -E '수집|중복' "$SB/s50/out" | tr '\n' '|')"
+[ "$(count s50 calls ' ack 1 x2$')" = 1 ] && ok "중복 이벤트도 ack 함(재전송 반복 방지)" || ko "중복 ack" "$(grep ack "$SB/s50/calls" | tr '\n' ' ')"
+[ -s "$SB/s50/hub/state/events.db" ] && ! grep -q Ev1 "$SB/s50/out" && ok "기록은 hub/state/events.db, 로그에 event_id 없음" || ko "기록 위치·로그" ""
+stop s50
+
 # ---- 9. 토큰·ID 는 어떤 출력에도 없음 ----------------------------------------------------------
 leaks=$(cat "$SB"/*/out | grep -Ec "$APPTOK|$BOTTOK|$ME|$LEAK|Uother9|Bbot1" || true)
 [ "$leaks" = 0 ] && ok "모든 시나리오 로그·표준출력에 토큰·사용자 ID·예외 본문 0건" || ko "유출" "${leaks}줄"
