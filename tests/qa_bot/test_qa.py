@@ -25,7 +25,7 @@ sys.modules["slack_sdk.socket_mode.response"].SocketModeResponse = lambda envelo
 import qa_socket  # noqa: E402
 
 CONF = json.load(open(os.path.join(HERE, "../../hubs/qa-bot.json"), encoding="utf-8"))
-CONF.update(channel="CQA", review_channel="CREV", version_cmd="echo 1.4.2 \\(312\\)")
+CONF.update(channel="CQA", version_cmd="echo 1.4.2 \\(312\\)")
 ME, TEAM_U, OUT_U = "UME", "UTEAM", "UOUT"
 
 
@@ -143,8 +143,12 @@ class QaTest(unittest.TestCase):
     def test_submit_then_issue(self):
         self.submit()
         self.assertEqual(self.status(), qa_bot.WAIT)
-        chans = [kw["channel"] for kw in self.web.named("chat_postMessage")]
-        self.assertEqual(chans, ["CQA", "CREV"])
+        posts = self.web.named("chat_postMessage")
+        self.assertEqual([kw["channel"] for kw in posts], ["CQA", "CQA"])
+        post, card = posts
+        self.assertNotIn("thread_ts", post)
+        self.assertEqual(card["thread_ts"], self.bot.store.get(1)["ts"])  # 카드는 제보 글 스레드
+        self.assertIn(f"<@{ME}>", json.dumps(card["blocks"]))  # 검수자 멘션
         self.click("lrm_qa:1", "issue", user=TEAM_U)  # 제보자·팀원은 마무리 못 함
         self.assertEqual(self.jira.created, [])
         self.click("lrm_qa:1", "issue")
@@ -156,6 +160,19 @@ class QaTest(unittest.TestCase):
         self.click("lrm_qa:1", "issue")  # 두 번 눌러도 한 번만
         self.assertEqual(len(self.jira.created), 1)
         self.assertTrue(any("LRM-900" in kw["text"] for kw in self.web.named("chat_postMessage")))
+
+    def test_no_card_without_report_post_ts(self):
+        logs = []
+        self.bot.log = logs.append
+        orig = self.web.chat_postMessage
+        self.web.chat_postMessage = lambda **kw: (_ for _ in ()).throw(ValueError("x"))
+        try:
+            self.submit()
+        finally:
+            self.web.chat_postMessage = orig
+        self.assertEqual(self.bot.store.get(1)["card"], "")
+        self.assertEqual(self.web.named("chat_postMessage"), [])
+        self.assertTrue(any("검수 카드 생략" in m for m in logs))
 
     def test_issue_failure_returns_to_wait(self):
         self.bot.jira = FakeJira(fail=True)
@@ -296,27 +313,25 @@ class SocketTest(unittest.TestCase):
         root = tempfile.mkdtemp()
         os.environ["LRM_QA_CONF"] = os.path.join(HERE, "../../hubs/qa-bot.json")
         try:
-            bot = qa_bot.load(root, {"QA_CHANNEL": "CQA", "QA_REVIEW_CHANNEL": "CREV", "QA_BOT_TOKEN": "tok-qa", "SLACK_BOT_TOKEN": "tok-other",
+            bot = qa_bot.load(root, {"QA_CHANNEL": "CQA", "QA_BOT_TOKEN": "tok-qa", "SLACK_BOT_TOKEN": "tok-other",
                                      "SLACK_USER_ID": "UREV"}, Web(), lambda m: None)
         finally:
             del os.environ["LRM_QA_CONF"]
         self.assertEqual((bot.token, bot.reviewer), ("tok-qa", "UREV"))
-        self.assertEqual((bot.conf["channel"], bot.conf["review_channel"]), ("CQA", "CREV"))
+        self.assertEqual(bot.conf["channel"], "CQA")
+        self.assertNotIn("review_channel", bot.conf)
 
     def test_load_off_when_channel_env_missing_and_logs_no_id(self):
         os.environ["LRM_QA_CONF"] = os.path.join(HERE, "../../hubs/qa-bot.json")
         try:
-            full = {"QA_CHANNEL": "CSECRETQA", "QA_REVIEW_CHANNEL": "CSECRETREV"}
-            for name in full:
-                logs = []
-                env = {k: v for k, v in full.items() if k != name}
-                self.assertIsNone(qa_bot.load(tempfile.mkdtemp(), env, Web(), logs.append))
-                self.assertEqual(len(logs), 1)
-                self.assertIn(name, logs[0])
-                self.assertNotIn("CSECRET", logs[0])
             logs = []
-            self.assertIsNone(qa_bot.load(tempfile.mkdtemp(), {}, Web(), logs.append))
-            self.assertTrue("QA_CHANNEL" in logs[0] and "QA_REVIEW_CHANNEL" in logs[0])
+            self.assertIsNone(qa_bot.load(tempfile.mkdtemp(), {"QA_CHANNEL": ""}, Web(), logs.append))
+            self.assertEqual(len(logs), 1)
+            self.assertIn("QA_CHANNEL", logs[0])
+            self.assertNotIn("REVIEW", logs[0])
+            logs = []
+            self.assertIsNotNone(qa_bot.load(tempfile.mkdtemp(), {"QA_CHANNEL": "CSECRETQA"}, Web(), logs.append))
+            self.assertEqual(logs, [])
         finally:
             del os.environ["LRM_QA_CONF"]
 

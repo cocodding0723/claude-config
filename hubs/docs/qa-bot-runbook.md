@@ -1,11 +1,11 @@
 # QA봇 런북
 
-> 쉬운 말 요약: `/qa` 로 제보 창을 열어 Jira 버그까지 잇는 봇이다. 강비서와 분리된 별도 Slack 앱 `강QA` 와 별도 수신기(`qa_socket.py`)로 돈다. 켜려면 앱을 새로 만들고 토큰 두 개와 채널 ID 두 개(QA·검수)를 환경 파일에 넣은 뒤 수신기를 켜면 된다. 작성일 2026-11-30.
+> 쉬운 말 요약: `/qa` 로 제보 창을 열어 Jira 버그까지 잇는 봇이다. 강비서와 분리된 별도 Slack 앱 `강QA` 와 별도 수신기(`qa_socket.py`)로 돈다. 켜려면 앱을 새로 만들고 토큰 두 개와 QA 채널 ID 를 환경 파일에 넣은 뒤 수신기를 켜면 된다. 작성일 2026-11-30.
 
 ## 흐름
 
 1. 연키팀 구성원이 QA 채널에서 `/qa` 를 입력한다. 채널이나 그룹이 다르면 본인에게만 보이는 안내가 나온다.
-2. 제보 창을 제출하면 QA 채널에 `QA #N 검수 대기`가, 검수 채널에 검수 카드가 올라온다.
+2. 제보 창을 제출하면 QA 채널에 `QA #N 검수 대기`가 올라오고, 그 글의 스레드에 검수자를 멘션한 검수 카드가 달린다.
 3. 검수자(환경 파일의 `SLACK_USER_ID`)만 버튼을 누른다. 발급은 Jira 버그와 첨부를 만들고 스레드에 링크를 단다. 보완 요청은 사유를 받고 제보자에게 `다시 작성` 버튼을 준다. 반려는 사유를 남기고 닫는다.
 
 ## 설정 값과 위치
@@ -17,7 +17,6 @@
 | 강QA 봇 토큰 | 환경 파일의 `QA_BOT_TOKEN`(`xoxb-`) | 강QA 앱의 Bot User OAuth Token. 첨부 내려받기에도 쓴다 |
 | 강QA 앱 토큰 | 환경 파일의 `QA_APP_TOKEN`(`xapp-`) | Socket Mode 용. `connections:write` 권한으로 발급 |
 | QA 채널 ID | 봇 환경 파일(`~/.config/lrm-hubs/slack-bot.env`)의 `QA_CHANNEL` | 저장소에는 두지 않는다. 비어 있으면 봇이 꺼진다(로그: `QA 봇 꺼짐`) |
-| 검수 채널 ID | 같은 환경 파일의 `QA_REVIEW_CHANNEL` | 저장소에는 두지 않는다. 비어 있으면 봇이 꺼진다 |
 | Jira 접속 | 같은 환경 파일의 `JIRA_EMAIL`, `JIRA_TOKEN` | 없으면 발급이 동작하지 않는다 |
 | 담당자 | 환경 파일의 `JIRA_ASSIGNEE`(계정 ID) 또는 `qa-bot.json` 의 `jira.assignee` | 비우면 담당자 없이 발급된다 |
 | 상위 이슈 | `qa-bot.json` 의 `jira.parent`(이슈 키) | 비우면 상위 없이 발급된다 |
@@ -30,7 +29,7 @@
 
 1. **앱 생성.** Slack API 에서 Create New App → From an app manifest 로 `hubs/qa-bot-manifest.yml` 을 붙여 넣는다. 앱 이름은 `강QA`, 명령은 `/qa` 다.
 2. **설치와 토큰.** 워크스페이스에 설치해 Bot User OAuth Token 을 얻고, Basic Information 에서 `connections:write` 앱 토큰을 발급한다.
-3. **값 입력.** 환경 파일에 `QA_BOT_TOKEN`, `QA_APP_TOKEN`, `QA_CHANNEL`, `QA_REVIEW_CHANNEL` 을 넣는다(권한 600). `SLACK_USER_ID`(검수자)는 기존 값을 쓴다. 강QA 를 QA 채널과 검수 채널에 초대한다.
+3. **값 입력.** 환경 파일에 `QA_BOT_TOKEN`, `QA_APP_TOKEN`, `QA_CHANNEL` 을 넣는다(권한 600). `SLACK_USER_ID`(검수자)는 기존 값을 쓴다. 강QA 를 QA 채널에 초대한다.
 4. **강비서 앱 갱신.** 강비서 앱 매니페스트를 `hubs/slack-bot-manifest.yml` 로 갱신해 `/qa` 와 `files:read`, `usergroups:read` 를 뺀다. 재설치를 요구하면 새 봇 토큰을 환경 파일의 `SLACK_BOT_TOKEN` 에 갱신한다.
 5. **파일 연결.** 저장소 루트에서 `./install.sh` 를 돌려 `qa_socket.py` 와 `ai.lrm.qasocket.plist` 를 `~/.config/lrm-hubs` 에 둔다. 라이브 파일이 저장소와 다르면 `./install.sh --dry-run --allow-live-diff` 로 먼저 목록을 본다.
 6. **수신기 켜기.** 처음에는 `launchctl bootstrap gui/$(id -u) ~/.config/lrm-hubs/ai.lrm.qasocket.plist`(또는 plist 를 `~/Library/LaunchAgents` 에 두고 load), 이후 재시작은 `launchctl kickstart -k gui/$(id -u)/ai.lrm.qasocket`.
@@ -43,15 +42,15 @@
 | 단계 | 하는 일 | 기대 결과 |
 |---|---|---|
 | 1 | 연키팀이 아닌 계정이나 다른 채널에서 `/qa` | 본인에게만 거부 안내 |
-| 2 | 연키팀 계정이 QA 채널에서 `/qa`, 모든 칸 입력 후 제출 | QA 채널에 `QA #N 검수 대기`, 검수 채널에 카드 |
+| 2 | 연키팀 계정이 QA 채널에서 `/qa`, 모든 칸 입력 후 제출 | QA 채널에 `QA #N 검수 대기`, 그 글 스레드에 검수자 멘션이 든 카드 |
 | 3 | 검수자가 `보완 요청` 후 제보자가 `다시 작성` | 창이 이전 내용으로 열리고 재제출 가능 |
 | 4 | 검수자가 `발급` | LRM 버그 티켓과 첨부가 생기고 스레드에 링크가 달림 |
-| 5 | 제보자가 버튼 누르기 | 상태가 바뀌지 않음(검수자만 가능) |
+| 5 | 제보자나 다른 팀원이 카드 버튼 누르기 | 아무 일도 일어나지 않음(검수자만 가능) |
 
 ## 문제가 날 때
 
 - `/qa` 가 응답이 없다: `ai.lrm.qasocket` 실행 여부와 `qa-socket.log` 의 `연결됨` 을 본다. 강QA 앱에 명령이 등록됐는지, 앱이 워크스페이스에 설치됐는지도 본다.
-- `QA 봇 꺼짐` 로그: 로그에 적힌 이름(`QA_CHANNEL`, `QA_REVIEW_CHANNEL`)이 환경 파일에 비어 있다. 값은 로그에 남지 않는다.
+- `QA 봇 꺼짐` 로그: 로그에 적힌 이름(`QA_CHANNEL`)이 환경 파일에 비어 있다. 값은 로그에 남지 않는다.
 - `QA_APP_TOKEN … 없음` 로그: 환경 파일의 토큰 두 개를 확인한다.
 - 팀 확인이 항상 거부된다: 강QA 앱의 `usergroups:read` 권한 재설치, `team_handle` 이름 일치를 본다.
 - 발급 실패: Jira 접속 값과 `jira.project`, `jira.issue_type` 을 본다. 로그에는 오류 종류와 코드만 남는다.

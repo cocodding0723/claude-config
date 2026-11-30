@@ -1,6 +1,6 @@
 """QA 봇: /qa 로 버그 제보 창을 열고, 제출분을 검수 대기로 올린 뒤 검수자 버튼(발급·보완 요청·반려)으로 마무리.
 
-흐름: /qa(QA 채널·팀 구성원만) → 창 제출 → QA 채널에 'QA #N 검수 대기' + 검수 채널에 검수 카드
+흐름: /qa(QA 채널·팀 구성원만) → 창 제출 → QA 채널에 'QA #N 검수 대기' + 그 글 스레드에 검수 카드(검수자 멘션)
      → 검수자 '발급' = Jira 버그 + 첨부, '보완 요청' = 사유 + 제보자 '다시 작성' 버튼, '반려' = 사유 남기고 닫음.
 마무리는 검수자(SLACK_USER_ID)만. 제보자·다른 팀원은 상태를 못 바꿈.
 상태: 작업 폴더 qa/state.json(flock). 수신 값은 데이터로만 씀(실행 안 함).
@@ -155,7 +155,7 @@ class QaBot:
             item.update(report=r.to_dict(), status=WAIT)
             st["items"][str(qid)] = item
         self.post_channel(qid, item, resubmit=bool(meta.get("qid")))
-        self.post_card(qid, r, user)
+        self.post_card(qid, r, user)  # post_channel 이 저장한 글 ts 를 스토어에서 다시 읽음
 
     def post_channel(self, qid: int, item: dict, resubmit: bool) -> None:
         r, ch = form.Report.from_dict(item["report"]), self.conf["channel"]
@@ -175,17 +175,21 @@ class QaBot:
             st["items"][str(qid)]["ts"] = ts
 
     def post_card(self, qid: int, r: form.Report, user: str) -> None:
+        ts_post = self.store.get(qid).get("ts")
+        if not ts_post:  # 글이 없으면 스레드를 만들 수 없음. 카드가 채널 본문에 새지 않게 중단
+            self.log(f"QA #{qid} 검수 카드 생략 — 제보 글 없음")
+            return
         links = self.file_links(r.files)
         detail = "\n".join([f"*재현 절차*\n{r.steps}", f"*기대 결과*\n{r.expected}", f"*실제 결과*\n{r.actual}"])[:2900]
         btn = lambda text, aid, style=None: {k: v for k, v in {  # noqa: E731
             "type": "button", "action_id": aid, "text": {"type": "plain_text", "text": text}, "style": style}.items() if v}
         blocks = form.summary_blocks(self.conf, r, qid, WAIT) + [
             {"type": "section", "text": {"type": "mrkdwn", "text": detail}},
-            {"type": "context", "elements": [{"type": "mrkdwn", "text": f"제보 <@{user}>" + (" · 첨부 " + " ".join(links) if links else "")}]},
+            {"type": "context", "elements": [{"type": "mrkdwn", "text": (f"검수 <@{self.reviewer}> · " if self.reviewer else "") + f"제보 <@{user}>" + (" · 첨부 " + " ".join(links) if links else "")}]},
             {"type": "actions", "block_id": f"lrm_qa:{qid}", "elements": [
                 btn("발급", "issue", "primary"), btn("보완 요청", "more"), btn("반려", "reject", "danger")]}]
         try:
-            ts = self.web.chat_postMessage(channel=self.conf["review_channel"], text=f"QA #{qid} 검수", blocks=blocks).get("ts", "")
+            ts = self.web.chat_postMessage(channel=self.conf["channel"], thread_ts=ts_post, text=f"QA #{qid} 검수", blocks=blocks).get("ts", "")
         except Exception as err:
             self.log(f"QA #{qid} 검수 카드 실패 {type(err).__name__}")
             return
@@ -254,7 +258,7 @@ class QaBot:
             with self.store.edit() as st:
                 st["items"][str(qid)]["status"] = WAIT  # 다시 누를 수 있게 되돌림
             self.log(f"QA #{qid} 발급 실패 {err}")
-            self.card_note(qid, f"⚠️ 발급 실패 ({err}) — 설정 확인 뒤 다시 누르세요")
+            self.reply(qid, f"⚠️ 발급 실패 ({err}) — 설정 확인 뒤 다시 누르세요")
             return
         failed = 0
         for name, data in files:
@@ -313,17 +317,9 @@ class QaBot:
         blocks = form.summary_blocks(self.conf, r, qid, item["status"]) + [
             {"type": "context", "elements": [{"type": "mrkdwn", "text": f"✅ {line}"}]}]
         try:
-            self.web.chat_update(channel=self.conf["review_channel"], ts=item["card"], text=f"QA #{qid} {item['status']}", blocks=blocks)
+            self.web.chat_update(channel=self.conf["channel"], ts=item["card"], text=f"QA #{qid} {item['status']}", blocks=blocks)
         except Exception as err:
             self.log(f"QA #{qid} 카드 갱신 실패 {type(err).__name__}")
-
-    def card_note(self, qid: int, text: str) -> None:
-        item = self.store.get(qid)
-        if item.get("card"):
-            try:
-                self.web.chat_postMessage(channel=self.conf["review_channel"], thread_ts=item["card"], text=text)
-            except Exception:
-                pass
 
     def on_edit(self, qid: int, user: str, trigger: str) -> None:
         item = self.store.get(qid)
@@ -333,7 +329,7 @@ class QaBot:
 
 
 def load(root: str, env: dict, web, log):
-    """설정 파일이 없거나 QA·검수 채널 환경 변수가 비면 None(봇 비활성). 첨부 내려받기 토큰은 강QA 앱의 QA_BOT_TOKEN, 검수자는 SLACK_USER_ID"""
+    """설정 파일이 없거나 QA 채널 환경 변수가 비면 None(봇 비활성). 첨부 내려받기 토큰은 강QA 앱의 QA_BOT_TOKEN, 검수자는 SLACK_USER_ID"""
     import qa_team
     path = os.environ.get("LRM_QA_CONF", os.path.join(root, "qa-bot.json"))
     try:
@@ -342,12 +338,9 @@ def load(root: str, env: dict, web, log):
     except (OSError, ValueError):
         return None
     # ID 는 저장소에 두지 않고 환경 파일에서만 받음. 로그에는 변수 이름만
-    names = {"channel": "QA_CHANNEL", "review_channel": "QA_REVIEW_CHANNEL"}
-    for key, name in names.items():
-        conf[key] = env.get(name, "")
-    missing = [name for key, name in names.items() if not conf[key]]
-    if missing:
-        log("QA 봇 꺼짐 — 환경 파일에 " + ", ".join(missing) + " 없음")
+    conf["channel"] = env.get("QA_CHANNEL", "")
+    if not conf["channel"]:
+        log("QA 봇 꺼짐 — 환경 파일에 QA_CHANNEL 없음")
         return None
     jconf = dict(conf.get("jira") or {}, assignee=env.get("JIRA_ASSIGNEE") or (conf.get("jira") or {}).get("assignee", ""))
     jira = qa_jira.Jira(jconf, env.get("JIRA_EMAIL", ""), env.get("JIRA_TOKEN", ""))
