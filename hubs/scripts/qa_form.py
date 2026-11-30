@@ -1,6 +1,6 @@
 """QA 제보 창: 모달 블록 생성·제출 값 해석·Jira 본문 작성. Slack·Jira 호출 없는 순수 함수.
 
-칸 순서·본문은 jira-issue 스킬의 버그 템플릿을 따름. 선택지(영역·증상·재현율)는 qa-bot.json 에서 받음.
+칸 순서·본문은 jira-issue 스킬의 버그 템플릿을 따름. 선택지(영역·증상·재현율·인게임 화면)는 qa-bot.json 에서 받음.
 """
 from dataclasses import asdict, dataclass, field
 
@@ -8,11 +8,13 @@ CALLBACK = "lrm_qa_form"
 TEXT_MAX = 2000
 LINE_MAX = 150
 FILES_MAX = 10
+OPTIONS_MAX = 100  # Slack static_select 옵션 상한
 
 
 @dataclass
 class Report:
     area: str = ""
+    screen: str = ""  # 인게임 화면 id. 선택 사항
     symptoms: list = field(default_factory=list)  # 증상 id 목록
     summary: str = ""
     steps: str = ""
@@ -57,6 +59,11 @@ def _select(aid: str, opts: list, value: str, kind: str = "static_select") -> di
     return el
 
 
+def _screens(conf: dict) -> list:
+    """qa-bot.json 의 screens. 키가 없거나 비면 빈 목록 → 드롭다운 생략"""
+    return [s for s in conf.get("screens") or [] if s.get("id") and s.get("label")][:OPTIONS_MAX]
+
+
 def view(conf: dict, r: Report, meta: str) -> dict:
     """제보 창. r 의 값은 미리 채움(버전 자동값·지난 기기·보완 요청 시 이전 입력)"""
     sym = [_opt(s["label"], s["id"]) for s in conf["symptoms"]]
@@ -77,6 +84,10 @@ def view(conf: dict, r: Report, meta: str) -> dict:
         _input("device", "기기 / OS", _text("v", r.device, False, "예: 갤럭시 S23 / Android 14"), optional=True),
         _input("files", "첨부 (이미지·영상)", files, optional=True),
     ]
+    screens = _screens(conf)
+    if screens:
+        pick = _input("screen", "인게임 화면", _select("v", [_opt(x["label"], x["id"]) for x in screens], r.screen), optional=True)
+        blocks.insert(1, pick)
     return {"type": "modal", "callback_id": CALLBACK, "private_metadata": meta,
             "title": {"type": "plain_text", "text": "QA 버그 제보"},
             "submit": {"type": "plain_text", "text": "제출"},
@@ -94,7 +105,7 @@ def parse(values: dict) -> Report:
         return (v(bid).get("selected_option") or {}).get("value", "")
 
     return Report(
-        area=pick("area"), symptoms=[o["value"] for o in v("symptoms").get("selected_options") or []],
+        area=pick("area"), screen=pick("screen"), symptoms=[o["value"] for o in v("symptoms").get("selected_options") or []],
         summary=" ".join(text("summary").split()), steps=text("steps"), rate=pick("rate"),
         expected=text("expected"), actual=text("actual"), version=text("version"), device=text("device"),
         files=[f.get("id") for f in v("files").get("files") or [] if f.get("id")])
@@ -112,6 +123,12 @@ def errors(r: Report) -> dict:
 def labels(conf: dict, r: Report) -> list:
     names = {s["id"]: s["label"] for s in conf["symptoms"]}
     return [names.get(s, s) for s in r.symptoms]
+
+
+def screen_label(conf: dict, r: Report) -> str:
+    """선택한 화면 이름. 목록에서 빠진 id 는 id 그대로, 미선택은 빈 문자열"""
+    names = {s["id"]: s["label"] for s in _screens(conf)}
+    return names.get(r.screen, r.screen)
 
 
 def priority(conf: dict, r: Report) -> str:
@@ -132,7 +149,8 @@ def description(conf: dict, r: Report, qid: int, reporter: str, file_names: list
 
     sym = ", ".join(labels(conf, r))
     high = priority(conf, r) == "High"
-    return "\n".join([
+    screen = screen_label(conf, r)
+    return "\n".join(([f"발생 화면: {screen}", ""] if screen else []) + [
         "h2. 요약", f"* {r.area}: {r.summary}", "",
         "h2. 현상", f"* {r.summary}", f"* 증상: {sym}", "",
         "h2. 재현 절차", bullets(r.steps), f"* 재현율: {r.rate or '미확인'}", "",
@@ -148,7 +166,8 @@ def description(conf: dict, r: Report, qid: int, reporter: str, file_names: list
 
 def summary_blocks(conf: dict, r: Report, qid: int, state: str) -> list:
     """채널·검수 카드에 쓰는 요약 블록"""
-    rows = [f"*QA #{qid}* {title(r)}  ·  {state}",
+    screen = screen_label(conf, r)
+    rows = ([f"발생 화면: {screen}"] if screen else []) + [f"*QA #{qid}* {title(r)}  ·  {state}",
             f"증상: {', '.join(labels(conf, r))}  ·  재현율: {r.rate}  ·  우선순위 제안: {priority(conf, r)}",
             f"빌드: {r.version}  ·  기기: {r.device or '미확인'}  ·  첨부 {len(r.files)}개"]
     return [{"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(rows)}}]
