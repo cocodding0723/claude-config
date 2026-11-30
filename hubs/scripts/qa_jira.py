@@ -65,5 +65,8 @@ class Jira:
         self._call(f"/rest/api/2/issue/{key}/attachments", body, f"multipart/form-data; boundary={bnd}",
                    {"X-Atlassian-Token": "no-check"})
 
+    def comment(self, key: str, text: str) -> None:
+        self._call(f"/rest/api/2/issue/{key}/comment", json.dumps({"body": text}).encode(), "application/json")
+
     def link(self, key: str) -> str:
         return f"{self.conf['base'].rstrip('/')}/browse/{key}"
