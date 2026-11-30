@@ -25,7 +25,8 @@ sys.modules["slack_sdk.socket_mode.response"].SocketModeResponse = lambda envelo
 import qa_socket  # noqa: E402
 
 CONF = json.load(open(os.path.join(HERE, "../../hubs/qa-bot.json"), encoding="utf-8"))
-CONF.update(channel="CQA", version_cmd="echo 1.4.2 \\(312\\)")
+CONF.update(channel="CQA", version_cmd="echo 1.4.2 \\(312\\)",
+            screens=[{"id": "main", "label": "메인"}, {"id": "etc", "label": "기타"}])  # 배포 설정은 화면 목록이 비어 있어 시험용 값 주입
 ME, TEAM_U, OUT_U = "UME", "UTEAM", "UOUT"
 
 
