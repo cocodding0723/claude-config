@@ -333,7 +333,7 @@ class QaBot:
 
 
 def load(root: str, env: dict, web, log):
-    """설정 파일이 없거나 QA 채널이 비면 None(봇 비활성). 첨부 내려받기 토큰은 강QA 앱의 QA_BOT_TOKEN, 검수자는 SLACK_USER_ID"""
+    """설정 파일이 없거나 QA·검수 채널 환경 변수가 비면 None(봇 비활성). 첨부 내려받기 토큰은 강QA 앱의 QA_BOT_TOKEN, 검수자는 SLACK_USER_ID"""
     import qa_team
     path = os.environ.get("LRM_QA_CONF", os.path.join(root, "qa-bot.json"))
     try:
@@ -341,9 +341,13 @@ def load(root: str, env: dict, web, log):
             conf = json.load(f)
     except (OSError, ValueError):
         return None
-    conf["channel"] = env.get("QA_CHANNEL") or conf.get("channel", "")
-    if not conf["channel"]:
-        log("QA 봇 꺼짐 — qa-bot.json channel 또는 slack-bot.env QA_CHANNEL 없음")
+    # ID 는 저장소에 두지 않고 환경 파일에서만 받음. 로그에는 변수 이름만
+    names = {"channel": "QA_CHANNEL", "review_channel": "QA_REVIEW_CHANNEL"}
+    for key, name in names.items():
+        conf[key] = env.get(name, "")
+    missing = [name for key, name in names.items() if not conf[key]]
+    if missing:
+        log("QA 봇 꺼짐 — 환경 파일에 " + ", ".join(missing) + " 없음")
         return None
     jconf = dict(conf.get("jira") or {}, assignee=env.get("JIRA_ASSIGNEE") or (conf.get("jira") or {}).get("assignee", ""))
     jira = qa_jira.Jira(jconf, env.get("JIRA_EMAIL", ""), env.get("JIRA_TOKEN", ""))

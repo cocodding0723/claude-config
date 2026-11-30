@@ -1,7 +1,5 @@
 {
-  "_note": "QA 봇(/qa) 설정. 채널 ID·팀 그룹·Jira 상위는 운영 값. 비밀값(토큰)은 slack-bot.env 에만 둠",
-  "channel": "C0BN26B1KCN",
-  "review_channel": "C0CMYJP6MDF",
+  "_note": "QA 봇(/qa) 설정. 팀 그룹·Jira 값. 채널 ID(QA_CHANNEL·QA_REVIEW_CHANNEL)와 토큰은 봇 환경 파일에만 둠",
   "team_handle": "연키팀",
   "team_cache_s": 600,
   "version_cmd": "",

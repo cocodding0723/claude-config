@@ -296,11 +296,34 @@ class SocketTest(unittest.TestCase):
         root = tempfile.mkdtemp()
         os.environ["LRM_QA_CONF"] = os.path.join(HERE, "../../hubs/qa-bot.json")
         try:
-            bot = qa_bot.load(root, {"QA_CHANNEL": "CQA", "QA_BOT_TOKEN": "tok-qa", "SLACK_BOT_TOKEN": "tok-other",
+            bot = qa_bot.load(root, {"QA_CHANNEL": "CQA", "QA_REVIEW_CHANNEL": "CREV", "QA_BOT_TOKEN": "tok-qa", "SLACK_BOT_TOKEN": "tok-other",
                                      "SLACK_USER_ID": "UREV"}, Web(), lambda m: None)
         finally:
             del os.environ["LRM_QA_CONF"]
         self.assertEqual((bot.token, bot.reviewer), ("tok-qa", "UREV"))
+        self.assertEqual((bot.conf["channel"], bot.conf["review_channel"]), ("CQA", "CREV"))
+
+    def test_load_off_when_channel_env_missing_and_logs_no_id(self):
+        os.environ["LRM_QA_CONF"] = os.path.join(HERE, "../../hubs/qa-bot.json")
+        try:
+            full = {"QA_CHANNEL": "CSECRETQA", "QA_REVIEW_CHANNEL": "CSECRETREV"}
+            for name in full:
+                logs = []
+                env = {k: v for k, v in full.items() if k != name}
+                self.assertIsNone(qa_bot.load(tempfile.mkdtemp(), env, Web(), logs.append))
+                self.assertEqual(len(logs), 1)
+                self.assertIn(name, logs[0])
+                self.assertNotIn("CSECRET", logs[0])
+            logs = []
+            self.assertIsNone(qa_bot.load(tempfile.mkdtemp(), {}, Web(), logs.append))
+            self.assertTrue("QA_CHANNEL" in logs[0] and "QA_REVIEW_CHANNEL" in logs[0])
+        finally:
+            del os.environ["LRM_QA_CONF"]
+
+    def test_conf_file_has_no_channel_ids(self):
+        conf = json.load(open(os.path.join(HERE, "../../hubs/qa-bot.json"), encoding="utf-8"))
+        self.assertNotIn("channel", conf)
+        self.assertNotIn("review_channel", conf)
 
     def test_manifests_have_no_empty_string_values(self):
         import re
