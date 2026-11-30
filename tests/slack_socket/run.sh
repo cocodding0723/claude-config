@@ -345,6 +345,46 @@ sleep 2.4
 [ -s "$SB/s50/hub/state/events.db" ] && ! grep -q Ev1 "$SB/s50/out" && ok "기록은 hub/state/events.db, 로그에 event_id 없음" || ko "기록 위치·로그" ""
 stop s50
 
+# ---- 8c. 이벤트 큐: 도착 순서 처리·ack 즉시 ------------------------------------------------------
+evk() { # 시각 envelope event_id 종류 [thread_ts]: 종류별 이벤트(수집 사유 문구로 처리 순서를 구분)
+  local ev
+  case "$4" in
+    dm) ev="{\"type\":\"message\",\"user\":\"$ME\",\"channel_type\":\"im\"}" ;;
+    thread) ev="{\"type\":\"message\",\"user\":\"$ME\",\"channel_type\":\"im\",\"thread_ts\":\"1.0\"}" ;;
+    react) ev="{\"type\":\"reaction_added\",\"user\":\"$ME\"}" ;;
+  esac
+  printf '{"at":%s,"type":"events_api","envelope_id":"%s","payload":{"event_id":"%s","event":%s}}' "$1" "$2" "$3" "$ev"
+}
+start s52 "{\"events\":[$(evk 0.4 o1 Eo1 dm),$(evk 1.0 o2 Eo2 react),$(evk 1.6 o3 Eo3 thread),$(evk 2.2 o4 Eo3 thread)]}"
+sleep 3.0
+order=$(grep -Eo '(DM\(스레드\)|DM|반응) → 수집' "$SB/s52/out" | grep -v '시작' | tr '\n' ',')
+[ "$order" = "DM → 수집,반응 → 수집,DM(스레드) → 수집," ] && ok "연달아 3건 → 도착 순서(DM·반응·스레드 DM)대로 처리" || ko "큐 순서" "$order"
+[ "$(count s52 out '중복 이벤트 무시$')" = 1 ] && [ "$(count s52 out 'DM\(스레드\) → 수집')" = 1 ] && ok "같은 event_id 2회 → 큐에는 1번만 들어가 처리 1번" || ko "큐 중복" "$(grep -E '수집|중복' "$SB/s52/out" | tr '\n' '|')"
+[ "$(count s52 calls ' ack 1 o[1-4]$')" = 4 ] && ok "큐를 거쳐도 모든 요청 ack" || ko "큐 ack" "$(grep ack "$SB/s52/calls" | tr '\n' ' ')"
+stop s52
+# EventQueue 단독: 처리가 느려도 put 은 즉시 반환·도착 순서 유지·예외 뒤에도 계속·close 로 스레드 정리
+python3 -I - "$HERE/../../hubs/scripts" <<'PY' && ok "EventQueue: 느린 처리에도 put 즉시·순서 유지·예외 뒤 계속·close 정리" || ko "EventQueue 단독" ""
+import sys, threading, time
+sys.path.insert(0, sys.argv[1])
+import event_queue
+done, errs = [], []
+def handle(x):
+    time.sleep(0.3)
+    if x == 2:
+        raise ValueError("boom")
+    done.append(x)
+q = event_queue.EventQueue(handle, errs.append)
+t0 = time.monotonic()
+for i in (1, 2, 3):
+    assert q.put(i)
+assert time.monotonic() - t0 < 0.1, "put 이 처리를 기다림"
+q.close()
+assert done == [1, 3], done
+assert len(errs) == 1 and isinstance(errs[0], ValueError), errs
+assert not q.put(4), "닫힌 큐가 받음"
+assert not any(t.name == "event-queue" and t.is_alive() for t in threading.enumerate()), "스레드 남음"
+PY
+
 # ---- 9. 토큰·ID 는 어떤 출력에도 없음 ----------------------------------------------------------
 leaks=$(cat "$SB"/*/out | grep -Ec "$APPTOK|$BOTTOK|$ME|$LEAK|Uother9|Bbot1" || true)
 [ "$leaks" = 0 ] && ok "모든 시나리오 로그·표준출력에 토큰·사용자 ID·예외 본문 0건" || ko "유출" "${leaks}줄"
