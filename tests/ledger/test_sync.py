@@ -95,18 +95,39 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(self.state).st_mode), 0o600)
         self.assertEqual(res["replies"], 0)  # 첫 생성은 답글 없음
 
-    def test_never_opens_dm_and_keeps_saved_channel(self):
+    def test_never_opens_dm_and_keeps_saved_channel_in_table(self):
         api = Stub()
         self.run_sync(api)
         self.assertNotIn("open", api.names())
         st = self.st()
-        st["channel"] = "CSAVED001"  # 상태 파일의 채널이 표보다 우선
+        st["channel"] = "CALRT0001"  # 표 안의 다른 채널이면 그대로 사용
         ls.save_state(self.state, st)
         self.write(row("F1", "완료", "첫째", "분석 중 · 증거: abc1234") + row("F2", "접수", "둘째") + row("F3", "진행", "셋째"))
         api2 = Stub()
         self.run_sync(api2)
-        self.assertEqual({kw["channel"] for _, kw in api2.calls}, {"CSAVED001"})
+        self.assertEqual({kw["channel"] for _, kw in api2.calls}, {"CALRT0001"})
         self.assertNotIn("open", api2.names())
+
+    def test_saved_channel_outside_table_is_replaced_and_parent_recreated(self):
+        self.run_sync(Stub())
+        st = self.st()
+        st.update({"channel": "D0OLDDM01", "ts": "1.1"})  # 옛 DM 기록
+        ls.save_state(self.state, st)
+        self.write(row("F1", "완료", "첫째", "분석 중 · 증거: abc1234") + row("F2", "접수", "둘째") + row("F3", "진행", "셋째"))
+        api = Stub()
+        res = self.run_sync(api)
+        self.assertEqual(res["status"], "synced")
+        self.assertNotIn("update", api.names())  # 옛 부모로 갱신 시도 금지
+        self.assertEqual({kw["channel"] for _, kw in api.calls}, {"CWORK0001"})
+        self.assertEqual(api.names().count("post"), 1)  # 부모만 새로 생성, 답글 없음
+        self.assertEqual((self.st()["channel"], self.st()["ts"]), ("CWORK0001", "1700000000.000100"))
+
+    def test_default_table_path_follows_hub_dir(self):
+        self.conf.table = None
+        with mock.patch.dict(os.environ, {"LRM_CHANNELS": ""}), mock.patch.object(ls, "HUB_DIR", self.dir.name):
+            os.replace(self.table, os.path.join(self.dir.name, "slack-channels.json"))
+            self.run_sync(Stub())
+        self.assertEqual(self.st()["channel"], "CWORK0001")
 
     def test_unreadable_table_stops_without_dm_fallback(self):
         self.conf.table = None

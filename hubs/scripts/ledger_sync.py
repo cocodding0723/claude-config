@@ -293,14 +293,19 @@ def sync(conf: Conf, api, now=time.time, sleep=time.sleep, dry: bool = False) ->
         return _round(conf, api, now, sleep, False)
 
 
-def work_channel(conf: Conf) -> str:
-    """새 게시 채널 결정. 표를 못 읽으면 DM 으로 되돌리지 않고 설정 오류로 중단"""
+def load_table(conf: Conf):
+    """채널 표 로드(처음 한 번). 표를 못 읽으면 DM 으로 되돌리지 않고 설정 오류로 중단"""
     try:
         if conf.table is None:
-            conf.table = channel_table.ChannelTable.load(os.environ.get("LRM_CHANNELS") or channel_table.DEFAULT_PATH)
+            conf.table = channel_table.ChannelTable.load(os.environ.get("LRM_CHANNELS") or os.path.join(HUB_DIR, "slack-channels.json"))
     except channel_table.TableError as err:
         raise ledger.LedgerError(str(err), 2)
-    return conf.table.channel_for(conf.kind)
+    return conf.table
+
+
+def work_channel(conf: Conf) -> str:
+    """새 게시 채널 결정"""
+    return load_table(conf).channel_for(conf.kind)
 
 
 def _round(conf: Conf, api, now, sleep, dry: bool) -> dict:
@@ -329,8 +334,10 @@ def _round(conf: Conf, api, now, sleep, dry: bool) -> dict:
 
     replies = 0
     try:
-        if not st.get("channel"):
+        if st.get("channel") not in load_table(conf).channels():  # 없거나 표 밖(옛 DM)이면 표의 work 채널로 다시 정함
             st["channel"] = work_channel(conf)
+            for key in ("ts", "snapshot", "find_fails"):
+                st.pop(key, None)  # 옛 채널의 부모 글로는 갱신하지 않고 새 채널에 부모를 새로 만듦
             persist()  # 게시 전에 쓰기 가능한지 확인. 못 쓰면 부모를 만들기 전에 중단
         channel, text, ts = st["channel"], summary(rows, today), st.get("ts")
         silent = not ts or "snapshot" not in st  # 부모를 새로 만들거나 이어받으면 기준선만 잡고 답글 없음
