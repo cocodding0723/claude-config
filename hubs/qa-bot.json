@@ -1,0 +1,27 @@
+{
+  "_note": "QA 봇(/qa) 설정. 채널 ID·팀 그룹·Jira 상위는 운영 값. 비밀값(토큰)은 slack-bot.env 에만 둠",
+  "channel": "",
+  "review_channel": "C0CMYJP6MDF",
+  "team_handle": "연키팀",
+  "team_cache_s": 600,
+  "version_cmd": "",
+  "jira": {
+    "base": "https://basakansoft.atlassian.net",
+    "project": "LRM",
+    "issue_type": "버그",
+    "parent": "",
+    "assignee": "",
+    "due_days": 7
+  },
+  "areas": ["매점", "튜토리얼", "인벤토리", "메인 화면", "스토리", "서버", "기타"],
+  "symptoms": [
+    {"id": "freeze", "label": "멈춤", "high": true},
+    {"id": "crash", "label": "튕김", "high": true},
+    {"id": "block", "label": "진행 막힘", "high": true},
+    {"id": "currency", "label": "재화 오류", "high": true},
+    {"id": "display", "label": "표시 깨짐", "high": false},
+    {"id": "text", "label": "문구 오류", "high": false},
+    {"id": "etc", "label": "기타", "high": false}
+  ],
+  "rates": ["항상", "가끔", "1회만"]
+}
