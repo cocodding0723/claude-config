@@ -1,5 +1,5 @@
 {
-  "_note": "QA 봇(/qa) 설정. 팀 그룹·Jira 값. 채널 ID(QA_CHANNEL·QA_REVIEW_CHANNEL)와 토큰은 봇 환경 파일에만 둠",
+  "_note": "QA 봇(/qa) 설정. 팀 그룹·Jira 값. 채널 ID(QA_CHANNEL)와 토큰은 봇 환경 파일에만 둠",
   "team_handle": "연키팀",
   "team_cache_s": 600,
   "version_cmd": "",
