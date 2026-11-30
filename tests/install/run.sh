@@ -423,7 +423,7 @@ rm -rf "${SB8D:?}"
 SB8C=$(mktemp -d "${TMPDIR:-/tmp}/cc-sandbox8c.XXXXXX")
 mkdir -p "$SB8C/stub/slack_sdk/socket_mode" "$SB8C/hub"
 printf 'class WebClient:\n    def __init__(self, token=None): pass\n' > "$SB8C/stub/slack_sdk/__init__.py"
-printf 'class SocketModeClient:\n    def __init__(self, app_token): self.socket_mode_request_listeners = []\n    def connect(self): raise ConnectionError("FAKE_DETAIL")\n' > "$SB8C/stub/slack_sdk/socket_mode/__init__.py"
+printf 'class SocketModeClient:\n    def __init__(self, app_token, **kw): self.socket_mode_request_listeners = []\n    def connect(self): raise ConnectionError("FAKE_DETAIL")\n' > "$SB8C/stub/slack_sdk/socket_mode/__init__.py"
 
 printf 'class SocketModeRequest: pass\n' > "$SB8C/stub/slack_sdk/socket_mode/request.py"
 printf 'class SocketModeResponse:\n    def __init__(self, envelope_id): pass\n' > "$SB8C/stub/slack_sdk/socket_mode/response.py"

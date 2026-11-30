@@ -1,0 +1,26 @@
+display_information:
+  name: 강QA
+  description: 연애혁명 키우기 QA 버그 제보 접수·검수
+  background_color: "#2C2D30"
+features:
+  bot_user:
+    display_name: 강QA
+    always_online: true
+  slash_commands:
+    - command: /qa
+      description: QA 버그 제보 창 열기 (연키팀 전용)
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - commands
+      - chat:write
+      - files:read
+      - files:write
+      - usergroups:read
+settings:
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false
