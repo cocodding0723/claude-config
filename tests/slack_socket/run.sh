@@ -334,6 +334,79 @@ qst=$(cd "$BD" && bd show "$QCARD" --json | jq -r 'if type=="array" then .[0] el
 grep -q "\"state\": \"board\"" "$SB/s40/hub/answer-delivery.jsonl" && ok "전달 기록 state=board" || ko "전달 기록" "$(cat "$SB/s40/hub/answer-delivery.jsonl" 2>/dev/null)"
 stop s40
 
+# ---- 8b. 같은 event_id 재전송은 한 번만 처리 ----------------------------------------------------
+evid() { # 시각 envelope event_id
+  printf '{"at":%s,"type":"events_api","envelope_id":"%s","payload":{"event_id":"%s","event":{"type":"message","user":"%s","channel_type":"im"}}}' "$1" "$2" "$3" "$ME"
+}
+start s50 "{\"events\":[$(evid 0.4 x1 Ev1),$(evid 1.0 x2 Ev1),$(evid 1.6 x3 Ev2)]}"
+sleep 2.4
+[ "$(count s50 out 'DM → 수집 rc=0')" = 2 ] && [ "$(count s50 out '중복 이벤트 무시$')" = 1 ] && ok "같은 event_id 두 번 → 처리 1번·'중복 이벤트 무시' 1줄, 다른 id 는 처리" || ko "중복 제거" "$(grep -E '수집|중복' "$SB/s50/out" | tr '\n' '|')"
+[ "$(count s50 calls ' ack 1 x2$')" = 1 ] && ok "중복 이벤트도 ack 함(재전송 반복 방지)" || ko "중복 ack" "$(grep ack "$SB/s50/calls" | tr '\n' ' ')"
+[ -s "$SB/s50/hub/state/events.db" ] && ! grep -q Ev1 "$SB/s50/out" && ok "기록은 hub/state/events.db, 로그에 event_id 없음" || ko "기록 위치·로그" ""
+stop s50
+
+# ---- 8c. 이벤트 큐: 도착 순서 처리·ack 즉시·직렬 처리 ------------------------------------------------
+evk() { # 시각 envelope event_id 종류(dm|thread|react) [lag 초]: 종류별 이벤트(수집 사유 문구로 처리 순서를 구분). lag 은 SDK 풀 스케줄링 지연 모사
+  local ev lag=${5:-0}
+  case "$4" in
+    dm) ev="{\"type\":\"message\",\"user\":\"$ME\",\"channel_type\":\"im\"}" ;;
+    thread) ev="{\"type\":\"message\",\"user\":\"$ME\",\"channel_type\":\"im\",\"thread_ts\":\"1.0\"}" ;;
+    react) ev="{\"type\":\"reaction_added\",\"user\":\"$ME\"}" ;;
+  esac
+  printf '{"at":%s,"lag":%s,"type":"events_api","envelope_id":"%s","payload":{"event_id":"%s","event":%s}}' "$1" "$lag" "$2" "$3" "$ev"
+}
+tm() { awk -v w="$2" '$2 == w || ($2" "$3) == w { print $1 }' "$SB/$1/calls"; }  # 이름 기록어 → 시각 목록
+# 처리(수집 예약)를 0.5초씩 붙잡음. 첫 이벤트(o1)는 리스너 호출이 0.4초 밀림(풀이 크면 o2·o3 가 먼저 들어감)
+start s52 "{\"fire_block_s\":0.5,\"events\":[$(evk 0.3 o1 Eo1 dm 0.4),$(evk 0.35 o2 Eo2 react),$(evk 0.4 o3 Eo3 thread),$(evk 0.45 o4 Eo3 thread)]}"
+sleep 3.2
+order=$(awk '$2 == "fire_begin" { printf "%s,", $3 }' "$SB/s52/calls")
+[ "$order" = "DM,반응,DM(스레드)," ] && ok "연달아 3건(앞 이벤트 호출이 밀려도) → 도착 순서대로 처리" || ko "큐 순서" "$order"
+shape=$(awk '$2 ~ /^fire_(begin|end)$/ { printf "%s ", substr($2, 6, 1) }' "$SB/s52/calls")
+[ "$shape" = "b e b e b e " ] && ok "처리는 한 번에 하나씩(앞 처리가 끝나야 다음 시작)" || ko "직렬 처리" "$shape"
+last_ack=$(tm s52 ack | tail -1); first_end=$(tm s52 fire_end | head -1)
+awk -v a="${last_ack:-9}" -v e="${first_end:-0}" 'BEGIN { exit !(e > 0 && a < e) }' && ok "처리를 막아 둔 동안에도 ack 먼저(마지막 ack 가 첫 처리 종료보다 앞)" || ko "ack 선행" "마지막 ack ${last_ack:-없음} 첫 종료 ${first_end:-없음}"
+[ "$(count s52 calls ' fire_begin [^ ]+ event-queue$')" = 3 ] && ok "처리는 전부 큐의 소비 스레드(event-queue) 하나에서 실행" || ko "소비 스레드" "$(awk '$2 == "fire_begin" { printf "%s ", $4 }' "$SB/s52/calls")"
+[ "$(count s52 out '중복 이벤트 무시$')" = 1 ] && [ "$(count s52 calls ' fire_begin ')" = 3 ] && ok "같은 event_id 2회 → 큐에는 1번만 들어가 처리 1번" || ko "큐 중복" "$(grep -E '수집|중복' "$SB/s52/out" | tr '\n' '|')"
+[ "$(count s52 calls ' ack 1 o[1-4]$')" = 4 ] && grep -q ' conc 1 1$' "$SB/s52/calls" && ok "모든 요청 ack·SDK 클라이언트는 concurrency=1 로 생성" || ko "ack·동시성" "$(grep -E 'ack|conc' "$SB/s52/calls" | tr '\n' ' ')"
+stop s52
+# 버튼 클릭은 큐를 거치지 않고 바로 처리(모달 trigger_id 3초 제한), 클릭 처리가 느려도(웹 API 1초) 뒤 이벤트 ack 는 밀리지 않음
+mkdir -p "$SB/s53/hub"; printf 'MAIN_TERMINAL=term-main\n' > "$SB/s53/hub/main.env"
+start s53 "{\"fire_block_s\":1.5,\"web_block_s\":1.0,\"events\":[$(evk 0.3 d1 Ed1 dm),$(act 0.7 d2 $ME pick_2 'D-T1|2' '2. B 안'),$(evk 0.9 d3 Ed3 react)],\"history\":[$MSG]}" LRM_ORCA="$SB/fake_orca.sh" LRM_PUSH_MAIN=/fake/main FAKE_ORCA_LOG="$SB/s53/orca.calls"
+waitfor s53 calls 'fire_end' 5 && sleep 0.3
+fend=$(tm s53 fire_end | head -1)
+upd=$(awk '$2 == "web" && $3 == "chat_update" { print $1; exit }' "$SB/s53/calls")
+ack3=$(awk '$2 == "ack" && $4 == "d3" { print $1; exit }' "$SB/s53/calls")
+awk -v u="${upd:-9}" -v e="${fend:-0}" 'BEGIN { exit !(e > 0 && u < e) }' && ok "처리가 막혀 있어도 버튼 클릭은 큐를 기다리지 않고 바로 처리" || ko "버튼 즉시 처리" "카드 갱신 ${upd:-없음} 처리 종료 ${fend:-없음}"
+awk -v u="${upd:-0}" -v a="${ack3:-99}" 'BEGIN { exit !(u > 0 && a - u < 0.5) }' && ok "클릭 처리(웹 API 1초)가 느려도 뒤 이벤트 ack 는 즉시" || ko "클릭이 ack 를 막음" "클릭 시작 ${upd:-없음} 뒤 이벤트 ack ${ack3:-없음}"
+stop s53
+# 처리 중 예외가 나도 다음 이벤트는 계속 처리(소비 스레드가 살아 있음)
+BAD='{"at":0.3,"type":"events_api","envelope_id":"z1","payload":{"event_id":"Ez1","event":"깨진 본문"}}'
+start s54 "{\"events\":[$BAD,$(evk 0.9 z2 Ez2 dm)]}"
+waitfor s54 out 'DM → 수집 rc=0' 4 && [ "$(count s54 out '이벤트 처리 실패 AttributeError$')" = 1 ] && ok "처리 중 예외 → 종류만 한 줄 로그 뒤 다음 이벤트 계속 처리" || ko "예외 뒤 계속" "$(grep -E '수집|실패' "$SB/s54/out" | tr '\n' '|')"
+stop s54
+# EventQueue 단독: 처리가 느려도 put 은 즉시 반환·도착 순서 유지·예외 뒤에도 계속·close 로 스레드 정리
+python3 -I - "$HERE/../../hubs/scripts" <<'PY' && ok "EventQueue: 느린 처리에도 put 즉시·순서 유지·예외 뒤 계속·close 정리" || ko "EventQueue 단독" ""
+import sys, threading, time
+sys.path.insert(0, sys.argv[1])
+import event_queue
+done, errs = [], []
+def handle(x):
+    time.sleep(0.3)
+    if x == 2:
+        raise ValueError("boom")
+    done.append(x)
+q = event_queue.EventQueue(handle, errs.append)
+t0 = time.monotonic()
+for i in (1, 2, 3):
+    assert q.put(i)
+assert time.monotonic() - t0 < 0.1, "put 이 처리를 기다림"
+q.close()
+assert done == [1, 3], done
+assert len(errs) == 1 and isinstance(errs[0], ValueError), errs
+assert not q.put(4), "닫힌 큐가 받음"
+assert not any(t.name == "event-queue" and t.is_alive() for t in threading.enumerate()), "스레드 남음"
+PY
+
 # ---- 9. 토큰·ID 는 어떤 출력에도 없음 ----------------------------------------------------------
 leaks=$(cat "$SB"/*/out | grep -Ec "$APPTOK|$BOTTOK|$ME|$LEAK|Uother9|Bbot1" || true)
 [ "$leaks" = 0 ] && ok "모든 시나리오 로그·표준출력에 토큰·사용자 ID·예외 본문 0건" || ko "유출" "${leaks}줄"
