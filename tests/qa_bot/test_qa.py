@@ -60,7 +60,7 @@ class FakeJira:
     ready = True
 
     def __init__(self, fail=False):
-        self.created, self.fail = [], fail
+        self.created, self.fail, self.comments = [], fail, []
 
     def create(self, title, desc, prio):
         if self.fail:
@@ -70,6 +70,9 @@ class FakeJira:
 
     def attach(self, key, name, data):
         pass
+
+    def comment(self, key, text):
+        self.comments.append((key, text))
 
     def link(self, key):
         return "https://j/browse/" + key
@@ -161,6 +164,66 @@ class QaTest(unittest.TestCase):
         self.click("lrm_qa:1", "issue")  # 두 번 눌러도 한 번만
         self.assertEqual(len(self.jira.created), 1)
         self.assertTrue(any("LRM-900" in kw["text"] for kw in self.web.named("chat_postMessage")))
+
+    # ---- 수정 큐 ----
+
+    POLICY = os.path.join(HERE, "../../hubs/qa-fix-policy.tsv")
+
+    def queue(self):
+        try:
+            with open(self.bot.store.queue, encoding="utf-8") as f:
+                return [json.loads(ln) for ln in f.read().splitlines()]
+        except OSError:
+            return []
+
+    def issue_with(self, **over):
+        self.bot.policy_path = self.POLICY
+        self.submit(vals=values(**over))
+        self.click("lrm_qa:1", "issue")
+
+    def test_issue_success_queues_one_line_without_body(self):
+        self.issue_with(screen={"v": {"selected_option": {"value": "main"}}})
+        (row,) = self.queue()
+        self.assertEqual((row["key"], row["symptoms"], row["area"], row["screen"], row["reporter"], row["qid"], row["channel"]),
+                         ("LRM-900", ["block"], "매점", "main", TEAM_U, 1, "CQA"))
+        self.assertEqual(row["ts"], self.bot.store.get(1)["ts"])
+        self.assertNotIn("구매 버튼", json.dumps(row, ensure_ascii=False))  # 제보 본문은 큐에 없음
+        self.assertEqual(self.jira.comments, [])
+
+    def test_issue_failure_queues_nothing(self):
+        self.jira.fail = True
+        self.issue_with()
+        self.assertEqual(self.queue(), [])
+
+    def test_excluded_symptom_or_area_gets_comment_only(self):
+        self.issue_with(symptoms={"v": {"selected_options": [{"value": "block"}, {"value": "currency"}]}})
+        self.assertEqual(self.queue(), [])
+        (key, text), = self.jira.comments
+        self.assertEqual(key, "LRM-900")
+        self.assertIn("사람 확인 필요", text)
+        self.assertIn("재화 오류", text)
+        self.assertEqual(self.status(), qa_bot.DONE)
+
+    def test_excluded_area_gets_comment_only(self):
+        self.issue_with(area={"v": {"selected_option": {"value": "서버"}}})
+        self.assertEqual(self.queue(), [])
+        self.assertIn("영역 서버", self.jira.comments[0][1])
+
+    def test_missing_policy_skips_queue_and_logs_once(self):
+        logs = []
+        self.bot.log = logs.append
+        self.submit()
+        self.click("lrm_qa:1", "issue")  # policy_path 는 임시 폴더의 없는 파일
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.jira.comments, [])
+        self.assertEqual(self.status(), qa_bot.DONE)
+        self.assertEqual(len([m for m in logs if "수정 큐 건너뜀" in m]), 1)
+
+    def test_comment_failure_does_not_queue_or_break_issue(self):
+        self.jira.comment = lambda k, t: (_ for _ in ()).throw(qa_jira.JiraError("HTTPError 500"))
+        self.issue_with(area={"v": {"selected_option": {"value": "서버"}}})
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.status(), qa_bot.DONE)
 
     def test_no_card_without_report_post_ts(self):
         logs = []
@@ -265,6 +328,19 @@ class PartsTest(unittest.TestCase):
         self.assertEqual((f["issuetype"]["name"], f["parent"]["key"], f["assignee"]["accountId"], f["duedate"]),
                          ("버그", "LRM-5", "A1", "2026-12-07"))
         self.assertFalse(qa_jira.Jira({"base": "b"}, "", "").ready)
+
+    def test_jira_comment_and_read(self):
+        seen = []
+
+        def opener(req, timeout):
+            seen.append((req.get_method(), req.full_url, req.data))
+            return io.BytesIO(b'{"fields":{"summary":"S","description":"D"}}')
+        j = qa_jira.Jira({"base": "https://b"}, "e", "t", opener=opener)
+        j.comment("LRM-1", "확인 필요")
+        self.assertEqual(seen[0][:2], ("POST", "https://b/rest/api/2/issue/LRM-1/comment"))
+        self.assertEqual(json.loads(seen[0][2]), {"body": "확인 필요"})
+        self.assertEqual(j.read("LRM-1"), "S\n\nD")
+        self.assertEqual((seen[1][0], seen[1][2]), ("GET", None))
 
     def test_view_block_count(self):
         v = qa_form.view(CONF, qa_form.Report(), "{}")

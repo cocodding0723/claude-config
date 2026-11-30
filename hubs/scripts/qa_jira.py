@@ -26,8 +26,8 @@ class Jira:
     def ready(self) -> bool:
         return bool(self.auth and self.conf.get("base"))
 
-    def _call(self, path: str, data: bytes, ctype: str, extra: dict | None = None) -> dict:
-        req = urllib.request.Request(self.conf["base"].rstrip("/") + path, data=data, method="POST")
+    def _call(self, path: str, data: bytes | None, ctype: str, extra: dict | None = None) -> dict:
+        req = urllib.request.Request(self.conf["base"].rstrip("/") + path, data=data, method="POST" if data is not None else "GET")
         req.add_header("Authorization", self.auth)
         req.add_header("Content-Type", ctype)
         req.add_header("Accept", "application/json")
@@ -64,6 +64,14 @@ class Jira:
                 f"Content-Type: {ctype}\r\n\r\n").encode() + data + f"\r\n--{bnd}--\r\n".encode()
         self._call(f"/rest/api/2/issue/{key}/attachments", body, f"multipart/form-data; boundary={bnd}",
                    {"X-Atlassian-Token": "no-check"})
+
+    def comment(self, key: str, text: str) -> None:
+        self._call(f"/rest/api/2/issue/{key}/comment", json.dumps({"body": text}).encode(), "application/json")
+
+    def read(self, key: str) -> str:
+        """티켓 제목+본문. 수정 실행기가 제보 내용을 큐 대신 여기서 읽음(데이터로만 쓰는 값)"""
+        f = self._call(f"/rest/api/2/issue/{key}?fields=summary,description", None, "application/json").get("fields") or {}
+        return f"{f.get('summary') or ''}\n\n{f.get('description') or ''}".strip()
 
     def link(self, key: str) -> str:
         return f"{self.conf['base'].rstrip('/')}/browse/{key}"

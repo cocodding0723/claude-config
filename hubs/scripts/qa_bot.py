@@ -4,6 +4,7 @@
      → 검수자 '발급' = Jira 버그 + 첨부, '보완 요청' = 사유 + 제보자 '다시 작성' 버튼, '반려' = 사유 남기고 닫음.
 마무리는 검수자(SLACK_USER_ID)만. 제보자·다른 팀원은 상태를 못 바꿈.
 상태: 작업 폴더 qa/state.json(flock). 수신 값은 데이터로만 씀(실행 안 함).
+발급 성공 직후 수정 큐(qa/fix-queue.jsonl)에 한 줄 남김. 제외 증상·영역은 qa-fix-policy.tsv 에서 읽음.
 """
 import contextlib
 import fcntl
@@ -12,16 +13,19 @@ import os
 import re
 import subprocess
 import threading
+import time
 import urllib.request
 
 import qa_form as form
 import qa_jira
+import qa_policy
 
 REASON_CB = "lrm_qa_reason"
 REVIEW_RE = re.compile(r"^lrm_qa:(\d{1,9})$")
 EDIT_RE = re.compile(r"^lrm_qa_edit:(\d{1,9})$")
 VERSION_TIMEOUT_S = 5
 FILE_MAX_BYTES = 15 * 1024 * 1024
+QUEUE_FILE = "fix-queue.jsonl"
 
 WAIT, MORE, DONE, REJECT, BUSY = "검수 대기", "보완 요청", "발급", "반려", "발급 중"
 
@@ -30,6 +34,7 @@ class Store:
     def __init__(self, root: str) -> None:
         self.dir = os.path.join(root, "qa")
         self.path = os.path.join(self.dir, "state.json")
+        self.queue = os.path.join(self.dir, QUEUE_FILE)
 
     @contextlib.contextmanager
     def edit(self):
@@ -51,10 +56,19 @@ class Store:
         with self.edit() as st:
             return dict(st["items"].get(str(qid)) or {})
 
+    def enqueue(self, entry: dict) -> None:
+        """수정 큐에 한 줄 추가. 실행기가 같은 잠금으로 읽음"""
+        os.makedirs(self.dir, exist_ok=True)
+        with open(self.queue + ".lock", "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            with open(self.queue, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
 
 class QaBot:
-    def __init__(self, web, conf: dict, team, jira, store: Store, reviewer: str, bot_token: str, log) -> None:
+    def __init__(self, web, conf: dict, team, jira, store: Store, reviewer: str, bot_token: str, log, policy_path: str | None = None) -> None:
         self.web, self.conf, self.team, self.jira, self.store = web, conf, team, jira, store
+        self.policy_path = policy_path or qa_policy.default_path(os.path.dirname(store.dir))
         self.reviewer, self.token, self.log = reviewer, bot_token, log
 
     # ---- 수신 분기 ------------------------------------------------------------
@@ -268,9 +282,29 @@ class QaBot:
                 failed += 1
         with self.store.edit() as st:
             st["items"][str(qid)].update(status=DONE, key=key)
+        self.queue_fix(qid, key, item)
         tail = f" (첨부 {failed}개 실패)" if failed else ""
         self.reply(qid, f"<@{item['reporter']}> 발급: <{self.jira.link(key)}|{key}>{tail}")
         self.close_card(qid, f"발급 {key}{tail}")
+
+    def queue_fix(self, qid: int, key: str, item: dict) -> None:
+        """발급 성공 직후 호출. 큐에는 본문 없이 식별 값만 넣어 실행기가 Jira 에서 읽게 함(제보 본문은 데이터로만 취급).
+        표를 못 읽으면 기능 꺼짐 쪽으로 건너뜀. 발급 흐름은 어떤 경우에도 막지 않음"""
+        r = form.Report.from_dict(item["report"])
+        try:
+            pol = qa_policy.Policy(self.policy_path)
+            bad_sym, bad_area = set(pol.items("exclude_symptom")), set(pol.items("exclude_area"))
+            names = {s["id"]: s["label"] for s in self.conf["symptoms"]}
+            hit = [f"증상 {names.get(s, s)}" for s in r.symptoms if s in bad_sym] + ([f"영역 {r.area}"] if r.area in bad_area else [])
+            if hit:
+                self.jira.comment(key, f"자동 수정 대상 아님 — 사람 확인 필요 ({', '.join(hit)})")
+                return
+            self.store.enqueue({"key": key, "symptoms": r.symptoms, "area": r.area, "screen": r.screen, "reporter": item["reporter"],
+                                "qid": qid, "ts": item.get("ts", ""), "channel": self.conf["channel"], "at": int(time.time())})
+        except qa_policy.PolicyError as err:
+            self.log(f"QA #{qid} 수정 큐 건너뜀 — {err}")
+        except (qa_jira.JiraError, OSError) as err:
+            self.log(f"QA #{qid} 수정 큐 처리 실패 {type(err).__name__}")
 
     def download(self, ids: list) -> list:
         out = []
