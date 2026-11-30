@@ -50,6 +50,6 @@ case "$method" in
     printf '{"ok":true,"files":[{"id":"Ffake1"}]}' ;;
   files.info)
     if [ -s "$LOG/fail.ts" ]; then printf '{"ok":true,"file":{"id":"Ffake1","shares":{}}}'; exit 0; fi
-    printf '{"ok":true,"file":{"id":"Ffake1","shares":{"private":{"Dfake":[{"ts":"1700000009.000200"}]}}}}' ;;
+    printf '{"ok":true,"file":{"id":"Ffake1","shares":{"private":{"Dfake":[{"ts":"1700000009.000200"}],"CWORK0001":[{"ts":"1700000009.000200"}],"CDECID001":[{"ts":"1700000009.000200"}],"CALERT001":[{"ts":"1700000009.000200"}]}}}}' ;;
   *) printf '{"ok":false,"error":"no_fixture"}' ;;
 esac
