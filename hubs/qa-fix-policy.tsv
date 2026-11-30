@@ -8,3 +8,5 @@ base	origin/dev	새 작업 브랜치의 기준
 branch_prefix	fix/qa-	새 작업 브랜치 이름 접두사(뒤에 티켓 키)
 exclude_symptom	currency	증상 id. 이 증상이 있으면 자동 수정하지 않고 사람 확인 댓글만 남김(재화 오류)
 exclude_area	서버	영역. 이 영역이면 자동 수정하지 않고 사람 확인 댓글만 남김
+summary_max	500	알림에 싣는 수정 요약 글자 상한
+images_max	4	스레드에 올리는 전/후 이미지 개수 상한

@@ -4,7 +4,7 @@
 모드 파일(기본 작업 폴더 qa-fix.mode): off | dry | on. 파일이 없거나 값이 이상하면 off.
   off  아무것도 안 함(정책 표도 읽지 않음).
   dry  실행 없이 '보냈다면'(would_send)만 qa/fix-log.jsonl 에 기록. Jira·게임 저장소·네트워크는 건드리지 않음.
-  on   수정 작업 실행. 작업을 띄우는 부분(launch)과 Jira 본문 읽기(fetch)는 주입점이고, 주입이 없으면 시작하지 않고
+  on   수정 작업 실행. 작업을 띄우는 부분(launch)·Jira 본문 읽기(fetch)·결과 알림(notify, qa_notify.Notifier)은 주입점이고, 주입이 없으면 시작하지 않고
        '미구현: 코디네이터 확인 필요' 만 기록함(비대화 세션 호출 방식·권한 미확인).
 상한·제한 시간·제외 목록·저장소·기준 브랜치는 qa-fix-policy.tsv 한 곳(코드에 숫자 없음).
 판정 순서(항목마다): 티켓 키 형식 → 제외 조건 → 이미 처리·재시도 상한 → 하루 상한 → dry 기록 | on 실행.
@@ -33,8 +33,9 @@ OFF, DRY, ON = "off", "dry", "on"
 MODES = (OFF, DRY, ON)
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,7}$")
 NOT_READY = "미구현: 코디네이터 확인 필요"
+TIMEOUT, FAILED_KIND = "제한 시간 초과", "수정 작업 실패"
 QUEUE, LOG = "fix-queue.jsonl", "fix-log.jsonl"
-NUMBER_KEYS = ("daily_max", "retry_max", "timeout_min")
+NUMBER_KEYS = ("daily_max", "retry_max", "timeout_min", "summary_max", "images_max")
 TEXT_KEYS = ("repo", "base", "branch_prefix")
 
 PROMPT = """연애혁명 키우기 QA 버그 티켓 {key} 를 수정한다.
@@ -55,11 +56,34 @@ PROMPT = """연애혁명 키우기 QA 버그 티켓 {key} 를 수정한다.
 마무리: 변경 요약·실행한 시험 결과·PR 주소를 마지막에 적는다."""
 
 
+DONE, FAILED = "done", "failed"
+
+
 @dataclass
 class Outcome:
-    ok: bool
-    detail: str = ""
-    pr: str = ""
+    """수정 작업 결과. 수정 작업이 마지막에 내는 JSON 한 줄(status·summary·pr_url·images)과 같은 모양"""
+    status: str
+    summary: str = ""
+    pr_url: str = ""
+    images: tuple = ()  # 전/후 캡처 파일 경로. 없으면 알림이 '이미지 없음' 표시
+
+    @property
+    def ok(self) -> bool:
+        return self.status == DONE
+
+    @classmethod
+    def from_output(cls, text: str) -> "Outcome":
+        """출력의 마지막 JSON 줄을 읽음. 없거나 깨지면 실패(원문은 보관하지 않음)"""
+        for ln in reversed((text or "").strip().splitlines()):
+            try:
+                d = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(d, dict) and d.get("status") in (DONE, FAILED):
+                imgs = d.get("images")
+                return cls(d["status"], str(d.get("summary") or ""), str(d.get("pr_url") or ""),
+                           tuple(i for i in imgs if isinstance(i, str)) if isinstance(imgs, list) else ())
+        return cls(FAILED, "결과 형식 오류")
 
 
 def hub_dir() -> str:
@@ -100,10 +124,10 @@ class Policy:
 class Round:
     """회차 1번. 큐·기록 파일을 읽고 항목별로 판정함. launch·fetch 는 on 모드의 주입점"""
 
-    def __init__(self, root: str, policy: Policy, mode: str, now: float, launch=None, fetch=None) -> None:
+    def __init__(self, root: str, policy: Policy, mode: str, now: float, launch=None, fetch=None, notify=None) -> None:
         self.dir = os.path.join(root, "qa")
         self.queue, self.log = os.path.join(self.dir, QUEUE), os.path.join(self.dir, LOG)
-        self.policy, self.mode, self.now, self.launch, self.fetch = policy, mode, now, launch, fetch
+        self.policy, self.mode, self.now, self.launch, self.fetch, self.notify = policy, mode, now, launch, fetch, notify
         self.day = datetime.date.fromtimestamp(now).isoformat()
         self.out = {"mode": mode, "items": [], "stopped": ""}
 
@@ -163,6 +187,7 @@ class Round:
             why = self.policy.excluded(row)
             if why:
                 self.write("excluded", key, reason=why)
+                self.tell("excluded", row, why)
                 continue
             if not self.pending(key, past):
                 continue
@@ -189,22 +214,40 @@ class Round:
             res = self.launch({"key": key, "branch": branch, "base": p.t["base"], "repo": p.t["repo"],
                                "timeout_s": p.n["timeout_min"] * 60, "prompt": build_prompt(key, branch, p.t["base"], body)})
         except (subprocess.TimeoutExpired, TimeoutError):
-            self.write("failed", key, reason="제한 시간 초과")
+            self.write("failed", key, reason=TIMEOUT)
+            self.tell("failed", row, TIMEOUT)
             return
         except Exception as err:  # 한 항목 실패가 회차 전체를 멈추지 않게. 본문 유출 방지로 종류만 기록
             self.write("failed", key, reason=type(err).__name__)
+            self.tell("failed", row, type(err).__name__)
             return
         if res.ok:
-            self.write("done", key, pr=res.pr, detail=res.detail[:200])
+            self.write("done", key, pr=res.pr_url, detail=res.summary[:200])
+            self.tell("done", row, res)
         else:
-            self.write("failed", key, reason=res.detail[:200])
+            self.write("failed", key, reason=res.summary[:200])  # 상세는 기록에만. 알림엔 종류만
+            self.tell("failed", row, FAILED_KIND)
+
+    def tell(self, event: str, row: dict, arg) -> None:
+        """알림은 on 모드에서만(dry 는 부작용 없음). 알림 오류가 회차를 멈추지 않게 함"""
+        if self.mode != ON or self.notify is None:
+            return
+        try:
+            if event == "done":
+                self.notify.done(row, arg.summary, arg.pr_url, list(arg.images))
+            elif event == "failed":
+                self.notify.failed(row, arg)
+            else:
+                self.notify.excluded(row, arg)
+        except Exception as err:
+            self.write("notify_failed", str(row.get("key", "")), reason=type(err).__name__)
 
 
-def run(root: str, mode_path: str, policy_path: str, now: float, launch=None, fetch=None) -> dict:
+def run(root: str, mode_path: str, policy_path: str, now: float, launch=None, fetch=None, notify=None) -> dict:
     mode = read_mode(mode_path)
     if mode == OFF:
         return {"mode": OFF, "items": [], "stopped": ""}
-    return Round(root, Policy(policy_path), mode, now, launch, fetch).run()
+    return Round(root, Policy(policy_path), mode, now, launch, fetch, notify).run()
 
 
 def main(argv=None) -> int:
