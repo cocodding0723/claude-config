@@ -25,7 +25,7 @@ T() { printf '%s.%s' "$N" "$1"; }
 H="$SB/hub"; mkdir -p "$H"
 printf 'SLACK_BOT_TOKEN=%s\nSLACK_USER_ID=%s\n' "$FAKE_TOKEN" "$ME" > "$H/slack-bot.env"
 printf '{"file_share_since":%s,"thread_broadcast_since":%s}' $((N - 60)) $((N - 60)) > "$H/slack-poll-state.json"
-printf '{"ok":true,"channel":{"id":"Dfake"}}' > "$FIX/conversations.open.json"
+printf '{"channels":{"work":"DFAKE0001"},"kinds":{},"default":"work"}' > "$FIX/channels.json"; export LRM_CHANNELS="$FIX/channels.json"  # 수집 채널 표(채널 1개)
 python3 -I "$HERE/fake_slack.py" "$FIX" "$SB/port" "$CL" &
 SRV=$!
 for _ in $(seq 1 50); do [ -s "$SB/port" ] && break; sleep 0.1; done
@@ -35,10 +35,10 @@ API="http://127.0.0.1:$(cat "$SB/port")"
 # 보낸 기록: R1 일반 번호 카드, R2 파일 첨부 카드(ts 없음·file_id, 실제 D-SUMAB 모양), R3 옵션 없는 옛 결정 카드, R4 옵션 모양이 틀린 카드
 O2='{"1":"A 페이드+위로","2":"B 줄별 팝"}'
 {
-  jq -nc --arg ts "$(T 007100)" --argjson at "$N" --argjson o "$O2" '{at:$at,channel:"Dfake",ts:$ts,thread_ts:"",kind:"text",title:"하루 결산 연출",tag:"",form_kind:"decide",decision_id:"D-0R01",options:$o,recommended:2}'
-  jq -nc --argjson at "$N" --argjson o "$O2" '{at:$at,channel:"Dfake",ts:"",thread_ts:"",kind:"file",title:"하루 결산 연출 파일",tag:"",form_kind:"decide",decision_id:"D-0R02",options:$o,recommended:1,file_id:"F61",path:"/x.mp4"}'
-  jq -nc --arg ts "$(T 007300)" --argjson at "$N" '{at:$at,channel:"Dfake",ts:$ts,thread_ts:"",kind:"text",title:"결정 옛 카드",tag:"",form_kind:"decide"}'
-  jq -nc --arg ts "$(T 007400)" --argjson at "$N" '{at:$at,channel:"Dfake",ts:$ts,thread_ts:"",kind:"text",title:"깨진 카드",tag:"",form_kind:"decide",decision_id:"D-0R04",options:["가","나"],recommended:1}'
+  jq -nc --arg ts "$(T 007100)" --argjson at "$N" --argjson o "$O2" '{at:$at,channel:"DFAKE0001",ts:$ts,thread_ts:"",kind:"text",title:"하루 결산 연출",tag:"",form_kind:"decide",decision_id:"D-0R01",options:$o,recommended:2}'
+  jq -nc --argjson at "$N" --argjson o "$O2" '{at:$at,channel:"DFAKE0001",ts:"",thread_ts:"",kind:"file",title:"하루 결산 연출 파일",tag:"",form_kind:"decide",decision_id:"D-0R02",options:$o,recommended:1,file_id:"F61",path:"/x.mp4"}'
+  jq -nc --arg ts "$(T 007300)" --argjson at "$N" '{at:$at,channel:"DFAKE0001",ts:$ts,thread_ts:"",kind:"text",title:"결정 옛 카드",tag:"",form_kind:"decide"}'
+  jq -nc --arg ts "$(T 007400)" --argjson at "$N" '{at:$at,channel:"DFAKE0001",ts:$ts,thread_ts:"",kind:"text",title:"깨진 카드",tag:"",form_kind:"decide",decision_id:"D-0R04",options:["가","나"],recommended:1}'
 } > "$H/slack-sent.jsonl"
 
 # 카드 메시지(봇) + 스레드 답글(사용자) 가짜 응답. 답글 ts 는 카드 ts 뒤
@@ -106,11 +106,11 @@ H2="$SB/hub2"; mkdir -p "$H2"
 cp "$H/slack-bot.env" "$H2/"; cp "$H/slack-poll-state.json" "$H2/"
 {
   for p in 007500:D-0C01 007600:D-0C02 007700:D-0C03 007800:D-0C04 007900:D-0C05 007650:D-0C06; do
-    jq -nc --arg ts "$(T "${p%%:*}")" --arg d "${p#*:}" --argjson at "$N" --argjson o "$O2" '{at:$at,channel:"Dfake",ts:$ts,thread_ts:"",kind:"text",title:"충돌 시험",tag:"",form_kind:"decide",decision_id:$d,options:$o,recommended:2}'
+    jq -nc --arg ts "$(T "${p%%:*}")" --arg d "${p#*:}" --argjson at "$N" --argjson o "$O2" '{at:$at,channel:"DFAKE0001",ts:$ts,thread_ts:"",kind:"text",title:"충돌 시험",tag:"",form_kind:"decide",decision_id:$d,options:$o,recommended:2}'
   done
 } > "$H2/slack-sent.jsonl"
 # 앞 회차에 이미 들어온 스레드 글 'A'(pick 1)
-jq -nc --arg ts "$(T 007900)" '{type:"thread_reply",ts:"1.1",text:"A",action:"pick",kind:"decide",decision_id:"D-0C05",pick:1,option_text:"A 페이드+위로",parent_ts:$ts,title:"충돌 시험",tag:"",channel:"Dfake",received_at:1}' > "$H2/slack-inbox.jsonl"
+jq -nc --arg ts "$(T 007900)" '{type:"thread_reply",ts:"1.1",text:"A",action:"pick",kind:"decide",decision_id:"D-0C05",pick:1,option_text:"A 페이드+위로",parent_ts:$ts,title:"충돌 시험",tag:"",channel:"DFAKE0001",received_at:1}' > "$H2/slack-inbox.jsonl"
 rm -f "$FIX"/conversations.replies.*.json
 replies "$(T 007500)" A; replies "$(T 007600)" A B; replies "$(T 007700)" A; replies "$(T 007800)" "이거 링크 줄수있나?"; replies "$(T 007650)" A "추천"
 pr() { # ts 답글수 [반응 이름]

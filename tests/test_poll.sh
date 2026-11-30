@@ -5,7 +5,10 @@ POLL="$SCRIPTS/slack_poll.sh"
 export LRM_RETRY_CAP=0
 NOW=$(date +%s)
 
-OPEN='"conversations.open":[{"ok":true,"channel":{"id":"DTEST"}}]'
+# 수집 채널 표(채널 1개). OPEN 은 DM 열기 응답 — 수집기가 DM 을 열지 않으므로 호출 0건이어야 함
+CHT=$(mktemp); trap 'rm -f "$CHT"' EXIT
+printf '{"channels":{"work":"DTEST0001"},"kinds":{},"default":"work"}' > "$CHT"; export LRM_CHANNELS="$CHT"
+OPEN='"conversations.open":[{"ok":true,"channel":{"id":"DTEST0001"}}]'
 # 봇 메시지 B1(반응 a, 답글 1), B2(답글 2, 이미 읽음), 사용자 최상위 명령
 HIST='"conversations.history":[{"ok":true,"messages":[
  {"ts":"1000.1","user":"UBOT","text":"결정1","reactions":[{"name":"a","users":["UTEST"],"count":1}],"reply_count":1,"latest_reply":"1000.9"},
@@ -15,7 +18,7 @@ REPLIES='"conversations.replies":[{"ok":true,"messages":[{"ts":"1000.1","user":"
 # slack_notify.sh 가 기록한 메시지만 반응·답글 대상
 seed_sent() {
   for ts in "$@"; do
-    echo "{\"at\":$NOW,\"channel\":\"DTEST\",\"ts\":\"$ts\",\"thread_ts\":\"\",\"kind\":\"text\",\"title\":\"결정: $ts\",\"tag\":\"\"}" >> "$HUB/slack-sent.jsonl"
+    echo "{\"at\":$NOW,\"channel\":\"DTEST0001\",\"ts\":\"$ts\",\"thread_ts\":\"\",\"kind\":\"text\",\"title\":\"결정: $ts\",\"tag\":\"\"}" >> "$HUB/slack-sent.jsonl"
   done
 }
 inbox_lines() { [ -f "$HUB/slack-inbox.jsonl" ] && wc -l < "$HUB/slack-inbox.jsonl" | tr -d ' ' || echo 0; }
@@ -27,6 +30,7 @@ start_stub "{$OPEN,$HIST,$REPLIES}"
 OUT=$(bash "$POLL" --once --json); RC=$?
 check "종료 코드" 0 "$RC"
 check "목록 조회 1회" 1 "$(count conversations.history)"
+check "DM 열기(conversations.open) 호출 0건" 0 "$(count conversations.open)"
 check "답글 조회 1회(읽은 스레드 제외)" 1 "$(count conversations.replies)"
 check "반응 조회 0회" 0 "$(count reactions.get)"
 check "inbox 3줄(반응·명령·답글 명령)" 3 "$(inbox_lines)"
