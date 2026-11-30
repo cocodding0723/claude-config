@@ -158,12 +158,26 @@ class NotifyError(Exception):
         self.permanent, self.counts = permanent, counts
 
 
+PACE_S = float(os.environ.get("LRM_REPORT_PACE_S", "1.1"))  # 연속 게시 최소 간격(초). Slack 게시 한도가 채널당 초당 약 1건이라 몰아 보내면 429
+_last_call = [0.0]
+
+
+def pace(deadline: float) -> None:
+    """직전 호출에서 PACE_S 가 안 지났으면 기다림. 회차 예산은 넘기지 않음"""
+    wait = _last_call[0] + PACE_S - time.monotonic()
+    if wait > 0:
+        time.sleep(max(0.0, min(wait, deadline - time.monotonic())))
+    _last_call[0] = time.monotonic()
+
+
 def run_notify(conf: Conf, args: list, deadline: float, upload: bool = False) -> str:
     """전송 스크립트 1회 호출 → 새 메시지 ts. 실패는 NotifyError(사유 한 줄, 비밀 값 가림).
     upload=True 는 파일 업로드 호출: 알림 스크립트가 'ok file_id=<id>'(ts 없음)를 출력하므로 file_id 를 돌려줌"""
     left = deadline - time.monotonic()
     if left <= 0:
         raise NotifyError("회차 시간 예산 초과", counts=False)
+    if "--update" not in args:  # 고쳐 쓰기(현황판 갱신)는 새 글이 아니라 간격 대상에서 뺌. 회차 예산이 짧아 기다리면 갱신이 밀림
+        pace(deadline)
     try:
         p = subprocess.run([conf.notify, *args], capture_output=True, text=True, timeout=min(UPLOAD_TIMEOUT_S if upload else NOTIFY_TIMEOUT_S, left))
     except subprocess.TimeoutExpired:

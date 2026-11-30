@@ -40,6 +40,8 @@ import board_slack  # noqa: E402
 import ask_open  # noqa: E402
 import card_actions as actions  # noqa: E402
 import ledger  # noqa: E402
+import event_dedup  # noqa: E402
+import event_queue  # noqa: E402
 import ledger_sync  # noqa: E402
 import main_terminal as mt  # noqa: E402
 import qa_bot  # noqa: E402
@@ -665,30 +667,11 @@ def main() -> int:
     decide = Decide(web, me)
     ledgers = LedgerTick(web, me)
     cards = DocsiteCards(web)
+    seen = event_dedup.EventDedup(os.path.join(DIR, "state", "events.db"))
 
     qa = qa_bot.load(DIR, env, web, log)
 
-    def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
-        pulse.touch()
-        if qa and qa.claims(req.type, req.payload or {}):  # QA 봇은 팀 구성원 요청도 받음(아래 본인 전용 필터 앞)
-            try:
-                body, after = qa.handle(req.type, req.payload or {})
-            except Exception as err:  # QA 처리 실패로 수신기가 죽지 않게
-                log(f"QA 처리 실패 {type(err).__name__}")
-                body, after = None, None
-            c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id, payload=body))
-            if after:
-                Decide.start(after)
-            return
-        c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
-        if req.type == "interactive":
-            try:
-                decide.handle(req.payload or {})
-            except Exception as err:  # 버튼 처리 실패로 수신기가 죽지 않게 한 줄만 남김
-                log(f"버튼 처리 실패 {type(err).__name__}")
-            return
-        if req.type != "events_api":
-            return
+    def process(req: SocketModeRequest) -> None:
         event = (req.payload or {}).get("event", {})
         kind = event.get("type")
         # 사용자 본인이 보낸 DM·반응만. 봇 자신의 메시지는 무시(봇 글마다 오므로 기록 안 함)
@@ -705,8 +688,42 @@ def main() -> int:
         else:
             log(f"무시 {kind}/{sub or '-'} channel_type={event.get('channel_type') or '-'}")
 
+    def handle_click(req: SocketModeRequest) -> None:
+        try:
+            decide.handle(req.payload or {})
+        except Exception as err:  # 버튼 처리 실패로 수신기가 죽지 않게 한 줄만 남김
+            log(f"버튼 처리 실패 {type(err).__name__}")
+
+    events = event_queue.EventQueue(process, lambda err: log(f"이벤트 처리 실패 {type(err).__name__}"))
+
+    def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
+        pulse.touch()
+        if qa and qa.claims(req.type, req.payload or {}):  # QA 봇은 팀 구성원 요청도 받음(아래 본인 전용 필터·큐 앞)
+            try:
+                body, after = qa.handle(req.type, req.payload or {})
+            except Exception as err:  # QA 처리 실패로 수신기가 죽지 않게
+                log(f"QA 처리 실패 {type(err).__name__}")
+                body, after = None, None
+            c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id, payload=body))
+            if after:
+                Decide.start(after)
+            return
+        c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
+        if req.type == "interactive":
+            # 큐를 거치지 않음: 앞선 느린 이벤트 때문에 모달 trigger_id(3초)가 만료되면 안 됨.
+            # 콜백이 직렬(concurrency=1)이라 콜백 안에서 오래 걸리면 뒤 이벤트 ack 가 밀려 별도 스레드로 즉시 시작
+            threading.Thread(target=handle_click, args=(req,), daemon=True).start()
+            return
+        if req.type != "events_api":
+            return
+        if not seen.first((req.payload or {}).get("event_id") or ""):
+            log("중복 이벤트 무시")  # Slack 재전송. id·본문은 남기지 않음
+            return
+        events.put(req)  # 처리는 소비 스레드가 도착 순서대로. 콜백은 ack 뒤 바로 반환
+
     def make() -> SocketModeClient:
-        fresh = SocketModeClient(app_token=app_token)
+        # SDK 는 리스너를 스레드 풀(기본 10)에서 불러 put 순서가 도착 순서와 달라짐. 1 이면 한 스레드가 도착 순서대로 호출
+        fresh = SocketModeClient(app_token=app_token, concurrency=1)
         fresh.socket_mode_request_listeners.append(on_request)
         return fresh
 
@@ -716,10 +733,14 @@ def main() -> int:
     except Exception as err:  # 토큰 오류·네트워크 실패. traceback 대신 한 줄만 남김. KeepAlive 가 30초마다 다시 띄움
         log(f"연결 실패 {type(err).__name__} — SLACK_APP_TOKEN·네트워크 확인")
         retire(client)
+        events.close()
         return 2
     log("연결됨")
     trigger.fire("시작")  # 끊긴 동안 쌓인 것 한 번 수집
-    return watch(client, make, trigger, pulse, timing, ledgers, cards)
+    try:
+        return watch(client, make, trigger, pulse, timing, ledgers, cards)
+    finally:
+        events.close()  # 재연결 연속 실패 종료 때 소비 스레드 정리
 
 
 if __name__ == "__main__":
