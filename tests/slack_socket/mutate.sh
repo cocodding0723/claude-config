@@ -9,19 +9,25 @@ SRC="$HERE/../../hubs/scripts/slack_socket.py"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/cc-sockmut.XXXXXX")
 trap 'rm -rf "${WORK:?}"' EXIT
 MISSED=0
+# 수신기는 같은 폴더의 공용 모듈(import)을 찾으므로 변이 사본도 scripts 사본 폴더 안에 둠(밖에 두면 import 실패로 전부 '검출'돼 무의미)
+cp -R "$HERE/../../hubs/scripts" "$WORK/scripts"
+MUT="$WORK/scripts/mut.py"
 
-case_run() { # 번호 설명 perl 치환식
-  local id="$1" desc="$2" expr="$3" out rc first
+case_run() { # 번호 설명 perl 치환식 [원본 대체 파일]: 대체 파일이 있으면 그 내용을 원본으로 삼아 치환(없으면 치환 없이 통째로 시험)
+  local id="$1" desc="$2" expr="$3" base="${4:-$SRC}" out rc first
   if [ -n "${ONLY:-}" ] && [[ " $ONLY " != *" $id "* ]]; then return; fi
-  cp "$SRC" "$WORK/mut.py"
-  perl -0pi -e "$expr" "$WORK/mut.py"
-  if cmp -s "$SRC" "$WORK/mut.py"; then printf '| %s | %s | 정의 오류 | - |\n' "$id" "$desc"; MISSED=$((MISSED + 1)); return; fi
-  out=$(SOCK_SCRIPT="$WORK/mut.py" bash "$HERE/run.sh" 2>&1); rc=$?
+  cp "$base" "$MUT"
+  [ -n "$expr" ] && perl -0pi -e "$expr" "$MUT"
+  if [ -n "$expr" ] && cmp -s "$SRC" "$MUT"; then printf '| %s | %s | 정의 오류 | - |\n' "$id" "$desc"; MISSED=$((MISSED + 1)); return; fi
+  out=$(SOCK_SCRIPT="$MUT" bash "$HERE/run.sh" 2>&1); rc=$?
   first=$(echo "$out" | grep '^FAIL' | head -1 | sed 's/^FAIL  //' | cut -c1-70)
   if [ "$rc" != 0 ]; then printf '| %s | %s | 검출 | %s |\n' "$id" "$desc" "$first"
   else printf '| %s | %s | **미검출** | - |\n' "$id" "$desc"; MISSED=$((MISSED + 1)); fi
 }
 
+# 무변이 사본이 통과해야 아래 '검출'이 변이 때문임을 믿을 수 있음
+cp "$SRC" "$MUT"
+if ! SOCK_SCRIPT="$MUT" bash "$HERE/run.sh" >/dev/null 2>&1; then echo "무변이 사본이 시험을 통과하지 못함 — 변이 결과 무의미"; exit 1; fi
 echo '| 변이 | 내용 | 결과 | 먼저 실패한 검사 |'
 echo '|---|---|---|---|'
 case_run W1 "끊김 임계 비교 반전(>= → <)" 's/now - down_since >= timing\.down_s/now - down_since < timing.down_s/'
@@ -53,6 +59,17 @@ case_run W19 "runner 정리를 스레드 없이 직접 호출" 's/    worker\.st
 case_run W20 "시간 초과 로그 삭제" 's/        log\(f"정리 \{step\} 시간 초과 \{limit_s:g\}초"\)/        pass/'
 case_run W21 "정리 상한 환경 변수 무시" 's/RETIRE_TIMEOUT_S = env_secs\("LRM_SOCKET_RETIRE_TIMEOUT_S", 5\.0\)/RETIRE_TIMEOUT_S = 5.0/'
 case_run R7 "정리 상한 기본값 5→500" 's/"LRM_SOCKET_RETIRE_TIMEOUT_S", 5\.0/"LRM_SOCKET_RETIRE_TIMEOUT_S", 500.0/'
+# 이벤트 큐: 큐 제거·직접 처리·이벤트마다 스레드·동시성 복원·버튼 큐 경유·중복 판정 제거·큐 도입 전 코드
+PARENT=$(mktemp "$WORK/parent.XXXXXX")
+git -C "$HERE" show "${QUEUE_BASE:-548c4b6^}:hubs/scripts/slack_socket.py" > "$PARENT" 2>/dev/null || : > "$PARENT"
+case_run Q1 "큐 제거(수신 콜백에서 직접 처리)" 's/        events\.put\(req\)[^\n]*\n/        process(req)\n/'
+case_run Q2 "이벤트마다 새 스레드로 처리(큐 대신)" 's/        events\.put\(req\)[^\n]*\n/        threading.Thread(target=process, args=(req,), daemon=True).start()\n/'
+case_run Q3 "SDK 클라이언트 concurrency=1 제거(풀 10)" 's/SocketModeClient\(app_token=app_token, concurrency=1\)/SocketModeClient(app_token=app_token)/'
+case_run Q4 "버튼 클릭도 큐로 처리" 's/            threading\.Thread\(target=handle_click, args=\(req,\), daemon=True\)\.start\(\)\n            return/            events.put(req)\n            return/; s/(    def process\(req: SocketModeRequest\) -> None:\n)/$1        if req.type == "interactive":\n            return handle_click(req)\n/'
+case_run Q5 "버튼 클릭을 수신 콜백에서 직접 실행(concurrency=1 이라 뒤 ack 가 밀림)" 's/            threading\.Thread\(target=handle_click, args=\(req,\), daemon=True\)\.start\(\)\n/            handle_click(req)\n/'
+case_run Q6 "중복 event_id 판정 제거" 's/if not seen\.first\(\(req\.payload or \{\}\)\.get\("event_id"\) or ""\):/if False:/'
+case_run Q7 "소비 예외 뒤 처리 중단(on_error 가 SystemExit)" 's/lambda err: log\(f"이벤트 처리 실패 \{type\(err\)\.__name__\}"\)/lambda err: (_ for _ in ()).throw(SystemExit(1))/'
+case_run Q8 "큐 도입 전 코드(부모 커밋)" '' "$PARENT"
 echo
 [ "$MISSED" = 0 ] && echo "변이 전부 검출" || echo "미검출·정의 오류 ${MISSED}건"
 [ "$MISSED" = 0 ]
