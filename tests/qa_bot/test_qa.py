@@ -90,7 +90,7 @@ class QaTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.web, self.jira = Web(), FakeJira()
         self.bot = qa_bot.QaBot(self.web, CONF, qa_team.Team(self.web, "연키팀"), self.jira,
-                                qa_bot.Store(self.tmp), ME, "xoxb-test", lambda m: None)
+                                qa_bot.Store(self.tmp), ME, "tok-test", lambda m: None)
         self.bot.download = lambda ids: [("a.png", b"img")]
 
     def run_req(self, kind, payload):
@@ -249,7 +249,7 @@ class SocketTest(unittest.TestCase):
 
             def handle(self, kind, payload):
                 if payload.get("boom"):
-                    raise RuntimeError("secret-xoxb-LEAK UTEAM")
+                    raise RuntimeError("secret-LEAK UTEAM")
                 if payload.get("errors"):
                     return {"response_action": "errors", "errors": {"summary": "x"}}, None
                 return None, lambda: outer.events.append("after")
@@ -274,7 +274,7 @@ class SocketTest(unittest.TestCase):
         self.assertEqual(self.events, [("ack", "E1", None)])
         self.assertEqual(self.logs, ["QA 처리 실패 RuntimeError"])
         text = " ".join(self.logs)
-        for leak in ("xoxb", "UTEAM", "secret"):
+        for leak in ("LEAK", "UTEAM", "secret"):
             self.assertNotIn(leak, text)
 
     def test_after_failure_logged_by_kind_only(self):
@@ -282,7 +282,7 @@ class SocketTest(unittest.TestCase):
         orig, qa_socket.log = qa_socket.log, out.append
         try:
             def bad():
-                raise ValueError("token-xoxb-LEAK")
+                raise ValueError("token-LEAK")
             t = threading.Thread
             qa_socket.start_after(bad)
             for th in threading.enumerate():
@@ -301,6 +301,13 @@ class SocketTest(unittest.TestCase):
         finally:
             del os.environ["LRM_QA_CONF"]
         self.assertEqual((bot.token, bot.reviewer), ("tok-qa", "UREV"))
+
+    def test_manifests_have_no_empty_string_values(self):
+        import re
+        for name in ("qa-bot-manifest.yml", "slack-bot-manifest.yml"):  # Slack 매니페스트 검증이 빈 문자열 값을 거부함
+            text = open(os.path.join(HERE, "../../hubs", name), encoding="utf-8").read()
+            self.assertIsNone(re.search(r":\s*(\"\"|\'\')\s*$", text, re.M), name)
+        self.assertNotIn("/qa", open(os.path.join(HERE, "../../hubs/slack-bot-manifest.yml"), encoding="utf-8").read())
 
     def test_env_loader_and_missing_tokens_exit(self):
         d = tempfile.mkdtemp()
