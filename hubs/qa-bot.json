@@ -21,9 +21,6 @@
     {"id": "text", "label": "문구 오류", "high": false},
     {"id": "etc", "label": "기타", "high": false}
   ],
-  "screens": [
-    {"id": "main", "label": "메인"},
-    {"id": "etc", "label": "기타"}
-  ],
+  "screens": [],
   "rates": ["항상", "가끔", "1회만"]
 }
