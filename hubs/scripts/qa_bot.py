@@ -333,7 +333,7 @@ class QaBot:
 
 
 def load(root: str, env: dict, web, log):
-    """설정 파일이 없거나 QA 채널이 비면 None(봇 비활성)"""
+    """설정 파일이 없거나 QA 채널이 비면 None(봇 비활성). 첨부 내려받기 토큰은 강QA 앱의 QA_BOT_TOKEN, 검수자는 SLACK_USER_ID"""
     import qa_team
     path = os.environ.get("LRM_QA_CONF", os.path.join(root, "qa-bot.json"))
     try:
@@ -348,4 +348,4 @@ def load(root: str, env: dict, web, log):
     jconf = dict(conf.get("jira") or {}, assignee=env.get("JIRA_ASSIGNEE") or (conf.get("jira") or {}).get("assignee", ""))
     jira = qa_jira.Jira(jconf, env.get("JIRA_EMAIL", ""), env.get("JIRA_TOKEN", ""))
     team = qa_team.Team(web, conf.get("team_handle", ""), float(conf.get("team_cache_s", 600)))
-    return QaBot(web, conf, team, jira, Store(root), env.get("SLACK_USER_ID", ""), env.get("SLACK_BOT_TOKEN", ""), log)
+    return QaBot(web, conf, team, jira, Store(root), env.get("SLACK_USER_ID", ""), env.get("QA_BOT_TOKEN", ""), log)
