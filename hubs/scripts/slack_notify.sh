@@ -1,5 +1,6 @@
 #!/bin/bash
-# 봇으로 사용자 DM 에 글·파일 게시. 토큰은 slack-bot.env(SLACK_BOT_TOKEN, SLACK_USER_ID)에서만 읽음, 출력 금지.
+# 봇으로 채널 표(channel_table.py)의 종류별 채널에 글·파일 게시(스레드 답글·--update 는 원글 채널, --to-user 만 그 사람 DM). 토큰은 slack-bot.env(SLACK_BOT_TOKEN, SLACK_USER_ID)에서만 읽음, 출력 금지.
+# 환경 변수 LRM_CHANNELS 로 표 경로 재정의(기본 ~/.config/lrm-hubs/slack-channels.json). 표·원글 채널을 모르면 DM 으로 되돌리지 않고 종료 코드 2.
 # 보낸 메시지 ts·channel 은 slack-sent.jsonl 에 기록(slack_poll.sh 가 스레드 답글·반응 수집에 사용).
 # --kind 를 주면 메시지 양식 A(hubs/docs/slack-format.md)를 검사하고, 종류별 색 띠(attachment)에 본문을 담아 보냄.
 # --kind 없는 기존 호출은 검사·출력·페이로드 모두 불변. 파일 첨부 호출은 Slack API 한계로 색 띠 없음.
@@ -16,7 +17,7 @@ usage() {
       slack_notify.sh --kind todo --todo-id T-xxxx "할 일"
   --tag        관련 허브 태그(기록용)
   --title      기록용 제목(기본: 메시지 첫 줄)
-  --thread     해당 ts 메시지의 스레드 답글로 게시
+  --thread     해당 ts 메시지의 스레드 답글로 게시(그 글이 올라간 채널에. 채널은 slack-sent.jsonl, 없으면 slack-inbox.jsonl 에서 찾고 둘 다 없으면 종료 코드 2)
   --broadcast  (--thread 전용) 스레드 답글을 DM 목록에도 보이게 함(reply_broadcast). 스레드 답글은 팔로우해야 알림이 오므로,
                사용자가 봐야 하는 글(결정 카드·확인 요청·완료 보고)에만 사용. 진행 보고에는 쓰지 않음
   --mention    (--thread 전용) 답글 알림 글 앞에 사용자를 부름(<@사용자>). 불린 스레드는 Slack 이 팔로우로 잡아 '스레드'·'내 활동'에 새 글이 뜸.
@@ -684,16 +685,44 @@ if [ -n "$FROM" ] && [ -z "$THREAD" ] && [ $# -lt 2 ] && [ -z "$TO_USER" ] && [ 
   dedup_undo() { rc=$?; if [ "$rc" -ne 0 ] && [ -n "$DEDUP_RID" ]; then "$PY" -I "$AD" rollback --dir "$DIR" --rid "$DEDUP_RID" >/dev/null 2>&1 || true; fi; }
   trap dedup_undo EXIT
 fi
-CH=$(curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" -d "users=${TO_USER:-$SLACK_USER_ID}" $API/conversations.open | "$PY" -c 'import sys,json;print(json.load(sys.stdin)["channel"]["id"])')
+# 보낼 채널 결정. 새 글은 채널 표(종류별), 스레드 답글·--update 는 원글이 올라간 채널(sent 기록), --to-user 만 그 사람 DM.
+# 표를 못 읽거나 원글 채널을 모르면 DM 으로 되돌리지 않고 미전송(종료 코드 2)
+CT="${LRM_CHANNEL_TABLE:-$(dirname "$(readlink "$0" || echo "$0")")/channel_table.py}"
+# ts 가 올라간 채널. 이 스크립트가 보낸 글은 sent 기록, 사용자가 쓴 글(그 스레드에 답하는 경우)은 수신함(inbox)의 ts·parent_ts 로 찾음.
+# 파일마다 가장 최근 기록이 우선, sent 가 inbox 보다 먼저. 어디에도 없으면 빈 값
+sent_channel() {
+  "$PY" -I -c 'import sys,json
+ch=""
+for path in sys.argv[2:]:
+    try:
+        for line in open(path,encoding="utf-8"):
+            try: r=json.loads(line)
+            except ValueError: continue
+            if isinstance(r,dict) and sys.argv[1] in (r.get("ts"),r.get("parent_ts")) and r.get("channel"): ch=r["channel"]
+    except OSError: pass
+    if ch: break
+print(ch)' "$1" "$SENT" "$DIR/slack-inbox.jsonl" 2>/dev/null || true
+}
+if [ -n "$TO_USER" ]; then
+  CH=$(curl -s -H "Authorization: Bearer $SLACK_BOT_TOKEN" -d "users=$TO_USER" $API/conversations.open | "$PY" -c 'import sys,json;print(json.load(sys.stdin)["channel"]["id"])')
+elif [ -n "$THREAD$UPDATE" ]; then
+  CH="$(sent_channel "${THREAD:-$UPDATE}")"
+  [ -n "$CH" ] || die "원글 채널을 모름: ts ${THREAD:-$UPDATE} 가 slack-sent.jsonl·slack-inbox.jsonl 에 없음 — 봇이 보낸 글이나 수신한 글의 ts 를 쓰거나, 새 글로 보내세요"
+else
+  [ -f "$CT" ] || die "채널 표 도구 없음: channel_table.py — 알림 스크립트와 같은 폴더에 설치 필요"
+  CH="$(LRM_CHANNELS="${LRM_CHANNELS:-$DIR/slack-channels.json}" "$PY" -I "$CT" resolve --kind "${KIND:-}")" || exit 2  # 원인·조치는 표 도구가 stderr 로 출력
+fi
 # 다른 메시지로 가는 링크(--link-to)·원본 인용(--quote). 링크는 chat.getPermalink 정식 주소만 씀(손수 만든 주소 금지). 조회 실패는 링크만 생략(전송은 계속)
+# 대상 글은 다른 채널(예: 결정 카드는 decide 채널)에 있을 수 있어 sent 기록의 채널을 먼저 씀. 기록이 없으면 보내는 채널
 UNFURL=""
+chan_of() { local c; c="$(sent_channel "$1")"; printf '%s' "${c:-$CH}"; }
 permalink_of() {
-  curl -s -G -H "Authorization: Bearer $SLACK_BOT_TOKEN" --data-urlencode "channel=$CH" --data-urlencode "message_ts=$1" $API/chat.getPermalink \
+  curl -s -G -H "Authorization: Bearer $SLACK_BOT_TOKEN" --data-urlencode "channel=$(chan_of "$1")" --data-urlencode "message_ts=$1" $API/chat.getPermalink \
     | "$PY" -c 'import sys,json;d=json.load(sys.stdin);print(d["permalink"] if d.get("ok") else "")' 2>/dev/null || true
 }
 # 원본 첫 줄(최상위 메시지만 조회됨). 조회 실패·비밀·로컬 경로가 있으면 빈 값
 quote_of() {
-  curl -s -G -H "Authorization: Bearer $SLACK_BOT_TOKEN" --data-urlencode "channel=$CH" --data-urlencode "latest=$1" --data-urlencode "oldest=$1" \
+  curl -s -G -H "Authorization: Bearer $SLACK_BOT_TOKEN" --data-urlencode "channel=$(chan_of "$1")" --data-urlencode "latest=$1" --data-urlencode "oldest=$1" \
     --data-urlencode "inclusive=true" --data-urlencode "limit=1" $API/conversations.history \
     | "$PY" -I -c '
 import sys, json

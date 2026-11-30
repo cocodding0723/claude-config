@@ -5,9 +5,9 @@
   (a) 진행 스레드 부모 메시지 1개를 chat.update 로 요약 갱신(상태별 개수·미완료 한 줄씩·오늘 완료)
   (b) 바뀐 항목마다 스레드에 한 줄 답글. 회차당 최대 MAX_REPLIES 개로 묶음
 부모가 없으면 처음 1회 만들고 ts 를 상태 파일에 저장함(처음 만들 때는 답글 없음 — 18건 도배 방지).
-부모를 만들기 전에는 DM 이력에서 기존 부모를 먼저 찾음(상태 파일 유실·저장 실패·게시 결과 불명 뒤 부모 중복 방지).
+부모를 만들기 전에는 게시 채널 이력에서 기존 부모를 먼저 찾음(상태 파일 유실·저장 실패·게시 결과 불명 뒤 부모 중복 방지).
 한 회차(장부 읽기 → 게시 → 상태 저장)는 상태 파일 옆 .lock 으로 프로세스 간 직렬화함. 잠금 중이면 busy 로 건너뜀.
-받는 곳은 slack_notify.sh 와 같음: conversations.open(users=SLACK_USER_ID) 의 개인 DM.
+게시 채널은 채널 표(channel_table.py)의 work 종류 채널. 상태 파일에 channel 이 있으면 그대로 씀. DM 은 열지 않음.
 
 토큰은 이 파일이 읽지 않음. 상주 프로세스(slack_socket.py)가 가진 WebClient 를 받아 쓰고,
 단독 실행은 slack_socket.load_env 로 slack-bot.env 를 읽어 WebClient 를 만듦(값 출력 없음).
@@ -15,7 +15,7 @@
 사용: ledger_sync.py [--dry-run] [--json]
 환경: LRM_LEDGER 장부 경로 · LRM_LEDGER_STATE 상태 파일(기본 <LRM_HUB_DIR>/ledger-sync.state.json)
       LRM_HUB_DIR 작업 폴더(기본 ~/.config/lrm-hubs)
-종료 코드: 0 성공(변경 없음·다른 동기화 진행 중 포함), 1 Slack 호출 실패, 2 설정 오류(토큰·사용자 ID 없음, 장부 읽기 실패·잘못된 행)
+종료 코드: 0 성공(변경 없음·다른 동기화 진행 중 포함), 1 Slack 호출 실패, 2 설정 오류(토큰 없음·채널 표 오류, 장부 읽기 실패·잘못된 행)
 """
 import argparse
 import contextlib
@@ -29,6 +29,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 
+import channel_table
 import ledger
 
 HUB_DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
@@ -82,9 +83,6 @@ class SlackApi:
             code = ((getattr(resp, "data", None) or {}).get("error")) if resp is not None else None
             raise ApiError(code or type(err).__name__)
 
-    def open_dm(self, user: str) -> str:
-        return self._call(self.web.conversations_open, users=user)["channel"]["id"]
-
     def find_parent(self, channel: str) -> str:
         """DM 이력(최근 SCAN_DAYS 일)에서 봇이 올린 가장 최근 부모 ts. 끝까지 보고도 없으면 빈 문자열, SCAN_PAGES 안에 못 끝내면 ApiError"""
         cursor = ""
@@ -118,9 +116,6 @@ class DryApi:
     def __init__(self) -> None:
         self.sent = []
 
-    def open_dm(self, user: str) -> str:
-        return "<개인 DM 채널>"
-
     def find_parent(self, channel: str) -> str:
         return ""
 
@@ -137,6 +132,8 @@ class Conf:
     ledger: str = field(default_factory=ledger.ledger_path)
     state: str = field(default_factory=lambda: os.environ.get("LRM_LEDGER_STATE") or os.path.join(HUB_DIR, STATE_NAME))
     user_id: str = ""
+    table: "channel_table.ChannelTable | None" = None  # None 이면 채널 표를 처음 필요할 때 읽음
+    kind: str = "work"  # 채널 표에서 게시 채널을 고르는 글 종류
     max_replies: int = MAX_REPLIES
     retries: int = RETRIES
 
@@ -296,6 +293,21 @@ def sync(conf: Conf, api, now=time.time, sleep=time.sleep, dry: bool = False) ->
         return _round(conf, api, now, sleep, False)
 
 
+def load_table(conf: Conf):
+    """채널 표 로드(처음 한 번). 표를 못 읽으면 DM 으로 되돌리지 않고 설정 오류로 중단"""
+    try:
+        if conf.table is None:
+            conf.table = channel_table.ChannelTable.load(os.environ.get("LRM_CHANNELS") or os.path.join(HUB_DIR, "slack-channels.json"))
+    except channel_table.TableError as err:
+        raise ledger.LedgerError(str(err), 2)
+    return conf.table
+
+
+def work_channel(conf: Conf) -> str:
+    """새 게시 채널 결정"""
+    return load_table(conf).channel_for(conf.kind)
+
+
 def _round(conf: Conf, api, now, sleep, dry: bool) -> dict:
     rows = ledger.read_rows(conf.ledger)
     ledger.check_rows(rows)  # 증거 없는 완료 등을 Slack 에 알리기 전에 거부
@@ -322,8 +334,10 @@ def _round(conf: Conf, api, now, sleep, dry: bool) -> dict:
 
     replies = 0
     try:
-        if not st.get("channel"):
-            st["channel"] = call(api.open_dm, conf.user_id)
+        if st.get("channel") not in load_table(conf).channels():  # 없거나 표 밖(옛 DM)이면 표의 work 채널로 다시 정함
+            st["channel"] = work_channel(conf)
+            for key in ("ts", "snapshot", "find_fails"):
+                st.pop(key, None)  # 옛 채널의 부모 글로는 갱신하지 않고 새 채널에 부모를 새로 만듦
             persist()  # 게시 전에 쓰기 가능한지 확인. 못 쓰면 부모를 만들기 전에 중단
         channel, text, ts = st["channel"], summary(rows, today), st.get("ts")
         silent = not ts or "snapshot" not in st  # 부모를 새로 만들거나 이어받으면 기준선만 잡고 답글 없음
@@ -391,9 +405,9 @@ def live_api(conf: Conf):
         env = load_env(os.path.join(HUB_DIR, "slack-bot.env"))
     except OSError:
         raise SystemExit(_die("slack-bot.env 없음 — 사용자 설정 필요, 또는 --dry-run 으로 payload 만 확인", 2))
-    if not env.get("SLACK_BOT_TOKEN") or not env.get("SLACK_USER_ID"):
-        raise SystemExit(_die("SLACK_BOT_TOKEN·SLACK_USER_ID 없음 — slack-bot.env 확인", 2))
-    conf.user_id = env["SLACK_USER_ID"]
+    if not env.get("SLACK_BOT_TOKEN"):
+        raise SystemExit(_die("SLACK_BOT_TOKEN 없음 — slack-bot.env 확인", 2))
+    conf.user_id = env.get("SLACK_USER_ID", "")
     return SlackApi(WebClient(token=env["SLACK_BOT_TOKEN"]))
 
 

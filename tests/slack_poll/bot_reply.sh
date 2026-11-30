@@ -32,7 +32,7 @@ pollh() { LRM_HUB_DIR="$1" SLACK_API_BASE="$API" bash "$POLL" --once > "$SB/$2.o
 rcalls() { awk -F'\t' -v t="$1" '$1=="conversations.replies" && index($2, "ts=" t) {n++} END{print n+0}' "$CL"; }
 inbox() { jq -r "$2" "$1/slack-inbox.jsonl" 2>/dev/null; }
 
-printf '{"ok":true,"channel":{"id":"Dfake"}}' > "$FIX/conversations.open.json"
+printf '{"channels":{"work":"DFAKE0001"},"kinds":{},"default":"work"}' > "$FIX/channels.json"; export LRM_CHANNELS="$FIX/channels.json"  # 수집 채널 표(채널 1개)
 python3 -I "$HERE/fake_slack.py" "$FIX" "$SB/port" "$CL" &
 SRV=$!
 for _ in $(seq 1 50); do [ -s "$SB/port" ] && break; sleep 0.1; done

@@ -33,7 +33,7 @@ okjson() { printf '{"ok":true}' > "$FIX/$1.json"; }
 errjson() { printf '{"ok":false,"error":"%s"}' "$2" > "$FIX/$1.json"; }
 backdate() { jq '.reactions_disabled_at -= 700' "$1/slack-poll-state.json" > "$1/s.tmp" && mv "$1/s.tmp" "$1/slack-poll-state.json"; }
 
-printf '{"ok":true,"channel":{"id":"Dfake"}}' > "$FIX/conversations.open.json"
+printf '{"channels":{"work":"DFAKE0001"},"kinds":{},"default":"work"}' > "$FIX/channels.json"; export LRM_CHANNELS="$FIX/channels.json"  # 수집 채널 표(채널 1개)
 printf '{"ok":true,"messages":[]}' > "$FIX/conversations.replies.json"
 
 python3 -I "$HERE/fake_slack.py" "$FIX" "$SB/port" "$CL" &
@@ -48,7 +48,7 @@ pollh() { # 허브 폴더, 출력 파일 접두사
 }
 rcalls() { awk '/^reactions\./{n++} END{print n+0}' "$CL"; }
 ncall() { # op name ts: 그 호출이 기록된 횟수
-  local n; n=$(grep -cxF -- "$(printf 'reactions.%s\tchannel=Dfake&timestamp=%s&name=%s' "$1" "$3" "$2")" "$CL" || true); echo "$n"
+  local n; n=$(grep -cxF -- "$(printf 'reactions.%s\tchannel=DFAKE0001&timestamp=%s&name=%s' "$1" "$3" "$2")" "$CL" || true); echo "$n"
 }
 st() { jq -r "$2" "$1/slack-poll-state.json"; }
 errlines() { wc -l < "$SB/$1.err" | tr -d ' '; }
@@ -187,10 +187,10 @@ mkold() { # 허브 폴더, 정지 시각 오프셋(초): 하루 묵은 new 3건�
   local h=$1 off=$2 t
   : > "$h/slack-inbox.jsonl"
   for t in "$OLDT.000001" "$OLDT.000002" "$OLDT.000003" "$RECT.000004"; do
-    printf '{"type":"note","ts":"%s","text":"메모","channel":"Dfake","received_at":%s}\n' "$t" "$N" >> "$h/slack-inbox.jsonl"
+    printf '{"type":"note","ts":"%s","text":"메모","channel":"DFAKE0001","received_at":%s}\n' "$t" "$N" >> "$h/slack-inbox.jsonl"
   done
   jq --argjson at "$((N - off))" --arg a "$OLDT.000001" --arg b "$OLDT.000002" --arg c "$OLDT.000003" --arg d "$RECT.000004" \
-    '. + {reacted: {($a):"new",($b):"new",($c):"new",($d):"new"}, reactions_disabled_reason:"missing_scope", reactions_disabled_at:$at}' \
+    '. + {reacted: {($a):"new",($b):"new",($c):"new",($d):"new"}, ts_ch: {($a):"DFAKE0001",($b):"DFAKE0001",($c):"DFAKE0001",($d):"DFAKE0001"}, reactions_disabled_reason:"missing_scope", reactions_disabled_at:$at}' \
     "$h/slack-poll-state.json" > "$h/s.tmp" && mv "$h/s.tmp" "$h/slack-poll-state.json"
   echo "$(wc -l < "$h/slack-inbox.jsonl" | tr -d ' ')" > "$h/.main-read-lines"
 }

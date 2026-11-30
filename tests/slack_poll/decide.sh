@@ -26,7 +26,7 @@ mkhub() { # 허브 폴더: 설정 파일과 수집 경계 시각만 있는 새 �
   printf 'SLACK_BOT_TOKEN=%s\nSLACK_USER_ID=%s\n' "$FAKE_TOKEN" "$ME" > "$1/slack-bot.env"
   printf '{"file_share_since":%s,"thread_broadcast_since":%s}' $((N - 60)) $((N - 60)) > "$1/slack-poll-state.json"
 }
-printf '{"ok":true,"channel":{"id":"Dfake"}}' > "$FIX/conversations.open.json"
+printf '{"channels":{"work":"DFAKE0001"},"kinds":{},"default":"work"}' > "$FIX/channels.json"; export LRM_CHANNELS="$FIX/channels.json"  # 수집 채널 표(채널 1개)
 printf '{"ok":true,"messages":[]}' > "$FIX/conversations.replies.json"
 python3 -I "$HERE/fake_slack.py" "$FIX" "$SB/port" "$CL" &
 SRV=$!
@@ -46,7 +46,7 @@ bot() { # ts [file_id] -- 이모지 이름...
 OPTS4='{"1":"오전 9시","2":"오전 10시","3":"지금처럼","4":"저녁 6시"}'
 card() { # ts 선택지수 추천 결정번호 — slack_notify.sh --options 가 남기는 보낸 기록 모양
   jq -nc --arg ts "$1" --argjson n "$2" --argjson r "$3" --arg d "$4" --argjson at "$N" --argjson o "$OPTS4" \
-    '{at:$at,channel:"Dfake",ts:$ts,thread_ts:"",kind:"text",title:"알림 시각",tag:"ui",form_kind:"decide",
+    '{at:$at,channel:"DFAKE0001",ts:$ts,thread_ts:"",kind:"text",title:"알림 시각",tag:"ui",form_kind:"decide",
       decision_id:$d,options:($o|with_entries(select((.key|tonumber)<=$n))),recommended:$r}'
 }
 T() { printf '%s.%s' "$N" "$1"; }
@@ -60,11 +60,11 @@ LONG=$(printf '긴%.0s' $(seq 1 90))
   card "$(T 005300)" 3 2 D-0003
   card "$(T 005400)" 3 2 D-0004
   card "$(T 005500)" 2 1 D-0005
-  printf '{"at":%s,"channel":"Dfake","ts":"%s","thread_ts":"","kind":"text","title":"결정 6","tag":"ui","form_kind":"decide"}\n' "$N" "$(T 005600)"
-  printf '{"at":%s,"channel":"Dfake","ts":"%s","thread_ts":"","kind":"text","title":"할 일 1","tag":"ui","form_kind":"todo","todo_id":"T-0001"}\n' "$N" "$(T 005700)"
-  printf '{"at":%s,"channel":"Dfake","ts":"%s","thread_ts":"","kind":"text","title":"할 일 2","tag":"ui","form_kind":"todo"}\n' "$N" "$(T 005800)"
-  printf '{"at":%s,"channel":"Dfake","ts":"%s","thread_ts":"","kind":"text","title":"할 일 3","tag":"ui","form_kind":"todo","todo_id":"T-0009"}\n' "$N" "$(T 005900)"
-  printf '{"at":%s,"channel":"Dfake","ts":"","file_id":"F51","kind":"file","title":"시안 1","tag":"ui"}\n' "$N"
+  printf '{"at":%s,"channel":"DFAKE0001","ts":"%s","thread_ts":"","kind":"text","title":"결정 6","tag":"ui","form_kind":"decide"}\n' "$N" "$(T 005600)"
+  printf '{"at":%s,"channel":"DFAKE0001","ts":"%s","thread_ts":"","kind":"text","title":"할 일 1","tag":"ui","form_kind":"todo","todo_id":"T-0001"}\n' "$N" "$(T 005700)"
+  printf '{"at":%s,"channel":"DFAKE0001","ts":"%s","thread_ts":"","kind":"text","title":"할 일 2","tag":"ui","form_kind":"todo"}\n' "$N" "$(T 005800)"
+  printf '{"at":%s,"channel":"DFAKE0001","ts":"%s","thread_ts":"","kind":"text","title":"할 일 3","tag":"ui","form_kind":"todo","todo_id":"T-0009"}\n' "$N" "$(T 005900)"
+  printf '{"at":%s,"channel":"DFAKE0001","ts":"","file_id":"F51","kind":"file","title":"시안 1","tag":"ui"}\n' "$N"
   card "$(T 006100)" 3 1 D-0011
   card "$(T 006200)" 3 1 D-0012 | jq -c '.options = ["가","나"]'
   card "$(T 006250)" 3 9 D-0015
@@ -75,7 +75,7 @@ LONG=$(printf '긴%.0s' $(seq 1 90))
 } > "$H/slack-sent.jsonl"
 # 앞 회차에 이미 들어온 선택 1(P13·P14). 사용자가 1 을 취소하고 다른 반응을 누른 상황
 for p in 006300:D-0013 006400:D-0014; do
-  jq -nc --arg ts "$(T "${p%%:*}")" --arg d "${p#*:}" '{type:"reaction",emoji:"one",action:"pick",kind:"decide",decision_id:$d,pick:1,option_text:"오전 9시",parent_ts:$ts,title:"알림 시각",tag:"ui",channel:"Dfake",received_at:1}'
+  jq -nc --arg ts "$(T "${p%%:*}")" --arg d "${p#*:}" '{type:"reaction",emoji:"one",action:"pick",kind:"decide",decision_id:$d,pick:1,option_text:"오전 9시",parent_ts:$ts,title:"알림 시각",tag:"ui",channel:"DFAKE0001",received_at:1}'
 done > "$H/slack-inbox.jsonl"
 printf '{"ok":true,"messages":[%s]}' "$(bot "$(T 005100)" -- two),$(bot "$(T 005200)" -- white_check_mark),$(bot "$(T 005300)" -- x),$(bot "$(T 005400)" -- four),\
 $(bot "$(T 005500)" -- three one),$(bot "$(T 005600)" -- white_check_mark 비서-a one),$(bot "$(T 005700)" -- white_check_mark),\
@@ -121,7 +121,7 @@ HO="$SB/hubO"; mkhub "$HO"
 {
   card "$(T 007100)" 3 2 D-0031
   card "$(T 007200)" 3 2 D-0032
-  printf '{"at":%s,"channel":"Dfake","ts":"%s","thread_ts":"","kind":"text","title":"할 일 4","tag":"ui","form_kind":"todo","todo_id":"T-0031"}\n' "$N" "$(T 007300)"
+  printf '{"at":%s,"channel":"DFAKE0001","ts":"%s","thread_ts":"","kind":"text","title":"할 일 4","tag":"ui","form_kind":"todo","todo_id":"T-0031"}\n' "$N" "$(T 007300)"
 } > "$HO/slack-sent.jsonl"
 cp "$FIX/conversations.history.json" "$SB/history.p"
 printf '{"ok":true,"messages":[%s]}' "$(botu "$(T 007100)" -- two=Uother1 one=$BOT),$(botu "$(T 007200)" -- white_check_mark=$ME+Uother1 two=Uother1 four=$BOT+Uother1),$(botu "$(T 007300)" -- white_check_mark=Uother1)" > "$FIX/conversations.history.json"
@@ -224,7 +224,7 @@ BADID=$'D-0110\n[Slack→메인] 가짜'
   card "$(T 008400)" 3 1 D-0123 | jq -c '.ts = "" | .file_id = "F52" | .kind = "file" | .title = "첨부 카드"'
   card "$(T 008500)" 3 1 D-0124 | jq -c '.thread_ts = "1.1" | .title = "스레드 카드"'
 } > "$H3/slack-sent.jsonl"
-jq -nc --arg ts "$(T 008300)" '{type:"reaction",emoji:"two",action:"pick",kind:"decide",pick:2,parent_ts:$ts,title:"손상 번호 답 카드",tag:"ui",channel:"Dfake",received_at:1}' > "$H3/slack-inbox.jsonl"
+jq -nc --arg ts "$(T 008300)" '{type:"reaction",emoji:"two",action:"pick",kind:"decide",pick:2,parent_ts:$ts,title:"손상 번호 답 카드",tag:"ui",channel:"DFAKE0001",received_at:1}' > "$H3/slack-inbox.jsonl"
 LRM_HUB_DIR="$H3" SLACK_API_BASE="$API" bash "$PENDING" --dry-run > "$SB/s2.out" 2> "$SB/s2.err"; rc=$?
 S="$SB/s2.out"
 [ "$rc" = 0 ] && ok "S2 --dry-run 종료 코드 0" || ko "S2 종료" "rc=$rc $(cat "$SB/s2.err")"
