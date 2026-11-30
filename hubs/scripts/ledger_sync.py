@@ -136,6 +136,17 @@ class Conf:
     kind: str = "work"  # 채널 표에서 게시 채널을 고르는 글 종류
     max_replies: int = MAX_REPLIES
     retries: int = RETRIES
+    sent_log: str = field(default_factory=lambda: os.environ.get("LRM_SENT_LOG") or os.path.join(HUB_DIR, "slack-sent.jsonl"))
+
+
+def record_sent(path: str, channel: str, ts: str) -> None:
+    """새 부모를 보낸 글 기록에 한 줄 추가. 이 부모에 스레드 답글을 다는 쪽(slack_notify)이 여기서 채널을 찾음. 기록 실패는 동기화를 막지 않음"""
+    line = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "channel": channel, "ts": ts, "thread_ts": "", "kind": "text", "title": PARENT_PREFIX, "tag": "ledger"}
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
 
 
 def load_state(path: str) -> dict:
@@ -363,6 +374,8 @@ def _round(conf: Conf, api, now, sleep, dry: bool) -> dict:
                 ts, silent = "", True  # 부모가 지워졌으면 새로 만듦
         if not ts:
             ts = call(api.post, channel, text)
+            if not dry:
+                record_sent(conf.sent_log, channel, ts)
         if ts != st.get("ts"):
             st["ts"], st["snapshot"] = ts, snap(rows)  # ts 가 바뀌었으면 항상 silent
             st.pop("find_fails", None)
