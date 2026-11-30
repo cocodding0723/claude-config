@@ -14,7 +14,7 @@
   events_client  이벤트를 받을 클라이언트 번호(기본 1). 새 클라이언트 리스너 누락 검출용
   runner_error   true 면 current_session_runner.shutdown() 이 예외를 냄(정리 실패 삼킴 검출용)
   runner_hang    true 면 current_session_runner.shutdown() 이 영원히 안 돌아옴(정리 시간 상한 검출용)
-  fire_block_s   DM·반응 수집 예약(Trigger.fire)을 이 초만큼 붙잡음(처리가 느린 상황). 시작·재연결 수집은 제외.
+  fire_block_s   채널글·반응 수집 예약(Trigger.fire)을 이 초만큼 붙잡음(처리가 느린 상황). 시작·재연결 수집은 제외.
                  시작·끝을 fire_begin <사유> <스레드 이름>·fire_end <사유> 로 기록해 처리의 직렬성·순서·스레드를 검사함
   web_block_s    웹 API(chat_update 등) 호출을 이 초만큼 붙잡음(Slack 응답이 느린 상황)
 
@@ -221,7 +221,7 @@ class SlowFireTimer(ORIG_TIMER):
 
     def __init__(self, interval, function, args=None, kwargs=None):
         reason = (args or ("",))[0]
-        if SCEN.get("fire_block_s") and getattr(function, "__name__", "") == "_run" and str(reason).startswith(("DM", "반응")):
+        if SCEN.get("fire_block_s") and getattr(function, "__name__", "") == "_run" and str(reason).startswith(("채널글", "반응")):
             note(f"fire_begin {reason} {threading.current_thread().name}")
             time.sleep(SCEN["fire_block_s"])
             note(f"fire_end {reason}")

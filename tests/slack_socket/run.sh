@@ -24,6 +24,7 @@ APPTOK="xapp""-1-FAKEAPPTOKEN0123456789"
 BOTTOK="fake-bot-token-9876543210"
 ME=Uuser1
 LEAK=LEAK_DETAIL_SENTINEL
+CH_WORK=CWORK0001 CH_DECIDE=CDECID001 CH_ALERT=CALERT001  # 채널 표의 가짜 채널 ID
 LOGRE='^[0-9]{2}-[0-9]{2} [0-9:]{8} \[socket\] '
 
 # start 이름 시나리오JSON [VAR=값 ...]: 수신기를 백그라운드로 띄움. 기본 감시 간격 0.1초·끊김 0.6초·정기 재연결 끔·생존 기록 사실상 끔
@@ -32,6 +33,9 @@ start() {
   local d="$SB/$name"
   mkdir -p "$d/hub"
   printf 'SLACK_APP_TOKEN=%s\nSLACK_BOT_TOKEN=%s\nSLACK_USER_ID=%s\n' "${APP_OVERRIDE-$APPTOK}" "$BOTTOK" "$ME" > "$d/hub/slack-bot.env"
+  # 채널 표. TABLE_OVERRIDE 가 있으면 그 내용(깨진 표 시험), 빈 값이면 표 파일을 만들지 않음
+  if [ "${TABLE_OVERRIDE+x}" ]; then [ -z "$TABLE_OVERRIDE" ] || printf '%s' "$TABLE_OVERRIDE" > "$d/hub/slack-channels.json"
+  else printf '{"channels":{"work":"%s","decide":"%s","alert":"%s"},"kinds":{"decide":"decide","warn":"alert"},"default":"work"}' "$CH_WORK" "$CH_DECIDE" "$CH_ALERT" > "$d/hub/slack-channels.json"; fi
   cp "$HERE/fake_poll.sh" "$d/hub/slack_poll.sh"
   printf '%s' "$scen" > "$d/scen.json"
   : > "$d/calls"
@@ -137,23 +141,39 @@ grep -q '생존 연결=예 마지막이벤트=없음 재연결=0회' "$SB/s7/out
 stop s7
 
 # ---- 7. 기존 이벤트 처리 불변 ----------------------------------------------------------------
-ev() { # 시각 id 종류(message|reaction_added) 사용자 채널유형 [bot_id]
-  local extra=""; [ -n "${6:-}" ] && extra=",\"bot_id\":\"$6\""
-  printf '{"at":%s,"type":"events_api","envelope_id":"%s","payload":{"event":{"type":"%s","user":"%s","channel_type":"%s"%s}}}' "$1" "$2" "$3" "$4" "$5" "$extra"
+ev() { # 시각 id 종류(message|reaction_added) 사용자 채널유형 [bot_id]. 채널 ID 는 CH(기본 work 채널), 스레드 답글은 THREAD=1
+  local extra=""; [ -n "${6:-}" ] && extra=",\"bot_id\":\"$6\""; [ -n "${THREAD:-}" ] && extra="$extra,\"thread_ts\":\"1.0\""
+  printf '{"at":%s,"type":"events_api","envelope_id":"%s","payload":{"event":{"type":"%s","user":"%s","channel":"%s","channel_type":"%s"%s}}}' "$1" "$2" "$3" "$4" "${CH:-$CH_WORK}" "$5" "$extra"
 }
-EVS="$(ev 0.4 e1 message $ME im),$(ev 1.0 e2 reaction_added $ME im),$(ev 1.6 e3 message $ME im Bbot1),$(ev 2.2 e4 message Uother9 im),$(ev 2.8 e5 message $ME channel)"
+EVS="$(ev 0.4 e1 message $ME channel),$(ev 1.0 e2 reaction_added $ME channel),$(ev 1.6 e3 message $ME channel Bbot1),$(ev 2.2 e4 message Uother9 channel),$(CH=DDM0000001 ev 2.8 e5 message $ME im)"
 EVS="$EVS,{\"at\":3.4,\"type\":\"hello\",\"envelope_id\":\"e6\"}"
 start s8 "{\"events\":[$EVS]}"
 sleep 4.0
-[ "$(count s8 out 'DM → 수집 rc=0')" = 1 ] && [ "$(count s8 out '반응 → 수집 rc=0')" = 1 ] && ok "본인 DM → 'DM → 수집', 본인 반응 → '반응 → 수집' (기존 문구)" || ko "DM·반응 수집" "$(grep -c '수집' "$SB/s8/out")건"
-[ "$(wc -l < "$SB/s8/hub/poll.calls" | tr -d ' ')" = 3 ] && ok "봇 자신·타인·채널 글·비 이벤트는 수집을 일으키지 않음(수집 3회=시작+DM+반응)" || ko "무시해야 할 이벤트" "수집 $(wc -l < "$SB/s8/hub/poll.calls" | tr -d ' ')회"
-grep -q '무시 message/- — 다른 사용자' "$SB/s8/out" && grep -q '무시 message/- channel_type=channel' "$SB/s8/out" && [ "$(count s8 out '무시 ')" = 2 ] && ! grep -q Uother9 "$SB/s8/out" \
-  && ok "타인·DM 아닌 글은 무시 사유 1줄씩(봇 자신 글은 기록 안 함, 사용자 id 없음)" || ko "무시 기록" "$(grep '무시' "$SB/s8/out" | tr '\n' '|')"
+[ "$(count s8 out '채널글 → 수집 rc=0')" = 1 ] && [ "$(count s8 out '반응 → 수집 rc=0')" = 1 ] && ok "표 안 채널의 본인 글 → '채널글 → 수집', 본인 반응 → '반응 → 수집'" || ko "채널 글·반응 수집" "$(grep -c '수집' "$SB/s8/out")건"
+[ "$(wc -l < "$SB/s8/hub/poll.calls" | tr -d ' ')" = 3 ] && ok "봇 자신·타인·표 밖 채널(DM 포함) 글·비 이벤트는 수집을 일으키지 않음(수집 3회=시작+채널 글+반응)" || ko "무시해야 할 이벤트" "수집 $(wc -l < "$SB/s8/hub/poll.calls" | tr -d ' ')회"
+grep -q '무시 message/- channel_type=channel — 다른 사용자' "$SB/s8/out" && grep -q '무시 message/- channel_type=im$' "$SB/s8/out" && [ "$(count s8 out '무시 ')" = 2 ] && ! grep -q "Uother9\|DDM0000001" "$SB/s8/out" \
+  && ok "명단 밖 사용자·표 밖 채널은 무시 사유 1줄씩(채널 종류만, 봇 자신 글은 기록 안 함, 사용자·채널 id 없음)" || ko "무시 기록" "$(grep '무시' "$SB/s8/out" | tr '\n' '|')"
 [ "$(count s8 calls ' ack ')" = 6 ] && ok "모든 요청에 응답(ack) 전송" || ko "ack" "$(count s8 calls ' ack ')건"
 stop s8
+# 채널 이벤트: 비공개 채널(group)·스레드 답글 통과, 표 밖 채널·명단 밖 사용자 무시(채널 종류만 기록)
+EVC="$(CH=$CH_DECIDE THREAD=1 ev 0.4 g1 message $ME group),$(CH=$CH_ALERT ev 1.0 g2 message $ME channel),$(CH=$CH_DECIDE ev 1.6 g3 message Uother9 group),$(CH=CXOTHER001 ev 2.2 g4 message $ME channel)"
+start s8b "{\"events\":[$EVC]}"
+sleep 3.4
+[ "$(count s8b out '채널글\(스레드\) → 수집 rc=0')" = 1 ] && [ "$(count s8b out '채널글 → 수집 rc=0')" = 1 ] && [ "$(wc -l < "$SB/s8b/hub/poll.calls" | tr -d ' ')" = 3 ] \
+  && ok "비공개 채널(group)의 스레드 답글·다른 표 채널 글 → 수집(시작+2회)" || ko "채널 이벤트 통과" "$(grep -E '수집|무시' "$SB/s8b/out" | tr '\n' '|')"
+[ "$(count s8b out '무시 message/- channel_type=group — 다른 사용자$')" = 1 ] && [ "$(count s8b out '무시 message/- channel_type=channel$')" = 1 ] && ! grep -q "Uother9\|CXOTHER001\|$CH_DECIDE" "$SB/s8b/out" \
+  && ok "명단 밖 사용자·표 밖 채널은 처리 없이 한 줄 로그(채널 종류만, id 없음)" || ko "무시 로그" "$(grep '무시' "$SB/s8b/out" | tr '\n' '|')"
+stop s8b
+# 채널 표를 못 읽으면 DM 으로 되돌리지 않고 종료 코드 2(연결 시도 전)
+TABLE_OVERRIDE='' start s8c '{}'
+waitexit s8c 4
+[ "${RC:-}" = 2 ] && grep -q '채널 표 없음' "$SB/s8c/out" && ! grep -q '연결됨' "$SB/s8c/out" && ! grep -q ' connect ' "$SB/s8c/calls" && ok "표 없음 → 종료 코드 2·원인 안내, 연결·수집 시도 없음" || ko "표 없음" "rc=${RC:-} $(tail -2 "$SB/s8c/out" | tr '\n' '|')"
+TABLE_OVERRIDE='{"channels":' start s8d '{}'
+waitexit s8d 4
+[ "${RC:-}" = 2 ] && grep -q '채널 표 읽기 실패' "$SB/s8d/out" && ! grep -q '연결됨' "$SB/s8d/out" && ok "표 JSON 깨짐 → 종료 코드 2·원인 안내" || ko "표 깨짐" "rc=${RC:-} $(tail -2 "$SB/s8d/out" | tr '\n' '|')"
 # 재연결로 만든 새 클라이언트(2번)가 받은 이벤트도 처리·응답해야 함(리스너 누락 검출)
-start s15 "{\"lifetimes\":[[0.2,null]],\"events_client\":2,\"events\":[$(ev 0.3 en message $ME im)]}"
-waitfor s15 out 'DM → 수집 rc=0' 8 && waitfor s15 calls ' ack 2 en' && ok "새 클라이언트에 리스너가 붙어 이벤트 처리·ack(DM → 수집)" || ko "새 클라이언트 리스너" "$(tr '\n' ' ' < "$SB/s15/calls" | cut -c1-200)"
+start s15 "{\"lifetimes\":[[0.2,null]],\"events_client\":2,\"events\":[$(ev 0.3 en message $ME channel)]}"
+waitfor s15 out '채널글 → 수집 rc=0' 8 && waitfor s15 calls ' ack 2 en' && ok "새 클라이언트에 리스너가 붙어 이벤트 처리·ack(채널글 → 수집)" || ko "새 클라이언트 리스너" "$(tr '\n' ' ' < "$SB/s15/calls" | cut -c1-200)"
 stop s15
 # runner 정리가 예외를 내도 재연결은 계속되고 로그에는 종류 이름만 남음
 start s14 '{"lifetimes":[[0.2,null]],"runner_error":true}'
@@ -336,11 +356,11 @@ stop s40
 
 # ---- 8b. 같은 event_id 재전송은 한 번만 처리 ----------------------------------------------------
 evid() { # 시각 envelope event_id
-  printf '{"at":%s,"type":"events_api","envelope_id":"%s","payload":{"event_id":"%s","event":{"type":"message","user":"%s","channel_type":"im"}}}' "$1" "$2" "$3" "$ME"
+  printf '{"at":%s,"type":"events_api","envelope_id":"%s","payload":{"event_id":"%s","event":{"type":"message","user":"%s","channel":"%s","channel_type":"channel"}}}' "$1" "$2" "$3" "$ME" "$CH_WORK"
 }
 start s50 "{\"events\":[$(evid 0.4 x1 Ev1),$(evid 1.0 x2 Ev1),$(evid 1.6 x3 Ev2)]}"
 sleep 2.4
-[ "$(count s50 out 'DM → 수집 rc=0')" = 2 ] && [ "$(count s50 out '중복 이벤트 무시$')" = 1 ] && ok "같은 event_id 두 번 → 처리 1번·'중복 이벤트 무시' 1줄, 다른 id 는 처리" || ko "중복 제거" "$(grep -E '수집|중복' "$SB/s50/out" | tr '\n' '|')"
+[ "$(count s50 out '채널글 → 수집 rc=0')" = 2 ] && [ "$(count s50 out '중복 이벤트 무시$')" = 1 ] && ok "같은 event_id 두 번 → 처리 1번·'중복 이벤트 무시' 1줄, 다른 id 는 처리" || ko "중복 제거" "$(grep -E '수집|중복' "$SB/s50/out" | tr '\n' '|')"
 [ "$(count s50 calls ' ack 1 x2$')" = 1 ] && ok "중복 이벤트도 ack 함(재전송 반복 방지)" || ko "중복 ack" "$(grep ack "$SB/s50/calls" | tr '\n' ' ')"
 [ -s "$SB/s50/hub/state/events.db" ] && ! grep -q Ev1 "$SB/s50/out" && ok "기록은 hub/state/events.db, 로그에 event_id 없음" || ko "기록 위치·로그" ""
 stop s50
@@ -349,8 +369,8 @@ stop s50
 evk() { # 시각 envelope event_id 종류(dm|thread|react) [lag 초]: 종류별 이벤트(수집 사유 문구로 처리 순서를 구분). lag 은 SDK 풀 스케줄링 지연 모사
   local ev lag=${5:-0}
   case "$4" in
-    dm) ev="{\"type\":\"message\",\"user\":\"$ME\",\"channel_type\":\"im\"}" ;;
-    thread) ev="{\"type\":\"message\",\"user\":\"$ME\",\"channel_type\":\"im\",\"thread_ts\":\"1.0\"}" ;;
+    dm) ev="{\"type\":\"message\",\"user\":\"$ME\",\"channel\":\"$CH_WORK\",\"channel_type\":\"channel\"}" ;;
+    thread) ev="{\"type\":\"message\",\"user\":\"$ME\",\"channel\":\"$CH_WORK\",\"channel_type\":\"channel\",\"thread_ts\":\"1.0\"}" ;;
     react) ev="{\"type\":\"reaction_added\",\"user\":\"$ME\"}" ;;
   esac
   printf '{"at":%s,"lag":%s,"type":"events_api","envelope_id":"%s","payload":{"event_id":"%s","event":%s}}' "$1" "$lag" "$2" "$3" "$ev"
@@ -360,7 +380,7 @@ tm() { awk -v w="$2" '$2 == w || ($2" "$3) == w { print $1 }' "$SB/$1/calls"; } 
 start s52 "{\"fire_block_s\":0.5,\"events\":[$(evk 0.3 o1 Eo1 dm 0.4),$(evk 0.35 o2 Eo2 react),$(evk 0.4 o3 Eo3 thread),$(evk 0.45 o4 Eo3 thread)]}"
 sleep 3.2
 order=$(awk '$2 == "fire_begin" { printf "%s,", $3 }' "$SB/s52/calls")
-[ "$order" = "DM,반응,DM(스레드)," ] && ok "연달아 3건(앞 이벤트 호출이 밀려도) → 도착 순서대로 처리" || ko "큐 순서" "$order"
+[ "$order" = "채널글,반응,채널글(스레드)," ] && ok "연달아 3건(앞 이벤트 호출이 밀려도) → 도착 순서대로 처리" || ko "큐 순서" "$order"
 shape=$(awk '$2 ~ /^fire_(begin|end)$/ { printf "%s ", substr($2, 6, 1) }' "$SB/s52/calls")
 [ "$shape" = "b e b e b e " ] && ok "처리는 한 번에 하나씩(앞 처리가 끝나야 다음 시작)" || ko "직렬 처리" "$shape"
 last_ack=$(tm s52 ack | tail -1); first_end=$(tm s52 fire_end | head -1)
@@ -382,7 +402,7 @@ stop s53
 # 처리 중 예외가 나도 다음 이벤트는 계속 처리(소비 스레드가 살아 있음)
 BAD='{"at":0.3,"type":"events_api","envelope_id":"z1","payload":{"event_id":"Ez1","event":"깨진 본문"}}'
 start s54 "{\"events\":[$BAD,$(evk 0.9 z2 Ez2 dm)]}"
-waitfor s54 out 'DM → 수집 rc=0' 4 && [ "$(count s54 out '이벤트 처리 실패 AttributeError$')" = 1 ] && ok "처리 중 예외 → 종류만 한 줄 로그 뒤 다음 이벤트 계속 처리" || ko "예외 뒤 계속" "$(grep -E '수집|실패' "$SB/s54/out" | tr '\n' '|')"
+waitfor s54 out '채널글 → 수집 rc=0' 4 && [ "$(count s54 out '이벤트 처리 실패 AttributeError$')" = 1 ] && ok "처리 중 예외 → 종류만 한 줄 로그 뒤 다음 이벤트 계속 처리" || ko "예외 뒤 계속" "$(grep -E '수집|실패' "$SB/s54/out" | tr '\n' '|')"
 stop s54
 # EventQueue 단독: 처리가 느려도 put 은 즉시 반환·도착 순서 유지·예외 뒤에도 계속·close 로 스레드 정리
 python3 -I - "$HERE/../../hubs/scripts" <<'PY' && ok "EventQueue: 느린 처리에도 put 즉시·순서 유지·예외 뒤 계속·close 정리" || ko "EventQueue 단독" ""
