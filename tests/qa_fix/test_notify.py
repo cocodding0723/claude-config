@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """qa_notify.py 시험: 스레드 멘션·요약·PR 링크·이미지(있을 때만)·실패는 사유 종류만·본문/경로/멘션 주입 차단. 가짜 Web·Jira 만 씀."""
+import contextlib
+import io
 import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -154,6 +157,113 @@ class NotifyTest(unittest.TestCase):
                    lambda job: qa_fix.Outcome(qa_fix.STARTED, hub="h"), n)
         self.assertIn("<@UREP>", self.web.named("chat_postMessage")[0]["text"])
         self.assertNotIn("본문", json.dumps(self.web.calls, ensure_ascii=False))
+
+
+PR = "https://github.com/o/r/pull/3"
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.root, "qa"))
+        with open(os.path.join(self.root, "qa", "fix-queue.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({**ROW, "summary": "본문"}, ensure_ascii=False) + "\n")
+        self.web, self.jira, self.errs = Web(), Jira(), []
+        self.factory = lambda root, log: qa_notify.Notifier(self.web, self.jira, 500, 4, self.errs.append)
+
+    def call(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = qa_notify.run(self.root, list(argv), self.factory, 1.0e9)
+        return rc, out.getvalue(), err.getvalue()
+
+    def base(self, **over):
+        a = {"--ticket": "LRM-9", "--summary": "클릭 영역 보정", "--pr": PR}
+        a.update(over)
+        return [x for kv in a.items() for x in kv if x is not None]
+
+    def log(self):
+        with open(os.path.join(self.root, "qa", "fix-log.jsonl"), encoding="utf-8") as f:
+            return [json.loads(ln) for ln in f]
+
+    def test_sends_thread_and_jira_and_closes_hub(self):
+        img = tempfile.mkdtemp() + "/a.png"
+        open(img, "wb").close()
+        rc, out, _ = self.call(*self.base(), "--image", img, "--image", "/없는/b.png")
+        self.assertEqual(rc, 0)
+        post = self.web.named("chat_postMessage")[0]
+        self.assertEqual((post["channel"], post["thread_ts"]), ("CQA", "5.0"))
+        self.assertIn("<@UREP>", post["text"])
+        self.assertEqual(len(self.web.named("files_upload_v2")), 1)
+        self.assertEqual(self.jira.comments[0][0], "LRM-9")
+        self.assertEqual([(r["event"], r["key"]) for r in self.log()], [("closed", "LRM-9")])
+        self.assertEqual(json.loads(out)["images"], 1)
+
+    def test_same_pr_twice_ignored_but_new_pr_sent(self):
+        self.call(*self.base())
+        rc, out, _ = self.call(*self.base())
+        self.assertEqual((rc, json.loads(out)["result"]), (0, "중복 무시"))
+        self.assertEqual(len(self.web.named("chat_postMessage")), 1)
+        self.call(*self.base(**{"--pr": PR + "4"}))
+        self.assertEqual(len(self.web.named("chat_postMessage")), 2)
+
+    def test_rejects_unknown_ticket_bad_pr_bad_key_empty_summary(self):
+        for argv in (self.base(**{"--ticket": "LRM-1"}), self.base(**{"--pr": "http://x.y/z"}), self.base(**{"--pr": "javascript:1"}),
+                     self.base(**{"--ticket": "lrm-9; x"}), self.base(**{"--summary": "  "}), ["--ticket", "LRM-9"]):
+            rc, _, _ = self.call(*argv)
+            self.assertEqual(rc, qa_notify.EXIT_ARG, argv)
+        self.assertEqual(self.web.calls, [])
+
+    def test_env_failure_exit_1_and_no_dedupe_record(self):
+        def bad(root, log):
+            raise qa_notify.NotifyError("QA_BOT_TOKEN 없음")
+        self.factory = bad
+        rc, _, err = self.call(*self.base())
+        self.assertEqual(rc, qa_notify.EXIT_ENV)
+        self.assertIn("QA_BOT_TOKEN", err)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "qa", "notify-log.jsonl")))  # 환경을 고친 뒤 다시 보낼 수 있음
+
+    def test_build_reads_env_without_echo_and_fails_by_kind(self):
+        with self.assertRaises(qa_notify.NotifyError) as cm:
+            qa_notify.build(self.root, print)
+        self.assertNotIn(self.root, str(cm.exception))
+        shutil_conf = os.path.join(HERE, "../../hubs/qa-bot.json")
+        os.environ["LRM_QA_CONF"], os.environ["LRM_QA_FIX_POLICY"] = shutil_conf, os.path.join(HERE, "../../hubs/qa-fix-policy.tsv")
+        seen = {}
+        fake = types.ModuleType("slack_sdk")
+        fake.WebClient = lambda token: seen.setdefault("token", token) and Web()
+        old = sys.modules.get("slack_sdk")
+        sys.modules["slack_sdk"] = fake
+        try:
+            with open(os.path.join(self.root, "slack-bot.env"), "w") as f:
+                f.write("export QA_BOT_TOKEN=tok-test\nJIRA_EMAIL=e\nJIRA_TOKEN=t\n")
+            self.assertIsInstance(qa_notify.build(self.root, print), qa_notify.Notifier)
+            self.assertEqual(seen["token"], "tok-test")
+            with open(os.path.join(self.root, "slack-bot.env"), "w") as f:
+                f.write("JIRA_EMAIL=e\n")
+            with self.assertRaises(qa_notify.NotifyError):
+                qa_notify.build(self.root, print)
+        finally:
+            for k in ("LRM_QA_CONF", "LRM_QA_FIX_POLICY"):
+                os.environ.pop(k, None)
+            if old is None:
+                sys.modules.pop("slack_sdk", None)
+            else:
+                sys.modules["slack_sdk"] = old
+
+    def test_fix_main_runs_without_notifier_when_env_missing(self):
+        import qa_fix
+        mode = os.path.join(self.root, "qa-fix.mode")
+        self.assertIsNone(qa_fix.make_notifier(self.root, mode))  # 모드 파일 없음 = off
+        open(mode, "w").write("on")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertIsNone(qa_fix.make_notifier(self.root, mode))
+        self.assertIn("알림 없이 진행", err.getvalue())
+
+    def test_manifest_has_files_write(self):
+        text = open(os.path.join(HERE, "../../hubs/qa-bot-manifest.yml"), encoding="utf-8").read()
+        self.assertIn("- files:write", text)
 
 
 if __name__ == "__main__":
