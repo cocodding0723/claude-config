@@ -41,6 +41,7 @@ import ask_open  # noqa: E402
 import card_actions as actions  # noqa: E402
 import ledger  # noqa: E402
 import event_dedup  # noqa: E402
+import event_queue  # noqa: E402
 import ledger_sync  # noqa: E402
 import main_terminal as mt  # noqa: E402
 
@@ -667,19 +668,12 @@ def main() -> int:
     cards = DocsiteCards(web)
     seen = event_dedup.EventDedup(os.path.join(DIR, "state", "events.db"))
 
-    def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
-        pulse.touch()
-        c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
+    def process(req: SocketModeRequest) -> None:
         if req.type == "interactive":
             try:
                 decide.handle(req.payload or {})
             except Exception as err:  # 버튼 처리 실패로 수신기가 죽지 않게 한 줄만 남김
                 log(f"버튼 처리 실패 {type(err).__name__}")
-            return
-        if req.type != "events_api":
-            return
-        if not seen.first((req.payload or {}).get("event_id") or ""):
-            log("중복 이벤트 무시")  # Slack 재전송. id·본문은 남기지 않음
             return
         event = (req.payload or {}).get("event", {})
         kind = event.get("type")
@@ -697,6 +691,17 @@ def main() -> int:
         else:
             log(f"무시 {kind}/{sub or '-'} channel_type={event.get('channel_type') or '-'}")
 
+    queue = event_queue.EventQueue(process, lambda err: log(f"이벤트 처리 실패 {type(err).__name__}"))
+
+    def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
+        pulse.touch()
+        c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
+        if req.type == "events_api" and not seen.first((req.payload or {}).get("event_id") or ""):
+            log("중복 이벤트 무시")  # Slack 재전송. id·본문은 남기지 않음
+            return
+        if req.type in ("interactive", "events_api"):
+            queue.put(req)  # 처리는 소비 스레드가 도착 순서대로. 수신 콜백은 ack 뒤 바로 반환
+
     def make() -> SocketModeClient:
         fresh = SocketModeClient(app_token=app_token)
         fresh.socket_mode_request_listeners.append(on_request)
@@ -708,10 +713,14 @@ def main() -> int:
     except Exception as err:  # 토큰 오류·네트워크 실패. traceback 대신 한 줄만 남김. KeepAlive 가 30초마다 다시 띄움
         log(f"연결 실패 {type(err).__name__} — SLACK_APP_TOKEN·네트워크 확인")
         retire(client)
+        queue.close()
         return 2
     log("연결됨")
     trigger.fire("시작")  # 끊긴 동안 쌓인 것 한 번 수집
-    return watch(client, make, trigger, pulse, timing, ledgers, cards)
+    try:
+        return watch(client, make, trigger, pulse, timing, ledgers, cards)
+    finally:
+        queue.close()  # 재연결 연속 실패 종료 때 소비 스레드 정리
 
 
 if __name__ == "__main__":
