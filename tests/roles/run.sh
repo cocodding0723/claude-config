@@ -29,7 +29,7 @@ for text, phrases in (
         "board-merge <카드> <작업자>", "git merge·bd close 직접 금지",
         "board-merge-check", "AI 흔적 금지", "Co-Authored-By·Generated with",
         "source.slack_ts", "7일 만료", "메인만 작성", "완료·보류 전환은 건별 승인",
-        "사용자 말을 그대로", "직접 acquire/release 금지", "하위 공간 10개 이하",
+        "사용자 말을 그대로", "직접 acquire/release 금지", "하위 공간 20개 이하",
     )),
     (role, (
         "직접 지시(이 창에 사용자가 친 글)는 계획·검수 모델 지적·티켓 기준보다 우선",

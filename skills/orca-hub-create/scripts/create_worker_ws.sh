@@ -13,7 +13,7 @@ while [ $# -gt 0 ]; do case "$1" in
   *) echo "알 수 없는 인자: $1" >&2; exit 2;; esac; done
 : "${HUB:?--hub 필요}" "${NAME:?--name 필요}"
 # 허브당 하위 작업 공간 상한(설정은 이 블록 한 곳). 넘으면 그 허브 하위만 ws_gc 로 1회 정리하고, 그래도 넘으면 기록 뒤 생성 거부(종료 4). 하위 수 조회 실패(빈 값)는 판정 불가라 경고만 하고 생성 계속 — Orca 일시 오류로 작업이 멈추는 것을 피함
-CFG_HUB_MAX="${LRM_HUB_MAX_CHILDREN:-10}"
+CFG_HUB_MAX="${LRM_HUB_MAX_CHILDREN:-20}"
 CFG_WS_GC="${LRM_WS_GC:-$HOME/.config/lrm-hubs/ws_gc.sh}"
 CFG_GC_TIMEOUT="${LRM_HUB_GC_TIMEOUT:-60}"   # 상한 정리에 줄 제한 시간(초). 넘기면 정리를 끊고 다시 세어 판정함
 CFG_GC_GRACE="${LRM_HUB_GC_GRACE:-5}"        # 시간 초과 때 TERM 뒤 KILL 까지 유예(초)
