@@ -659,6 +659,9 @@ def main() -> int:
     if not app_token.startswith("xapp-") or not bot_token:
         log("SLACK_APP_TOKEN(xapp-) 또는 SLACK_BOT_TOKEN 없음 — slack-bot.env 확인")
         return 2
+    if not me:  # 허용 명단은 SLACK_USER_ID 한 명. 비면 누구의 글이든 통과하므로 시작하지 않음
+        log("SLACK_USER_ID 없음 — 허용 명단이 비어 시작하지 않음, slack-bot.env 확인")
+        return 2
     try:  # 시작 때 한 번 로드. 못 읽으면 DM 으로 되돌리지 않고 종료(launchd 가 다시 띄움)
         table = channel_table.ChannelTable.load(os.environ.get("LRM_CHANNELS") or os.path.join(DIR, "slack-channels.json"))
     except channel_table.TableError as err:
@@ -682,7 +685,7 @@ def main() -> int:
         if event.get("bot_id"):
             return
         sub = event.get("subtype") or ""
-        if me and event.get("user") not in (me, None):
+        if event.get("user") not in (me, None):
             log(f"무시 {kind}/{sub or '-'} channel_type={event.get('channel_type') or '-'} — 다른 사용자")  # 수신 누락 진단용. 사용자 id·본문은 남기지 않음
             return
         # 채널 표에 없는 채널(DM 포함)은 처리 없음. DM(im) 수신은 3단계 전까지 앱 설정에만 남고 여기서는 통과시키지 않음

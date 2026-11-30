@@ -32,14 +32,14 @@ start() {
   local name=$1 scen=$2; shift 2
   local d="$SB/$name"
   mkdir -p "$d/hub"
-  printf 'SLACK_APP_TOKEN=%s\nSLACK_BOT_TOKEN=%s\nSLACK_USER_ID=%s\n' "${APP_OVERRIDE-$APPTOK}" "$BOTTOK" "$ME" > "$d/hub/slack-bot.env"
+  printf 'SLACK_APP_TOKEN=%s\nSLACK_BOT_TOKEN=%s\nSLACK_USER_ID=%s\n' "${APP_OVERRIDE-$APPTOK}" "$BOTTOK" "${USER_OVERRIDE-$ME}" > "$d/hub/slack-bot.env"
   # 채널 표. TABLE_OVERRIDE 가 있으면 그 내용(깨진 표 시험), 빈 값이면 표 파일을 만들지 않음
   if [ "${TABLE_OVERRIDE+x}" ]; then [ -z "$TABLE_OVERRIDE" ] || printf '%s' "$TABLE_OVERRIDE" > "$d/hub/slack-channels.json"
   else printf '{"channels":{"work":"%s","decide":"%s","alert":"%s"},"kinds":{"decide":"decide","warn":"alert"},"default":"work"}' "$CH_WORK" "$CH_DECIDE" "$CH_ALERT" > "$d/hub/slack-channels.json"; fi
   cp "$HERE/fake_poll.sh" "$d/hub/slack_poll.sh"
   printf '%s' "$scen" > "$d/scen.json"
   : > "$d/calls"
-  env LRM_HUB_DIR="$d/hub" FAKE_SCENARIO="$d/scen.json" FAKE_CALLS="$d/calls" \
+  env LRM_HUB_DIR="$d/hub" LRM_LEDGER="$d/hub/no-ledger.tsv" FAKE_SCENARIO="$d/scen.json" FAKE_CALLS="$d/calls" \
     LRM_SOCKET_CHECK_S=0.1 LRM_SOCKET_DOWN_S=0.6 LRM_SOCKET_REFRESH_S=0 LRM_SOCKET_ALIVE_S=600 LRM_SOCKET_DEBOUNCE_S=0.1 \
     "$@" python3 -I "$HERE/driver.py" "$SOCK" > "$d/out" 2>&1 &
   echo $! > "$d/pid"
@@ -168,6 +168,9 @@ stop s8b
 TABLE_OVERRIDE='' start s8c '{}'
 waitexit s8c 4
 [ "${RC:-}" = 2 ] && grep -q '채널 표 없음' "$SB/s8c/out" && ! grep -q '연결됨' "$SB/s8c/out" && ! grep -q ' connect ' "$SB/s8c/calls" && ok "표 없음 → 종료 코드 2·원인 안내, 연결·수집 시도 없음" || ko "표 없음" "rc=${RC:-} $(tail -2 "$SB/s8c/out" | tr '\n' '|')"
+USER_OVERRIDE='' start s8e '{}'
+waitexit s8e 4
+[ "${RC:-}" = 2 ] && grep -q 'SLACK_USER_ID 없음' "$SB/s8e/out" && ! grep -q '연결됨' "$SB/s8e/out" && ! grep -q ' connect ' "$SB/s8e/calls" && ok "SLACK_USER_ID 비어 있음 → 종료 코드 2·안내, 연결 시도 없음(허용 명단이 열리지 않음)" || ko "사용자 ID 없음" "rc=${RC:-} $(tail -2 "$SB/s8e/out" | tr '\n' '|')"
 TABLE_OVERRIDE='{"channels":' start s8d '{}'
 waitexit s8d 4
 [ "${RC:-}" = 2 ] && grep -q '채널 표 읽기 실패' "$SB/s8d/out" && ! grep -q '연결됨' "$SB/s8d/out" && ok "표 JSON 깨짐 → 종료 코드 2·원인 안내" || ko "표 깨짐" "rc=${RC:-} $(tail -2 "$SB/s8d/out" | tr '\n' '|')"
