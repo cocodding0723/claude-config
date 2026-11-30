@@ -32,6 +32,11 @@ class Notifier:
             self.upload(row, path, f"수정 화면 {i}")
         self.comment(key, f"자동 수정 완료 — {text}\n" + (f"draft PR: {pr}" if pr else "PR 링크 없음"))
 
+    def started(self, row: dict) -> None:
+        """수정 담당(기능 코디네이터)이 열린 시점. 허브 이름·경로는 싣지 않음"""
+        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 수정 담당이 배정됨 — 계획 승인·검수를 거쳐 draft PR 로 알림")
+        self.comment(row["key"], "자동 수정 시작 — 수정 담당(기능 코디네이터)이 배정됨. 계획 승인·검수를 거침")
+
     def failed(self, row: dict, kind: str) -> None:
         """kind: 사유 종류(제한 시간 초과·예외 이름 등). 상세는 호출자가 로그에만 남김"""
         k = clean(kind, 60) or "알 수 없음"
