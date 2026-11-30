@@ -25,7 +25,8 @@ sys.modules["slack_sdk.socket_mode.response"].SocketModeResponse = lambda envelo
 import qa_socket  # noqa: E402
 
 CONF = json.load(open(os.path.join(HERE, "../../hubs/qa-bot.json"), encoding="utf-8"))
-CONF.update(channel="CQA", version_cmd="echo 1.4.2 \\(312\\)")
+CONF.update(channel="CQA", version_cmd="echo 1.4.2 \\(312\\)",
+            screens=[{"id": "main", "label": "메인"}, {"id": "etc", "label": "기타"}])  # 배포 설정은 화면 목록이 비어 있어 시험용 값 주입
 ME, TEAM_U, OUT_U = "UME", "UTEAM", "UOUT"
 
 
@@ -198,6 +199,38 @@ class QaTest(unittest.TestCase):
         self.assertEqual((item["status"], item["report"]["files"]), (qa_bot.WAIT, ["F1", "F2"]))
         self.assertEqual(self.bot.store.get(2), {})
 
+    def test_screen_in_summary_card_and_jira(self):
+        self.submit(vals=values(screen={"v": {"selected_option": {"value": "main"}}}))
+        posts = self.web.named("chat_postMessage")
+        for kw in posts:  # 채널 요약·검수 카드
+            self.assertIn("발생 화면: 메인", json.dumps(kw["blocks"], ensure_ascii=False))
+        self.click("lrm_qa:1", "issue")
+        self.assertTrue(self.jira.created[0][1].startswith("발생 화면: 메인\n"))
+
+    def test_no_screen_leaves_no_trace(self):
+        self.submit()
+        for kw in self.web.named("chat_postMessage"):
+            self.assertNotIn("발생 화면", json.dumps(kw["blocks"], ensure_ascii=False))
+        self.click("lrm_qa:1", "issue")
+        self.assertNotIn("발생 화면", self.jira.created[0][1])
+        self.assertTrue(self.jira.created[0][1].startswith("h2. 요약"))
+
+    def test_screen_restored_on_resubmit(self):
+        self.submit(vals=values(screen={"v": {"selected_option": {"value": "etc"}}}))
+        self.click("lrm_qa:1", "more")
+        self.reason(1, "more", "추가 확인")
+        self.click("lrm_qa_edit:1", "edit", user=TEAM_U)
+        view = self.web.named("views_open")[-1]["view"]
+        block = next(b for b in view["blocks"] if b["block_id"] == "screen")
+        self.assertEqual(block["element"]["initial_option"]["value"], "etc")
+
+    def test_old_saved_report_without_screen(self):
+        r = qa_form.Report.from_dict({"area": "매점", "summary": "x"})
+        self.assertEqual(r.screen, "")
+        v = qa_form.view(CONF, r, "{}")
+        block = next(b for b in v["blocks"] if b["block_id"] == "screen")
+        self.assertNotIn("initial_option", block["element"])
+
     def test_reject(self):
         self.submit()
         self.reason(1, "reject", "중복")
@@ -237,6 +270,20 @@ class PartsTest(unittest.TestCase):
         v = qa_form.view(CONF, qa_form.Report(), "{}")
         self.assertLessEqual(len(v["blocks"]), 100)
         self.assertEqual(v["callback_id"], qa_form.CALLBACK)
+
+    def test_screen_dropdown_omitted_without_screens(self):
+        for conf in ({k: x for k, x in CONF.items() if k != "screens"}, dict(CONF, screens=[])):
+            ids = [b["block_id"] for b in qa_form.view(conf, qa_form.Report(), "{}")["blocks"]]
+            self.assertNotIn("screen", ids)
+        self.assertIn("screen", [b["block_id"] for b in qa_form.view(CONF, qa_form.Report(), "{}")["blocks"]])
+
+    def test_screen_options_capped_at_slack_limit(self):
+        many = dict(CONF, screens=[{"id": f"s{i}", "label": f"화면{i}"} for i in range(150)])
+        v = qa_form.view(many, qa_form.Report(), "{}")
+        block = next(b for b in v["blocks"] if b["block_id"] == "screen")
+        self.assertEqual(len(block["element"]["options"]), 100)
+        self.assertTrue(block["optional"])
+        self.assertLessEqual(len(v["blocks"]), 100)
 
 
 class Client:
