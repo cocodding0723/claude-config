@@ -4,7 +4,9 @@ import io
 import json
 import os
 import sys
+import threading
 import tempfile
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -13,6 +15,14 @@ import qa_bot  # noqa: E402
 import qa_form  # noqa: E402
 import qa_jira  # noqa: E402
 import qa_team  # noqa: E402
+
+for _name in ("slack_sdk", "slack_sdk.socket_mode", "slack_sdk.socket_mode.response"):  # 수신기 import 용 가짜. 네트워크·SDK 없이 시험
+    sys.modules.setdefault(_name, types.ModuleType(_name))
+sys.modules["slack_sdk"].WebClient = object
+sys.modules["slack_sdk"].socket_mode = sys.modules["slack_sdk.socket_mode"]
+sys.modules["slack_sdk.socket_mode"].SocketModeClient = object
+sys.modules["slack_sdk.socket_mode.response"].SocketModeResponse = lambda envelope_id, payload=None: ("ack", envelope_id, payload)
+import qa_socket  # noqa: E402
 
 CONF = json.load(open(os.path.join(HERE, "../../hubs/qa-bot.json"), encoding="utf-8"))
 CONF.update(channel="CQA", review_channel="CREV", version_cmd="echo 1.4.2 \\(312\\)")
@@ -80,7 +90,7 @@ class QaTest(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.web, self.jira = Web(), FakeJira()
         self.bot = qa_bot.QaBot(self.web, CONF, qa_team.Team(self.web, "연키팀"), self.jira,
-                                qa_bot.Store(self.tmp), ME, "xoxb-test", lambda m: None)
+                                qa_bot.Store(self.tmp), ME, "tok-test", lambda m: None)
         self.bot.download = lambda ids: [("a.png", b"img")]
 
     def run_req(self, kind, payload):
@@ -210,6 +220,108 @@ class PartsTest(unittest.TestCase):
         v = qa_form.view(CONF, qa_form.Report(), "{}")
         self.assertLessEqual(len(v["blocks"]), 100)
         self.assertEqual(v["callback_id"], qa_form.CALLBACK)
+
+
+class Client:
+    def __init__(self, events):
+        self.events = events
+
+    def send_socket_mode_response(self, res):
+        self.events.append(res)
+
+
+class Req:
+    def __init__(self, type, payload, eid="E1"):
+        self.type, self.payload, self.envelope_id = type, payload, eid
+
+
+class SocketTest(unittest.TestCase):
+    """강QA 수신기: 위임·ack 순서·예외 생존·로그 비노출"""
+
+    def setUp(self):
+        self.events, self.logs = [], []
+        self.bot_calls = []
+        outer = self
+
+        class Bot:
+            def claims(self, kind, payload):
+                return payload.get("claim", False)
+
+            def handle(self, kind, payload):
+                if payload.get("boom"):
+                    raise RuntimeError("secret-LEAK UTEAM")
+                if payload.get("errors"):
+                    return {"response_action": "errors", "errors": {"summary": "x"}}, None
+                return None, lambda: outer.events.append("after")
+
+        self.rx = qa_socket.Receiver(Bot(), self.logs.append, spawn=lambda fn: fn())
+        self.client = Client(self.events)
+
+    def test_claimed_acks_then_runs_after(self):
+        self.rx.on_request(self.client, Req("slash_commands", {"claim": True}))
+        self.assertEqual(self.events, [("ack", "E1", None), "after"])
+
+    def test_validation_errors_go_in_ack_body(self):
+        self.rx.on_request(self.client, Req("interactive", {"claim": True, "errors": 1}))
+        self.assertEqual(self.events[0][2]["response_action"], "errors")
+
+    def test_unclaimed_acked_and_ignored(self):
+        self.rx.on_request(self.client, Req("events_api", {}))
+        self.assertEqual(self.events, [("ack", "E1", None)])
+
+    def test_exception_survives_and_log_has_no_secret(self):
+        self.rx.on_request(self.client, Req("slash_commands", {"claim": True, "boom": 1}))
+        self.assertEqual(self.events, [("ack", "E1", None)])
+        self.assertEqual(self.logs, ["QA 처리 실패 RuntimeError"])
+        text = " ".join(self.logs)
+        for leak in ("LEAK", "UTEAM", "secret"):
+            self.assertNotIn(leak, text)
+
+    def test_after_failure_logged_by_kind_only(self):
+        out = []
+        orig, qa_socket.log = qa_socket.log, out.append
+        try:
+            def bad():
+                raise ValueError("token-LEAK")
+            t = threading.Thread
+            qa_socket.start_after(bad)
+            for th in threading.enumerate():
+                if th is not threading.current_thread() and th.daemon:
+                    th.join(1)
+        finally:
+            qa_socket.log = orig
+        self.assertEqual(out, ["QA 후속 실패 ValueError"])
+
+    def test_load_uses_qa_token_and_reviewer(self):
+        root = tempfile.mkdtemp()
+        os.environ["LRM_QA_CONF"] = os.path.join(HERE, "../../hubs/qa-bot.json")
+        try:
+            bot = qa_bot.load(root, {"QA_CHANNEL": "CQA", "QA_BOT_TOKEN": "tok-qa", "SLACK_BOT_TOKEN": "tok-other",
+                                     "SLACK_USER_ID": "UREV"}, Web(), lambda m: None)
+        finally:
+            del os.environ["LRM_QA_CONF"]
+        self.assertEqual((bot.token, bot.reviewer), ("tok-qa", "UREV"))
+
+    def test_manifests_have_no_empty_string_values(self):
+        import re
+        for name in ("qa-bot-manifest.yml", "slack-bot-manifest.yml"):  # Slack 매니페스트 검증이 빈 문자열 값을 거부함
+            text = open(os.path.join(HERE, "../../hubs", name), encoding="utf-8").read()
+            self.assertIsNone(re.search(r":\s*(\"\"|\'\')\s*$", text, re.M), name)
+        self.assertNotIn("/qa", open(os.path.join(HERE, "../../hubs/slack-bot-manifest.yml"), encoding="utf-8").read())
+
+    def test_env_loader_and_missing_tokens_exit(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "slack-bot.env"), "w") as f:
+            f.write('# c\nexport QA_BOT_TOKEN="a"\nSLACK_USER_ID=U1\n')
+        self.assertEqual(qa_socket.load_env(os.path.join(d, "slack-bot.env")), {"QA_BOT_TOKEN": "a", "SLACK_USER_ID": "U1"})
+        old, qa_socket.DIR = qa_socket.DIR, d
+        logs, olog = [], qa_socket.log
+        qa_socket.log = logs.append
+        try:
+            self.assertEqual(qa_socket.main(), qa_socket.EXIT_CONFIG)
+        finally:
+            qa_socket.DIR, qa_socket.log = old, olog
+        self.assertEqual(len(logs), 1)
 
 
 if __name__ == "__main__":

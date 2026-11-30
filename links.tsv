@@ -188,6 +188,7 @@ hubs/launchd/ai.lrm.cinotify.plist	Library/LaunchAgents/ai.lrm.cinotify.plist	co
 hubs/scripts/slack_socket.py	.config/lrm-hubs/slack_socket.py	copy
 hubs/scripts/main_terminal.py	.config/lrm-hubs/main_terminal.py	link
 hubs/scripts/main_inbox.py	.config/lrm-hubs/main_inbox.py	link
+hubs/scripts/qa_socket.py	.config/lrm-hubs/qa_socket.py	copy
 hubs/scripts/qa_bot.py	.config/lrm-hubs/qa_bot.py	link
 hubs/scripts/qa_form.py	.config/lrm-hubs/qa_form.py	link
 hubs/scripts/qa_jira.py	.config/lrm-hubs/qa_jira.py	link
@@ -212,6 +213,7 @@ hubs/board_mirror.tsv	.config/lrm-hubs/board_mirror.tsv	link
 hubs/plain_words.tsv	.config/lrm-hubs/plain_words.tsv	link
 hubs/intake-routes.tsv	.config/lrm-hubs/intake-routes.tsv	link
 hubs/launchd/ai.lrm.slacksocket.plist	.config/lrm-hubs/ai.lrm.slacksocket.plist	copy
+hubs/launchd/ai.lrm.qasocket.plist	.config/lrm-hubs/ai.lrm.qasocket.plist	copy
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
 hubs/roles/role-tutorial.txt.tmpl	.config/lrm-hubs/roles/role-tutorial.txt	render
 hubs/roles/role-docs.txt.tmpl	.config/lrm-hubs/roles/role-docs.txt	render

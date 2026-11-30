@@ -10,11 +10,6 @@ features:
   bot_user:
     display_name: 강비서
     always_online: true
-  slash_commands:
-    - command: /qa
-      description: QA 버그 제보 창 열기 (연키팀 전용)
-      usage_hint: ""
-      should_escape: false
 oauth_config:
   scopes:
     bot:
@@ -26,9 +21,6 @@ oauth_config:
       - reactions:write
       - lists:read
       - lists:write
-      - commands
-      - files:read
-      - usergroups:read
 settings:
   event_subscriptions:
     bot_events:
