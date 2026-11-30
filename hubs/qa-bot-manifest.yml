@@ -16,6 +16,7 @@ oauth_config:
       - commands
       - chat:write
       - files:read
+      - files:write
       - usergroups:read
 settings:
   interactivity:

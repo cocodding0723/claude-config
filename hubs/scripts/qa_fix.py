@@ -254,6 +254,18 @@ def close(root: str, key: str, now: float) -> dict:
     return rnd.out
 
 
+def make_notifier(root: str, mode_path: str):
+    """on 모드에서만 토큰을 읽어 알림기를 만듦. 실패하면 알림 없이 진행(허브 열기가 알림 설정에 막히지 않게)"""
+    if read_mode(mode_path) != ON:
+        return None
+    import qa_notify  # 알림 모듈은 slack_sdk 를 지연 import 하므로 off·dry 에는 영향 없음
+    try:
+        return qa_notify.build(root, lambda m: print(f"qa_fix: {m}", file=sys.stderr))
+    except qa_notify.NotifyError as err:
+        print(f"qa_fix: 알림 없이 진행 — {err}", file=sys.stderr)
+        return None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="QA 수정 실행기(모드 파일 off|dry|on). 환경 변수는 파일 머리말 참고")
     ap.add_argument("--close", metavar="티켓", help="수정 허브가 끝난 티켓을 closed 로 기록(동시 허브 수에서 뺌)")
@@ -265,7 +277,7 @@ def main(argv=None) -> int:
         if args.close:
             res = close(root, args.close, now)
         else:
-            res = run(root, mode_path, qa_policy.default_path(root), now, launch=run_feature)  # notify 는 알림 CLI 연결 전까지 비어 있음
+            res = run(root, mode_path, qa_policy.default_path(root), now, launch=run_feature, notify=make_notifier(root, mode_path))
     except (qa_policy.PolicyError, OSError) as err:
         print(f"수정 실행기 실패: {err}", file=sys.stderr)
         return 1
