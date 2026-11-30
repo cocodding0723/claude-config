@@ -895,8 +895,9 @@ def main():
                 # 본인 최상위 메시지: 확인 답장 스레드에 이어 쓴 사용자 답글만 수집(반응은 대상 아님, 봇 답장은 collect_replies 가 제외)
                 if own_top:
                     collect_replies(m, {"parent_ts": ts, "title": "", "tag": ""}, own_since)
-                elif not mine and (not isinstance(m.get("reply_users"), list) or ME in m["reply_users"]):
-                    # 기록 없는 봇 메시지: 사용자 답글만 원문 수집. 봇끼리 단 답글뿐이면(reply_users 에 본인 없음) 조회 생략
+                elif not mine and (m.get("bot_id") or m.get("subtype") == "tombstone") and (not isinstance(m.get("reply_users"), list) or ME in m["reply_users"]):
+                    # 기록 없는 봇 메시지(삭제된 글 자리 포함): 사용자 답글만 원문 수집. 봇끼리 단 답글뿐이면(reply_users 에 본인 없음) 조회 생략.
+                    # bot_id 없는 글은 명단 밖 사람의 글이라 제외(첫 줄이 답글 title 로 새지 않게)
                     collect_replies(m, {"parent_ts": ts, "title": bot_title(m), "tag": ""}, bot_since)
                 continue
             meta = {"parent_ts": ts, "title": rec.get("title", ""), "tag": rec.get("tag", "")}

@@ -72,5 +72,15 @@ pollh c; rc=$?
 : > "$CL"; LRM_CHANNELS="$SB/none.json" pollh d; rc=$?
 [ "$rc" = 2 ] && [ "$(calls '^conversations.')" = 0 ] && grep -q '채널 표 없음' "$SB/d.err" && ok "표 없음: 수집 호출 0건(DM 폴백 없음), 종료 코드 2, 원인 안내" || ko "표 없음" "rc=$rc $(cat "$SB/d.err") / $(cat "$CL")"
 
+# 명단 밖 사용자의 최상위 글에 허용 사용자가 스레드 답글을 단 경우: 글 본문이 title 로 수신함에 들어가지 않음(봇 글 분기는 bot_id 필요)
+rm -f "$H/slack-inbox.jsonl"; printf '{"file_share_since":%s}' $((N - 60)) > "$H/slack-poll-state.json"; : > "$CL"
+OT=$N.000400
+printf '{"ok":true,"messages":[]}' > "$FIX/conversations.history.$WORK.json"; printf '{"ok":true,"messages":[]}' > "$FIX/conversations.history.$DECIDE.json"
+printf '{"ok":true,"messages":[{"ts":"%s","user":"%s","text":"타인글첫줄마커","reply_count":1,"latest_reply":"%s","reply_users":["%s"]}]}' "$OT" "$OTHER" "$N.000410" "$ME" > "$FIX/conversations.history.$ALERT.json"
+printf '{"ok":true,"messages":[{"ts":"%s","user":"%s","text":"타인글첫줄마커"},{"ts":"%s","user":"%s","text":"내 답글"}]}' "$OT" "$OTHER" "$N.000410" "$ME" > "$FIX/conversations.replies.$OT.json"
+pollh e; rc=$?
+[ "$rc" = 0 ] && ! grep -rq '타인글첫줄마커' "$H/slack-inbox.jsonl" "$H/slack-poll-state.json" "$SB/e.err" 2>/dev/null && [ "$(calls '^conversations.replies')" = 0 ] \
+  && ok "명단 밖 사용자 글에 단 스레드 답글: 그 글 본문이 title 로 수신함에 안 들어감(답글 조회도 안 함)" || ko "명단 밖 글 title" "rc=$rc $(cat "$H/slack-inbox.jsonl" 2>/dev/null)"
+
 printf '\n결과: PASS %s, FAIL %s\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
