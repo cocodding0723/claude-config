@@ -97,6 +97,16 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("PR 링크 없음", text)
         self.assertLess(len(text), POLICY.num("summary_max") + 200)
 
+    def test_started_mentions_reporter_without_hub_info(self):
+        n = self.make()
+        n.started(ROW)
+        text = self.web.named("chat_postMessage")[0]["text"]
+        self.assertEqual(self.web.named("chat_postMessage")[0]["thread_ts"], "5.0")
+        self.assertIn("<@UREP>", text)
+        self.assertIn("수정 담당이 배정됨", text)
+        self.assertNotIn("/", text)  # 경로 없음
+        self.assertIn("LRM-9", self.jira.comments[0][0])
+
     def test_failed_sends_kind_only(self):
         n = self.make()
         n.failed(ROW, "제한 시간 초과")
@@ -131,17 +141,17 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(self.web.calls, [])
         self.assertEqual(len(self.jira.comments), 1)
 
-    def test_end_to_end_from_dry_log_input_and_injected_result(self):
-        """큐 항목(dry 로 기록된 것과 같은 모양)에 결과를 주입해 on 회차 알림까지 흐름 확인"""
+    def test_end_to_end_started_notice_from_queue_row_and_injected_result(self):
+        """큐 항목(dry 로 기록된 것과 같은 모양)에 실행 결과를 주입해 on 회차 시작 알림까지 흐름 확인"""
         root = tempfile.mkdtemp()
         os.makedirs(os.path.join(root, "qa"))
         mode = os.path.join(root, "m")
         open(mode, "w").write("on")
         with open(os.path.join(root, "qa", "fix-queue.jsonl"), "w", encoding="utf-8") as f:
-            f.write(json.dumps({**ROW, "qid": 1, "reporter": "UREP"}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({**ROW, "qid": 1, "summary": "본문"}, ensure_ascii=False) + "\n")
         n = self.make()
         qa_fix.run(root, mode, os.path.join(HERE, "../../hubs/qa-fix-policy.tsv"), 1.0e9,
-                   lambda job: qa_fix.Outcome("done", "고침", "https://github.com/o/r/pull/7", ()), lambda k: "본문", n)
+                   lambda job: qa_fix.Outcome(qa_fix.STARTED, hub="h"), n)
         self.assertIn("<@UREP>", self.web.named("chat_postMessage")[0]["text"])
         self.assertNotIn("본문", json.dumps(self.web.calls, ensure_ascii=False))
 
