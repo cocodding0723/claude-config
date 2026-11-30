@@ -329,6 +329,19 @@ class PartsTest(unittest.TestCase):
                          ("버그", "LRM-5", "A1", "2026-12-07"))
         self.assertFalse(qa_jira.Jira({"base": "b"}, "", "").ready)
 
+    def test_jira_comment_and_read(self):
+        seen = []
+
+        def opener(req, timeout):
+            seen.append((req.get_method(), req.full_url, req.data))
+            return io.BytesIO(b'{"fields":{"summary":"S","description":"D"}}')
+        j = qa_jira.Jira({"base": "https://b"}, "e", "t", opener=opener)
+        j.comment("LRM-1", "확인 필요")
+        self.assertEqual(seen[0][:2], ("POST", "https://b/rest/api/2/issue/LRM-1/comment"))
+        self.assertEqual(json.loads(seen[0][2]), {"body": "확인 필요"})
+        self.assertEqual(j.read("LRM-1"), "S\n\nD")
+        self.assertEqual((seen[1][0], seen[1][2]), ("GET", None))
+
     def test_view_block_count(self):
         v = qa_form.view(CONF, qa_form.Report(), "{}")
         self.assertLessEqual(len(v["blocks"]), 100)
