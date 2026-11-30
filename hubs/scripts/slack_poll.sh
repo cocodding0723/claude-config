@@ -1,5 +1,5 @@
 #!/bin/bash
-# 봇 DM 에서 사용자 응답(최상위 메시지·스레드 답글·반응)을 읽어 slack-inbox.jsonl 에 추가.
+# 채널 표(channel_table.py list)의 채널에서 사용자 응답(최상위 메시지·스레드 답글·반응)을 읽어 slack-inbox.jsonl 에 추가. 허용 명단 = SLACK_USER_ID 한 명.
 export SSL_CERT_FILE="${SSL_CERT_FILE:-/etc/ssl/cert.pem}"  # python.org 파이썬은 시스템 인증서를 못 찾음
 # 읽기와 파일 기록만 함. 수신 본문은 데이터로만 다루고 실행·eval 하지 않음.
 set -eu
@@ -13,7 +13,7 @@ usage() {
 예:
   slack_poll.sh --once
   slack_poll.sh --once --json
-출력 파일: ~/.config/lrm-hubs/slack-inbox.jsonl (항목: type=reaction|thread_reply|command|note)
+출력 파일: ~/.config/lrm-hubs/slack-inbox.jsonl (항목: type=reaction|thread_reply|command|note, channel=글이 온 채널 ID)
            사용자 메시지에 첨부가 있으면 "files":[저장 경로...] 추가(없으면 키 없음)
            내려받기에 실패한 첨부는 "files_failed":[{"id":파일 id,"why":사유 코드}] 추가(없으면 키 없음)
 첨부 저장: ~/.config/lrm-hubs/slack-files/<file_id>_<정리한 이름> (폴더 700, 파일 600, 25MB 상한, 봇 파일 제외)
@@ -81,6 +81,8 @@ LOCK="$DIR/.slack-poll.lock"
 mkdir "$LOCK" 2>/dev/null || { [ "$JSON" = 1 ] && echo '{"ok":true,"added":0,"skipped":"locked"}'; exit 0; }
 trap 'rmdir "$LOCK"' EXIT
 export SLACK_BOT_TOKEN SLACK_USER_ID
+# 수집 채널 목록. 표를 못 읽으면 DM 으로 되돌리지 않고 이번 회차 수집만 건너뜀(원인은 표 모듈이 stderr 로 알림)
+CHANNELS=$(LRM_CHANNELS="${LRM_CHANNELS:-$DIR/slack-channels.json}" "$PY" -I "$(dirname "$0")/channel_table.py" list) || CHANNELS=""
 # 수집 실패(429 포함)여도 아래 즉답·대기 목록 단계는 건너뛰지 않음. 종료 코드만 마지막에 전달
 RC=0
 # 회차 전체 시간 예산(초). 수집·대기 목록·즉답(내부에서 대기 목록 재호출)의 재시도 예산 합이 5분 잠금 만료(300초) 아래여야 동시 실행이 안 생김.
@@ -92,13 +94,18 @@ cap() {  # cap <단계 상한>: 남은 총 예산과 상한 중 작은 값, 최�
   [ "$v" -lt 1 ] && v=1
   echo "$v"
 }
-LRM_PY_DIR="$(cd "$(dirname "$0")" && pwd)" LRM_POLL_BUDGET="$(cap "${LRM_POLL_BUDGET:-90}")" "$PY" -I - "$DIR" "$DAYS" "$JSON" <<'PY' || RC=$?
+if [ -z "$CHANNELS" ]; then
+  RC=2
+  [ "$JSON" = 1 ] && echo '{"ok":false,"error":"채널 표 오류"}'
+else
+LRM_POLL_CHANNELS="$CHANNELS" LRM_PY_DIR="$(cd "$(dirname "$0")" && pwd)" LRM_POLL_BUDGET="$(cap "${LRM_POLL_BUDGET:-90}")" "$PY" -I - "$DIR" "$DAYS" "$JSON" <<'PY' || RC=$?
 import json, os, re, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.environ["LRM_PY_DIR"])  # -I 는 같은 폴더를 import 경로에 넣지 않음
 import tls_ctx
 SSL_CTX = tls_ctx.ssl_context()
 DIR, DAYS, AS_JSON = sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1"
 TOKEN, ME = os.environ["SLACK_BOT_TOKEN"], os.environ["SLACK_USER_ID"]
+CHANNELS = os.environ.get("LRM_POLL_CHANNELS", "").split()  # 셸이 표에서 읽어 넘김. 단위 시험은 비워 둠
 BASE = os.environ.get("SLACK_API_BASE", "https://slack.com/api")
 RETRY_CAP = float(os.environ.get("LRM_RETRY_CAP", "20"))  # 429 한 번당 대기 상한
 # 회차 전체 재시도 시간 예산. 5분 잠금 만료 전에 끝나야 동시 실행·이중 기록이 안 생김
@@ -545,13 +552,17 @@ def on_map(state):
     state["reacted_on"] = r
     return r
 
+def note_ch(state, ts, ch):
+    """반응·확인 표식 대상 메시지 ts 의 채널 기록. react_phase 가 호출 채널을 찾는 표"""
+    state.setdefault("ts_ch", {})[ts] = ch
+
 def mark_on(state, ts, now):
     """새 반응이 수집된 봇 메시지에 확인 표식 대기(new). 끝난(done·skip) 메시지에 새 반응이 오면 다시 대기로 돌림"""
     on = on_map(state)
     if on.get(ts, {}).get("s") not in ("new", "eyes"):
         on[ts] = {"s": "new", "at": now}
 
-def react_phase(state, ch, now):
+def react_phase(state, now):
     """👀 달기(new → eyes), 읽힌 줄은 👀 제거 + ✅ 추가(→ done). 호출은 회차당 RX_MAX 개까지.
     다른 반응은 건드리지 않음(제거는 이 봇의 👀 만). 예외는 호출부가 삼킴"""
     rx, on = rx_map(state), on_map(state)
@@ -567,6 +578,8 @@ def react_phase(state, ch, now):
         if v["s"] == "new" and v["at"] < now - RX_STALE:
             v["s"] = "skip"
     on_s = {k: v["s"] for k, v in on.items()}
+    tsch = state.get("ts_ch") if isinstance(state.get("ts_ch"), dict) else {}
+    state["ts_ch"] = tsch = {k: v for k, v in tsch.items() if k in rx or k in on}
     if not any(s in ("new", "eyes") for s in list(rx.values()) + list(on_s.values())):
         return
     at = state.get("reactions_disabled_at")
@@ -580,9 +593,11 @@ def react_phase(state, ch, now):
         nonlocal calls
         if calls >= RX_MAX:
             return "stop"
+        if not tsch.get(ts):  # 채널 기록 없는 옛 항목은 채널을 알 수 없어 포기(DM 으로 되돌리지 않음)
+            return "skip"
         calls += 1
         try:
-            api(f"reactions.{op}", channel=ch, timestamp=ts, name=name)
+            api(f"reactions.{op}", channel=tsch[ts], timestamp=ts, name=name)
         except ApiError as e:
             if e.code == RX_OK[op]:
                 return "ok"
@@ -640,7 +655,7 @@ def cmd_replies(item):
             return True
     return False
 
-def ack_phase(state, ch, now, items):
+def ack_phase(state, now, items):
     """새 사용자 메시지의 스레드(스레드 답글이면 부모, 최상위면 그 메시지)에 확인 답장 1회.
     제외: 결정·승인 같은 명령(command, 분석 대상 아님), slack_cmd.sh 즉답 명령, RX_STALE 보다 묵은 항목. 같은 스레드 ACK_THREAD_GAP 초 1회, ACK_WINDOW 초 ACK_MAX 회, 회차 ACK_MAX 회.
     전송 전에 상태를 먼저 저장(at-most-once): 실패해도 재시도하지 않음. 예외는 호출부가 삼킴"""
@@ -686,9 +701,9 @@ def ack_phase(state, ch, now, items):
         save_state(state)
         count += 1
         try:
-            d = api("chat.postMessage", channel=ch, thread_ts=root, text=text)
+            d = api("chat.postMessage", channel=it["channel"], thread_ts=root, text=text)  # 항목이 온 채널에 답장
             if isinstance(d.get("ts"), str):  # 전달 완료 표시(done_phase)가 이 메시지를 고치려고 보관
-                state.setdefault("ack_msgs", {})[root] = {"ts": d["ts"], "ch": d.get("channel") or ch, "n": 0}
+                state.setdefault("ack_msgs", {})[root] = {"ts": d["ts"], "ch": d.get("channel") or it["channel"], "n": 0}
         except ApiError as e:
             if e.code in ACK_DISABLE:
                 if state.get("ack_disabled_reason") != e.code:  # 같은 사유는 다시 알리지 않음
@@ -797,13 +812,24 @@ def main():
     bot_since = state[BOT_SINCE_KEY]
     seen = state.setdefault("seen", {})
     latest = state.setdefault("latest", {})  # 스레드 부모 ts → 마지막으로 읽은 latest_reply
-    ch = api("conversations.open", users=ME)["channel"]["id"]
+    ch = ""  # 지금 수집 중인 채널. 아래 add·collect_replies·scan 이 읽음(채널 루프가 갱신)
     cutoff = time.time() - DAYS * 86400
     sent = {r["ts"]: r for r in load_jsonl(SENT) if r.get("ts") and r.get("at", 0) >= cutoff}
     # 파일 업로드는 ts 를 못 받아 file_id 로만 기록됨. 메시지의 files[].id 로 찾아 답글·반응 수집
     sent_files = {r["file_id"]: r for r in load_jsonl(SENT) if r.get("file_id") and r.get("at", 0) >= cutoff}
     new = []
     now = int(time.time())
+
+    outside = {}
+
+    def ignore(kind, ts):
+        """허용 명단(SLACK_USER_ID) 밖 글. 처리하지 않고 종류별 개수만 기록(본문·사용자 id 는 남기지 않음). 글당 1회"""
+        if f"out:{ts}" in seen:
+            return
+        seen[f"out:{ts}"] = now
+        outside[kind] = outside.get(kind, 0) + 1
+        ign = state.setdefault("ignored", {})
+        ign[kind] = ign.get(kind, 0) + 1
 
     # since 이전 첨부 메시지는 지난 메시지가 새 명령·답으로 재생되지 않게 seen 에만 넣음
     def is_backlog(msg):
@@ -826,6 +852,7 @@ def main():
         new.append(item)
         if item["type"] in RX_TYPES:
             rx_map(state).setdefault(item["ts"], "new")
+            note_ch(state, item["ts"], ch)
         return True
 
     def collect_replies(m, meta, floor=None, card=None):
@@ -837,6 +864,8 @@ def main():
             lr = m.get("latest_reply")
             if not (floor and lr and float(lr) < floor):  # 마지막 답글이 경계 이전이면 조회 자체를 생략
                 for rp in api("conversations.replies", channel=ch, ts=ts, limit=200).get("messages", []):
+                    if rp["ts"] != ts and rp.get("user") and rp["user"] != ME and not rp.get("bot_id") and rp.get("subtype") in REPLY_SUBTYPES:
+                        ignore("thread_reply", rp["ts"])
                     if rp["ts"] != ts and rp.get("user") == ME and not rp.get("bot_id") and rp.get("subtype") in REPLY_SUBTYPES:
                         kind, cmd, args = classify(rp.get("text", ""))
                         item = {"type": "thread_reply", "ts": rp["ts"], "text": rp.get("text", ""), **meta, **reply_answer(card, rp.get("text", ""))}
@@ -847,48 +876,63 @@ def main():
             latest[ts] = marker
 
     # 반응·답글 수는 목록 응답에 들어 있어 메시지별 조회가 필요 없음. 반응은 오래된 메시지에도 달리므로 매번 기간 전체를 읽음
-    hist = fetch_history(ch, f"{cutoff:.6f}")
-    for m in hist:
-        ts = m["ts"]
-        mine = m.get("user") == ME
-        own_top = mine and not m.get("bot_id") and m.get("subtype") in USER_SUBTYPES and m.get("thread_ts", ts) == ts
-        if own_top:
-            kind, cmd, args = classify(m.get("text", ""))
-            item = {"type": kind, "ts": ts, "text": m.get("text", "")}
-            if cmd:
-                item.update({"command": cmd, "args": args})
-            add(f"msg:{ts}", item, m.get("files"), is_backlog(m))
-        # 반응·답글은 slack_notify.sh 가 기록한 메시지만. 대기 목록 같은 다른 봇 메시지의 반응이 결정 답으로 오판되지 않게 함
-        rec = sent.get(ts) or next((sent_files[f["id"]] for f in m.get("files", []) if f.get("id") in sent_files), None)
-        if mine and not m.get("files") or rec is None:
-            # 본인 최상위 메시지: 확인 답장 스레드에 이어 쓴 사용자 답글만 수집(반응은 대상 아님, 봇 답장은 collect_replies 가 제외)
+    def scan(chan_hist):
+        for m in chan_hist:
+            ts = m["ts"]
+            mine = m.get("user") == ME
+            own_top = mine and not m.get("bot_id") and m.get("subtype") in USER_SUBTYPES and m.get("thread_ts", ts) == ts
+            if m.get("user") and not mine and not m.get("bot_id") and m.get("subtype") in USER_SUBTYPES and ts not in sent:
+                ignore("message", ts)  # 허용 명단 밖 사용자의 글: 처리 없이 종류만 셈
             if own_top:
-                collect_replies(m, {"parent_ts": ts, "title": "", "tag": ""}, own_since)
-            elif not mine and (not isinstance(m.get("reply_users"), list) or ME in m["reply_users"]):
-                # 기록 없는 봇 메시지: 사용자 답글만 원문 수집. 봇끼리 단 답글뿐이면(reply_users 에 본인 없음) 조회 생략
-                collect_replies(m, {"parent_ts": ts, "title": bot_title(m), "tag": ""}, bot_since)
-            continue
-        meta = {"parent_ts": ts, "title": rec.get("title", ""), "tag": rec.get("tag", "")}
-        kind = msg_kind(rec)
-        if kind == REVIEW:  # 다른 종류는 기존 레코드 모양 유지
-            meta["kind"] = REVIEW
-        reactions = m.get("reactions", [])
-        # 응답의 users 는 잘릴 수 있어 본인 반응이 안 보이고 개수가 더 많으면 그 메시지만 reactions.get 으로 보강
-        if any(r.get("count", 0) > len(r.get("users", [])) and ME not in r.get("users", []) for r in reactions):
-            reactions = api("reactions.get", channel=ch, timestamp=ts).get("message", {}).get("reactions", [])
-        for r in reactions:
-            if ME in r.get("users", []):
-                name = r["name"]
-                extra, why = interpret(rec, kind, name)
-                item = {"type": "reaction", "emoji": name, **extra, **meta}
-                if add(f"react:{ts}:{name}", item):
-                    mark_on(state, ts, now)
-                    if why:  # 새 반응일 때만 1줄(주기 재조회에서 반복 안 함)
-                        print(f"반응 해석 안 함({SKIP_WHY[why]}) — 이모지 이름 그대로 전달", file=sys.stderr)
-        # DM 목록에도 보이게 올린 스레드 답글(작업 스레드 안의 결정 카드)은 이력에 맨 위 글처럼 나옴. 그 글의 "답글"을 물으면
-        # 작업 스레드 전체가 돌아와 스레드의 다른 글이 이 카드의 답으로 잡힘. 스레드 글은 진짜 부모 글 쪽에서 수집됨
-        if m.get("thread_ts", ts) == ts:
-            collect_replies(m, meta, card=rec)
+                kind, cmd, args = classify(m.get("text", ""))
+                item = {"type": kind, "ts": ts, "text": m.get("text", "")}
+                if cmd:
+                    item.update({"command": cmd, "args": args})
+                add(f"msg:{ts}", item, m.get("files"), is_backlog(m))
+            # 반응·답글은 slack_notify.sh 가 기록한 메시지만. 대기 목록 같은 다른 봇 메시지의 반응이 결정 답으로 오판되지 않게 함
+            rec = sent.get(ts) or next((sent_files[f["id"]] for f in m.get("files", []) if f.get("id") in sent_files), None)
+            if mine and not m.get("files") or rec is None:
+                # 본인 최상위 메시지: 확인 답장 스레드에 이어 쓴 사용자 답글만 수집(반응은 대상 아님, 봇 답장은 collect_replies 가 제외)
+                if own_top:
+                    collect_replies(m, {"parent_ts": ts, "title": "", "tag": ""}, own_since)
+                elif not mine and (m.get("bot_id") or m.get("subtype") == "tombstone") and (not isinstance(m.get("reply_users"), list) or ME in m["reply_users"]):
+                    # 기록 없는 봇 메시지(삭제된 글 자리 포함): 사용자 답글만 원문 수집. 봇끼리 단 답글뿐이면(reply_users 에 본인 없음) 조회 생략.
+                    # bot_id 없는 글은 명단 밖 사람의 글이라 제외(첫 줄이 답글 title 로 새지 않게)
+                    collect_replies(m, {"parent_ts": ts, "title": bot_title(m), "tag": ""}, bot_since)
+                continue
+            meta = {"parent_ts": ts, "title": rec.get("title", ""), "tag": rec.get("tag", "")}
+            kind = msg_kind(rec)
+            if kind == REVIEW:  # 다른 종류는 기존 레코드 모양 유지
+                meta["kind"] = REVIEW
+            reactions = m.get("reactions", [])
+            # 응답의 users 는 잘릴 수 있어 본인 반응이 안 보이고 개수가 더 많으면 그 메시지만 reactions.get 으로 보강
+            if any(r.get("count", 0) > len(r.get("users", [])) and ME not in r.get("users", []) for r in reactions):
+                reactions = api("reactions.get", channel=ch, timestamp=ts).get("message", {}).get("reactions", [])
+            for r in reactions:
+                if ME in r.get("users", []):
+                    name = r["name"]
+                    extra, why = interpret(rec, kind, name)
+                    item = {"type": "reaction", "emoji": name, **extra, **meta}
+                    if add(f"react:{ts}:{name}", item):
+                        mark_on(state, ts, now)
+                        note_ch(state, ts, ch)
+                        if why:  # 새 반응일 때만 1줄(주기 재조회에서 반복 안 함)
+                            print(f"반응 해석 안 함({SKIP_WHY[why]}) — 이모지 이름 그대로 전달", file=sys.stderr)
+            # DM 목록에도 보이게 올린 스레드 답글(작업 스레드 안의 결정 카드)은 이력에 맨 위 글처럼 나옴. 그 글의 "답글"을 물으면
+            # 작업 스레드 전체가 돌아와 스레드의 다른 글이 이 카드의 답으로 잡힘. 스레드 글은 진짜 부모 글 쪽에서 수집됨
+            if m.get("thread_ts", ts) == ts:
+                collect_replies(m, meta, card=rec)
+
+    # 채널마다 이력·스레드 답글·반응 수집. 한 채널이 실패해도 나머지는 수집하고, 실패는 상태 저장 뒤 종료 코드 1 로 알림
+    hist, errors = [], []
+    for ch in CHANNELS:
+        try:
+            chan_hist = fetch_history(ch, f"{cutoff:.6f}")
+            hist += chan_hist
+            scan(chan_hist)
+        except ApiError as e:
+            print(f"채널 수집 실패({e.code or 'http'}) — 해당 채널만 건너뜀, scope·봇 초대 확인", file=sys.stderr)
+            errors.append(e)
 
     # 같은 카드(parent_ts·decision_id)의 결정 답은 반응·스레드 글을 함께 충돌 판정. 앞 회차 답은 inbox 에서 읽음(아래에서 추가 기록하기 전)
     groups = {}
@@ -911,7 +955,7 @@ def main():
             f.write(json.dumps(it, ensure_ascii=False) + "\n")
     save_state(state)  # 반응 호출은 DEADLINE 까지 걸릴 수 있어, 그 사이 죽어도 inbox 중복 기록이 안 생기게 먼저 저장
     try:
-        ack_phase(state, ch, now, new)
+        ack_phase(state, now, new)
     except Exception:  # 확인 답장 실패가 수집·상태 저장·반응 단계를 막지 않게 함
         pass
     try:
@@ -919,24 +963,29 @@ def main():
     except Exception:  # 전달 완료 표시 실패가 반응 단계·상태 저장을 막지 않게 함
         pass
     try:
-        react_phase(state, ch, now)
+        react_phase(state, now)
     except Exception:  # 반응 실패가 수집·상태 저장을 막지 않게 함
         pass
     save_state(state)
+    if outside:  # 종류별 개수만. 사용자 id·본문은 출력하지 않음
+        print("허용 명단 밖 글 무시 — " + ", ".join(f"{k} {v}건" for k, v in sorted(outside.items())), file=sys.stderr)
     bad = sum(DL["fail"].values())
     if bad:  # 사유 코드만 출력. URL·파일명·토큰은 넣지 않음
         why = ", ".join(f"{k} {v}" for k, v in sorted(DL["fail"].items()))
         print(f"첨부 내려받기 실패 {bad}건(성공 {DL['ok']}건) — {why}", file=sys.stderr)
+    if errors:
+        raise errors[0]
     return len(new)
 
 try:
     n = main()
 except (ApiError, OSError) as e:
     msg = str(e)
-    print(json.dumps({"ok": False, "error": msg}, ensure_ascii=False) if AS_JSON else f"실패: {msg} — 네트워크·scope(im:history, reactions:read) 확인", file=sys.stdout if AS_JSON else sys.stderr)
+    print(json.dumps({"ok": False, "error": msg}, ensure_ascii=False) if AS_JSON else f"실패: {msg} — 네트워크·scope(channels:history·groups:history, reactions:read) 확인", file=sys.stdout if AS_JSON else sys.stderr)
     sys.exit(1)
 print(json.dumps({"ok": True, "added": n}) if AS_JSON else f"새 항목 {n}건 → {INBOX}")
 PY
+fi
 
 # 2시간마다 미답 결정 목록 전송(11-05 사용자 요청). 마지막 전송 시각은 .pending-last
 L="$DIR/.pending-last"; now=$(date +%s); last=$(cat "$L" 2>/dev/null || echo 0)

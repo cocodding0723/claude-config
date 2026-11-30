@@ -37,7 +37,7 @@ errjson() { printf '{"ok":false,"error":"%s"}' "$2" > "$FIX/$1.json"; }
 agepast() { jq --argjson d "$2" '(.acked // {}) |= with_entries(.value -= $d) | (.ack_sent // []) |= map(. - $d)' "$1/slack-poll-state.json" > "$1/s.tmp" && mv "$1/s.tmp" "$1/slack-poll-state.json"; }
 backdate() { jq '.ack_disabled_at -= 700' "$1/slack-poll-state.json" > "$1/s.tmp" && mv "$1/s.tmp" "$1/slack-poll-state.json"; }
 
-printf '{"ok":true,"channel":{"id":"Dfake"}}' > "$FIX/conversations.open.json"
+printf '{"channels":{"work":"DFAKE0001"},"kinds":{},"default":"work"}' > "$FIX/channels.json"; export LRM_CHANNELS="$FIX/channels.json"  # 수집 채널 표(채널 1개)
 replies ""
 
 python3 -I "$HERE/fake_slack.py" "$FIX" "$SB/port" "$CL" &
@@ -67,7 +67,7 @@ printf '{"ts":"%s.000300","at":%s,"title":"결정 1","tag":"t"}\n' "$N" "$N" > "
 c=$(acalls); pollh "$H" a1; rc=$?
 [ "$rc" = 0 ] && [ "$(inbox_n "$H")" = 2 ] && ok "수집 정상(메모·스레드 답글 2건, 봇 확인 답장 에코는 수집 안 됨)" || ko "수집" "rc=$rc inbox $(inbox_n "$H")"
 [ "$(( $(acalls) - c ))" = 2 ] && [ "$(ack_threads "$c")" = "$N.000100,$N.000300," ] && ok "ⓐ 새 메시지 2건에 스레드 답장 각 1회(thread_ts: 최상위는 그 ts, 답글은 부모 ts)" || ko "ⓐ 호출" "$(( $(acalls) - c )) $(ack_threads "$c")"
-[ "$(acks | jq -rs '[.[].channel] | unique | join(",")')" = Dfake ] && [ "$(acks | jq -rs '[.[].text] | unique | join(",")')" = "$DEFAULT_TEXT" ] && ok "ⓐ channel=DM 채널, 문구=📥 메시지 집계 중이에요" || ko "ⓐ 채널·문구" "$(acks | head -2)"
+[ "$(acks | jq -rs '[.[].channel] | unique | join(",")')" = DFAKE0001 ] && [ "$(acks | jq -rs '[.[].text] | unique | join(",")')" = "$DEFAULT_TEXT" ] && ok "ⓐ channel=DM 채널, 문구=📥 메시지 집계 중이에요" || ko "ⓐ 채널·문구" "$(acks | head -2)"
 [ "$(errlines a1)" = 0 ] && [ "$(st "$H" '.acked | keys | length')" = 2 ] && [ "$(st "$H" '.ack_sent | length')" = 2 ] && ok "ⓐ 정상 시 stderr 없음, 상태에 acked 2건·ack_sent 2건" || ko "ⓐ 상태" "$(cat "$SB/a1.err") $(st "$H" '.acked')"
 [ "$(jq -c 'select(.ts=="'"$N.000100"'") | keys' "$H/slack-inbox.jsonl")" = '["channel","received_at","text","ts","type"]' ] && ok "inbox 레코드 스키마 불변(기존 필드 그대로)" || ko "스키마" "$(head -1 "$H/slack-inbox.jsonl")"
 [ "$(wc -l < "$H/slack-sent.jsonl" | tr -d ' ')" = 1 ] && ok "확인 답장은 slack-sent.jsonl 에 기록하지 않음(반응·답글 수집 대상이 되지 않게)" || ko "sent 기록" ""
@@ -233,7 +233,7 @@ textcase ctrl $'a\x01b\x7fc\r\nd\te' 'abcde' 03 "제어 문자(줄바꿈·탭·D
 textcase onlyctrl $'\x01\x02\n' "$DEFAULT_TEXT" 04 "제어 문자만 있으면 기본 문구"
 textcase badutf $'\xff\xfeok' 'ok' 05 "잘못된 UTF-8 바이트는 제거하고 죽지 않음"
 textcase inject 'x&thread_ts=1&channel=C2' 'x&thread_ts=1&channel=C2' 06 "&·= 가 든 값도 문구 한 덩어리로 인코딩됨"
-[ "$(acks | tail -1 | jq -r '[.thread_ts, .channel] | join(",")')" = "$N.001806,Dfake" ] && ok "ⓘ 문구에 든 thread_ts=·channel= 이 실제 인자를 덮어쓰지 않음" || ko "ⓘ 인자 주입" "$(acks | tail -1)"
+[ "$(acks | tail -1 | jq -r '[.thread_ts, .channel] | join(",")')" = "$N.001806,DFAKE0001" ] && ok "ⓘ 문구에 든 thread_ts=·channel= 이 실제 인자를 덮어쓰지 않음" || ko "ⓘ 인자 주입" "$(acks | tail -1)"
 H="$SB/hubI07"; mkhub "$H"; hist "$(note "$N.001807")"; c=$(acalls); LRM_ACK_TEXT="" pollh "$H" i07
 [ "$(acks | tail -n +"$((c + 1))" | jq -r '.text')" = "$DEFAULT_TEXT" ] && ok "ⓘ 빈 값은 기본 문구" || ko "ⓘ 빈 값" ""
 
@@ -300,7 +300,7 @@ replies ""
 # ACK_WINDOW 를 0 으로 바꾼 사본(60초 창이 항상 비어 창 상한이 안 걸림)에서도 한 회차는 ACK_MAX(3)회까지만
 VAR="$SB/poll-nowin.sh"
 sed 's/^ACK_WINDOW, ACK_MAX = 60, 3 /ACK_WINDOW, ACK_MAX = 0, 3 /' "$POLL" > "$VAR"
-cp "$(dirname "$POLL")/tls_ctx.py" "$SB/"  # 사본이 같은 폴더에서 공용 인증서 모듈을 import 함
+cp "$(dirname "$POLL")/tls_ctx.py" "$(dirname "$POLL")/channel_table.py" "$SB/"  # 사본이 같은 폴더에서 공용 인증서 모듈·채널 표 모듈을 씀
 mkdir -p "$SB/lib" && cp "$(dirname "$POLL")/lib/py.sh" "$SB/lib/"  # 사본이 같은 폴더의 lib/py.sh 로 파이썬을 고름
 if cmp -s "$POLL" "$VAR"; then ko "ⓜ 변형 사본 생성" "치환 실패(상수 선언이 바뀜)"; else
   H="$SB/hubM"; mkhub "$H"
@@ -326,21 +326,21 @@ DSEQ=1000 # 전달 기록의 단조 증가 번호(seq). 폴러는 이 값을 처
 deliver() { DSEQ=$((DSEQ + 1)); printf '{"seq":%s,"id":"%s","roots":%s}\n' "$DSEQ" "$2" "$3" >> "$1/slack-push-delivered.jsonl"; }
 seed() { # 허브 폴더, 루트 ts...: 확인 답장 ts 가 보관된 상태(acked 포함)를 직접 만듦
   local h="$1"; shift; local j='{}' r
-  for r in "$@"; do j=$(printf '%s' "$j" | jq -c --arg r "$r" '.[$r] = {ts: ("8888." + $r), ch: "Dfake", n: 0}'); done
+  for r in "$@"; do j=$(printf '%s' "$j" | jq -c --arg r "$r" '.[$r] = {ts: ("8888." + $r), ch: "DFAKE0001", n: 0}'); done
   jq --argjson m "$j" --argjson t "$N" '.ack_msgs = $m | .acked = ($m | with_entries(.value = $t))' "$h/slack-poll-state.json" > "$h/s.tmp" && mv "$h/s.tmp" "$h/slack-poll-state.json"
 }
 # 앞 시나리오가 남긴 chat.postMessage 고정 응답을 ts 가 있는 정상 응답으로 되돌림
-printf '{"ok":true,"channel":"Dfake","ts":"9999.000001"}' > "$FIX/chat.postMessage.json"
+printf '{"ok":true,"channel":"DFAKE0001","ts":"9999.000001"}' > "$FIX/chat.postMessage.json"
 H="$SB/hubU"; mkhub "$H"; hist "$(note "$N.003000")"
 c=$(acalls); pollh "$H" u1
-[ "$(( $(acalls) - c ))" = 1 ] && [ "$(st "$H" '.ack_msgs["'"$N.003000"'"].n')" = 0 ] && st "$H" '.ack_msgs["'"$N.003000"'"].ts' | grep -q '^9999\.' && [ "$(st "$H" '.ack_msgs["'"$N.003000"'"].ch')" = Dfake ] && ok "확인 답장 응답의 ts·채널이 ack_msgs 에 보관됨(기존 acked 표는 그대로)" || ko "ts 보관" "$(st "$H" '.ack_msgs')"
+[ "$(( $(acalls) - c ))" = 1 ] && [ "$(st "$H" '.ack_msgs["'"$N.003000"'"].n')" = 0 ] && st "$H" '.ack_msgs["'"$N.003000"'"].ts' | grep -q '^9999\.' && [ "$(st "$H" '.ack_msgs["'"$N.003000"'"].ch')" = DFAKE0001 ] && ok "확인 답장 응답의 ts·채널이 ack_msgs 에 보관됨(기존 acked 표는 그대로)" || ko "ts 보관" "$(st "$H" '.ack_msgs')"
 [ "$(st "$H" '.acked["'"$N.003000"'"] | type')" = number ] && ok "기존 acked 표 형식(스레드 → 시각 숫자) 호환 유지" || ko "acked 호환" ""
 ACKTS=$(st "$H" '.ack_msgs["'"$N.003000"'"].ts')
 pollh "$H" u2
 [ "$(ucalls)" = 0 ] && ok "전달 기록이 없으면 chat.update 0회" || ko "기록 없음" "$(ucalls)"
 deliver "$H" 5-1 "{\"$N.003000\":1}"
 pollh "$H" u3; rc=$?
-[ "$rc" = 0 ] && [ "$(ucalls)" = 1 ] && [ "$(updates | jq -r '.ts')" = "$ACKTS" ] && [ "$(updates | jq -r '.channel')" = Dfake ] && [ "$(updates | jq -r '.text')" = "📨 메인에 전달했어요 (1건)" ] && ok "전달 1건 → 그 스레드의 확인 답장에 chat.update 1회(POST), 문구 '📨 메인에 전달했어요 (1건)'" || ko "update 1회" "rc=$rc $(updates)"
+[ "$rc" = 0 ] && [ "$(ucalls)" = 1 ] && [ "$(updates | jq -r '.ts')" = "$ACKTS" ] && [ "$(updates | jq -r '.channel')" = DFAKE0001 ] && [ "$(updates | jq -r '.text')" = "📨 메인에 전달했어요 (1건)" ] && ok "전달 1건 → 그 스레드의 확인 답장에 chat.update 1회(POST), 문구 '📨 메인에 전달했어요 (1건)'" || ko "update 1회" "rc=$rc $(updates)"
 pollh "$H" u4
 [ "$(ucalls)" = 1 ] && [ "$(errlines u3)" = 0 ] && ok "이미 갱신한 기록은 다음 회차에 재호출 0, 정상 시 stderr 없음" || ko "재호출" "$(ucalls)"
 deliver "$H" 9-2 "{\"$N.003000\":2}"

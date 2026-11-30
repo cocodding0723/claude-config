@@ -4,7 +4,8 @@
 # 사용: slack_pending.sh [--dry-run]
 # 이력: slack-pending-history.jsonl (추가 전용). 이력 기록이 실패하면 삭제·수정하지 않음.
 # 환경 변수: LRM_HUB_DIR 작업 폴더, SLACK_API_BASE API 주소(테스트용), LRM_UPDATE_MAX 회당 메시지 수정 상한(기본 20),
-#           LRM_PENDING_BUDGET 재시도 시간 예산 초(기본 120)
+#           LRM_PENDING_BUDGET 재시도 시간 예산 초(기본 120), LRM_CHANNELS 채널 표 경로(기본 <작업 폴더>/slack-channels.json)
+# 게시 채널: 표의 decide 종류 채널. 표를 못 읽으면 DM 으로 되돌리지 않고 원인을 출력한 뒤 종료 코드 2
 # 한계: 수정 전 원문은 conversations.history 로 얻으며 text 가 없는 메시지(파일 첨부 등)는 null 로 기록
 set -eu
 . "$(dirname "$0")/lib/py.sh"  # PY = 3.10 이상 python3 (launchd 짧은 PATH 의 3.9 방지)
@@ -21,6 +22,7 @@ LRM_PY_DIR="$(cd "$(dirname "$0")" && pwd)" "$PY" -I - "$DIR" "$@" <<'PY'
 import json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.environ["LRM_PY_DIR"])  # -I 는 같은 폴더를 import 경로에 넣지 않음
 import tls_ctx
+import channel_table
 import answer_store
 import pending_judge
 SSL_CTX = tls_ctx.ssl_context()
@@ -241,8 +243,6 @@ def main():
         if s["ts"] in old:
             row += OLD_NOTE
         rows.append((s["title"], row))
-    channel = waiting[0]["channel"] if waiting else None
-
     new_ts = None
     if rows:
         text = "🙋 *답을 기다리는 결정 " + str(len(rows)) + "개* — 눌러서 이동, 버튼으로 답\n" + "\n".join(r[1] for r in rows)
@@ -251,6 +251,11 @@ def main():
         if DRY:
             print(text)
             return 0
+        try:  # 대기 목록은 표의 decide 종류 채널로. 표를 못 읽으면 DM 으로 되돌리지 않고 종료(원인·조치는 표 모듈 메시지)
+            channel = channel_table.ChannelTable.load(os.environ.get("LRM_CHANNELS") or os.path.join(H, "slack-channels.json")).channel_for("decide")
+        except channel_table.TableError as e:
+            print(e, file=sys.stderr)
+            return 2
         res = call("chat.postMessage", {"channel": channel, "text": text})
         if not res.get("ok"):
             raise Fail("chat.postMessage: " + str(res.get("error")))

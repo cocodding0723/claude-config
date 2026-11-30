@@ -29,9 +29,9 @@ printf 'MAIN_TERMINAL=term_0000feed-0000-4000-8000-000000000001\n' > "$H/main.en
 echo board > "$H/main-route"
 R=$(date +%s)
 {
-  jq -nc --argjson r "$R" '{type:"note",ts:"1000.000001",text:"슬랙 봇 죽은듯 #12 확인",channel:"Dfake",received_at:$r}'
-  jq -nc --argjson r "$R" '{type:"thread_reply",ts:"1000.000003",parent_ts:"1000.000002",title:"답을 기다리는 결정 5개",text:"이거 작업 다 마무리함",channel:"Dfake",received_at:$r}'
-  jq -nc --argjson r "$R" '{type:"thread_reply",ts:"1000.000005",parent_ts:"1000.000004",title:"색 결정",kind:"decide",decision_id:"D-0B01",action:"free",text:"빨강으로",channel:"Dfake",received_at:$r}'
+  jq -nc --argjson r "$R" '{type:"note",ts:"1000.000001",text:"슬랙 봇 죽은듯 #12 확인",channel:"DFAKE0001",received_at:$r}'
+  jq -nc --argjson r "$R" '{type:"thread_reply",ts:"1000.000003",parent_ts:"1000.000002",title:"답을 기다리는 결정 5개",text:"이거 작업 다 마무리함",channel:"DFAKE0001",received_at:$r}'
+  jq -nc --argjson r "$R" '{type:"thread_reply",ts:"1000.000005",parent_ts:"1000.000004",title:"색 결정",kind:"decide",decision_id:"D-0B01",action:"free",text:"빨강으로",channel:"DFAKE0001",received_at:$r}'
 } > "$H/slack-inbox.jsonl"
 printf '{"pushed_lines":0,"skip_to":0,"pending_since":null,"last_new_ts":null,"push_pending":null,"react_since":0}' > "$H/slack-push-state.json"
 
@@ -61,13 +61,13 @@ bash "$PUSH" --run
 [ "$(b comments "$ALID" --json | jq 'length')" = 2 ] && [ "$(b comments "$DEC" --json | jq 'length')" = 1 ] && grep -q "new=0 dup=3 fallback=0" "$H/slack-push.log" && ok "재전달해도 코멘트 중복 없음(로그 dup=3)" || ko "중복" "$(b comments "$ALID" --json | jq 'length')"
 
 # 작업판 쓰기 실패(bd 없음) → main.jsonl 로 떨어져 잃지 않음
-jq -nc --argjson r "$(date +%s)" '{type:"note",ts:"1000.000009",text:"작업판 꺼짐",channel:"Dfake",received_at:$r}' >> "$H/slack-inbox.jsonl"
+jq -nc --argjson r "$(date +%s)" '{type:"note",ts:"1000.000009",text:"작업판 꺼짐",channel:"DFAKE0001",received_at:$r}' >> "$H/slack-inbox.jsonl"
 BOARD_BD=/nonexistent/bd bash "$PUSH" --run
 grep -qF "작업판 꺼짐" "$H/hub-inbox/main.jsonl" && grep -q "new=0 dup=0 fallback=1" "$H/slack-push.log" && [ "$(cat "$H/.main-read-lines" | tr -d ' \n')" = 4 ] && ok "작업판 실패 → main.jsonl 기록 후 읽음 처리" || ko "실패 경로" "$(cat "$H/hub-inbox/main.jsonl" 2>/dev/null)"
 
 # main-route 를 지우면 옛 경로(터미널 전송) 그대로
 rm "$H/main-route"
-jq -nc --argjson r "$(date +%s)" '{type:"note",ts:"1000.000010",text:"터미널로",channel:"Dfake",received_at:$r}' >> "$H/slack-inbox.jsonl"
+jq -nc --argjson r "$(date +%s)" '{type:"note",ts:"1000.000010",text:"터미널로",channel:"DFAKE0001",received_at:$r}' >> "$H/slack-inbox.jsonl"
 # 임시 허브 폴더 + 설치된 앱 모양의 orca: 시험 데이터가 실제 메인으로 새지 않게 아무것도 하지 않음(11-25). 제어군은 바로 아래(같은 대기분이 가짜 orca 로는 전달됨)
 mkdir -p "$SB/Orca.app/bin" "$SB/home"; cp "$HERE/fake_orca.sh" "$SB/Orca.app/bin/orca"
 for a in --kick --run; do HOME="$SB/home" LRM_PUSH_ORCA="$SB/Orca.app/bin/orca" bash "$PUSH" "$a"; done; sleep 0.5

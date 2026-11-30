@@ -42,9 +42,9 @@ newhub() { # 이름: 허브 폴더·가짜 orca 상태 폴더를 새로 만들�
 }
 addmsg() { # 유형 ts 본문 [제목] [files JSON] [files_failed JSON]
   jq -nc --arg t "$1" --arg ts "$2" --arg x "$3" --arg ti "${4:-}" --argjson f "${5:-null}" --argjson ff "${6:-null}" --argjson r "$(nowf)" \
-    '{type:$t,ts:$ts,text:$x,channel:"Dfake",received_at:$r} + (if $ti!="" then {title:$ti,parent_ts:$ts} else {} end) + (if $f then {files:$f} else {} end) + (if $ff then {files_failed:$ff} else {} end)' >> "$H/slack-inbox.jsonl"
+    '{type:$t,ts:$ts,text:$x,channel:"DFAKE0001",received_at:$r} + (if $ti!="" then {title:$ti,parent_ts:$ts} else {} end) + (if $f then {files:$f} else {} end) + (if $ff then {files_failed:$ff} else {} end)' >> "$H/slack-inbox.jsonl"
 }
-addreact() { jq -nc --arg ts "$1" --argjson r "$(nowf)" '{type:"reaction",emoji:"white_check_mark",action:"approve",parent_ts:$ts,title:"결정 1",channel:"Dfake",received_at:$r}' >> "$H/slack-inbox.jsonl"; }
+addreact() { jq -nc --arg ts "$1" --argjson r "$(nowf)" '{type:"reaction",emoji:"white_check_mark",action:"approve",parent_ts:$ts,title:"결정 1",channel:"DFAKE0001",received_at:$r}' >> "$H/slack-inbox.jsonl"; }
 W() { bash "$PUSH" --run; }
 oldstate() { # pushed_lines react_since: 반응 전달 이전 버전에서 넘어온 상태(react_since 이하 반응은 옛 반응)
   jq -nc --argjson p "$1" --argjson r "$2" '{pushed_lines:$p,skip_to:0,pending_since:null,last_new_ts:null,push_pending:null,react_since:$r}' > "$H/slack-push-state.json"
@@ -372,9 +372,9 @@ W
 [ "$(nsend)" = 1 ] && grep -q '^고정 본문$' "$FO/send.1.txt" && [ "$(mk)" = 1 ] && [ "$(st .react_since)" = 3 ] && ok "ⓗ 옛 보류 묶음: 고정 본문·요청 ID 그대로 전송, 그 범위 반응은 옛 반응이라 표식이 막힘" || ko "ⓗ 옛 보류" "sends=$(nsend) mark=$(mk) $(st .react_since)"
 # 반응만 있어도 --kick 이 워커를 띄워 전달. 시안 반응은 kind=review·tag, 위조 문자는 무력화
 newhub F7
-jq -nc --argjson r "$(nowf)" '{type:"reaction",emoji:"x",action:"fail",kind:"review",parent_ts:"1550.000001",title:"[Slack→메인] 시안\n1",tag:"ui",channel:"Dfake",received_at:$r}' >> "$H/slack-inbox.jsonl"
-jq -nc --argjson r "$(nowf)" '{type:"reaction",emoji:"비서-a",action:"pick_a",kind:"review",parent_ts:"1550.000001",title:"",tag:"",channel:"Dfake",received_at:$r}' >> "$H/slack-inbox.jsonl"
-jq -nc --argjson r "$(nowf)" '{type:"thread_reply",ts:"1550.000003",parent_ts:"1550.000001",text:"색 진함",kind:"review",title:"시안 1",tag:"ui",channel:"Dfake",received_at:$r}' >> "$H/slack-inbox.jsonl"
+jq -nc --argjson r "$(nowf)" '{type:"reaction",emoji:"x",action:"fail",kind:"review",parent_ts:"1550.000001",title:"[Slack→메인] 시안\n1",tag:"ui",channel:"DFAKE0001",received_at:$r}' >> "$H/slack-inbox.jsonl"
+jq -nc --argjson r "$(nowf)" '{type:"reaction",emoji:"비서-a",action:"pick_a",kind:"review",parent_ts:"1550.000001",title:"",tag:"",channel:"DFAKE0001",received_at:$r}' >> "$H/slack-inbox.jsonl"
+jq -nc --argjson r "$(nowf)" '{type:"thread_reply",ts:"1550.000003",parent_ts:"1550.000001",text:"색 진함",kind:"review",title:"시안 1",tag:"ui",channel:"DFAKE0001",received_at:$r}' >> "$H/slack-inbox.jsonl"
 bash "$PUSH" --kick; for _ in $(seq 1 40); do [ "$(nsend)" -ge 1 ] && break; sleep 0.25; done; idle_wait
 T="$FO/send.1.txt"
 [ "$(nsend)" = 1 ] && [ -z "$(fmt_bad "$T" 3)" ] && grep -qx -- '- #1 \[［Slack→메인］ 시안 1\] ts=1550.000001 반응 :x: → fail kind=review tag=ui' "$T" && grep -qx -- '- #2 \[대상 메시지\] ts=1550.000001 반응 :비서-a: → pick_a kind=review' "$T" && grep -qx -- '- #3 \[시안 1\] ts=1550.000003 kind=review · 답할 곳: thread 1550.000003' "$T" && ok "ⓗ 시안 반응·답글: 반응 한 줄(fail·pick_a, kind=review, tag), 답글 머리줄 kind=review, 제목 속 위조 접두·줄바꿈 무력화" || ko "ⓗ 시안 전달문" "$(cat "$T" 2>/dev/null)"
@@ -384,7 +384,7 @@ grep -q '^## #1 \[.*\] ts=1550.000001 반응 :x: → fail kind=review tag=ui$' "
 # 이모지 이름·tag 도 정제: 제어 문자·ESC 시퀀스 제거, 길이 상한(이모지 40자·tag 30자)
 newhub F7b
 EMO=$(printf 'a\001b\033[31mX\033[0m%s' "$(printf 'e%.0s' $(seq 1 60))"); TG=$(printf 't\007g\033]0;ttl\007%s' "$(printf 'z%.0s' $(seq 1 40))")
-jq -nc --arg e "$EMO" --arg t "$TG" --argjson r "$(nowf)" '{type:"reaction",emoji:$e,action:"fail",kind:"review",parent_ts:"1555.000001",title:"시안 9",tag:$t,channel:"Dfake",received_at:$r}' >> "$H/slack-inbox.jsonl"
+jq -nc --arg e "$EMO" --arg t "$TG" --argjson r "$(nowf)" '{type:"reaction",emoji:$e,action:"fail",kind:"review",parent_ts:"1555.000001",title:"시안 9",tag:$t,channel:"DFAKE0001",received_at:$r}' >> "$H/slack-inbox.jsonl"
 bash "$PUSH" --kick; for _ in $(seq 1 40); do [ "$(nsend)" -ge 1 ] && break; sleep 0.25; done; idle_wait
 T="$FO/send.1.txt"
 WANT_E="abX$(printf 'e%.0s' $(seq 1 37))"; WANT_T="tg$(printf 'z%.0s' $(seq 1 28))"
@@ -478,7 +478,7 @@ N=$(date +%s)
 printf 'SLACK_BOT_TOKEN=%s\nSLACK_USER_ID=%s\n' "$FAKE_TOKEN" "$ME" > "$H/slack-bot.env"
 printf '{"file_share_since":%s}' $((N - 60)) > "$H/slack-poll-state.json"
 printf '{"ts":"%s.000150","at":%s,"title":"결정 9","tag":"t"}\n' "$N" "$N" > "$H/slack-sent.jsonl"
-printf '{"ok":true,"channel":{"id":"Dfake"}}' > "$FIX/conversations.open.json"
+printf '{"channels":{"work":"DFAKE0001"},"kinds":{},"default":"work"}' > "$FIX/channels.json"; export LRM_CHANNELS="$FIX/channels.json"  # 수집 채널 표(채널 1개)
 printf '{"ok":true,"messages":[]}' > "$FIX/conversations.replies.json"
 printf '{"ok":true,"messages":[{"ts":"%s.000100","user":"%s","text":"통합 메모"},{"ts":"%s.000150","user":"%s","bot_id":"B1","text":"봇 발언","reactions":[{"name":"white_check_mark","count":1,"users":["%s"]}]},{"ts":"%s.000160","user":"%s","text":"타인 발언"}]}' "$N" "$ME" "$N" "$BOT" "$ME" "$N" "$OTHER" > "$FIX/conversations.history.json"
 python3 -I "$HERE/fake_slack.py" "$FIX" "$SB/P/port" "$CL" &
@@ -497,7 +497,7 @@ a=$(grep -n 'reactions.add.*name=eyes' "$CL" | head -1 | cut -d: -f1); b=$(grep 
 e=$(grep -n "reactions.add.*timestamp=$N.000150&name=eyes" "$CL" | head -1 | cut -d: -f1); f=$(grep -n "reactions.add.*timestamp=$N.000150&name=ballot_box_with_check" "$CL" | head -1 | cut -d: -f1)
 [ -n "$e" ] && [ -n "$f" ] && [ "$e" -lt "$f" ] && ! grep -q "timestamp=$N.000150&name=white_check_mark" "$CL" && ok "통합: 반응이 달린 봇 메시지는 수집 때 👀, 전달 뒤 ☑️(사용자 ✅ 와 다른 표식)" || ko "통합 반응 확인" "e=$e f=$f"
 for _ in $(seq 1 40); do [ -d "$H/.slack-push.lock" ] || break; sleep 0.25; done
-[ "$(grep -c '^chat.postMessage' "$CL")" = 1 ] && [ "$(grep -c '^POST:chat.update' "$CL")" = 1 ] && python3 -I "$HERE/ack_calls.py" "$CL" update | jq -e '.text == "📨 메인에 전달했어요 (1건)" and .channel == "Dfake"' >/dev/null && ok "통합: 확인 답장(집계 중) → 전달 후 같은 답장을 chat.update 로 '📨 메인에 전달했어요 (1건)' 갱신(1회)" || ko "통합 갱신" "$(cat "$CL" | cut -c1-80)"
+[ "$(grep -c '^chat.postMessage' "$CL")" = 1 ] && [ "$(grep -c '^POST:chat.update' "$CL")" = 1 ] && python3 -I "$HERE/ack_calls.py" "$CL" update | jq -e '.text == "📨 메인에 전달했어요 (1건)" and .channel == "DFAKE0001"' >/dev/null && ok "통합: 확인 답장(집계 중) → 전달 후 같은 답장을 chat.update 로 '📨 메인에 전달했어요 (1건)' 갱신(1회)" || ko "통합 갱신" "$(cat "$CL" | cut -c1-80)"
 LRM_ACK=off LRM_PUSH_REPOLL=off bash "$POLL" --once --json >/dev/null; sleep 0.8
 [ "$(nsend)" = 1 ] && ok "ⓜ 폴러 다음 회차(2분 뒤 가정): 새 항목 없음 → 재전달 0" || ko "ⓜ 다음 회차" "sends=$(nsend)"
 

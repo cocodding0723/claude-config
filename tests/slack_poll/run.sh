@@ -42,9 +42,10 @@ F_REPLY=$(file Freply1 '보고서 최종.pdf' $ME "$U-Freply1/dl")
 F_REPLY_BOT=$(file Freplybot1 b.pdf $BOT "$U-Freplybot1/dl")
 F_BOTMSG=$(file Fbotmsg1 m.pdf $BOT "$U-Fbotmsg1/dl")
 
-cat > "$FIX/conversations.open.json" <<EOF
-{"ok":true,"channel":{"id":"Dfake"}}
-EOF
+# 수집 채널 표: 채널 1개(DFAKE0001). DM 을 여는 호출은 가짜 API 에 응답이 없어 호출 시 실패로 드러남
+printf '{"channels":{"work":"DFAKE0001"},"kinds":{},"default":"work"}' > "$SB/channels.json"
+export LRM_CHANNELS="$SB/channels.json"
+
 cat > "$FIX/conversations.history.json" <<EOF
 {"ok":true,"messages":[
  {"ts":"$N.000100","user":"$ME","subtype":"file_share","text":"첨부","files":[$F_OK,$F_BOT,$F_FAIL,$F_HTML,$F_LONG,$F_DOT]},
@@ -226,8 +227,7 @@ pollh "$HA" a1; rc=$?
 [ -f "$HA/slack-files/Fa1_a1.pdf" ] && [ ! -e "$HA/slack-files/Fa2_a2.pdf" ] && jq -e '.seen | has("msg:'"$T3D.000100"'")' "$HA/slack-poll-state.json" > /dev/null && ok "ⓐA 5초 전 첨부만 저장, 3일 전 첨부는 seen 에만" || ko "ⓐA 저장" "$(ls "$HA/slack-files" 2>/dev/null | tr '\n' ' ')"
 # 첫 회차가 API 실패를 반복해도 since 는 첫 값 그대로
 HB="$SB/hubB"; mkdir -p "$HB"; cp "$H/slack-bot.env" "$HB/slack-bot.env"
-cp "$FIX/conversations.open.json" "$SB/open.ok"
-printf '{"ok":false,"error":"fatal_error"}' > "$FIX/conversations.open.json"
+printf '{"ok":false,"error":"fatal_error"}' > "$FIX/conversations.history.json"
 pollh "$HB" b1; rc1=$?
 S1=$(jq -r '.file_share_since' "$HB/slack-poll-state.json" 2>/dev/null)
 sleep 2
@@ -235,7 +235,6 @@ pollh "$HB" b2; rc2=$?
 S2=$(jq -r '.file_share_since' "$HB/slack-poll-state.json" 2>/dev/null)
 [ "$rc1" = 1 ] && [ "$rc2" = 1 ] && [[ "$S1" =~ ^[0-9]+$ ]] && ok "ⓐA 첫 회차가 API 실패여도 since 가 저장됨" || ko "ⓐA 실패 회차 저장" "rc=$rc1,$rc2 since='$S1'"
 [ "$S1" = "$S2" ] && [[ "$S1" =~ ^[0-9]+$ ]] && [ "$S1" -le $((T5 + 10 - 300 + 5)) ] && ok "ⓐA 두 번 실패해도 since 가 첫 값 그대로이며 now-300 부근" || ko "ⓐA since 이동" "$S1 → $S2 (T5=$T5)"
-cp "$SB/open.ok" "$FIX/conversations.open.json"
 TB=$(date +%s); F_A3=$(file Fa3 a3.pdf $ME "$U-Fa3/dl")
 FNEW "{\"ts\":\"$((TB - 1)).000100\",\"user\":\"$ME\",\"subtype\":\"file_share\",\"text\":\"장애 중\",\"files\":[$F_A3]}"
 pollh "$HB" b3; rc=$?
