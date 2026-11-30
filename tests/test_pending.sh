@@ -4,6 +4,9 @@
 PEND="$SCRIPTS/slack_pending.sh"
 export LRM_RETRY_CAP=0
 NOW=$(date +%s)
+# 채널 표: 대기 목록은 decide 종류 채널로 게시(기록의 옛 DM 채널 DTEST 와 다름)
+CHT=$(mktemp); trap 'rm -f "$CHT"' EXIT
+printf '{"channels":{"work":"CWORK0001","decide":"CDECID001"},"kinds":{"decide":"decide"},"default":"work"}' > "$CHT"; export LRM_CHANNELS="$CHT"
 
 # 결정 3건: D1 미답, D2 답함(반응 a), D3 미답
 seed() {
@@ -33,6 +36,7 @@ check "종료 코드" 0 "$RC"
 check "메시지 수정 1회(답한 결정만)" 1 "$(count chat.update)"
 check "수정 본문에 결과 표시" 1 "$(grep -c '✅ 결정: 둘째 — 답: a' "$LOG")"
 check "새 대기 메시지 1회" 1 "$(count chat.postMessage)"
+check "대기 목록은 표의 decide 채널로(기록의 옛 DM 채널 아님)" 1 "$(grep -c '"channel": "CDECID001"' "$LOG")"
 check "삭제 없음(이전 목록 없음)" 0 "$(count chat.delete)"
 check "대기 항목 2개" 1 "$(grep -c '답을 기다리는 결정 2개' "$LOG")"
 check "이력: 수정 전 기록" 1 "$(ev answered_update)"
@@ -314,6 +318,15 @@ bash "$PEND" >/dev/null; RC=$?
 check "종료 코드" 0 "$RC"
 check "세 카드 모두 대기(글 답은 닫지 않음)" 1 "$(grep -c '답을 기다리는 결정 3개' "$LOG")"
 check "번호로 시작하는 글이 온 카드에만 표시" 1,0,0 "$(grep -c 'D-TW1 — 글 답 도착' "$LOG"),$(grep -c 'D-TW2 — ' "$LOG"),$(grep -c 'D-TW3 — ' "$LOG")"
+stop_stub
+
+echo "[표 오류] 표를 못 읽으면 DM 폴백 없이 원인 출력 후 종료 코드 2, 게시 없음"
+new_hub; seed
+start_stub "{$PERMA,$UPD,$DEL,$ORIG,$POST1}"
+LRM_CHANNELS="$HUB/none.json" bash "$PEND" > "$HUB/o" 2> "$HUB/e"; RC=$?
+check "종료 코드 2" 2 "$RC"
+check "원인·조치 출력" 1 "$(grep -c '채널 표 없음' "$HUB/e")"
+check "게시 호출 0회" 0 "$(count chat.postMessage)"
 stop_stub
 
 summary
