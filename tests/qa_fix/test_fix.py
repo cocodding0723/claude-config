@@ -58,7 +58,7 @@ class Fix(unittest.TestCase):
 
     def fake_launch(self, job):
         self.launched.append(job)
-        return qa_fix.Outcome(True, "ok", "https://pr/1")
+        return qa_fix.Outcome("done", "ok", "https://pr/1")
 
     def n(self, key):
         return self.pol.num(key)
@@ -150,7 +150,7 @@ class Fix(unittest.TestCase):
     def test_retry_once_then_give_up(self):
         self.set_mode("on")
         self.queue(row("LRM-1"))
-        bad = lambda job: self.launched.append(job) or qa_fix.Outcome(False, "시험 실패")  # noqa: E731
+        bad = lambda job: self.launched.append(job) or qa_fix.Outcome("failed", "시험 실패")  # noqa: E731
         for _ in range(self.n("retry_max") + 3):
             self.go(launch=bad)
         self.assertEqual(len(self.launched), 1 + self.n("retry_max"))
@@ -159,7 +159,7 @@ class Fix(unittest.TestCase):
     def test_retry_can_still_succeed(self):
         self.set_mode("on")
         self.queue(row("LRM-1"))
-        self.go(launch=lambda j: qa_fix.Outcome(False, "x"))
+        self.go(launch=lambda j: qa_fix.Outcome("failed", "x"))
         self.go()
         self.assertEqual(self.events("done"), [("done", "LRM-1")])
 
@@ -170,7 +170,7 @@ class Fix(unittest.TestCase):
         def slow(job):
             if job["key"] == "LRM-1":
                 raise subprocess.TimeoutExpired("claude", job["timeout_s"])
-            return qa_fix.Outcome(True)
+            return qa_fix.Outcome("done")
         self.go(launch=slow)
         self.assertEqual(self.events("failed", "done"), [("failed", "LRM-1"), ("done", "LRM-2")])  # 한 항목 시간 초과가 회차를 멈추지 않음
         self.assertIn("제한 시간", self.log()[1]["reason"])
@@ -222,11 +222,61 @@ class Fix(unittest.TestCase):
 
     # ---- 정책 표 ----
 
+    def test_notify_called_on_for_done_failed_timeout_excluded_not_dry(self):
+        calls = []
+
+        class N:
+            def done(self, row, summary, pr, images):
+                calls.append(("done", row["key"], summary, pr, images))
+
+            def failed(self, row, kind):
+                calls.append(("failed", row["key"], kind))
+
+            def excluded(self, row, why):
+                calls.append(("excluded", row["key"], why))
+
+        def launch(job):
+            if job["key"] == "LRM-2":
+                raise subprocess.TimeoutExpired("c", 1)
+            if job["key"] == "LRM-3":
+                return qa_fix.Outcome("failed", "내부 상세")
+            return qa_fix.Outcome("done", "요약", "https://p/1", ("/a.png",))
+        self.queue(row("LRM-1"), row("LRM-2"), row("LRM-3"), row("LRM-4", area="서버"))
+        self.set_mode("dry")
+        qa_fix.run(self.root, self.mode, POLICY, NOW, launch, lambda k: "", N())
+        self.assertEqual(calls, [])
+        self.set_mode("on")
+        qa_fix.run(self.root, self.mode, POLICY, NOW, launch, lambda k: "", N())
+        self.assertEqual(calls, [("done", "LRM-1", "요약", "https://p/1", ["/a.png"]), ("failed", "LRM-2", "제한 시간 초과"),
+                                 ("failed", "LRM-3", "수정 작업 실패")])  # 상세는 알림에 없음. 제외는 dry 가 이미 기록해 다시 알리지 않음
+        calls.clear()
+        self.root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.root, "qa"))
+        self.queue(row("LRM-4", area="서버"))
+        qa_fix.run(self.root, self.mode, POLICY, NOW, launch, lambda k: "", N())
+        self.assertEqual(calls, [("excluded", "LRM-4", "영역 서버")])
+
+    def test_notify_error_does_not_stop_round(self):
+        class N:
+            def done(self, *a):
+                raise RuntimeError("x")
+        self.set_mode("on")
+        self.queue(row("LRM-1"), row("LRM-2"))
+        qa_fix.run(self.root, self.mode, POLICY, NOW, self.fake_launch, lambda k: "", N())
+        self.assertEqual(len(self.launched), 2)
+        self.assertEqual(len(self.events("notify_failed")), 2)
+
+    def test_outcome_from_output(self):
+        o = qa_fix.Outcome.from_output('작업 로그\n{"status": "done", "summary": "S", "pr_url": "https://p/1", "images": ["/a.png", 3]}\n')
+        self.assertEqual((o.ok, o.summary, o.pr_url, o.images), (True, "S", "https://p/1", ("/a.png",)))
+        for bad in ("", "no json", '{"status": "weird"}', "[1]"):
+            self.assertFalse(qa_fix.Outcome.from_output(bad).ok, bad)
+
     def test_policy_values_come_from_file(self):
         d = tempfile.mkdtemp()
         p = os.path.join(d, "p.tsv")
         with open(p, "w", encoding="utf-8") as f:
-            f.write("# c\ndaily_max\t1\t\nretry_max\t0\t\ntimeout_min\t3\t\nrepo\t/r\t\nbase\torigin/x\t\nbranch_prefix\tq/\t\nexclude_area\tA\t\n")
+            f.write("# c\ndaily_max\t1\t\nretry_max\t0\t\ntimeout_min\t3\t\nsummary_max\t9\t\nimages_max\t1\t\nrepo\t/r\t\nbase\torigin/x\t\nbranch_prefix\tq/\t\nexclude_area\tA\t\n")
         self.set_mode("on")
         self.queue(row("LRM-1"), row("LRM-2", area="A"), row("LRM-3"))
         qa_fix.run(self.root, self.mode, p, NOW, self.fake_launch, lambda k: "")

@@ -3,4 +3,4 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 . "$HERE/../../hubs/scripts/lib/py.sh"
-exec "$PY" -I "$HERE/test_fix.py" "$@"
+exec "$PY" -I -m unittest discover -s "$HERE" -p 'test_*.py' "$@"
