@@ -42,6 +42,7 @@ import card_actions as actions  # noqa: E402
 import ledger  # noqa: E402
 import ledger_sync  # noqa: E402
 import main_terminal as mt  # noqa: E402
+import qa_bot  # noqa: E402
 
 DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
 POLL = os.path.join(DIR, "slack_poll.sh")
@@ -665,8 +666,20 @@ def main() -> int:
     ledgers = LedgerTick(web, me)
     cards = DocsiteCards(web)
 
+    qa = qa_bot.load(DIR, env, web, log)
+
     def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
         pulse.touch()
+        if qa and qa.claims(req.type, req.payload or {}):  # QA 봇은 팀 구성원 요청도 받음(아래 본인 전용 필터 앞)
+            try:
+                body, after = qa.handle(req.type, req.payload or {})
+            except Exception as err:  # QA 처리 실패로 수신기가 죽지 않게
+                log(f"QA 처리 실패 {type(err).__name__}")
+                body, after = None, None
+            c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id, payload=body))
+            if after:
+                Decide.start(after)
+            return
         c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
         if req.type == "interactive":
             try:

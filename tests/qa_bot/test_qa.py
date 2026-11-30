@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""QA 봇(/qa) 시험: 가짜 Slack·Jira 로 열기 제한·창 검사·검수 흐름(발급·보완·반려)·권한을 확인. 네트워크 없음."""
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "../../hubs/scripts"))
+import qa_bot  # noqa: E402
+import qa_form  # noqa: E402
+import qa_jira  # noqa: E402
+import qa_team  # noqa: E402
+
+CONF = json.load(open(os.path.join(HERE, "../../hubs/qa-bot.json"), encoding="utf-8"))
+CONF.update(channel="CQA", review_channel="CREV", version_cmd="echo 1.4.2 \\(312\\)")
+ME, TEAM_U, OUT_U = "UME", "UTEAM", "UOUT"
+
+
+class Web:
+    def __init__(self):
+        self.calls, self.n = [], 0
+
+    def _ts(self):
+        self.n += 1
+        return f"{self.n}.0"
+
+    def __getattr__(self, name):
+        def f(**kw):
+            self.calls.append((name, kw))
+            if name == "chat_postMessage":
+                return {"ts": self._ts()}
+            if name == "usergroups_list":
+                return {"usergroups": [{"id": "S1", "handle": "연키팀"}]}
+            if name == "usergroups_users_list":
+                return {"users": [ME, TEAM_U]}
+            if name == "files_info":
+                return {"file": {"permalink": "https://x/f", "name": "a.png", "size": 3, "url_private_download": "https://x/d"}}
+            return {}
+        return f
+
+    def named(self, name):
+        return [kw for n, kw in self.calls if n == name]
+
+
+class FakeJira:
+    ready = True
+
+    def __init__(self, fail=False):
+        self.created, self.fail = [], fail
+
+    def create(self, title, desc, prio):
+        if self.fail:
+            raise qa_jira.JiraError("HTTPError 401")
+        self.created.append((title, desc, prio))
+        return "LRM-900"
+
+    def attach(self, key, name, data):
+        pass
+
+    def link(self, key):
+        return "https://j/browse/" + key
+
+
+def values(**over):
+    base = {"area": {"v": {"selected_option": {"value": "매점"}}},
+            "symptoms": {"v": {"selected_options": [{"value": "block"}]}},
+            "summary": {"v": {"value": "구매 버튼 반응 없음"}}, "steps": {"v": {"value": "1. 매점\n2. 구매"}},
+            "rate": {"v": {"selected_option": {"value": "항상"}}}, "expected": {"v": {"value": "구매됨"}},
+            "actual": {"v": {"value": "반응 없음"}}, "version": {"v": {"value": "1.4.2 (312)"}},
+            "device": {"v": {"value": "S23"}}, "files": {"v": {"files": [{"id": "F1"}]}}}
+    base.update(over)
+    return base
+
+
+class QaTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.web, self.jira = Web(), FakeJira()
+        self.bot = qa_bot.QaBot(self.web, CONF, qa_team.Team(self.web, "연키팀"), self.jira,
+                                qa_bot.Store(self.tmp), ME, "xoxb-test", lambda m: None)
+        self.bot.download = lambda ids: [("a.png", b"img")]
+
+    def run_req(self, kind, payload):
+        self.assertTrue(self.bot.claims(kind, payload))
+        body, after = self.bot.handle(kind, payload)
+        if after:
+            after()
+        return body
+
+    def command(self, user=TEAM_U, ch="CQA"):
+        return self.run_req("slash_commands", {"command": "/qa", "user_id": user, "channel_id": ch, "trigger_id": "T"})
+
+    def submit(self, user=TEAM_U, qid=0, vals=None):
+        return self.run_req("interactive", {"type": "view_submission", "user": {"id": user}, "view": {
+            "callback_id": qa_form.CALLBACK, "private_metadata": json.dumps({"qid": qid}), "state": {"values": vals or values()}}})
+
+    def click(self, bid, aid, user=ME):
+        return self.run_req("interactive", {"type": "block_actions", "user": {"id": user}, "trigger_id": "T",
+                                            "actions": [{"block_id": bid, "action_id": aid}]})
+
+    def reason(self, qid, act, text, user=ME):
+        return self.run_req("interactive", {"type": "view_submission", "user": {"id": user}, "view": {
+            "callback_id": qa_bot.REASON_CB, "private_metadata": json.dumps({"qid": qid, "act": act}),
+            "state": {"values": {"reason": {"v": {"value": text}}}}}})
+
+    def status(self, qid=1):
+        return self.bot.store.get(qid).get("status")
+
+    def test_open_only_in_qa_channel_for_team(self):
+        self.command(ch="COTHER")
+        self.command(user=OUT_U)
+        self.assertEqual(self.web.named("views_open"), [])
+        self.assertEqual(len(self.web.named("chat_postEphemeral")), 2)
+        self.command()
+        view = self.web.named("views_open")[0]["view"]
+        ver = next(b for b in view["blocks"] if b["block_id"] == "version")
+        self.assertEqual(ver["element"]["initial_value"], "1.4.2 (312)")
+
+    def test_blank_fields_rejected_inline(self):
+        body = self.submit(vals=values(summary={"v": {"value": "  "}}, symptoms={"v": {"selected_options": []}}))
+        self.assertEqual(body["response_action"], "errors")
+        self.assertIn("summary", body["errors"])
+        self.assertIn("symptoms", body["errors"])
+        self.assertIsNone(self.bot.store.get(1).get("status"))
+
+    def test_outsider_submit_ignored(self):
+        self.submit(user=OUT_U)
+        self.assertEqual(self.web.named("chat_postMessage"), [])
+
+    def test_submit_then_issue(self):
+        self.submit()
+        self.assertEqual(self.status(), qa_bot.WAIT)
+        chans = [kw["channel"] for kw in self.web.named("chat_postMessage")]
+        self.assertEqual(chans, ["CQA", "CREV"])
+        self.click("lrm_qa:1", "issue", user=TEAM_U)  # 제보자·팀원은 마무리 못 함
+        self.assertEqual(self.jira.created, [])
+        self.click("lrm_qa:1", "issue")
+        self.assertEqual(self.status(), qa_bot.DONE)
+        title, desc, prio = self.jira.created[0]
+        self.assertEqual((title, prio), ("[매점] 구매 버튼 반응 없음", "High"))
+        for h in ("h2. 재현 절차", "h2. 환경", "1.4.2 (312)", "a.png"):
+            self.assertIn(h, desc)
+        self.click("lrm_qa:1", "issue")  # 두 번 눌러도 한 번만
+        self.assertEqual(len(self.jira.created), 1)
+        self.assertTrue(any("LRM-900" in kw["text"] for kw in self.web.named("chat_postMessage")))
+
+    def test_issue_failure_returns_to_wait(self):
+        self.bot.jira = FakeJira(fail=True)
+        self.submit()
+        self.click("lrm_qa:1", "issue")
+        self.assertEqual(self.status(), qa_bot.WAIT)
+
+    def test_more_then_reporter_resubmits(self):
+        self.submit()
+        self.click("lrm_qa:1", "more")
+        self.reason(1, "more", "기기 정보 추가", user=TEAM_U)  # 검수자 아님 → 무시
+        self.assertEqual(self.status(), qa_bot.WAIT)
+        self.reason(1, "more", "기기 정보 추가")
+        self.assertEqual(self.status(), qa_bot.MORE)
+        n = len(self.web.named("views_open"))
+        self.click("lrm_qa_edit:1", "edit", user=OUT_U)
+        self.assertEqual(len(self.web.named("views_open")), n)
+        self.click("lrm_qa_edit:1", "edit", user=TEAM_U)
+        view = self.web.named("views_open")[-1]["view"]
+        self.assertEqual(json.loads(view["private_metadata"])["qid"], 1)
+        self.submit(qid=1, vals=values(files={"v": {"files": [{"id": "F2"}]}}))
+        item = self.bot.store.get(1)
+        self.assertEqual((item["status"], item["report"]["files"]), (qa_bot.WAIT, ["F1", "F2"]))
+        self.assertEqual(self.bot.store.get(2), {})
+
+    def test_reject(self):
+        self.submit()
+        self.reason(1, "reject", "중복")
+        self.assertEqual(self.status(), qa_bot.REJECT)
+        self.click("lrm_qa:1", "issue")
+        self.assertEqual(self.jira.created, [])
+
+
+class PartsTest(unittest.TestCase):
+    def test_team_cache_and_failure(self):
+        t = [0.0]
+        web = Web()
+        team = qa_team.Team(web, "연키팀", 600, clock=lambda: t[0])
+        self.assertTrue(team.allows(TEAM_U))
+        self.assertFalse(team.allows(OUT_U))
+        self.assertEqual(len(web.named("usergroups_list")), 1)
+        self.assertFalse(qa_team.Team(object(), "연키팀").allows(TEAM_U))  # 조회 실패 = 거부
+
+    def test_jira_fields(self):
+        sent = []
+
+        def opener(req, timeout):
+            sent.append((req.full_url, json.loads(req.data)))
+            return io.BytesIO(b'{"key":"LRM-1"}')
+        j = qa_jira.Jira({"base": "https://b", "project": "LRM", "issue_type": "버그", "parent": "LRM-5",
+                          "assignee": "A1", "due_days": 7}, "e", "t", opener=opener)
+        import datetime
+        self.assertEqual(j.create("t", "d", "High", today=datetime.date(2026, 11, 30)), "LRM-1")
+        url, body = sent[0]
+        f = body["fields"]
+        self.assertEqual(url, "https://b/rest/api/2/issue")
+        self.assertEqual((f["issuetype"]["name"], f["parent"]["key"], f["assignee"]["accountId"], f["duedate"]),
+                         ("버그", "LRM-5", "A1", "2026-12-07"))
+        self.assertFalse(qa_jira.Jira({"base": "b"}, "", "").ready)
+
+    def test_view_block_count(self):
+        v = qa_form.view(CONF, qa_form.Report(), "{}")
+        self.assertLessEqual(len(v["blocks"]), 100)
+        self.assertEqual(v["callback_id"], qa_form.CALLBACK)
+
+
+if __name__ == "__main__":
+    unittest.main()
