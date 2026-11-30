@@ -44,7 +44,6 @@ import event_dedup  # noqa: E402
 import event_queue  # noqa: E402
 import ledger_sync  # noqa: E402
 import main_terminal as mt  # noqa: E402
-import qa_bot  # noqa: E402
 
 DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
 POLL = os.path.join(DIR, "slack_poll.sh")
@@ -669,8 +668,6 @@ def main() -> int:
     cards = DocsiteCards(web)
     seen = event_dedup.EventDedup(os.path.join(DIR, "state", "events.db"))
 
-    qa = qa_bot.load(DIR, env, web, log)
-
     def process(req: SocketModeRequest) -> None:
         event = (req.payload or {}).get("event", {})
         kind = event.get("type")
@@ -698,16 +695,6 @@ def main() -> int:
 
     def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
         pulse.touch()
-        if qa and qa.claims(req.type, req.payload or {}):  # QA 봇은 팀 구성원 요청도 받음(아래 본인 전용 필터·큐 앞)
-            try:
-                body, after = qa.handle(req.type, req.payload or {})
-            except Exception as err:  # QA 처리 실패로 수신기가 죽지 않게
-                log(f"QA 처리 실패 {type(err).__name__}")
-                body, after = None, None
-            c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id, payload=body))
-            if after:
-                Decide.start(after)
-            return
         c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
         if req.type == "interactive":
             # 큐를 거치지 않음: 앞선 느린 이벤트 때문에 모달 trigger_id(3초)가 만료되면 안 됨.
