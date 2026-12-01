@@ -5,6 +5,7 @@ import os
 import board_scope as bs
 
 BLOCKS = "blocks"   # bd 의존 종류 중 순서를 정하는 것. parent-child 는 순서가 아님
+NEXT_MAX = 5        # 겹쳐서 거부할 때 보여 줄 다음 집을 카드 수
 
 
 def blockers(card):

@@ -128,5 +128,15 @@ expect "새 흐름: 상위 없이 기능 label 만 단 카드도 거부(15)" 15 
 oe=$(new_epic "옛 방식" "feature:fo"); ok_=$(kid ok "$oe" flow/o/)
 expect "옛 방식 기능(flow:v1 없음)은 그대로 집음" 0 "$BIN" "$ok_" fw4
 
+# 겹칠 때 선택지: 기본은 거부 + 다음 집을 카드 후보, --wait 면 대기 의존을 걸고 17
+w1=$(new_card w1 "file:/abs/wait/"); "$BIN" "$w1" ww1 >/dev/null 2>&1
+w2=$(new_card w2 "file:/abs/wait/f.cs"); free=$(new_card free "file:/abs/free/")
+expect "겹치면 기본은 거부(3)" 3 "$BIN" "$w2" ww2
+grep -q "다음 집을 카드 후보.*$free" "$SB/out" && ok "거부 안내에 안 겹치는 후보" || ko "후보" "$(head -c 300 "$SB/out")"
+grep -q "$w2(" "$SB/out" && ko "후보에 자기 자신" "" || ok "후보에 자기 카드 없음"
+expect "--wait 는 대기 의존을 걸고 17" 17 "$BIN" "$w2" ww2 --wait
+bd show "$w2" --json | python3 -c 'import json,sys;d=json.load(sys.stdin);d=d[0] if isinstance(d,list) else d;sys.exit(0 if any(x.get("id")==sys.argv[1] and x.get("dependency_type")=="blocks" for x in d.get("dependencies") or []) else 1)' "$w1" && ok "대기 의존이 카드에 걸림" || ko "대기 의존" ""
+[ "$(field "$w2" status)" = open ] && ok "--wait 는 집지 않음" || ko "--wait 상태" "$(field "$w2" status)"
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
