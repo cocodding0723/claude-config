@@ -33,7 +33,7 @@ class SmallPath(unittest.TestCase):
         self.addCleanup(lambda: self._env is not None and os.environ.__setitem__(bf.REPORT_ENV, self._env))
 
     def test_skip_by_size(self):
-        for size, want in ((bf.SMALL, ("review", "recording")), (bf.NORMAL, ()), (bf.LARGE, ()), ("", ())):
+        for size, want in ((bf.SMALL, ("review", "recording")), (bf.NORMAL, ("review",)), (bf.LARGE, ()), ("", ())):
             self.assertEqual(bf.skip_evidence(epic("a", size)), want, size)
 
     def test_size_reason_is_empty_hook(self):

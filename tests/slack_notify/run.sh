@@ -29,6 +29,10 @@ newhome() { # 이름: 설정 파일만 있는 새 HOME(로그·sent 기록 분�
   HOME_DIR="$SB/home-$1"; CFG="$HOME_DIR/.config/lrm-hubs"
   mkdir -p "$CFG"
   printf 'SLACK_BOT_TOKEN=%s\nSLACK_USER_ID=Uuser1\n' "$FAKE_TOKEN" > "$CFG/slack-bot.env"
+  printf '{"channels":{"work":"CWORK0001","decide":"CDECID001","alert":"CALERT001"},"kinds":{"decide":"decide","todo":"decide","warn":"alert"},"default":"work"}' > "$CFG/slack-channels.json"
+}
+seed_ts() { # ts 채널: 그 ts 의 글이 그 채널에 올라갔다는 sent 기록(스레드·--update 는 원글 채널을 여기서 찾음)
+  printf '{"at":1,"channel":"%s","ts":"%s","thread_ts":"","kind":"text","title":"원글","tag":""}\n' "$2" "$1" >> "$CFG/slack-sent.jsonl"
 }
 newhome main
 
@@ -210,6 +214,7 @@ run_n "선택: ✅ 추천대로 / 🅰️ ✅"
 [ "$(text)" = "선택: :비서-추천대로: 추천대로 / :비서-a: :비서-추천대로:" ] && ok "E 줄 중간 ✅(반응 선택지)는 :비서-추천대로: 유지" || ko "E 줄 중간 ✅" "$(text)"
 run_n $'첫줄\n✅ 둘째\n  ✅ 공백\n• ✅ 불릿\n- ✅ 하이픈\n* ✅ 별표'
 [ "$(text)" = $'첫줄\n:white_check_mark: 둘째\n  :white_check_mark: 공백\n• :white_check_mark: 불릿\n- :비서-추천대로: 하이픈\n* :비서-추천대로: 별표' ] && ok "E 둘째 줄 머리·공백 뒤·'•' 불릿 뒤 ✅ 는 완료 표시, '-'·'*' 불릿 뒤는 유지" || ko "E 줄머리 변형" "$(text)"
+seed_ts 1700000000.000001 CWORK0001
 run_n --tag t1 --title 제목X --thread 1700000000.000001 "본문"
 [ "$RC" = 0 ] && [ "$(jq -r '.thread_ts' "$LOG/post.json")" = 1700000000.000001 ] && [ "$(lastrec | jq -r '[.tag,.title,.thread_ts,.kind] | join(",")')" = "t1,제목X,1700000000.000001,text" ] && ok "E 옛 인자 조합 --tag --title --thread" || ko "E 옛 인자" "rc=$RC $(lastrec)"
 run_n -- "-로 시작하는 본문"
@@ -230,7 +235,7 @@ HOME="$SB/nohome" PATH="$BIN:$PATH" SLACK_API_BASE="$API" FAKE_CURL_LOG="$LOG" b
 [ "$RC" = 2 ] && grep -q 'slack-bot.env 없음' "$SB/err" && ok "E 설정 파일 없음 → 종료 코드 2" || ko "E 설정 없음" "rc=$RC"
 : > "$LOG/calls.log"; : > "$LOG/post.json"
 HOME="$HOME_DIR" PATH="$BIN:$PATH" FAKE_CURL_LOG="$LOG" bash "$NOTIFY" "x" > "$SB/out" 2> "$SB/err"
-grep -qx 'https://slack.com/api/conversations.open' "$LOG/calls.log" && ! posted && ok "E SLACK_API_BASE 없으면 기본 주소(slack.com)로 가려 하며, 가짜 curl 이 막아 실제 접속 없음" || ko "E 기본 주소" "$(head -1 "$LOG/calls.log")"
+grep -qx 'https://slack.com/api/chat.postMessage' "$LOG/calls.log" && ! grep -q conversations.open "$LOG/calls.log" && ! posted && ok "E SLACK_API_BASE 없으면 기본 주소(slack.com)로 가려 하며, 가짜 curl 이 막아 실제 접속 없음" || ko "E 기본 주소" "$(head -1 "$LOG/calls.log")"
 printf 'invalid_auth' > "$LOG/fail.api"
 run_n "실패 응답"; r_old=$RC; o_old=$(cat "$SB/out")
 run_n --kind done "실패 응답"
@@ -556,6 +561,7 @@ grep -q "👉 답:' 줄이 없음" "$SB/err" && ! text | grep -q '👉' && ! las
 # 결정 카드는 작업 스레드 안에 올릴 수 있음(작업 하나 = 스레드 하나). 버튼은 스레드에서도 동작함.
 # 이모지 반응은 스레드에서 수집되지 않으므로 스레드 카드의 답 줄은 버튼 안내. 할 일 번호 카드는 반응으로만 답하므로 여전히 거부
 TH=1730000000.000001
+seed_ts "$TH" CWORK0001
 run_n --kind decide --no-doc --recommend 1 --decision-id D-0551 --options "$OK3" --thread "$TH" "$CBODY"
 [ "$RC" = 0 ] && [ "$(payload '.thread_ts')" = "$TH" ] && [ "$(payload '.attachments[0].blocks[1].type')" = actions ] \
   && [ "$(lastrec | jq -r '[.thread_ts,.decision_id,.form_kind,(has("options")|tostring)] | join(",")')" = "$TH,D-0551,decide,true" ] \
@@ -635,15 +641,16 @@ run_n --kind done $'*주제*\n\n• 무엇: *핵심* 하나'
 [ "$(errn)" = 0 ] && ok "I 제목에 직접 쓴 굵게도 검사 제외" || ko "I 제목 직접 굵게" "$(cat "$SB/err")"
 run_n --kind done $'주제\n\n• 무엇: *하나* 와 *둘*'
 grep -q '^경고: 굵게가 2곳' "$SB/err" && ok "I 본문 굵게 2곳은 여전히 경고" || ko "I 본문 굵게 2곳" "$(cat "$SB/err")"
+seed_ts 1700000000.000001 CDECID001  # 원글은 decide 채널 — warn 이어도 답글은 원글 채널로
 run_n --kind warn --thread 1700000000.000001 $'스레드\n\n• 무엇: 답글'
-[ "$(payload '.thread_ts')" = 1700000000.000001 ] && [ "$(payload '.attachments | length')" = 1 ] && ok "I 스레드 답글도 thread_ts 유지 + 색 띠" || ko "I 스레드" "$(cat "$LOG/post.json")"
+[ "$(payload '.thread_ts')" = 1700000000.000001 ] && [ "$(payload '.channel')" = CDECID001 ] && [ "$(payload '.attachments | length')" = 1 ] && ok "I 스레드 답글도 thread_ts 유지 + 색 띠, 채널은 종류(warn→alert)가 아니라 원글 채널" || ko "I 스레드" "$(cat "$LOG/post.json")"
 run_n --kind decide --no-doc --choices 3 $'알림 시각\n\n• 왜: 배경'
 [ "$(payload '.attachments[0].text | contains("👉 답: :비서-a: A")')" = true ] && ok "I --choices 안내 줄이 색 띠 본문 안에 있음" || ko "I choices" "$(cat "$LOG/post.json")"
 run_n --kind decide --no-doc --options "1=가 안,2=나 안" --recommend 1 --decision-id D-0900 $'주제\n\n• 왜: 배경'
 [ "$(payload '.attachments[0].blocks[0].text.text | contains(":one: 가 안") and contains("결정 D-0900")')" = true ] && [ "$(lastrec | jq -r '.decision_id')" = D-0900 ] && ok "I --options 카드: 선택지·결정 번호가 색 띠 본문에, 기록의 decision_id 유지" || ko "I options" "$(cat "$LOG/post.json")"
 run_n --kind done "끝"
 r=$(lastrec)
-[ "$(printf '%s' "$r" | jq -r '.ts')" = 1700000000.000100 ] && [ "$(printf '%s' "$r" | jq -r '.channel')" = Dfake ] && [ "$(printf '%s' "$r" | jq -r '.title')" = ":white_check_mark: 끝" ] \
+[ "$(printf '%s' "$r" | jq -r '.ts')" = 1700000000.000100 ] && [ "$(printf '%s' "$r" | jq -r '.channel')" = CWORK0001 ] && [ "$(printf '%s' "$r" | jq -r '.title')" = ":white_check_mark: 끝" ] \
   && ok "I sent 기록에 ts·channel 유지, title 에 별표 없음" || ko "I sent 기록" "$r"
 run_n "종류 없는 호출"
 [ "$(payload 'keys | join(",")')" = "channel,text" ] && [ "$(payload '.text')" = "종류 없는 호출" ] && ok "I --kind 없는 호출은 페이로드 불변(attachments 없음, 굵게 없음)" || ko "I 종류 없음" "$(cat "$LOG/post.json")"
@@ -858,7 +865,7 @@ printf 'KEY=1' > "$SB/.env"
 run_n --to-user UREC0001 "안내" "$SB/.env"
 [ "$RC" = 2 ] && ! grep -q 'files.getUploadURLExternal' "$LOG/calls.log" && ok "O 비밀 파일(.env) 첨부는 받는 사람이 있어도 거부" || ko "O 비밀 첨부" "rc=$RC"
 run_n "받는 사람 없는 기존 호출"
-grep -q 'users=Uuser1' "$LOG/calls.log" && [ "$(lastrec | jq -r '.to_user // "none"')" = none ] && ok "O --to-user 없는 기존 호출은 사용자 본인 DM·기록 불변" || ko "O 기존 동작" "$(cat "$LOG/calls.log")"
+! grep -q 'conversations.open' "$LOG/calls.log" && [ "$(lastrec | jq -r '.to_user // "none"')" = none ] && ok "O --to-user 없는 호출은 DM 을 열지 않음(conversations.open 0건)·to_user 기록 없음" || ko "O 기존 동작" "$(cat "$LOG/calls.log")"
 # ---- Q. 본문의 결정 번호 언급: 열린 카드 링크 자동 첨부·닫힌 결정 '대기' 경고 ------------------------------------
 newhome mention
 : > "$LOG/fail.link"
@@ -913,10 +920,11 @@ run_n --kind doc $'문서\n\n• 무엇: 첨부' "$SB/card.html"
 
 # ---- S. --update: 기존 글 본문 교체(chat.update). 새 글·sent 기록 없음 ------------------------------------------
 newhome s
+seed_ts 1700000000.000900 CDECID001  # 원글 채널 = decide. progress 종류(work)와 달라도 원글 채널에서 고침
 : > "$LOG/update.json"; rm -f "$LOG/fail.upd"
 run_n --kind progress --update 1700000000.000900 $'새 제목\n\n- 무엇: 고침'
-[ "$RC" = 0 ] && [ "$(cat "$SB/out")" = "ok 1700000000.000900" ] && [ "$(jq -r '[.ts,.channel,(has("thread_ts")|tostring),.attachments[0].color!=null|tostring]|join(",")' "$LOG/update.json")" = "1700000000.000900,Dfake,false,true" ] \
-  && ! grep -q 'chat.postMessage' "$LOG/calls.log" && [ ! -e "$CFG/slack-sent.jsonl" ] && ok "S --update → chat.update 로 ts 본문 교체, 새 글·sent 기록 없음" || ko "S update" "rc=$RC $(cat "$SB/out" "$SB/err")"
+[ "$RC" = 0 ] && [ "$(cat "$SB/out")" = "ok 1700000000.000900" ] && [ "$(jq -r '[.ts,.channel,(has("thread_ts")|tostring),.attachments[0].color!=null|tostring]|join(",")' "$LOG/update.json")" = "1700000000.000900,CDECID001,false,true" ] \
+  && ! grep -q 'chat.postMessage' "$LOG/calls.log" && [ "$(wc -l < "$CFG/slack-sent.jsonl" | tr -d ' ')" = 1 ] && ok "S --update → chat.update 로 ts 본문 교체, 새 글·sent 기록 없음" || ko "S update" "rc=$RC $(cat "$SB/out" "$SB/err")"
 run_n --kind progress --update 1700000000.000900 --thread 1700000000.000100 "x"
 [ "$RC" = 2 ] && grep -q -- '--update 는 본문만 고침' "$SB/err" && ok "S --update 와 --thread 혼용 → 종료 코드 2" || ko "S 혼용" "rc=$RC"
 run_n --update abc "x"
@@ -942,6 +950,49 @@ run_n --kind done $'✅ 완료\n\n```\nLRM-1 abc1234def\n```\n• 무엇: `LRM-2
 [ "$RC" = 0 ] && [ "$(errn)" = 0 ] && text | grep -q 'LRM-1 abc1234def' && text | grep -q '`LRM-2`' && text | grep -q 'x.example/LRM-3' && ! text | grep -q '^참고:' && ok "T 코드 구간·주소 안 번호는 그대로, 참고 줄도 안 만듦" || ko "T 코드 구간" "rc=$RC $(text) / $(cat "$SB/err")"
 run_n --no-check --kind done $'✅ 완료\n\n• 무엇: LRM-9 수정'
 [ "$(text | grep -c LRM-9)" = 1 ] && ! text | grep -q '^참고:' && ok "T --no-check 면 이동하지 않음" || ko "T no-check" "$(text)"
+
+# ---- U. 채널 표 기반 송신: 종류별 채널·원글 채널·DM 열기 0건·표 오류 ---------------------------------------------
+newhome u
+for spec in "decide|CDECID001" "todo|CDECID001" "warn|CALERT001" "progress|CWORK0001" "done|CWORK0001" "doc|CWORK0001"; do
+  k=${spec%%|*}; c=${spec#*|}
+  run_n --kind "$k" $([ "$k" = decide ] && echo --no-doc) "주제$ANS"
+  [ "$RC" = 0 ] && [ "$(payload '.channel')" = "$c" ] && [ "$(lastrec | jq -r '.channel')" = "$c" ] && ! grep -q conversations.open "$LOG/calls.log" \
+    && ok "U --kind $k → $c 로 전송, sent 기록의 channel 도 같음, conversations.open 0건" || ko "U kind $k" "rc=$RC $(payload '.channel') $(cat "$SB/err")"
+done
+run_n "종류 없는 글"
+[ "$RC" = 0 ] && [ "$(payload '.channel')" = CWORK0001 ] && ! grep -q conversations.open "$LOG/calls.log" && ok "U 종류 없음 → default(work), conversations.open 0건" || ko "U 종류 없음" "rc=$RC $(payload '.channel')"
+printf 'x' > "$SB/u.txt"
+run_n "첨부 본문" "$SB/u.txt"
+[ "$RC" = 0 ] && [ "$(payload '.channel_id')" = CWORK0001 ] && [ "$(lastrec | jq -r '.channel')" = CWORK0001 ] && ! grep -q conversations.open "$LOG/calls.log" && ok "U 파일 첨부(종류 없음) → work 채널, 파일 ts 조회도 그 채널 기준" || ko "U 파일" "rc=$RC $(cat "$SB/err")"
+run_n --kind decide "카드 근거" "$SB/u.txt"
+[ "$RC" = 0 ] && [ "$(payload '.channel_id')" = CDECID001 ] && ok "U 파일 첨부 + --kind decide → decide 채널" || ko "U 파일 decide" "rc=$RC $(cat "$SB/err")"
+seed_ts 1700000000.000500 CALERT001
+run_n --kind progress --thread 1700000000.000500 "진행 답글"
+[ "$RC" = 0 ] && [ "$(payload '.channel')" = CALERT001 ] && [ "$(lastrec | jq -r '.channel')" = CALERT001 ] && ! grep -q conversations.open "$LOG/calls.log" && ok "U 스레드 답글은 원글이 올라간 채널(alert)로, 종류(progress→work)는 무시" || ko "U 스레드 채널" "rc=$RC $(payload '.channel')"
+printf '{"type":"note","ts":"1700000000.000600","text":"사용자 질문","channel":"CDECID001","received_at":1}\n' > "$CFG/slack-inbox.jsonl"
+run_n --kind done --thread 1700000000.000600 "질문 답"
+[ "$RC" = 0 ] && [ "$(payload '.channel')" = CDECID001 ] && ok "U 사용자가 쓴 글의 스레드 답글은 수신함 기록의 채널로(sent 에 없어도)" || ko "U 수신함 채널" "rc=$RC $(cat "$SB/err")"
+run_n --kind progress --thread 1700000000.000777 "기록 없는 원글"
+[ "$RC" = 2 ] && nocall && [ "$(errn)" = 1 ] && grep -q '원글 채널을 모름' "$SB/err" && ok "U 원글 기록 없는 --thread → 종료 코드 2, 원인·조치 한 줄, 호출 0회(표 채널로 폴백 안 함)" || ko "U 스레드 기록 없음" "rc=$RC $(cat "$SB/err")"
+run_n --kind progress --update 1700000000.000777 "기록 없는 원글"
+[ "$RC" = 2 ] && nocall && grep -q '원글 채널을 모름' "$SB/err" && ok "U 원글 기록 없는 --update → 종료 코드 2, 호출 0회" || ko "U update 기록 없음" "rc=$RC $(cat "$SB/err")"
+# 표 오류: DM 으로 되돌리지 않고 종료 코드 2, 호출 0회
+run_n --kind warn "표 정상 확인"
+[ "$RC" = 0 ] || ko "U 사전 확인" "rc=$RC"
+mv "$CFG/slack-channels.json" "$CFG/slack-channels.bak"
+run_n --kind warn "표 없음"
+[ "$RC" = 2 ] && nocall && [ "$(errn)" = 1 ] && grep -q '채널 표 없음' "$SB/err" && ! posted && ok "U 표 없음 → 종료 코드 2, 원인·조치 한 줄, DM 열기 포함 호출 0회" || ko "U 표 없음" "rc=$RC $(cat "$SB/err")"
+printf '{"channels":{"work":"bad"},"default":"work"}' > "$CFG/slack-channels.json"
+run_n "형식 오류"
+[ "$RC" = 2 ] && nocall && grep -q '채널 ID 형식 오류' "$SB/err" && ok "U 채널 ID 형식 오류 → 종료 코드 2, 호출 0회" || ko "U 형식 오류" "rc=$RC $(cat "$SB/err")"
+printf '{"channels":{"work":"CALT00001"},"default":"work"}' > "$SB/alt.json"
+LRM_CHANNELS="$SB/alt.json" run_n --kind warn "재정의 표"
+[ "$RC" = 0 ] && [ "$(payload '.channel')" = CALT00001 ] && ok "U LRM_CHANNELS 로 표 경로 재정의" || ko "U 재정의" "rc=$RC $(cat "$SB/err")"
+mv "$CFG/slack-channels.bak" "$CFG/slack-channels.json"
+# --to-user 만 그 사람 DM 을 연다
+printf '{"recipients":[{"slack_id":"UREC0001"}]}' > "$CFG/doc-recipients.json"
+run_n --to-user UREC0001 "안내"
+[ "$RC" = 0 ] && [ "$(grep -c '^http.*conversations.open' "$LOG/calls.log")" = 1 ] && grep -q 'users=UREC0001' "$LOG/calls.log" && [ "$(lastrec | jq -r '.to_user')" = UREC0001 ] && ok "U --to-user 는 그 사람 DM 을 엶(conversations.open 1건)" || ko "U to-user" "rc=$RC $(cat "$SB/err")"
 
 printf '\n결과: PASS %s, FAIL %s\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

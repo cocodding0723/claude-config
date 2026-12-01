@@ -1,0 +1,17 @@
+{
+  "channels": {
+    "work": "C0CMQF6UPH9",
+    "decide": "C0CMYJP6MDF",
+    "alert": "C0CMYJQ6GQ1"
+  },
+  "kinds": {
+    "decide": "decide",
+    "todo": "decide",
+    "warn": "alert",
+    "progress": "work",
+    "done": "work",
+    "doc": "work",
+    "text": "work"
+  },
+  "default": "work"
+}

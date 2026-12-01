@@ -17,6 +17,9 @@ oauth_config:
       - files:write
       - im:write
       - im:history
+      - channels:read
+      - groups:read
+      - groups:history
       - reactions:read
       - reactions:write
       - lists:read
@@ -24,7 +27,9 @@ oauth_config:
 settings:
   event_subscriptions:
     bot_events:
+      # message.im·im:history 는 3단계 전까지 유지. 수신기는 채널 표 밖(DM 포함)을 처리하지 않으므로 DM 이벤트는 무시됨
       - message.im
+      - message.groups
       - reaction_added
   interactivity:
     is_enabled: true

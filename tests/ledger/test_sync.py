@@ -1,4 +1,5 @@
 """ledger_sync.py 시험. Slack 은 가짜 API(Stub)로 대체해 실제 호출·토큰 없이 확인함. 임시 폴더만 씀."""
+import json
 import os
 import stat
 import subprocess
@@ -35,8 +36,8 @@ class Stub:
             if err:
                 raise err
 
-    def open_dm(self, user):
-        self._hit("open", user=user)
+    def conversations_open(self, **kw):  # DM 열기 시도 감지용. 호출되면 실패
+        self._hit("open", **kw)
         return "D123"
 
     def find_parent(self, channel):
@@ -62,7 +63,13 @@ class SyncTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.ledger = os.path.join(self.dir.name, "l.tsv")
         self.state = os.path.join(self.dir.name, "state.json")
-        self.conf = ls.Conf(ledger=self.ledger, state=self.state, user_id="U1")
+        table = os.path.join(self.dir.name, "channels.json")
+        with open(table, "w", encoding="utf-8") as f:
+            f.write('{"channels":{"work":"CWORK0001","alert":"CALRT0001"},"kinds":{"warn":"alert"},"default":"work"}')
+        self.table = table
+        self.sent = os.path.join(self.dir.name, "sent.jsonl")
+        self.conf = ls.Conf(ledger=self.ledger, state=self.state, user_id="U1",
+                            table=ls.channel_table.ChannelTable.load(table), sent_log=self.sent)
         self.sleeps, self.clock = [], [T0]
         self.write(row("F1", "진행", "첫째", "분석 중") + row("F2", "접수", "둘째") + row("F3", "진행", "셋째"))
 
@@ -82,13 +89,67 @@ class SyncTest(unittest.TestCase):
     def test_creates_parent_when_missing_and_saves_ts_with_mode_600(self):
         api = Stub()
         res = self.run_sync(api)
-        self.assertEqual((res["status"], api.names()), ("synced", ["open", "find", "post"]))
-        self.assertEqual(api.calls[0][1]["user"], "U1")
-        self.assertEqual(api.calls[2][1]["thread_ts"], "")  # 부모는 스레드 답글이 아님
+        self.assertEqual((res["status"], api.names()), ("synced", ["find", "post"]))  # DM 열기 호출 0건
+        self.assertEqual(api.calls[1][1]["channel"], "CWORK0001")
+        self.assertEqual(api.calls[1][1]["thread_ts"], "")  # 부모는 스레드 답글이 아님
         self.assertEqual(self.st()["ts"], "1700000000.000100")
-        self.assertEqual(self.st()["channel"], "D123")
+        self.assertEqual(self.st()["channel"], "CWORK0001")
         self.assertEqual(stat.S_IMODE(os.stat(self.state).st_mode), 0o600)
         self.assertEqual(res["replies"], 0)  # 첫 생성은 답글 없음
+
+    def test_new_parent_is_recorded_in_sent_log_once(self):
+        self.run_sync(Stub())
+        self.write(row("F1", "완료", "첫째", "분석 중 · 증거: abc1234") + row("F2", "접수", "둘째") + row("F3", "진행", "셋째"))
+        self.run_sync(Stub())  # 갱신·답글은 기록하지 않음
+        with open(self.sent, encoding="utf-8") as f:
+            recs = [json.loads(x) for x in f]
+        self.assertEqual([(r["channel"], r["ts"]) for r in recs], [("CWORK0001", "1700000000.000100")])
+
+    def test_dry_run_writes_no_sent_log(self):
+        self.run_sync(Stub(), dry=True)
+        self.assertFalse(os.path.exists(self.sent))
+
+    def test_never_opens_dm_and_keeps_saved_channel_in_table(self):
+        api = Stub()
+        self.run_sync(api)
+        self.assertNotIn("open", api.names())
+        st = self.st()
+        st["channel"] = "CALRT0001"  # 표 안의 다른 채널이면 그대로 사용
+        ls.save_state(self.state, st)
+        self.write(row("F1", "완료", "첫째", "분석 중 · 증거: abc1234") + row("F2", "접수", "둘째") + row("F3", "진행", "셋째"))
+        api2 = Stub()
+        self.run_sync(api2)
+        self.assertEqual({kw["channel"] for _, kw in api2.calls}, {"CALRT0001"})
+        self.assertNotIn("open", api2.names())
+
+    def test_saved_channel_outside_table_is_replaced_and_parent_recreated(self):
+        self.run_sync(Stub())
+        st = self.st()
+        st.update({"channel": "D0OLDDM01", "ts": "1.1"})  # 옛 DM 기록
+        ls.save_state(self.state, st)
+        self.write(row("F1", "완료", "첫째", "분석 중 · 증거: abc1234") + row("F2", "접수", "둘째") + row("F3", "진행", "셋째"))
+        api = Stub()
+        res = self.run_sync(api)
+        self.assertEqual(res["status"], "synced")
+        self.assertNotIn("update", api.names())  # 옛 부모로 갱신 시도 금지
+        self.assertEqual({kw["channel"] for _, kw in api.calls}, {"CWORK0001"})
+        self.assertEqual(api.names().count("post"), 1)  # 부모만 새로 생성, 답글 없음
+        self.assertEqual((self.st()["channel"], self.st()["ts"]), ("CWORK0001", "1700000000.000100"))
+
+    def test_default_table_path_follows_hub_dir(self):
+        self.conf.table = None
+        with mock.patch.dict(os.environ, {"LRM_CHANNELS": ""}), mock.patch.object(ls, "HUB_DIR", self.dir.name):
+            os.replace(self.table, os.path.join(self.dir.name, "slack-channels.json"))
+            self.run_sync(Stub())
+        self.assertEqual(self.st()["channel"], "CWORK0001")
+
+    def test_unreadable_table_stops_without_dm_fallback(self):
+        self.conf.table = None
+        with mock.patch.dict(os.environ, {"LRM_CHANNELS": os.path.join(self.dir.name, "none.json")}):
+            api = Stub()
+            with self.assertRaises(ledger.LedgerError) as cm:
+                self.run_sync(api)
+        self.assertEqual((cm.exception.code, api.calls), (2, []))
 
     def test_same_hash_makes_zero_calls(self):
         self.run_sync(Stub())
@@ -141,11 +202,11 @@ class SyncTest(unittest.TestCase):
 
     def test_retry_after_honored_on_429_then_succeeds(self):
         api = Stub()
-        api.script = [None, ls.RateLimited(7), None]  # open ok, post 429, post ok
+        api.script = [ls.RateLimited(7), None]  # post 429, post ok
         res = self.run_sync(api)
         self.assertEqual(res["status"], "synced")
         self.assertEqual(self.sleeps, [7])
-        self.assertEqual(api.names(), ["open", "find", "post", "post"])
+        self.assertEqual(api.names(), ["find", "post", "post"])
         self.assertEqual(self.st()["ts"], "1700000000.000100")
 
     def test_long_retry_after_defers_and_skips_until_time_passes(self):
@@ -164,7 +225,7 @@ class SyncTest(unittest.TestCase):
 
     def test_retries_exhausted_defers(self):
         api = Stub()
-        api.script = [None] + [ls.RateLimited(1)] * 10
+        api.script = [ls.RateLimited(1)] * 10
         res = self.run_sync(api)
         self.assertEqual(res["status"], "deferred")
         self.assertEqual(len(self.sleeps), self.conf.retries)
@@ -221,7 +282,7 @@ class SyncTest(unittest.TestCase):
         os.unlink(self.ledger)
         api = Stub()
         self.assertEqual(self.run_sync(api)["status"], "synced")
-        self.assertIn("처리할 항목 없음", api.calls[2][1]["text"])
+        self.assertIn("처리할 항목 없음", api.calls[1][1]["text"])
 
     # ---- 리뷰 재현: 부모 중복(심각2·3) --------------------------------------
     def parents(self, api):
@@ -264,7 +325,7 @@ class SyncTest(unittest.TestCase):
 
     def test_parent_post_with_unknown_result_is_found_next_round(self):
         api = Stub()
-        api.script = [None, ls.ApiError("ReadTimeout")]  # open ok, 부모 post 는 Slack 이 받은 뒤 응답 유실
+        api.script = [ls.ApiError("ReadTimeout")]  # 부모 post 는 Slack 이 받은 뒤 응답 유실
         res = self.run_sync(api)
         self.assertEqual((res["status"], res["error"], self.parents(api)), ("failed", "ReadTimeout", 1))
         self.assertEqual(self.run_sync(api)["status"], "synced")

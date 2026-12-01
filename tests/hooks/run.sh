@@ -77,6 +77,34 @@ git -C "$R" checkout -q main
 exp "git-guard: 공유 브랜치 rebase 차단" $GG 'git rebase feat/x' "$R" deny
 exp "git-guard: git 아닌 명령 통과" $GG 'ls -la' "$R"
 
+# ---- git-guard 우회 형태 ----
+git -C "$R" checkout -q main; BP="$SB/bp"; mk "$BP" feat/bp
+for g in "git -C $R" "git -c a.b=c" "git --git-dir $R/.git" "/usr/bin/git" "git -C \"$R\"" "command git"; do
+  exp "우회: $g reset --hard 차단" $GG "$g reset --hard" "$BP" deny
+done
+for c in 'clean -fdx' 'stash clear' 'commit --amend' 'rebase feat/x' 'push --force' 'branch -D x'; do
+  exp "우회: -C $c 차단" $GG "git -C $R $c" "$BP" deny
+done
+exp "우회: cd 공유 브랜치 폴더 && commit 은 확인" $GG "cd $R && git commit -m x" "$BP" ask
+exp "우회: -C 공유 브랜치 commit 은 확인" $GG "git -C $R commit -m x" "$BP" ask
+exp "우회: 공유 cwd 에서 -C 작업 브랜치 commit 은 통과" $GG "git -C $BP commit -m x" "$R"
+exp "우회: 공유 cwd 에서 -C 작업 브랜치 amend 는 통과" $GG "git -C $BP commit --amend" "$R"
+exp "우회: 못 푸는 경로는 훅 cwd 로 판정" $GG 'cd "$X" && git commit -m x' "$R" ask
+exp "우회: +refspec 강제 push 차단" $GG 'git push origin +feat/x' "$BP" deny
+exp "우회: --force 와 lease 를 섞어도 차단" $GG 'git push --force --force-with-lease origin x' "$BP" deny
+exp "우회: lease=값 은 확인 유지" $GG 'git push --force-with-lease=x:abc origin x' "$BP" ask
+exp "우회: push -d 차단" $GG 'git push -d origin x' "$BP" deny
+for c in '--delete --force x' '-d -f x' '-f -d x' '-df x'; do exp "우회: branch $c 차단" $GG "git branch $c" "$BP" deny; done
+exp "우회: branch -d 는 통과" $GG 'git branch -d x' "$BP"
+for c in '-n -m x' '-nm x' '-an -m x'; do exp "우회: commit $c 는 확인" $GG "git commit $c" "$BP" ask; done
+exp "우회: commit -am 은 통과" $GG 'git commit -am "-n 설명"' "$BP"
+exp "우회: -C 읽기 명령은 통과" $GG "git -C $R log --oneline -3" "$BP"
+exp "우회: 경로 이름의 git 은 명령이 아님" $GG 'ls /opt/git /x/git-guard.sh' "$BP"
+git -C "$R" checkout -q -b live
+exp "live: 직접 커밋은 확인" $GG 'git commit -m x' "$R" ask
+exp "live: amend 차단" $GG 'git commit --amend' "$R" deny
+git -C "$R" checkout -q main
+
 # ---- search-guard ----
 SG=search-guard.sh; HM="$SB/home"; mkdir -p "$HM/orca/ws"
 exp "search-guard: find / 차단" $SG 'find / -name x' /tmp deny
@@ -199,6 +227,20 @@ exp "git-guard: 실제 git push --force 는 계속 차단" $GG 'git push --force
 exp "git-guard: heredoc 뒤의 실제 reset --hard 도 차단" $GG $'cat <<\'E\'\n문구\nE\ngit reset --hard' "$R" deny
 exp "git-guard: bash -c 안의 실제 push --force 는 차단" $GG 'bash -c "git push --force origin x"' "$R" deny
 exp "git-guard: 따옴표 안 \$( ) 로 실행되는 push --force 는 차단" $GG 'echo "$(git push --force origin x)"' "$R" deny
+exp "git-guard: checkout -f 차단" $GG 'git checkout -f main' "$R" deny
+exp "git-guard: checkout --force 차단" $GG 'git -C /x checkout --force feat/a' "$R" deny
+exp "git-guard: switch --discard-changes 차단" $GG 'git switch --discard-changes feat/a' "$R" deny
+exp "git-guard: switch -f 차단" $GG 'git switch -f feat/a' "$R" deny
+exp "git-guard: restore :/ 차단" $GG 'git restore :/' "$R" deny
+exp "git-guard: checkout -- :/ 차단" $GG 'git checkout -- :/' "$R" deny
+exp "git-guard: restore ./ 차단" $GG 'git restore ./ && ls' "$R" deny
+exp "git-guard: restore :(top) 차단" $GG "git restore ':(top)'" "$R" deny
+exp "git-guard: reflog expire 차단" $GG 'git reflog expire --expire=now --all' "$R" deny
+exp "git-guard: reflog delete 차단" $GG 'git reflog delete HEAD@{1}' "$R" deny
+exp "git-guard: 파일 단위 restore 통과" $GG 'git restore src/a.cs' "$R"
+exp "git-guard: checkout 파일 통과" $GG 'git checkout -- src/f.cs' "$R"
+exp "git-guard: reflog 조회 통과" $GG 'git reflog -n 5' "$R"
+exp "git-guard: checkout -b feat 통과(f 오탐 없음)" $GG 'git checkout -b fix/foo' "$R"
 
 # ---- pr-draft-guard: 새 PR 은 draft, ready 는 그 PR 승인 기록 뒤에만 ----
 export LRM_ORCA_BIN="$SB/no-orca"  # 실제 Orca 조회 차단. 하위 작업 공간 시험만 스텁으로 바꿈
@@ -253,6 +295,15 @@ exp "pr-draft: cd 변수 뒤 실제 create(--draft 없음)는 거부 유지" $PD
 exp "pr-draft: cd 변수 뒤 create --draft 는 저장소 모르면 ask" $PD 'cd "$W" && gh pr create --draft -t x' "$PR" ask
 exp "pr-draft: cd 변수 뒤 ready 는 저장소 모르면 ask 유지" $PD 'cd "$W" && gh pr ready 12' "$PR" ask
 exp "pr-draft: cd 변수 뒤 ready -R 는 승인 기록 기준으로 판정" $PD 'cd "$W" && gh pr ready 12 -R Org/RepoB' "$PR" deny
+# 우회 형태: 병합·실행기·별칭·붙여 쓴 옵션
+for c in 'gh pr merge 12' 'gh -R Org/RepoA pr merge 12 --squash' 'gh api -X PUT repos/Org/RepoA/pulls/12/merge' 'gh api -XPUT repos/{owner}/{repo}/pulls/12/merge' \
+  "gh api graphql -f query='mutation{mergePullRequest(input:{})}'" 'timeout 5 gh pr ready 13' 'timeout 5 bash -c "gh pr ready 13"' 'echo 13 | xargs -n 1 gh pr merge' 'gh pr new -t x' \
+  'gh api repos/Org/RepoA/pulls/13 -XPATCH --field=draft=false' 'gh api repos/Org/RepoA/pulls/13 -X PATCH -Fdraft=false'; do
+  exp "pr-우회: $c 거부" $PD "$c" "$PR" deny
+done
+exp "pr-우회: 병합 여부 조회(GET)는 통과" $PD 'gh api repos/Org/RepoA/pulls/12/merge' "$PR"
+exp "pr-우회: 문구 속 gh pr merge 는 통과" $PD "echo 'gh pr merge 12'; gh pr view 12" "$PR"
+exp "pr-우회: timeout gh pr view 는 통과" $PD 'timeout 5 gh pr view 12' "$PR"
 # 새 PR 생성 승인(사용자 11-16): D-PR + sha1("저장소:브랜치") 앞 8자
 PRID=$(printf 'Org/RepoA:feat/x' | shasum | cut -c1-8); PRID="D-PR$PRID"
 exp "pr-create: 승인 기록 없으면 --draft 여도 거부" $PD 'gh pr create --draft -t t' "$PR" deny
@@ -272,7 +323,7 @@ FDESC=$'- 목표: 시험\n- 확인 방법: 시험'
 FB_OLD="${BOARD_DIR:-}"; export BOARD_DIR="$SB/fplan-board"; mkdir -p "$BOARD_DIR"; (cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1)
 fepic() { (cd "$BOARD_DIR" && bd create "$1" -t epic -d "$FDESC" --labels "$2" --external-ref "$3" --json 2>/dev/null | jq -r .id); }
 FE1=$(fepic 준비됨 "flow:v1,size:small,branch:feat/fplan,repo:$PR" jira-LRM-500)
-FE2=$(fepic 승인전 "flow:v1,size:normal,branch:feat/fwait,repo:$PR" jira-LRM-501)
+FE2=$(fepic 승인전 "flow:v1,size:large,branch:feat/fwait,repo:$PR" jira-LRM-501)
 FE3=$(fepic 옛방식 "size:small,branch:feat/fold,repo:$PR" jira-LRM-502)
 FE4=$(fepic 다른저장소 "flow:v1,size:small,branch:feat/frepo,repo:$R" jira-LRM-503)
 exp "feature-plan: 구현 가능한 기능의 통합 브랜치는 draft PR 생성 통과" $PD 'gh pr create --draft -R Org/RepoA --head feat/fplan -t t' "$PR"
@@ -495,6 +546,8 @@ wexp "plan-write: Bash 리다이렉트 쓰기 거부" '{"tool_name":"Bash","tool
 wexp "plan-write: Bash cp 거부" '{"tool_name":"Bash","tool_input":{"command":"cp a.json ~/.config/lrm-hubs/plan-approvals/"}}' deny
 wexp "plan-write: Bash sed -i 거부" '{"tool_name":"Bash","tool_input":{"command":"sed -i \"\" s/a/b/ ~/.config/lrm-hubs/plan-approvals/x.json"}}' deny
 wexp "plan-write: Bash 읽기는 통과" '{"tool_name":"Bash","tool_input":{"command":"cat ~/.config/lrm-hubs/plan-approvals/x.json 2>/dev/null | jq ."}}'
+wexp "plan-write: 승인 도구 --help 통과" '{"tool_name":"Bash","tool_input":{"command":"~/orca/board/bin/board-approve --help"}}'
+wexp "plan-write: 승인 도구 실행은 --help 가 섞여도 거부" '{"tool_name":"Bash","tool_input":{"command":"~/orca/board/bin/board-approve o/r b x --help"}}' deny
 wexp "plan-write: ORCA_ROLE=main 이면 Bash 쓰기 통과" '{"tool_name":"Bash","tool_input":{"command":"echo {} > ~/.config/lrm-hubs/plan-approvals/x.json"}}' pass main
 wexp "plan-write: 다른 경로 Write 는 통과" '{"tool_name":"Write","tool_input":{"file_path":"/tmp/plan-approvals-note.txt"}}'
 wexp "plan-write: 메인이어도 slack-inbox.jsonl Write 거부" '{"tool_name":"Write","tool_input":{"file_path":"/h/.config/lrm-hubs/slack-inbox.jsonl"}}' deny main
@@ -652,6 +705,8 @@ PD="$SB/pd"; mk "$PD" dev; git -C "$PD" config hooks.localGate on
 NG="$SB/ng"; mk "$NG" main   # 게임 아님
 exp "protected: origin dev 거부" $GG 'git push origin dev' "$PG" deny
 exp "protected: HEAD:release/v0.1.29 거부" $GG 'git push origin HEAD:release/v0.1.29' "$PG" deny
+exp "protected: HEAD:live 거부" $GG 'git push origin HEAD:live' "$PG" deny
+exp "protected: /usr/bin/git push dev 거부" $GG '/usr/bin/git push origin dev' "$PG" deny
 exp "protected: feat/x:main 거부" $GG 'git push origin feat/x:main' "$PG" deny
 exp "protected: +HEAD:refs/heads/dev 거부" $GG 'git push origin +HEAD:refs/heads/dev' "$PG" deny
 exp "protected: 현재 브랜치 dev 의 git push 거부" $GG 'git push' "$PD" deny
@@ -750,6 +805,14 @@ texp "ws-guard: sudo env 래퍼 worktree add 거부" "$(bj 'env A=1 git worktree
 texp "ws-guard: 와일드카드 cat slack-bot.e* 거부" "$(bj "cat $HD/slack-bot.e*" "$TM")" deny
 texp "ws-guard: 설정 폴더 *.env 와일드카드 거부" "$(bj "cat $HD/*.env" "$TM")" deny
 texp "ws-guard: 설정 폴더 재귀 grep 거부" "$(bj "grep -r xoxb $HD/" "$TM")" deny
+texp "ws-guard: 설정 폴더 grep -rl(이름만) 통과" "$(bj "grep -rl foo $HD" "$TM")"
+texp "ws-guard: 설정 폴더 grep --exclude=*.env 통과" "$(bj "grep -rn --exclude='*.env' foo $HD" "$TM")"
+texp "ws-guard: 설정 폴더 grep --include=*.py 통과" "$(bj "grep -rn --include='*.py' foo $HD" "$TM")"
+texp "ws-guard: 설정 폴더 rg -g !*.env 통과" "$(bj "rg -n -g '!*.env' foo $HD" "$TM")"
+texp "ws-guard: 설정 폴더 와일드카드 grep -l 통과" "$(bj "grep -l foo $HD/*" "$TM")"
+texp "ws-guard: --include=*.env 는 거부" "$(bj "grep -rn --include='*.env' foo $HD" "$TM")" deny
+texp "ws-guard: rg -L(링크 따라가기)은 이름만이 아니라 거부" "$(bj "rg -L foo $HD" "$TM")" deny
+texp "ws-guard: 토큰 이름을 직접 주면 -l 이어도 거부" "$(bj "grep -l TOKEN $HD/slack-bot.env" "$TM")" deny
 texp "ws-guard: head <이름> 거부" "$(bj "head -1 $HD/slack-bot.env" "$TM")" deny
 texp "ws-guard: grep 패턴 뒤 파일 인자가 토큰이면 거부" "$(bj "grep TOKEN $HD/slack-bot.env" "$TM")" deny
 texp "ws-guard: 리디렉션 입력 jq . < <이름> 거부" "$(bj "jq . < $HD/slack-bot.env" "$TM")" deny
@@ -815,6 +878,8 @@ eexp "epic-scope: create --parent 자기 하위 카드 통과" "$B create t --pa
 eexp "epic-scope: create --parent 남의 에픽 거부" "$B create t --parent $EB" "$HA" deny
 eexp "epic-scope: create --parent 없음 거부" "$B create t -l a:b" "$HA" deny
 eexp "epic-scope: create --dry-run 통과" "$B create t --dry-run" "$HA"
+eexp "epic-scope: create --help 통과" "$B create --help" "$HA"
+eexp "epic-scope: 남의 카드 update -h 통과" "$B update $EB1 -h" "$HA"
 eexp "epic-scope: create 거부 뒤에도 && 로 이어진 읽기 통과" "$B show $EA1 && $B list" "$HA"
 eexp "epic-scope: feature:<slug> 표식으로 자기 에픽 판별(허브 coord-feat-zz-hub)" "$B update $EZ -p 1" "$SB/coord-feat-zz-hub"
 eexp "epic-scope: feature 허브의 남의 에픽 거부" "$B update $EA1 -p 1" "$SB/coord-feat-zz-hub" deny

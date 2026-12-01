@@ -114,6 +114,8 @@ hubs/scripts/alert_dedup.py	.config/lrm-hubs/alert_dedup.py	link
 hubs/scripts/slack_pending.sh	.config/lrm-hubs/slack_pending.sh	link
 hubs/scripts/slack_list_create.py	.config/lrm-hubs/slack_list_create.py	link
 hubs/scripts/slack_poll.sh	.config/lrm-hubs/slack_poll.sh	link
+hubs/slack-channels.json	.config/lrm-hubs/slack-channels.json	link
+hubs/scripts/channel_table.py	.config/lrm-hubs/channel_table.py	link
 hubs/scripts/slack_push.sh	.config/lrm-hubs/slack_push.sh	link
 hubs/scripts/slack_push.py	.config/lrm-hubs/slack_push.py	link
 hubs/scripts/lib/py.sh	.config/lrm-hubs/lib/py.sh	link
@@ -188,6 +190,12 @@ hubs/launchd/ai.lrm.cinotify.plist	Library/LaunchAgents/ai.lrm.cinotify.plist	co
 hubs/scripts/slack_socket.py	.config/lrm-hubs/slack_socket.py	copy
 hubs/scripts/main_terminal.py	.config/lrm-hubs/main_terminal.py	link
 hubs/scripts/main_inbox.py	.config/lrm-hubs/main_inbox.py	link
+hubs/scripts/qa_socket.py	.config/lrm-hubs/qa_socket.py	copy
+hubs/scripts/qa_bot.py	.config/lrm-hubs/qa_bot.py	link
+hubs/scripts/qa_form.py	.config/lrm-hubs/qa_form.py	link
+hubs/scripts/qa_jira.py	.config/lrm-hubs/qa_jira.py	link
+hubs/scripts/qa_team.py	.config/lrm-hubs/qa_team.py	link
+hubs/qa-bot.json	.config/lrm-hubs/qa-bot.json	link
 hubs/scripts/board_notify.py	.config/lrm-hubs/board_notify.py	link
 hubs/main-route	.config/lrm-hubs/main-route	link
 hubs/scripts/ledger.py	.config/lrm-hubs/ledger.py	copy
@@ -198,6 +206,7 @@ hubs/scripts/intake.py	.config/lrm-hubs/intake.py	copy
 hubs/scripts/hub_report.py	.config/lrm-hubs/hub_report.py	copy
 hubs/scripts/decide_card.py	.config/lrm-hubs/decide_card.py	copy
 hubs/scripts/report_sender.py	.config/lrm-hubs/report_sender.py	copy
+hubs/scripts/merge_batch.py	.config/lrm-hubs/merge_batch.py	copy
 hubs/scripts/report_derived.py	.config/lrm-hubs/report_derived.py	copy
 hubs/launchd/ai.lrm.reportderived.plist	Library/LaunchAgents/ai.lrm.reportderived.plist	copy
 hubs/scripts/feature_board.py	.config/lrm-hubs/feature_board.py	link
@@ -206,7 +215,9 @@ hubs/scripts/board_mirror.py	.config/lrm-hubs/board_mirror.py	link
 hubs/board_mirror.tsv	.config/lrm-hubs/board_mirror.tsv	link
 hubs/plain_words.tsv	.config/lrm-hubs/plain_words.tsv	link
 hubs/intake-routes.tsv	.config/lrm-hubs/intake-routes.tsv	link
+hubs/bots/ops/SOUL.md	.orca/bots/ops/SOUL.md	copy
 hubs/launchd/ai.lrm.slacksocket.plist	.config/lrm-hubs/ai.lrm.slacksocket.plist	copy
+hubs/launchd/ai.lrm.qasocket.plist	.config/lrm-hubs/ai.lrm.qasocket.plist	copy
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
 hubs/roles/role-tutorial.txt.tmpl	.config/lrm-hubs/roles/role-tutorial.txt	render
 hubs/roles/role-docs.txt.tmpl	.config/lrm-hubs/roles/role-docs.txt	render
@@ -237,6 +248,7 @@ hubs/launchd/ai.lrm.nightdraft.plist	.config/lrm-hubs/ai.lrm.nightdraft.plist	co
 hubs/launchd/ai.lrm.nightdispatch.plist	.config/lrm-hubs/ai.lrm.nightdispatch.plist	copy
 hubs/scripts/board_sweep.py	.config/lrm-hubs/board_sweep.py	link
 hubs/scripts/board_sweep.sh	.config/lrm-hubs/board_sweep.sh	link
+hubs/scripts/board_gc.sh	.config/lrm-hubs/board_gc.sh	link
 hubs/board_sweep.tsv	.config/lrm-hubs/board_sweep.tsv	link
 hubs/pending_rules.tsv	.config/lrm-hubs/pending_rules.tsv	link
 hubs/launchd/ai.lrm.boardsweep.plist	Library/LaunchAgents/ai.lrm.boardsweep.plist	copy
@@ -298,3 +310,4 @@ hubs/scripts/pr_index.py	.config/lrm-hubs/pr_index.py	link
 hubs/scripts/review_batch_run.sh	.config/lrm-hubs/review_batch_run.sh	link
 hubs/scripts/night_inbox_report.py	.config/lrm-hubs/night_inbox_report.py	link
 hubs/launchd/ai.lrm.nightinbox.plist	Library/LaunchAgents/ai.lrm.nightinbox.plist	copy
+hubs/launchd/ai.lrm.boardgc.plist	Library/LaunchAgents/ai.lrm.boardgc.plist	copy

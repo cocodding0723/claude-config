@@ -340,7 +340,7 @@
   "enabledPlugins": {
     "figma@claude-plugins-official": false,
     "gitkraken-hooks@gitkraken": true,
-    "openviking-memory@openviking": true,
+    "openviking-memory@openviking": false,
     "unity@claude-plugins-official": true,
     "exa@claude-plugins-official": true,
     "i-have-adhd@i-have-adhd": true
@@ -373,7 +373,11 @@
       "effortLevel": "xhigh"
     },
     "claude-opus-5-5": {
-      "effortLevel": "low"
+      "effortLevel": "low",
+      "autoCompactWindow": 400000
+    },
+    "claude-fable-5-2": {
+      "autoCompactWindow": 400000
     }
   },
   "skipDangerousModePermissionPrompt": true,

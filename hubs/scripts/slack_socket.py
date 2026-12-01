@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Slack Socket Mode 수신기: 봇 DM 메시지·반응 이벤트가 오면 slack_poll.sh --once 를 바로 실행.
+"""Slack Socket Mode 수신기: 채널 표(channel_table.py)의 채널 메시지(스레드 답글 포함)·반응 이벤트가 오면 slack_poll.sh --once 를 바로 실행.
 
 수집·중복 방지·inbox 기록은 slack_poll.sh 가 그대로 맡음. 이 스크립트는 '언제 돌릴지'만 바꿈.
 수신 본문은 데이터로만 다루고 실행·eval 하지 않음. 토큰은 slack-bot.env 에서 읽고 출력하지 않음.
@@ -9,12 +9,12 @@
 REFRESH 주기마다 계획 재연결(반쯤 죽은 연결 방지). ALIVE 주기마다 생존 한 줄을 남김.
 
 사용: slack_socket.py            (launchd ai.lrm.slacksocket 가 상주 실행)
-환경: LRM_HUB_DIR 작업 폴더(기본 ~/.config/lrm-hubs)
+환경: LRM_HUB_DIR 작업 폴더(기본 ~/.config/lrm-hubs) · LRM_CHANNELS 채널 표 경로(기본 <작업 폴더>/slack-channels.json)
       LRM_SOCKET_CHECK_S 감시 간격(30) · LRM_SOCKET_DOWN_S 끊김 판정(60) ·
       LRM_SOCKET_REFRESH_S 정기 재연결 주기(21600, 0 이면 끔) · LRM_SOCKET_ALIVE_S 생존 기록 주기(600) ·
       LRM_SOCKET_DEBOUNCE_S 수집 묶음 대기(2) · LRM_SOCKET_RETIRE_TIMEOUT_S 옛 클라이언트 runner 종료 대기 상한(5)
       LRM_SOCKET_WATCH_S 감시기(재시작 감지 등) 실행 주기(120, 0 이면 끔)
-종료 코드: 2 설정 오류(토큰 없음)·첫 연결 실패, 3 재연결 연속 실패(launchd 가 재시작). 0 은 없음 — 신호(SIGTERM)로만 끝남
+종료 코드: 2 설정 오류(토큰 없음·채널 표 오류)·첫 연결 실패, 3 재연결 연속 실패(launchd 가 재시작). 0 은 없음 — 신호(SIGTERM)로만 끝남
 """
 import json
 import os
@@ -34,12 +34,15 @@ from slack_sdk.socket_mode.response import SocketModeResponse
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 링크·-I 실행에서도 같은 폴더의 공용 모듈(card_actions·main_terminal·ledger_sync)을 찾음
 import answer_route  # noqa: E402
+import channel_table  # noqa: E402
 import main_inbox  # noqa: E402
 import answer_store  # noqa: E402
 import board_slack  # noqa: E402
 import ask_open  # noqa: E402
 import card_actions as actions  # noqa: E402
 import ledger  # noqa: E402
+import event_dedup  # noqa: E402
+import event_queue  # noqa: E402
 import ledger_sync  # noqa: E402
 import main_terminal as mt  # noqa: E402
 
@@ -700,6 +703,15 @@ def main() -> int:
     if not app_token.startswith("xapp-") or not bot_token:
         log("SLACK_APP_TOKEN(xapp-) 또는 SLACK_BOT_TOKEN 없음 — slack-bot.env 확인")
         return 2
+    if not me:  # 허용 명단은 SLACK_USER_ID 한 명. 비면 누구의 글이든 통과하므로 시작하지 않음
+        log("SLACK_USER_ID 없음 — 허용 명단이 비어 시작하지 않음, slack-bot.env 확인")
+        return 2
+    try:  # 시작 때 한 번 로드. 못 읽으면 DM 으로 되돌리지 않고 종료(launchd 가 다시 띄움)
+        table = channel_table.ChannelTable.load(os.environ.get("LRM_CHANNELS") or os.path.join(DIR, "slack-channels.json"))
+    except channel_table.TableError as err:
+        log(str(err))
+        return 2
+    channels = table.channels()
 
     timing = Timing.from_env()
     trigger = Trigger(timing.debounce_s, timing.retry_s, timing.retry_max)
@@ -708,36 +720,52 @@ def main() -> int:
     decide = Decide(web, me)
     ledgers = LedgerTick(web, me)
     cards = DocsiteCards(web)
+    seen = event_dedup.EventDedup(os.path.join(DIR, "state", "events.db"))
 
-    def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
-        pulse.touch()
-        c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
-        if req.type == "interactive":
-            try:
-                decide.handle(req.payload or {})
-            except Exception as err:  # 버튼 처리 실패로 수신기가 죽지 않게 한 줄만 남김
-                log(f"버튼 처리 실패 {type(err).__name__}")
-            return
-        if req.type != "events_api":
-            return
+    def process(req: SocketModeRequest) -> None:
         event = (req.payload or {}).get("event", {})
         kind = event.get("type")
-        # 사용자 본인이 보낸 DM·반응만. 봇 자신의 메시지는 무시(봇 글마다 오므로 기록 안 함)
+        # 허용 명단(본인 한 명)의 채널 표 안 메시지·반응만. 봇 자신의 메시지는 무시(봇 글마다 오므로 기록 안 함)
         if event.get("bot_id"):
             return
         sub = event.get("subtype") or ""
-        if me and event.get("user") not in (me, None):
-            log(f"무시 {kind}/{sub or '-'} — 다른 사용자")  # 수신 누락 진단용. 사용자 id·본문은 남기지 않음
+        if event.get("user") not in (me, None):
+            log(f"무시 {kind}/{sub or '-'} channel_type={event.get('channel_type') or '-'} — 다른 사용자")  # 수신 누락 진단용. 사용자 id·본문은 남기지 않음
             return
-        if kind == "message" and event.get("channel_type") == "im":
-            trigger.fire(f"DM{'(' + sub + ')' if sub else ''}{'(스레드)' if event.get('thread_ts') else ''}")
+        # 채널 표에 없는 채널(DM 포함)은 처리 없음. DM(im) 수신은 3단계 전까지 앱 설정에만 남고 여기서는 통과시키지 않음
+        if kind == "message" and event.get("channel") in channels:
+            trigger.fire(f"채널글{'(' + sub + ')' if sub else ''}{'(스레드)' if event.get('thread_ts') else ''}")
         elif kind == "reaction_added":
             trigger.fire("반응")
         else:
             log(f"무시 {kind}/{sub or '-'} channel_type={event.get('channel_type') or '-'}")
 
+    def handle_click(req: SocketModeRequest) -> None:
+        try:
+            decide.handle(req.payload or {})
+        except Exception as err:  # 버튼 처리 실패로 수신기가 죽지 않게 한 줄만 남김
+            log(f"버튼 처리 실패 {type(err).__name__}")
+
+    events = event_queue.EventQueue(process, lambda err: log(f"이벤트 처리 실패 {type(err).__name__}"))
+
+    def on_request(c: SocketModeClient, req: SocketModeRequest) -> None:
+        pulse.touch()
+        c.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
+        if req.type == "interactive":
+            # 큐를 거치지 않음: 앞선 느린 이벤트 때문에 모달 trigger_id(3초)가 만료되면 안 됨.
+            # 콜백이 직렬(concurrency=1)이라 콜백 안에서 오래 걸리면 뒤 이벤트 ack 가 밀려 별도 스레드로 즉시 시작
+            threading.Thread(target=handle_click, args=(req,), daemon=True).start()
+            return
+        if req.type != "events_api":
+            return
+        if not seen.first((req.payload or {}).get("event_id") or ""):
+            log("중복 이벤트 무시")  # Slack 재전송. id·본문은 남기지 않음
+            return
+        events.put(req)  # 처리는 소비 스레드가 도착 순서대로. 콜백은 ack 뒤 바로 반환
+
     def make() -> SocketModeClient:
-        fresh = SocketModeClient(app_token=app_token)
+        # SDK 는 리스너를 스레드 풀(기본 10)에서 불러 put 순서가 도착 순서와 달라짐. 1 이면 한 스레드가 도착 순서대로 호출
+        fresh = SocketModeClient(app_token=app_token, concurrency=1)
         fresh.socket_mode_request_listeners.append(on_request)
         return fresh
 
@@ -747,10 +775,14 @@ def main() -> int:
     except Exception as err:  # 토큰 오류·네트워크 실패. traceback 대신 한 줄만 남김. KeepAlive 가 30초마다 다시 띄움
         log(f"연결 실패 {type(err).__name__} — SLACK_APP_TOKEN·네트워크 확인")
         retire(client)
+        events.close()
         return 2
     log("연결됨")
     trigger.fire("시작")  # 끊긴 동안 쌓인 것 한 번 수집
-    return watch(client, make, trigger, pulse, timing, ledgers, cards)
+    try:
+        return watch(client, make, trigger, pulse, timing, ledgers, cards)
+    finally:
+        events.close()  # 재연결 연속 실패 종료 때 소비 스레드 정리
 
 
 if __name__ == "__main__":

@@ -14,6 +14,12 @@
   events_client  이벤트를 받을 클라이언트 번호(기본 1). 새 클라이언트 리스너 누락 검출용
   runner_error   true 면 current_session_runner.shutdown() 이 예외를 냄(정리 실패 삼킴 검출용)
   runner_hang    true 면 current_session_runner.shutdown() 이 영원히 안 돌아옴(정리 시간 상한 검출용)
+  fire_block_s   채널글·반응 수집 예약(Trigger.fire)을 이 초만큼 붙잡음(처리가 느린 상황). 시작·재연결 수집은 제외.
+                 시작·끝을 fire_begin <사유> <스레드 이름>·fire_end <사유> 로 기록해 처리의 직렬성·순서·스레드를 검사함
+  web_block_s    웹 API(chat_update 등) 호출을 이 초만큼 붙잡음(Slack 응답이 느린 상황)
+
+이벤트 항목의 lag(초)는 리스너 호출 직전 지연(SDK 스레드 풀 스케줄링 지연 모사). 리스너는 실제 SDK 처럼
+SocketModeClient(concurrency=N) 크기의 스레드 풀(기본 10)에서 불림. 풀이 1 보다 크면 lag 이 큰 이벤트가 뒤로 밀림.
 
 호출 기록(FAKE_CALLS): new·connect·close·disconnect·terminate·runner_shutdown·ack 를 순서대로 한 줄씩.
 실제 SDK 처럼 연결된 적 있는 클라이언트의 runner 는 terminate(state.terminated=True) 없이는 shutdown 이 끝나지 않음.
@@ -27,11 +33,15 @@ import sys
 import threading
 import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 
 SCEN = json.load(open(os.environ["FAKE_SCENARIO"], encoding="utf-8")) if "FAKE_SCENARIO" in os.environ else {}
 CALLS = os.environ.get("FAKE_CALLS", os.devnull)
 LOCK = threading.Lock()
 COUNT = {"created": 0, "connects": 0, "ok": 0}
+
+
+ORIG_TIMER = threading.Timer
 
 
 def note(line: str) -> None:
@@ -92,6 +102,9 @@ class SocketModeClient:
             COUNT["created"] += 1
             self.n = COUNT["created"]
         self.socket_mode_request_listeners = []
+        self.concurrency = kwargs.get("concurrency", 10)  # 실제 SDK 기본값
+        self.pool = ThreadPoolExecutor(max_workers=self.concurrency)
+        note(f"conc {self.n} {self.concurrency}")
         self.up = False
         self.closed = False
         self.looping = False  # 연결된 적이 있어 runner 가 수신 루프 안에 있음
@@ -103,7 +116,7 @@ class SocketModeClient:
         return self.up
 
     def _later(self, seconds, fn):
-        timer = threading.Timer(seconds, fn)
+        timer = ORIG_TIMER(seconds, fn)
         timer.daemon = True
         timer.start()
 
@@ -138,6 +151,10 @@ class SocketModeClient:
                 self._later(ev["at"], lambda ev=ev: self._deliver(ev))
 
     def _deliver(self, ev):
+        self.pool.submit(self._call, ev)  # 도착 순서대로 풀에 제출. 풀 크기가 1 보다 크면 실행 순서는 보장되지 않음
+
+    def _call(self, ev):
+        time.sleep(ev.get("lag", 0))
         req = SocketModeRequest(ev["type"], ev["envelope_id"], ev.get("payload"))
         for listener in list(self.socket_mode_request_listeners):
             listener(self, req)
@@ -163,6 +180,7 @@ class WebClient:
 
     def _call(self, name, kw):
         note("web %s %s" % (name, json.dumps(kw, ensure_ascii=False, sort_keys=True)))
+        time.sleep(SCEN.get("web_block_s", 0))  # Slack 웹 API 가 느린 상황
         return {"ok": True}
 
     def chat_update(self, **kw):
@@ -198,8 +216,21 @@ def install_fakes() -> None:
     })
 
 
+class SlowFireTimer(ORIG_TIMER):
+    """Trigger.fire 가 만드는 타이머 생성을 붙잡아 처리가 느린 상황을 만듦(수신기 코드에 시험 분기를 두지 않으려고 구동기에서 대체)"""
+
+    def __init__(self, interval, function, args=None, kwargs=None):
+        reason = (args or ("",))[0]
+        if SCEN.get("fire_block_s") and getattr(function, "__name__", "") == "_run" and str(reason).startswith(("채널글", "반응")):
+            note(f"fire_begin {reason} {threading.current_thread().name}")
+            time.sleep(SCEN["fire_block_s"])
+            note(f"fire_end {reason}")
+        super().__init__(interval, function, args, kwargs)
+
+
 if __name__ == "__main__":
     install_fakes()
+    threading.Timer = SlowFireTimer
     if sys.argv[1] == "--defaults":
         mod = runpy.run_path(sys.argv[2], run_name="slack_socket_defaults")
         print(mod["Timing"].from_env(), f"retire_timeout_s={mod['RETIRE_TIMEOUT_S']}")
