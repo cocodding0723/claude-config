@@ -129,6 +129,20 @@ if printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])git[[:space:]]([^|;&]*[[:s
   fi
 fi
 
+# ---- merge: 열린 기능 epic 통합 브랜치로 들이는 병합은 board-merge 만 ----
+# board-merge 는 자기 프로세스 안에서 git merge 를 돌려 이 훅을 거치지 않음 → 세션 명령의 git merge 는 모두 절차 밖(incident direct_merge 130건)
+# main·dev 등 공유 브랜치 병합은 사용자 승인 경로라 아래 확인(ask) 유지. gh pr merge 는 pr_guard 가 늘 거부
+if printf '%s' "$cmd" | grep -Eq "${G}(merge)([[:space:]]|$)" && ! printf '%s' "$cmd" | grep -Eq "${G}(merge)[^|;&]*--(abort|continue|quit)\b"; then
+  br=$(cur_branch)
+  [ -n "$MERGE_DIR" ] && br=$(git -C "$MERGE_DIR" symbolic-ref --short -q HEAD 2>/dev/null)
+  if [ -n "$br" ]; then
+    [ -n "${EPIC_BRANCHES+x}" ] || EPIC_BRANCHES=$(cd "${BOARD_DIR:-$HOME/orca/board}" 2>/dev/null && bd list --type epic --limit 0 --json 2>/dev/null \
+      | jq -c '[.[] | select(.status != "closed") | (.labels // [])[] | select(startswith("branch:")) | .[7:]]' 2>/dev/null)
+    printf '%s' "${EPIC_BRANCHES:-[]}" | jq -e --arg b "$br" 'index($b) != null' >/dev/null 2>&1 \
+      && deny "기능 통합 브랜치 '$br' 로의 직접 git merge 차단 — 카드 브랜치는 board-merge 로만 들임(범위·증거 검사와 카드 완료를 함께 함)."
+  fi
+fi
+
 # ---- merge: 공유 브랜치로 병합할 때는 --no-ff (merge commit 남기기) ----
 if printf '%s' "$cmd" | grep -Eq "${G}(merge)[[:space:]]" && ! printf '%s' "$cmd" | grep -Eq "${G}(merge)[^|;&]*(--no-ff|--ff-only|--squash|--abort|--continue|--quit)\b"; then
   br=$(cur_branch)
