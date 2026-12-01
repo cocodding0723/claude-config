@@ -6,6 +6,8 @@ import io
 import json
 import os
 import plistlib
+import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +18,7 @@ import qa_night_test as nt  # noqa: E402
 import qa_policy  # noqa: E402
 
 POLICY = os.path.join(HERE, "../../hubs/qa-night-test.tsv")
+HUB_REPORT = os.path.join(HERE, "../../hubs/scripts/hub_report.py")
 FIX_POLICY = os.path.join(HERE, "../../hubs/qa-fix-policy.tsv")
 NIGHT = datetime.datetime(2026, 12, 2, 2, 0).timestamp()
 NOON = datetime.datetime(2026, 12, 2, 12, 0).timestamp()
@@ -84,7 +87,8 @@ class Night(unittest.TestCase):
         self.assertTrue(self.pr.opened[0].startswith(self.pol.text("pr_title_prefix")))
         self.assertEqual(len(self.reports), 1)
         self.assertIn("성공", self.reports[0].splitlines()[0])
-        self.assertIn("draft PR: 성공", self.reports[0])
+        self.assertIn("draft PR 성공", self.reports[0])
+        self.assertIn("PR 닫기 성공 · 티켓 닫기 성공", self.reports[0])
         self.assertEqual(self.pr.closed, ["https://example.invalid/pr/1"])
         self.assertEqual(self.jira.closed, ["LRM-900"])
         with open(os.path.join(self.root, "qa", "night-test.jsonl")) as f:
@@ -100,8 +104,8 @@ class Night(unittest.TestCase):
         self.jira = FakeJira(fail=True)
         res = self.go()
         self.assertEqual(res["stages"], {"report": True, "issue": False, "queue": None, "start": None, "pr": None})
-        self.assertIn("발급: 실패 — ConnectionError", self.reports[0])
-        self.assertIn("draft PR: 건너뜀", self.reports[0])
+        self.assertIn("발급 실패(ConnectionError)", self.reports[0])
+        self.assertIn("draft PR 건너뜀", self.reports[0])
         self.assertEqual(res["cleanup"], [])
 
     def test_start_fails_when_report_outside_allow_scope(self):
@@ -121,7 +125,7 @@ class Night(unittest.TestCase):
     def test_dry_calls_nothing_external(self):
         self.set_mode("dry")
         res = self.go()
-        self.assertEqual(res["key"], nt.DRY_KEY)
+        self.assertEqual(res["key"], self.pol.text("dry_key"))
         self.assertTrue(res["stages"]["start"])
         self.assertEqual((self.jira.created, self.pr.opened, self.reports), ([], [], []))
         self.assertEqual(res["report_sent"], "dry")
@@ -132,6 +136,7 @@ class Night(unittest.TestCase):
         res = self.go()
         self.assertEqual(res["cleanup"], [{"target": "pr", "ok": False, "reason": "OSError"}, {"target": "issue", "ok": True}])
         self.assertFalse(hasattr(self.pr, "merge"))
+        self.assertIn("PR 닫기 실패(OSError) · 티켓 닫기 성공", self.reports[0])  # 정리 실패도 보고에 실림
 
     def test_keep_when_close_after_report_off(self):
         d = tempfile.mkdtemp()
@@ -179,7 +184,7 @@ class Night(unittest.TestCase):
             nt.JiraPort(j.jira, "없는 전환").close("LRM-1")
 
     def test_pr_without_repo_fails_with_reason(self):
-        pr = nt.GhPr({"pr_repo": "", "pr_branch_tpl": "b/{day}"})
+        pr = nt.GhPr({"pr_repo": "", "pr_branch_tpl": "b/{day}"}, {})
         with self.assertRaises(RuntimeError):
             pr.open("t", "b", "2026-12-02")
 
@@ -196,8 +201,117 @@ class Night(unittest.TestCase):
             os.environ.update(env)
         with open(os.path.join(HERE, "../../hubs/launchd/ai.lrm.qanighttest.plist"), "rb") as f:
             p = plistlib.load(f)
-        self.assertEqual(p["StartCalendarInterval"], {"Hour": 2, "Minute": 0})
+        start = int(self.pol.text("window").split("-")[0])
+        self.assertEqual(p["StartCalendarInterval"], {"Hour": start, "Minute": 0})  # 시작 시각 기준은 표 window 한 곳
         self.assertTrue(p["ProgramArguments"][-1].endswith("/qa_night_test.py"))
+
+
+class Report(unittest.TestCase):
+    """아침 보고가 실제 hub_report add 검사를 통과하는지. 결함: 6줄 보고가 3줄 상한에 걸려 거부되고 예외가 삼켜짐"""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.mode = os.path.join(self.root, "qa-night-test.mode")
+        with open(self.mode, "w") as f:
+            f.write("on")
+
+    def hub_report_dry(self, text):
+        env = dict(os.environ, LRM_HUB_DIR=self.root, LRM_REPORT_OUTBOX=os.path.join(self.root, "o.jsonl"))
+        return subprocess.run([sys.executable, "-I", HUB_REPORT, "add", "--hub", "qa-night-test", "--task", "없음", "--kind", "warn",
+                               "--text", text, "--auto", "--dry-run"], env=env, capture_output=True, text=True, timeout=60)
+
+    def morning(self, jira=None, pr=None):
+        sent = []
+        nt.run(self.root, self.mode, POLICY, FIX_POLICY, NIGHT, nt.Ports(jira or FakeJira(), pr or FakePr(), sent.append))
+        return sent[0]
+
+    def test_success_accepted_by_hub_report(self):
+        r = self.hub_report_dry(self.morning())
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_long_failure_accepted_by_hub_report(self):
+        class LongFail(FakeJira):
+            def create(self, *a, **k):
+                raise RuntimeError("가" * 500)
+        text = self.morning(jira=LongFail())
+        self.assertLessEqual(len(text.splitlines()), 3)
+        r = self.hub_report_dry(text)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_cleanup_failure_accepted_by_hub_report(self):
+        r = self.hub_report_dry(self.morning(pr=FakePr(fail_close=True)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_send_failure_recorded_and_exit_code(self):
+        def bad(text):
+            raise subprocess.CalledProcessError(2, "hub_report", stderr="오류: --text 가 6줄 — 3줄 이내로\n")
+        res = nt.run(self.root, self.mode, POLICY, FIX_POLICY, NIGHT, nt.Ports(FakeJira(), FakePr(), bad))
+        self.assertEqual(res["report_sent"], "CalledProcessError(2): 오류: --text 가 6줄 — 3줄 이내로")
+        with open(os.path.join(self.root, "qa", "night-test.jsonl")) as f:
+            self.assertIn("CalledProcessError", json.loads(f.read())["report_sent"])
+        env = dict(os.environ)
+        orig = nt.real_ports
+        os.environ.update(LRM_HUB_DIR=self.root, LRM_QA_NIGHT_MODE=self.mode, LRM_QA_NIGHT_POLICY=POLICY,
+                          LRM_QA_FIX_POLICY=FIX_POLICY, LRM_QA_NIGHT_NOW=str(NIGHT))
+        nt.real_ports = lambda root, pol: nt.Ports(FakeJira(), FakePr(), bad)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(nt.main([]), nt.EXIT_REPORT)
+            self.assertIn("전송 실패", err.getvalue())
+        finally:
+            nt.real_ports = orig
+            os.environ.clear()
+            os.environ.update(env)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+    def test_outside_window_logged_one_line(self):
+        nt.run(self.root, self.mode, POLICY, FIX_POLICY, NOON, nt.Ports())
+        with open(os.path.join(self.root, "qa", "night-test.jsonl")) as f:
+            rows = [json.loads(x) for x in f]
+        self.assertEqual([r["result"] for r in rows], ["outside_window"])
+
+
+class GhPrCleanup(unittest.TestCase):
+    """push 뒤 PR 생성 실패·SIGTERM 에도 원래 브랜치 복귀·시험 브랜치(로컬·원격) 삭제"""
+
+    T = {"pr_repo": "/repo", "pr_branch_tpl": "qa-night-test/{day}", "pr_base": "main", "pr_marker": "m.md"}
+    N = {"git_timeout": 1, "gh_timeout": 1}
+
+    def make(self, fail_on):
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            if fail_on(cmd):
+                if fail_on(cmd) is SystemExit:
+                    raise SystemExit(143)
+                raise subprocess.CalledProcessError(1, cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="home\n" if "rev-parse" in cmd else "https://x/pr/1\n")
+        return nt.GhPr(dict(self.T, pr_repo=tempfile.mkdtemp()), self.N, run), calls
+
+    def git_tail(self, calls):
+        return [c[3:] for c in calls if c[0] == "git"][-3:]
+
+    def test_pr_create_failure_cleans_branches(self):
+        pr, calls = self.make(lambda c: c[:3] == ["gh", "pr", "create"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            pr.open("t", "b", "2026-12-02")
+        self.assertEqual(self.git_tail(calls), [["switch", "--force", "home"], ["branch", "-D", "qa-night-test/2026-12-02"],
+                                                ["push", "origin", "--delete", "qa-night-test/2026-12-02"]])
+
+    def test_sigterm_during_push_cleans_branches(self):
+        pr, calls = self.make(lambda c: SystemExit if c[3:5] == ["push", "-u"] else None)
+        with self.assertRaises(SystemExit):
+            pr.open("t", "b", "2026-12-02")
+        self.assertEqual(self.git_tail(calls)[-1], ["push", "origin", "--delete", "qa-night-test/2026-12-02"])
+        with self.assertRaises(SystemExit):
+            nt._on_term(signal.SIGTERM, None)
+
+    def test_success_keeps_remote_and_returns_home(self):
+        pr, calls = self.make(lambda c: None)
+        self.assertEqual(pr.open("t", "b", "2026-12-02"), "https://x/pr/1")
+        self.assertEqual(self.git_tail(calls)[-2:], [["switch", "--force", "home"], ["branch", "-D", "qa-night-test/2026-12-02"]])
+        self.assertFalse(any("--delete" in c for c in calls))
 
 
 if __name__ == "__main__":

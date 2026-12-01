@@ -8,7 +8,9 @@
 인자는 티켓 키와 정책 표의 고정 문구뿐이라 제보 본문이 들어가지 않음(코디네이터가 Jira 에서 읽음). --skip 은 주지 않아 계획 승인·검수를 그대로 거침.
 상한·제한 시간·동시 허브 수·프로젝트·기준 브랜치·문구는 qa-fix-policy.tsv 한 곳(코드에 숫자 없음).
 판정 순서(항목마다): 티켓 키 형식 → 제외 조건 → 허용 범위(영역·증상·파일 수) → 이미 처리·재시도 상한 → 동시 허브 상한 → 하루 상한 → dry 기록 | on 실행.
-큐는 추가만 하고 지우지 않음. 처리 여부는 기록 파일로 판단함(같은 모드의 기록만 봄: dry 기록이 on 을 막지 않음).
+큐는 추가만 하고 지우지 않음. 처리 여부는 기록 파일로 판단함(같은 모드의 기록만 봄: dry 의 would_send·excluded 가 on 의 착수·재판정·알림을 막지 않음).
+파일 수(allow_max_files) 한계: qa_bot 큐에는 바꿀 파일 수가 없음(제보 시점엔 모름. 제보의 files 는 Slack 첨부라 다른 값).
+  큐 항목에 files 가 있으면 0 이상 정수만 판정하고 그 밖의 형은 excluded. 없으면 통과시키고 착수 지시(goal_tpl {max_files})의 상한으로 막음.
 허브가 끝나면 `qa_fix.py --close <티켓>` 으로 closed 를 기록해 동시 허브 수에서 뺌.
 feature_close.sh 는 `--close-hub <허브 폴더 이름>` 을 부름: started 기록의 hub 로 티켓을 찾고, 없으면 파일을 건드리지 않음.
 
@@ -118,8 +120,12 @@ class Policy:
         out = sorted(syms - self.ok_symptoms)
         if out or not syms:
             return f"허용 밖 증상 {','.join(out) or '없음'}"
-        files = row.get("files")
-        if isinstance(files, int) and not isinstance(files, bool) and files > self.n["allow_max_files"]:
+        if "files" not in row:
+            return ""
+        files = row["files"]
+        if type(files) is not int or files < 0:  # bool·"12"·12.0·목록이 상한 검사를 건너뛰지 않게
+            return "파일 수 형식 오류"
+        if files > self.n["allow_max_files"]:
             return f"파일 {files}개 상한 초과"
         return ""
 
@@ -180,7 +186,7 @@ class Round:
         sent_today = sum(r["event"] in ("would_send", "send") and r.get("mode") == self.mode and r.get("day") == self.day for r in past)
         hubs_open = len({r["key"] for r in past if r["event"] == STARTED and r.get("mode") == ON}
                         - {r["key"] for r in past if r["event"] == "closed"})
-        skipped = {r["key"] for r in past if r["event"] in ("excluded", "invalid")}
+        skipped = {r["key"] for r in past if r["event"] in ("excluded", "invalid") and r.get("mode") == self.mode}
         for row in self.rows(self.queue):
             key = str(row.get("key", ""))
             if key in seen or key in skipped:

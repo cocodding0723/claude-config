@@ -1,6 +1,6 @@
 # QA 야간 전체 시험(hubs/scripts/qa_night_test.py) 정책값. 형식: 키<TAB>값<TAB>설명. 코드에 숫자·문구를 두지 않고 여기서만 바꿈
 # 모드는 qa-night-test.mode(off·dry·on, 없으면 off). 표가 없거나 읽기 실패면 시험하지 않음
-window	2-5	시험을 도는 시각 창(시작시-끝시, 끝 미포함, 로컬). 창 밖 회차는 아무것도 안 함
+window	2-5	시험을 도는 시각 창(시작시-끝시, 끝 미포함, 로컬). 시작 시각의 기준 한 곳: launchd plist Hour 는 시작시와 같게 둠(시험이 검사). 창 밖 회차는 기록에 한 줄만 남김
 ticket_label	qa-night-test	시험 티켓 라벨. 실제 제보와 구분
 ticket_title	[야간시험] 매점 구매 버튼 표시 깨짐(시험용 가짜 제보)	시험 티켓 제목
 ticket_body	야간 전체 시험이 만든 가짜 제보. 사람이 처리하지 않는다. 보고 뒤 자동으로 닫힌다	시험 티켓 본문
@@ -16,3 +16,28 @@ pr_base	main	시험 PR 기준 브랜치
 pr_branch_tpl	qa-night-test/{day}	시험 PR 브랜치 이름
 pr_marker	qa-night-test.md	시험 PR 이 바꾸는 표지 파일(저장소 기준 경로)
 pr_close_after_report	1	1 이면 아침 보고 뒤 시험 티켓·PR 을 닫음(병합 없음). 0 이면 남김
+dry_key	DRY-1	dry 모드 가짜 티켓 키(발급하지 않음)
+dry_issue	dry: 발급 안 함	dry 모드 발급 단계 상세
+dry_pr	dry: PR 안 엶	dry 모드 PR 단계 상세
+stage_name_report	가짜 제보	보고 단계 이름
+stage_name_issue	발급	보고 단계 이름
+stage_name_queue	큐 기록	보고 단계 이름
+stage_name_start	착수 판정	보고 단계 이름
+stage_name_pr	draft PR	보고 단계 이름
+report_head	QA 야간 전체 시험 {day} ({mode}): {result}	아침 보고 1줄(결과). hub_report 는 3줄·400자 이내만 받음
+report_stages	단계: {stages}	아침 보고 2줄(단계별)
+report_cleanup	정리: {cleanup}	아침 보고 3줄(티켓·PR 닫기 결과)
+result_ok	성공	전체 결과 문구
+result_fail	실패	전체 결과 문구
+mark_ok	성공	단계·정리 결과 문구
+mark_fail	실패	단계·정리 결과 문구
+mark_skip	건너뜀	앞 단계 실패로 건너뛴 단계 문구
+cleanup_dry	dry 라 만든 것 없음	dry 모드 정리 줄
+cleanup_keep	남김(pr_close_after_report 0)	닫지 않게 설정한 경우 정리 줄
+cleanup_none	닫을 것 없음	만든 티켓·PR 이 없을 때 정리 줄
+cleanup_target_pr	PR 닫기	정리 대상 이름
+cleanup_target_issue	티켓 닫기	정리 대상 이름
+detail_max	60	보고에 싣는 오류 이유 최대 글자 수(전체는 기록 파일)
+git_timeout	120	시험 저장소 git 명령 1회 제한 시간(초)
+gh_timeout	120	gh pr create·close 1회 제한 시간(초)
+report_timeout	60	hub_report 호출 제한 시간(초)
