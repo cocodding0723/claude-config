@@ -9,8 +9,10 @@
 값(창·라벨·문구·채널·저장소)은 qa-night-test.tsv 한 곳. Jira·PR·보고는 Ports 주입점(시험은 가짜).
 기록: <작업 폴더>/qa/night-test.jsonl 한 줄 = 회차 1번.
 
-SIGTERM(launchd 종료·사용자 중단)은 Terminated 로 바꿔 진행 중 단계를 실패(stage_terminated)로 처리하고 정리·기록·보고까지 한 뒤
-종료 코드 128+신호로 끝냄. 두 번째 SIGTERM 은 무시(정리 중 끊기지 않게). 정리 시간은 plist ExitTimeOut 안이어야 함(시험이 검사).
+SIGTERM(launchd 종료·사용자 중단)은 Terminated(BaseException)로 바꿔 진행 중 단계를 실패(stage_terminated)로 처리하고 정리·기록·보고까지 한 뒤
+종료 코드 128+신호로 끝냄. 단계 사이·정리·보고 중 신호도 회차에서 한 번 받아 남은 정리를 끝까지 함.
+BaseException 이라 Jira·정리·보고의 except Exception 이 삼키지 않음. 두 번째 SIGTERM 은 무시(정리 중 끊기지 않게).
+정리 시간은 plist ExitTimeOut 안이어야 함(시험이 검사).
 아침 보고는 hub_report 상한(3줄·400자) 안의 3줄: 결과 · 단계 · 정리. 정리(닫기)는 보고 전에 해 결과를 보고에 실음.
 시작 시각 기준은 정책 표 window 시작시 하나. plist Hour 는 그 값과 같아야 함(시험이 검사). 창 밖 회차도 기록에 한 줄 남김.
 
@@ -45,8 +47,8 @@ LOG = "night-test.jsonl"
 EXIT_REPORT = 3
 
 
-class Terminated(Exception):
-    """SIGTERM. Exception 이라 step 이 단계 실패로 받아 정리·기록·보고까지 진행함(SystemExit 는 모두 건너뛰었음)"""
+class Terminated(BaseException):
+    """SIGTERM. except Exception 에 안 잡혀 다른 오류로 바뀌지 않음. Night 가 직접 받아 단계 실패·정리·보고까지 진행함"""
 
     def __init__(self, signum: int) -> None:
         super().__init__(signum)
@@ -139,12 +141,15 @@ class Night:
         return self.url
 
     def run(self) -> dict:
-        with tempfile.TemporaryDirectory(prefix="qa-night-") as root:
-            self.step("report", lambda: f"{self.p.t['report_area']}·{self.p.t['report_symptom']}")
-            self.step("issue", self.issue)
-            self.step("queue", lambda: self.queue_and_start(root))
-            self.step("start", self.start)
-            self.step("pr", self.pr)
+        try:
+            with tempfile.TemporaryDirectory(prefix="qa-night-") as root:
+                self.step("report", lambda: f"{self.p.t['report_area']}·{self.p.t['report_symptom']}")
+                self.step("issue", self.issue)
+                self.step("queue", lambda: self.queue_and_start(root))
+                self.step("start", self.start)
+                self.step("pr", self.pr)
+        except Terminated as err:  # 단계 사이 신호. 남은 단계는 건너뜀(None)
+            self.terminated = err.code
         cleanup = self.cleanup() if self.p.close_after else []
         text = self.morning(cleanup)
         sent = self.send(text)
@@ -176,6 +181,9 @@ class Night:
         try:
             self.ports.report(text)
             return "ok"
+        except Terminated as err:
+            self.terminated = err.code
+            return type(err).__name__
         except subprocess.CalledProcessError as err:
             why = (err.stderr or "").strip().splitlines()
             return f"{type(err).__name__}({err.returncode}): {why[-1][:self.p.n['detail_max']] if why else ''}"
@@ -193,11 +201,14 @@ class Night:
             out.append(self._try("issue", lambda: self.ports.jira.close(self.key)))
         return out
 
-    @staticmethod
-    def _try(name: str, fn) -> dict:
+    def _try(self, name: str, fn) -> dict:
+        """정리 1건. 신호는 기록만 하고 다음 정리를 이어 감(두 번째 신호는 무시되므로 여기서 한 번만 옴)"""
         try:
             fn()
             return {"target": name, "ok": True}
+        except Terminated as err:
+            self.terminated = err.code
+            return {"target": name, "ok": False, "reason": type(err).__name__}
         except Exception as err:
             return {"target": name, "ok": False, "reason": type(err).__name__}
 
@@ -263,15 +274,20 @@ class GhPr:
             self._restore(home, branch, pushed and not url)
 
     def _restore(self, home: str, branch: str, drop_remote: bool) -> None:
-        """정리는 하나씩 시도. 실패해도 다음 정리를 계속함(원래 예외를 가리지 않음)"""
+        """정리는 하나씩 시도. 실패해도 다음 정리를 계속함(원래 예외를 가리지 않음). 정리 중 신호는 끝까지 정리한 뒤 다시 올림"""
         steps = [("switch", "--force", home), ("branch", "-D", branch)]
         if drop_remote:
             steps.append(("push", "origin", "--delete", branch))
+        term = None
         for step in steps:
             try:
                 self.git(*step)
             except (subprocess.SubprocessError, OSError):
                 pass
+            except Terminated as err:
+                term = err
+        if term:
+            raise term
 
     def close(self, url):
         self._run(["gh", "pr", "close", url, "--delete-branch"], cwd=self.repo, check=True, capture_output=True, text=True, timeout=self.n["gh_timeout"])
