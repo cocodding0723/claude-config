@@ -11,6 +11,7 @@ SB=$(mktemp -d "${TMPDIR:-/tmp}/bmerge-test.XXXXXX"); trap 'rm -rf "${SB:?}"' EX
 mkdir -p "$SB/home"
 export HOME="$SB/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null BD_LAST_TOUCHED_FALLBACK=0 BOARD_FEATURE_CLOSE=off
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export BOARD_VERIFY=off  # 자가 검증 게이트는 아래 전용 시험에서만 켬
 export BOARD_DIR="$SB/board"; mkdir -p "$BOARD_DIR" "$SB/ev"
 (cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1) || { echo "bd init 실패"; exit 1; }
 [ ! -e "$HOME/.claude" ] && ok "준비: Claude 훅 없는 환경" || ko "준비" "훅 폴더 있음"
