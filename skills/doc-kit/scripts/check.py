@@ -58,6 +58,8 @@ class Doc(HTMLParser):
         self._details = 0
         self._head = None     # 열린 제목 [태그, 글, details 안 여부]
         self.review_outside = []
+        self.opts = []        # 선택지별 [추천 여부, 안의 도식 수]
+        self._opt = None      # 열린 선택지 [스택 깊이, 시작 시 도식 수, 추천 여부]
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -93,6 +95,8 @@ class Doc(HTMLParser):
                 self._in.add("after")
             if chk == "why":
                 self._cur_ba[2] = True
+        if chk == "opt" and self._opt is None:
+            self._opt = [len(self._stack), self.diagrams, "rec" in cls.split()]
         if chk in ("summary", "dcard"):
             self._caps.append([chk, len(self._stack), []])
         if tag == "details":
@@ -126,6 +130,9 @@ class Doc(HTMLParser):
                 self._skip -= 1
             if t == tag:
                 break
+        if self._opt and len(self._stack) <= self._opt[0]:
+            self.opts.append((self._opt[2], self.diagrams - self._opt[1]))
+            self._opt = None
         while self._caps and len(self._stack) <= self._caps[-1][1]:
             name, _, parts = self._caps.pop()
             self.regions.append((name, re.sub(r"\s+", " ", "".join(parts)).strip()))
@@ -187,6 +194,27 @@ def diagram_info(path):
             "no_diagram_reason": d.meta.get(NO_DIAGRAM_META) or None, "problem": bool(d.problem)}
 
 
+def check_decide(d, body):
+    """결정 문서 배치 검사. 첫 화면에 질문·선택지만 남도록 반복 요소를 막고 선택지마다 흐름 도식을 요구."""
+    fails = []
+    if d.checks.get("summary"):
+        fails.append("결정 문서에 3줄 요약 — 질문 줄 아래 '배경:' 한 줄로 대신할 것")
+    if d.ba:
+        fails.append("결정 문서에 before/after 블록 — 선택지 카드 안 흐름 도식으로 대신할 것")
+    dc = d.checks.get("dcard", 0)
+    if dc and sum(1 for rec, _ in d.opts if rec) != dc:
+        fails.append('추천은 결정마다 한 번 — 추천 선택지 카드에만 class="opt rec"')
+    bare = [i for i, (_, n) in enumerate(d.opts, 1) if n == 0]
+    if bare:
+        fails.append(f"선택지 {', '.join(map(str, bare))}: 고른 뒤 흐름 도식(인라인 SVG·이미지) 없음")
+    if "배경:" not in body:
+        fails.append("'배경:' 한 줄 없음 — 질문 줄 아래에 둘 것")
+    paths = sorted(set(re.findall(r"[\w./~-]+\.(?:png|jpe?g|webp|gif)\b", body, re.I)))
+    if paths:
+        fails.append("화면 캡처가 경로 문자열로만 있음 — <img> 로 카드 안에 넣을 것: " + ", ".join(paths[:3]))
+    return fails
+
+
 def main(path, report=False, strict=False, project=None, audience=None):
     html = open(path, encoding="utf-8").read()
     d = Doc()
@@ -194,7 +222,10 @@ def main(path, report=False, strict=False, project=None, audience=None):
     d.feed(html)
     body = " ".join(d.body_text)
     fails = []
-    if not d.checks.get("summary"):
+    decide = d.meta.get(KIND_META) == "결정"
+    if decide:
+        fails += check_decide(d, body)
+    elif not d.checks.get("summary"):
         fails.append("3줄 요약 박스(data-check=summary) 없음")
     if not d.checks.get("decision"):
         fails.append("🙋 결정 섹션(data-check=decision) 없음")
@@ -215,7 +246,7 @@ def main(path, report=False, strict=False, project=None, audience=None):
         fails.append("되돌리기 라벨(쉬움/보통/어려움) 없음")
     if dc and "추천" not in body:
         fails.append("추천 표시 없음")
-    if not report and not d.ba:
+    if not report and not decide and not d.ba:
         fails.append("before/after 블록(data-check=ba) 없음")
     for i, (b, a, w) in enumerate(d.ba, 1):
         if not (b and a):
