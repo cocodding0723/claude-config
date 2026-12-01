@@ -17,7 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import qa_discord  # noqa: E402
 
 DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
-COMMANDS = [{"name": "qa", "type": 1, "description": "QA 버그 제보 양식 열기"}]
+COMMANDS = [{"name": "qa", "type": 1, "description": "QA 버그 제보 양식 열기(이미지·영상 첨부 가능)", "options": [
+    {"type": 3, "name": "심각도", "description": "기본 보통", "required": False,
+     "choices": [{"name": s, "value": s} for s in qa_discord.SEVERITIES]}]}]
 
 
 def log(msg: str) -> None:

@@ -2,7 +2,8 @@
 
 흐름 핵심(상태·저장소·수정 큐)은 qa_core, 발급은 트래커 계약(qa_core 머리말)을 그대로 씀.
 상호작용 응답은 3초 안에 돌려줘야 해서 handle 은 (즉시 응답, 후속 작업)을 나눠 돌려줌. 수신기(qa_discord_socket)가 응답을 보내고 후속 작업을 실행.
-Discord 양식 창은 파일을 받지 못해 첨부는 생성된 스레드에 올린 파일을 발급 때 모음.
+양식 창의 파일 칸(File Upload)으로 받은 이미지·영상은 스레드에 다시 올리고, 발급 때 스레드 첨부를 모아 이슈에 링크함.
+심각도는 양식 칸 5개 상한 때문에 /qa 명령 옵션으로 받음.
 수신 값은 데이터로만 씀(실행 안 함). 멘션은 allowed_mentions 로 지정한 사용자만 울림.
 """
 from __future__ import annotations
@@ -22,16 +23,21 @@ from qa_core import BUSY, DONE, MORE, REJECT, WAIT, TrackerError
 API = "https://discord.com/api/v10"
 TIMEOUT_S = 30
 FILE_MAX_BYTES = 15 * 1024 * 1024
+# 봇 업로드 상한(부스트 없는 서버 기본 10MB). 넘는 파일은 제보자가 스레드에 직접 올림
+UPLOAD_MAX_BYTES = 10 * 1024 * 1024
+FILES_MAX = 10
+SEVERITIES = ("치명", "높음", "보통", "낮음")
+DEFAULT_SEVERITY = "보통"
 # 상호작용 응답 종류(Discord API): 4 메시지, 6 버튼 처리 지연 응답, 9 양식 창
 MESSAGE, DEFER_UPDATE, MODAL = 4, 6, 9
 EPHEMERAL = 64
-FORM_RE = re.compile(r"^qa_form:(\d{1,9})$")
+FORM_RE = re.compile(r"^qa_form:(\d{1,9})(?::(\d))?$")
 BUTTON_RE = re.compile(r"^qa:(\d{1,9}):(issue|more|reject|edit)$")
 REASON_RE = re.compile(r"^qa_reason:(\d{1,9}):(more|reject)$")
-# (custom_id, 라벨, 여러 줄, 필수, 최대 길이). Discord 양식 창은 5칸 상한
+# (custom_id, 라벨, 여러 줄, 필수, 최대 길이). Discord 양식 창은 5칸 상한이라 넷째까지 글, 다섯째는 파일 칸
 FIELDS = (("title", "제목", False, True, 100), ("build", "빌드 버전·씬", False, True, 150),
-          ("steps", "재현 순서", True, True, 1500), ("result", "기대 결과 vs 실제 결과", True, True, 1500),
-          ("severity", "심각도(치명/높음/보통/낮음)·기타", True, False, 1000))
+          ("steps", "재현 순서", True, True, 1500), ("result", "기대 결과 vs 실제 결과·기타", True, True, 1500))
+FILES_FIELD = "files"
 
 
 class ApiError(Exception):
@@ -58,10 +64,12 @@ class Rest:
 
     def upload(self, channel: str, path: str, title: str) -> None:
         """파일 한 개를 글로 올림(multipart, payload_json)"""
-        bnd = uuid.uuid4().hex
-        name = os.path.basename(path).replace('"', "_")
         with open(path, "rb") as f:
-            data = f.read(FILE_MAX_BYTES)
+            self.send_file(channel, os.path.basename(path), f.read(FILE_MAX_BYTES), title)
+
+    def send_file(self, channel: str, name: str, data: bytes, title: str) -> None:
+        bnd = uuid.uuid4().hex
+        name = name.replace('"', "_").replace("\r", "").replace("\n", "")
         meta = json.dumps({"content": title[:200], "allowed_mentions": {"parse": []}})
         body = (f'--{bnd}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n{meta}\r\n'
                 f'--{bnd}\r\nContent-Disposition: form-data; name="files[0]"; filename="{name}"\r\n'
@@ -106,12 +114,44 @@ def _button(cid: str, label: str, style: int) -> dict:
     return {"type": 2, "custom_id": cid, "label": label, "style": style}
 
 
+def _label(label: str, component: dict, description: str = "") -> dict:
+    out = {"type": 18, "label": label[:45], "component": component}
+    if description:
+        out["description"] = description[:100]
+    return out
+
+
+def _text_label(cid: str, label: str, multi: bool, required: bool, limit: int, value: str = "") -> dict:
+    el = {"type": 4, "custom_id": cid, "style": 2 if multi else 1, "required": required, "max_length": limit}
+    if value:
+        el["value"] = value[:limit]
+    return _label(label, el)
+
+
+def _file_label() -> dict:
+    return _label("첨부(이미지·영상)", {"type": 19, "custom_id": FILES_FIELD, "min_values": 0, "max_values": FILES_MAX,
+                                    "required": False, "file_types": ["image", "video"]},
+                  f"최대 {FILES_MAX}개. {UPLOAD_MAX_BYTES // (1024 * 1024)}MB 넘는 파일은 생성된 스레드에 직접")
+
+
 def form_values(data: dict) -> dict:
+    """양식 제출 값. Label(18) 구조와 옛 Action Row(1) 구조 모두 읽음. 파일 칸은 첨부 ID 목록"""
     out = {}
     for row in data.get("components") or []:
-        for c in row.get("components") or []:
-            out[c.get("custom_id", "")] = (c.get("value") or "").strip()
+        for c in ([row["component"]] if row.get("component") else row.get("components") or []):
+            cid = c.get("custom_id", "")
+            if c.get("type") == 19 or "values" in c:
+                out[cid] = [str(v) for v in c.get("values") or []]
+            else:
+                out[cid] = (c.get("value") or "").strip()
     return out
+
+
+def severity_of(index) -> str:
+    try:
+        return SEVERITIES[int(index)]
+    except (TypeError, ValueError, IndexError):
+        return DEFAULT_SEVERITY
 
 
 class DiscordQa:
@@ -127,12 +167,18 @@ class DiscordQa:
         member = it.get("member") or {}
         user = (member.get("user") or it.get("user") or {}).get("id", "")
         if kind == 2 and data.get("name") == "qa":
-            return self.on_command(it.get("channel_id", ""), user, member.get("roles") or [])
+            opts = {o.get("name"): o.get("value") for o in data.get("options") or []}
+            sev = opts.get("심각도") if opts.get("심각도") in SEVERITIES else DEFAULT_SEVERITY
+            return self.on_command(it.get("channel_id", ""), user, member.get("roles") or [], sev)
         cid = data.get("custom_id", "")
         if kind == 5:
             m = FORM_RE.match(cid)
             if m:
-                return self.on_form(int(m.group(1)), user, member.get("roles") or [], form_values(data))
+                values = form_values(data)
+                values.setdefault("severity", severity_of(m.group(2)))
+                attachments = ((data.get("resolved") or {}).get("attachments") or {})
+                files = [attachments[i] for i in values.get(FILES_FIELD) or [] if i in attachments][:FILES_MAX]
+                return self.on_form(int(m.group(1)), user, member.get("roles") or [], values, files)
             m = REASON_RE.match(cid)
             if m and user == self.reviewer:
                 qid, act, reason = int(m.group(1)), m.group(2), form_values(data).get("reason", "")
@@ -159,26 +205,30 @@ class DiscordQa:
 
     # ---- /qa·제출 -------------------------------------------------------------
 
-    def on_command(self, channel: str, user: str, roles: list):
+    def on_command(self, channel: str, user: str, roles: list, severity: str = DEFAULT_SEVERITY):
         if not self.conf.get("channel") or channel != self.conf["channel"]:
             return _say("/qa 는 QA 채널에서만 쓸 수 있음"), None
         if not self.allowed(roles):
             return _say("/qa 는 QA 담당 역할이 있어야 쓸 수 있음 — 서버 관리자에게 역할 요청"), None
         with self.store.edit() as st:
             last = st.get("last_version", "")
-        return self.form(0, {"build": last}), None
+        return self.form(0, {"build": last, "severity": severity}), None
 
     def form(self, qid: int, values: dict) -> dict:
-        rows = [_text_row(cid, label, multi, req, limit, values.get(cid, "")) for cid, label, multi, req, limit in FIELDS]
-        return _modal(f"qa_form:{qid}", "QA 버그 제보" if not qid else f"QA #{qid} 다시 작성", rows)
+        """심각도는 칸이 아니라 custom_id 끝 번호로 실어 보냄(제출 때 되돌려 받음)"""
+        rows = [_text_label(cid, label, multi, req, limit, values.get(cid, "")) for cid, label, multi, req, limit in FIELDS]
+        sev = values.get("severity") if values.get("severity") in SEVERITIES else DEFAULT_SEVERITY
+        title = f"QA 버그 제보 · 심각도 {sev}" if not qid else f"QA #{qid} 다시 작성"
+        return _modal(f"qa_form:{qid}:{SEVERITIES.index(sev)}", title, rows + [_file_label()])
 
-    def on_form(self, qid: int, user: str, roles: list, values: dict):
+    def on_form(self, qid: int, user: str, roles: list, values: dict, files: list = ()):
         if not self.allowed(roles):
             return _say("QA 담당 역할이 없음"), None
         missing = [label for cid, label, _, req, _ in FIELDS if req and not values.get(cid)]
         if missing:  # 양식 창은 공백만 입력을 막지 않음
             return _say(f"비어 있는 칸: {', '.join(missing)} — /qa 로 다시 작성"), None
         report = {cid: values.get(cid, "") for cid, *_ in FIELDS}
+        report["severity"] = values.get("severity") or DEFAULT_SEVERITY
         with self.store.edit() as st:
             st["last_version"] = report["build"]
             item = st["items"].get(str(qid)) if qid else None
@@ -190,7 +240,32 @@ class DiscordQa:
                 item = {"reporter": user, "ts": "", "card": "", "thread": ""}
             item.update(report=report, status=WAIT)
             st["items"][str(qid)] = item
-        return _say(f"QA #{qid} 접수 — 스레드에 스크린샷·영상을 올려 주세요"), lambda: self.post(qid)
+        files = list(files)
+        tail = f" — 첨부 {len(files)}개를 스레드에 올림" if files else " — 스크린샷·영상은 스레드에 올려 주세요"
+
+        def after():
+            self.post(qid)
+            self.repost_files(qid, files)
+        return _say(f"QA #{qid} 접수{tail}"), after
+
+    def repost_files(self, qid: int, files: list) -> None:
+        """양식으로 받은 첨부를 스레드에 다시 올림. 양식 첨부 주소는 임시라 발급 때 쓰려면 스레드에 남겨야 함"""
+        th = self.store.get(qid).get("thread")
+        if not th or not files:
+            return
+        big = []
+        for a in files:
+            name = a.get("filename") or "file"
+            if int(a.get("size") or 0) > UPLOAD_MAX_BYTES:
+                big.append(name)
+                continue
+            try:
+                self.api.send_file(th, name, self.api.fetch(a.get("url", "")), f"첨부 {name}")
+            except ApiError as err:
+                self.log(f"QA #{qid} 첨부 올리기 실패 {err}")
+                big.append(name)
+        if big:
+            self.say(qid, f"용량 초과 — 이 스레드에 직접 올려 주세요: {', '.join(big)[:1500]}")
 
     def summary(self, qid: int, item: dict) -> str:
         r = item["report"]
@@ -220,7 +295,7 @@ class DiscordQa:
             return
         r = item["report"]
         text = "\n".join([self.summary(qid, item), f"**재현 순서**\n{r['steps']}", f"**기대 vs 실제**\n{r['result']}",
-                          f"**심각도·기타**\n{r['severity'] or '미확인'}",
+                          f"**심각도**\n{r.get('severity') or '미확인'}",
                           (f"검수 <@{self.reviewer}> · " if self.reviewer else "") + "첨부는 이 스레드에 올리면 발급 때 모음"])[:2000]
         body = {"content": text, "allowed_mentions": {"users": [u for u in (self.reviewer, item["reporter"]) if u]},
                 "components": [{"type": 1, "components": [
@@ -321,7 +396,7 @@ class DiscordQa:
         return "\n".join([
             "## 요약", f"- {r['title']}", "", "## 현상", r["result"] or "미확인", "",
             "## 재현", r["steps"] or "미확인", "", "## 기대/실제", r["result"] or "미확인", "",
-            "## 영향", f"- 심각도·기타: {r['severity'] or '미확인'}", "",
+            "## 영향", f"- 심각도: {r.get('severity') or '미확인'}", "",
             "## 환경", f"- 빌드·씬: {r['build'] or '미확인'}", "",
             "## 근거", *links, "", "## 관련", f"- Discord QA #{qid} 제보 (제보자 Discord ID {item['reporter']})", "",
             "## 완료 기준", "- [ ] 재현 순서대로 했을 때 기대 결과가 나온다",

@@ -34,6 +34,9 @@ class Api:
     def fetch(self, url):
         return b"img"
 
+    def send_file(self, channel, name, data, title):
+        self.calls.append(("FILE", f"/channels/{channel}/messages", name))
+
     def posts(self, prefix):
         return [b for m, p, b in self.calls if m == "POST" and p.startswith(prefix)]
 
@@ -150,12 +153,40 @@ class DiscordQaTest(unittest.TestCase):
         self.assertEqual(self.status(), qa_core.MORE)
         self.assertEqual(self.click("edit", user=OUT)["type"], qa_discord.MESSAGE)
         again = self.click("edit", user=TEAM)
-        self.assertEqual(again["data"]["custom_id"], "qa_form:1")
+        self.assertRegex(again["data"]["custom_id"], r"^qa_form:1:")  # 같은 제보를 다시 여는지만 봄
         data = form(title="문 안 열림(영상 첨부)")
-        data["custom_id"] = "qa_form:1"
+        data["custom_id"] = again["data"]["custom_id"]
         self.send(5, data)
         self.assertEqual(self.status(), qa_core.WAIT)
         self.assertEqual(self.bot.store.get(1)["report"]["title"], "문 안 열림(영상 첨부)")
+
+    def test_form_has_four_labels_and_file_upload(self):
+        modal = self.send(2, {"name": "qa"})["data"]
+        kinds = [c["component"]["type"] for c in modal["components"]]
+        self.assertEqual(kinds, [4, 4, 4, 4, 19])
+        self.assertFalse(modal["components"][4]["component"]["required"])
+
+    def test_severity_option_reaches_report(self):
+        modal = self.send(2, {"name": "qa", "options": [{"name": "심각도", "value": "치명"}]})["data"]
+        data = form()
+        del data["components"][-1]  # 옛 심각도 칸 없이 명령 옵션으로만
+        data["custom_id"] = modal["custom_id"]
+        self.send(5, data)
+        self.assertEqual(self.bot.store.get(1)["report"]["severity"], "치명")
+        self.assertEqual(self.bot.priority(self.bot.store.get(1)["report"]), "Highest")
+
+    def test_attached_files_reposted_and_big_one_noted(self):
+        data = {"custom_id": "qa_form:0:2", "components": [
+            {"type": 18, "component": {"type": 4, "custom_id": k, "value": v}}
+            for k, v in (("title", "문"), ("build", "0.1.12"), ("steps", "1"), ("result", "x"))] + [
+            {"type": 18, "component": {"type": 19, "custom_id": "files", "values": ["A1", "A2"]}}],
+            "resolved": {"attachments": {
+                "A1": {"filename": "a.mp4", "url": "https://cdn.discordapp.com/a.mp4", "size": 5},
+                "A2": {"filename": "big.mov", "url": "https://cdn.discordapp.com/b.mov", "size": qa_discord.UPLOAD_MAX_BYTES + 1}}}}
+        self.assertIn("첨부 2개", self.send(5, data)["data"]["content"])
+        self.assertEqual([b for m, p, b in self.api.calls if m == "FILE"], ["a.mp4"])
+        notes = [b["content"] for b in self.api.posts("/channels/TH1/messages") if "용량 초과" in b.get("content", "")]
+        self.assertTrue(notes and "big.mov" in notes[0])
 
     def test_reject_closes_card_buttons(self):
         self.submit()
