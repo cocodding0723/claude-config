@@ -40,7 +40,7 @@ class Jira:
             raise JiraError(f"{type(err).__name__} {getattr(err, 'code', '')}".strip()) from None
         return json.loads(body or b"{}")
 
-    def create(self, title: str, description: str, priority: str, today: datetime.date | None = None) -> str:
+    def create(self, title: str, description: str, priority: str, today: datetime.date | None = None, labels: list | None = None) -> str:
         c = self.conf
         due = (today or datetime.date.today()) + datetime.timedelta(days=int(c.get("due_days", 7)))
         fields = {"project": {"key": c["project"]}, "issuetype": {"name": c["issue_type"]},
@@ -50,6 +50,8 @@ class Jira:
             fields["assignee"] = {"accountId": c["assignee"]}
         if c.get("parent"):
             fields["parent"] = {"key": c["parent"]}
+        if labels:
+            fields["labels"] = list(labels)
         out = self._call("/rest/api/2/issue", json.dumps({"fields": fields}).encode(), "application/json")
         key = out.get("key", "")
         if not key:
@@ -67,6 +69,14 @@ class Jira:
 
     def comment(self, key: str, text: str) -> None:
         self._call(f"/rest/api/2/issue/{key}/comment", json.dumps({"body": text}).encode(), "application/json")
+
+    def transition(self, key: str, name: str) -> None:
+        """이름으로 상태 전환. 전환 id 는 워크플로마다 달라 매번 조회함"""
+        items = self._call(f"/rest/api/2/issue/{key}/transitions", None, "application/json").get("transitions") or []
+        tid = next((t.get("id") for t in items if t.get("name") == name), None)
+        if not tid:
+            raise JiraError(f"전환 없음: {name}")
+        self._call(f"/rest/api/2/issue/{key}/transitions", json.dumps({"transition": {"id": tid}}).encode(), "application/json")
 
     def read(self, key: str) -> str:
         """티켓 제목+본문. 수정 실행기가 제보 내용을 큐 대신 여기서 읽음(데이터로만 쓰는 값)"""

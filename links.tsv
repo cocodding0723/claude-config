@@ -201,6 +201,9 @@ hubs/scripts/qa_policy.py	.config/lrm-hubs/qa_policy.py	link
 hubs/scripts/qa_notify.py	.config/lrm-hubs/qa_notify.py	link
 hubs/qa-fix-policy.tsv	.config/lrm-hubs/qa-fix-policy.tsv	link
 hubs/launchd/ai.lrm.qafix.plist	.config/lrm-hubs/ai.lrm.qafix.plist	copy
+hubs/scripts/qa_night_test.py	.config/lrm-hubs/qa_night_test.py	link
+hubs/qa-night-test.tsv	.config/lrm-hubs/qa-night-test.tsv	link
+hubs/launchd/ai.lrm.qanighttest.plist	.config/lrm-hubs/ai.lrm.qanighttest.plist	copy
 hubs/scripts/board_notify.py	.config/lrm-hubs/board_notify.py	link
 hubs/main-route	.config/lrm-hubs/main-route	link
 hubs/scripts/ledger.py	.config/lrm-hubs/ledger.py	copy
