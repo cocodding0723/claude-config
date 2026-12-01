@@ -191,6 +191,7 @@ hubs/scripts/slack_socket.py	.config/lrm-hubs/slack_socket.py	copy
 hubs/scripts/main_terminal.py	.config/lrm-hubs/main_terminal.py	link
 hubs/scripts/main_inbox.py	.config/lrm-hubs/main_inbox.py	link
 hubs/scripts/qa_socket.py	.config/lrm-hubs/qa_socket.py	copy
+hubs/scripts/qa_core.py	.config/lrm-hubs/qa_core.py	link
 hubs/scripts/qa_bot.py	.config/lrm-hubs/qa_bot.py	link
 hubs/scripts/qa_form.py	.config/lrm-hubs/qa_form.py	link
 hubs/scripts/qa_jira.py	.config/lrm-hubs/qa_jira.py	link
