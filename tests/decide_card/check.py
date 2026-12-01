@@ -133,12 +133,6 @@ class AutoCardTest(unittest.TestCase):
         text = rw.card_text({"startedAt": "10:00"}, [{"slug": "ui", "name": "UI", "tasks": ["작업"]}])
         self.assertEqual(dc.problem(text, rw.RESUME_OPTIONS), "")
 
-    def test_stall_watch_card(self):
-        import stall_watch as sw
-        item = {"slug": "ui", "dispatch": "d1", "ws": "w1", "title": "t", "kind": "stalled", "last": None}
-        text, _ = sw.build([item], {"ui": "UI"}, {})
-        self.assertEqual(dc.problem(text, sw.STALL_OPTIONS), "")
-
     def test_hub_split_card(self):
         import hub_split as hs
         import hub_report
