@@ -12,6 +12,7 @@
 파일 수(allow_max_files) 한계: qa_bot 큐에는 바꿀 파일 수가 없음(제보 시점엔 모름. 제보의 files 는 Slack 첨부라 다른 값).
   큐 항목에 files 가 있으면 0 이상 정수만 판정하고 그 밖의 형은 excluded. 없으면 통과시키고 착수 지시(goal_tpl {max_files})의 상한으로 막음.
 허브가 끝나면 `qa_fix.py --close <티켓>` 으로 closed 를 기록해 동시 허브 수에서 뺌.
+제한 시간 초과는 허브가 이미 생겼을 수 있어 failed 에 허브 이름(hub_tpl)을 남기고 closed 전까지 동시 허브 수에 셈.
 feature_close.sh 는 `--close-hub <허브 폴더 이름>` 을 부름: started 기록의 hub 로 티켓을 찾고, 없으면 파일을 건드리지 않음.
 
 환경: LRM_HUB_DIR 작업 폴더 · LRM_QA_FIX_MODE 모드 파일 · LRM_QA_FIX_POLICY 정책 표 · LRM_QA_FIX_NOW 현재 시각 epoch 초(시험용)
@@ -37,7 +38,7 @@ MODES = (OFF, DRY, ON)
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,7}$")
 QUEUE, LOG = "fix-queue.jsonl", "fix-log.jsonl"
 NUMBER_KEYS = ("daily_max", "retry_max", "timeout_min", "summary_max", "images_max", "hubs_open_max", "allow_max_files")
-TEXT_KEYS = ("feature_script", "project", "base", "type", "name_tpl", "slug_tpl", "goal_tpl", "verify_tpl", "out_tpl")
+TEXT_KEYS = ("feature_script", "project", "base", "type", "name_tpl", "slug_tpl", "hub_tpl", "goal_tpl", "verify_tpl", "out_tpl")
 STARTED, FAILED = "started", "failed"
 TIMEOUT, FAILED_KIND = "제한 시간 초과", "수정 작업 실패"
 EXIT_KINDS = {1: "단계 실패", 2: "인자 오류", 3: "환경 오류"}  # feature_open.sh 종료 코드 → 사유 종류. 상세는 기록에 안 남김
@@ -91,6 +92,11 @@ def build_args(pol: "Policy", key: str) -> list:
     return [os.path.expanduser(t["feature_script"]), "--project", t["project"], "--ticket", key, "--base", t["base"], "--type", t["type"],
             "--name", t["name_tpl"].format(**v), "--slug", t["slug_tpl"].format(**v), "--goal", t["goal_tpl"].format(**v),
             "--verify", t["verify_tpl"].format(**v), "--out", t["out_tpl"].format(**v), "--json"]
+
+
+def hub_name(pol: "Policy", key: str) -> str:
+    """feature_open.sh 가 만드는 허브 폴더 이름(slug_tpl → hub_tpl)"""
+    return pol.t["hub_tpl"].format(slug=pol.t["slug_tpl"].format(key=key, key_lower=key.lower()))
 
 
 def run_feature(job: dict) -> Outcome:
@@ -184,7 +190,7 @@ class Round:
     def loop(self) -> None:
         past, seen = self.rows(self.log), set()
         sent_today = sum(r["event"] in ("would_send", "send") and r.get("mode") == self.mode and r.get("day") == self.day for r in past)
-        hubs_open = len({r["key"] for r in past if r["event"] == STARTED and r.get("mode") == ON}
+        hubs_open = len({r["key"] for r in past if is_hub(r) and r.get("mode") == ON}
                         - {r["key"] for r in past if r["event"] == "closed"})
         skipped = {r["key"] for r in past if r["event"] in ("excluded", "invalid") and r.get("mode") == self.mode}
         for row in self.rows(self.queue):
@@ -226,9 +232,9 @@ class Round:
         try:
             res = self.launch({"key": key, "args": args, "timeout_s": self.policy.n["timeout_min"] * 60})
         except (subprocess.TimeoutExpired, TimeoutError):
-            self.write("failed", key, reason=TIMEOUT)
+            self.write("failed", key, reason=TIMEOUT, hub=hub_name(self.policy, key))
             self.tell("failed", row, TIMEOUT)
-            return 0
+            return 1
         except Exception as err:  # 한 항목 실패가 회차 전체를 멈추지 않게. 종류만 기록
             self.write("failed", key, reason=type(err).__name__)
             self.tell("failed", row, type(err).__name__)
@@ -256,6 +262,11 @@ class Round:
             self.write("notify_failed", str(row.get("key", "")), reason=type(err).__name__)
 
 
+def is_hub(r: dict) -> bool:
+    """허브가 열렸거나 열렸을 수 있는 기록: started, 또는 허브 이름을 남긴 시간 초과 failed"""
+    return r.get("event") == STARTED or (r.get("event") == FAILED and bool(r.get("hub")))
+
+
 def run(root: str, mode_path: str, policy_path: str, now: float, launch=None, notify=None) -> dict:
     mode = read_mode(mode_path)
     if mode == OFF:
@@ -279,7 +290,7 @@ def close_hub(root: str, hub: str, now: float) -> dict:
     rnd = Round(root, None, ON, now)
     past = rnd.rows(rnd.log)
     closed = {r["key"] for r in past if r.get("event") == "closed"}
-    keys = sorted({r["key"] for r in past if r.get("event") == STARTED and hub and r.get("hub") == hub} - closed)
+    keys = sorted({r["key"] for r in past if is_hub(r) and hub and r.get("hub") == hub} - closed)
     if not keys:
         return rnd.out
     with open(rnd.log + ".lock", "w") as lk:

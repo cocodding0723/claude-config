@@ -215,6 +215,25 @@ class Fix(unittest.TestCase):
         self.assertEqual(self.events("failed", "started"), [("failed", "LRM-1"), ("started", "LRM-2")])
         self.assertIn("제한 시간", self.log()[1]["reason"])
 
+    def test_timeout_counts_as_open_hub_until_closed(self):
+        """결함: 시간 초과 때 허브가 이미 생겼어도 failed 로만 남아 동시 허브 수에 안 잡혔음"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        keys = [f"LRM-{i}" for i in range(1, cap + 2)]
+        self.queue(*[row(k) for k in keys])
+
+        def slow(job):
+            raise subprocess.TimeoutExpired("feature_open", job["timeout_s"])
+        res = self.go(launch=slow)
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        timed = [r for r in self.log() if r["event"] == "failed"]
+        self.assertEqual(len(timed), cap)
+        self.assertEqual(timed[0]["hub"], "coord-feat-qa-fix-lrm-1-hub")  # feature_open 이 만드는 허브 이름
+        qa_fix.close_hub(self.root, "coord-feat-qa-fix-lrm-1-hub", NOW)
+        self.assertEqual(self.events("closed"), [("closed", "LRM-1")])
+        self.go(launch=lambda job: started(f"coord-feat-qa-fix-{job['key'].lower()}-hub"))
+        self.assertEqual(len(self.events("started")), 1)  # 닫힌 1개만큼 자리가 남
+
     def test_launch_error_logs_type_only(self):
         self.set_mode("on")
         self.queue(row("LRM-1"))
@@ -411,7 +430,7 @@ class Fix(unittest.TestCase):
         p = os.path.join(d, "p.tsv")
         rows = {"daily_max": "1", "retry_max": "0", "timeout_min": "3", "summary_max": "9", "images_max": "1", "hubs_open_max": "7",
                 "feature_script": "/s/fo.sh", "project": "pj", "base": "bs", "type": "chore", "name_tpl": "N {key}",
-                "slug_tpl": "s-{key_lower}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A",
+                "slug_tpl": "s-{key_lower}", "hub_tpl": "h-{slug}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A",
                 "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2"}
         with open(p, "w", encoding="utf-8") as f:
             f.write("# c\n" + "".join(f"{k}\t{v}\t\n" for k, v in rows.items()))
