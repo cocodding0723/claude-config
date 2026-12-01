@@ -184,8 +184,8 @@ class Night(unittest.TestCase):
             nt.JiraPort(j.jira, "없는 전환").close("LRM-1")
 
     def test_pr_without_repo_fails_with_reason(self):
-        pr = nt.GhPr({"pr_repo": "", "pr_branch_tpl": "b/{day}"}, {})
-        with self.assertRaises(RuntimeError):
+        pr = nt.GhPr({"pr_repo": "", "pr_branch_tpl": "b/{day}", "pr_repo_missing": self.pol.text("pr_repo_missing")}, {})
+        with self.assertRaisesRegex(RuntimeError, self.pol.text("pr_repo_missing")):
             pr.open("t", "b", "2026-12-02")
 
     def test_sigterm_in_stage_still_cleans_logs_and_reports(self):
@@ -204,6 +204,16 @@ class Night(unittest.TestCase):
         self.assertIn(self.pol.text("stage_terminated"), self.reports[0])
         with open(os.path.join(self.root, "qa", "night-test.jsonl")) as f:
             self.assertEqual(json.loads(f.read())["terminated"], 128 + signal.SIGTERM)
+
+    def test_start_failure_text_from_policy(self):
+        self.set_mode("dry")
+        bad = os.path.join(self.root, "p.tsv")
+        with open(POLICY, encoding="utf-8") as f:
+            txt = f.read().replace("start_fail\t착수 안 됨({why})", "start_fail\tNOSTART[{why}]")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write(txt.replace("report_area\t매점", "report_area\t서버"))
+        res = self.go(policy=bad)
+        self.assertTrue(res["detail"]["start"].startswith("NOSTART["), res["detail"])
 
     def test_main_off_and_plist(self):
         env = dict(os.environ)

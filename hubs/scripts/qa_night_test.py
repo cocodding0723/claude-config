@@ -38,7 +38,7 @@ TEXT_KEYS = ("window", "ticket_label", "ticket_title", "ticket_body", "ticket_pr
              "report_symptom", "report_channel", "report_hub", "pr_title_prefix", "pr_base", "pr_branch_tpl", "pr_marker", "dry_key",
              "report_head", "report_stages", "report_cleanup", "result_ok", "result_fail", "mark_ok", "mark_fail", "mark_skip",
              "cleanup_dry", "cleanup_keep", "cleanup_none", "cleanup_target_pr", "cleanup_target_issue", "dry_issue", "dry_pr",
-             "stage_terminated",
+             "start_fail", "start_no_result", "pr_repo_missing", "stage_terminated",
              *(f"stage_name_{s}" for s in STAGES))
 NUM_KEYS = ("pr_close_after_report", "detail_max", "git_timeout", "gh_timeout", "report_timeout")
 LOG = "night-test.jsonl"
@@ -127,8 +127,8 @@ class Night:
     def start(self) -> str:
         items = [i for i in self._fix["items"] if i.get("key") == self.key]
         if not any(i["event"] == "would_send" for i in items):
-            why = next((i.get("reason") for i in items if i.get("reason")), self._fix.get("stopped") or "판정 결과 없음")
-            raise RuntimeError(f"착수 안 됨({why})")
+            why = next((i.get("reason") for i in items if i.get("reason")), self._fix.get("stopped") or self.p.t["start_no_result"])
+            raise RuntimeError(self.p.t["start_fail"].format(why=why))
         return "would_send"
 
     def pr(self) -> str:
@@ -242,7 +242,7 @@ class GhPr:
 
     def open(self, title, body, day):
         if not self.t["pr_repo"]:
-            raise RuntimeError("pr_repo 미설정")
+            raise RuntimeError(self.t["pr_repo_missing"])
         branch = self.t["pr_branch_tpl"].format(day=day)
         home = self.git("rev-parse", "--abbrev-ref", "HEAD").strip()
         pushed, url = False, ""
@@ -299,7 +299,7 @@ def real_ports(root: str, pol: Policy) -> Ports:
 
     def report(text):
         subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py"), "add",
-                        "--hub", pol.t["report_hub"], "--task", "없음", "--kind", kind, "--text", text, "--auto"],
+                        "--hub", pol.t["report_hub"], "--task", hub_report.NO_TASK, "--kind", kind, "--text", text, "--auto"],
                        check=True, capture_output=True, text=True, timeout=pol.n["report_timeout"])
     return Ports(jira, GhPr(pol.t, pol.n), report)
 
