@@ -11,8 +11,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from push_targets import HOME, drop_heredoc, expand, resolve, segments  # noqa: E402
 
 # 병합 조각과 한 명령에 둬도 되는 것: 이동·읽기 전용 git·출력 자르기. 그 밖은 호출측이 기존 판정으로 넘김
-SAFE_GIT = {"status", "log", "diff", "show", "fetch", "rev-parse"}
-SAFE_CMD = {"pwd", "true", "tail", "head", "cat"}
+SAFE_GIT = {"status", "log", "diff", "show", "fetch", "rev-parse", "rev-list", "merge-base", "ls-files", "show-ref", "describe"}
+SAFE_CMD = {"pwd", "true", "tail", "head", "cat", "wc", "grep", "echo", "printf", "sort", "uniq", "cut", "tr", "ls"}  # sed·tee 는 파일 쓰기 가능이라 제외
+MSG_FLAGS = {"-m", "--message", "-F", "--file"}  # 값을 받는 옵션. 값이 병합 대상으로 잡히지 않게 함
 
 
 def main():
@@ -59,8 +60,16 @@ def main():
         if sub != "merge":
             ok = False
             continue
-        flags = [t for t in toks[k + 1:] if t.startswith("-")]
-        targets = [t for t in toks[k + 1:] if not t.startswith("-")]
+        flags, targets, rest = [], [], toks[k + 1:]
+        i = 0
+        while i < len(rest):
+            t = rest[i]
+            if t in MSG_FLAGS:
+                flags.append(t)
+                i += 2
+                continue
+            (flags if t.startswith("-") else targets).append(t)
+            i += 1
         pieces.append({"dir": d, "targets": targets, "flags": flags})
     print(json.dumps({"ok": ok, "pieces": pieces}, ensure_ascii=False))
 

@@ -19,7 +19,7 @@ SHARED_RE='^(main|master|live|dev|develop|release/.+)$'          # 공유 브랜
 EXTRA_PREFIX_RE=$(git -C "${cwd:-.}" config --get hooks.branchPrefixes 2>/dev/null | tr ',' ' ' | tr -s ' ' '\n' | sed 's/[][\.*^$(){}+?|]/\\&/g' | sed '/^$/d' | sed 's/$/[^[:space:]]+/' | paste -sd'|' -)
 PREFIX_RE="^((feat|feature|fix|hotfix|release)/[^[:space:]]+|sprint-[0-9]{8}/[^[:space:]]+${EXTRA_PREFIX_RE:+|$EXTRA_PREFIX_RE})\$"
 WORK_RE="^((feat|feature|fix|hotfix|chore|docs)/[^[:space:]]+|sprint-[0-9]{8}/[^[:space:]]+${EXTRA_PREFIX_RE:+|$EXTRA_PREFIX_RE})\$"   # 작업 브랜치(병합 받아오기 허용 대상)
-SYNC_RE='^(origin|upstream)/(main|master|dev|develop)$'      # 받아오기 전용 병합 대상(원격 추적 브랜치)
+SYNC_RE='^((origin|upstream)/)?(main|master|dev|develop)$'      # 받아오기 전용 병합 대상(기준 브랜치, 원격 추적·로컬 모두)
 
 deny() { jq -cn --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
 ask()  { jq -cn --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$r}}'; exit 0; }
@@ -98,7 +98,7 @@ fi
 # 공유 브랜치로의 병합 규칙(--no-ff)은 아래에서 그대로 차단. 모든 병합 확인은 이 훅이 맡음(settings 의 git merge ask 규칙 대체)
 # 해석은 lib/merge_scope.py(따옴표·리디렉션·cd·-C·'W=리터럴' 변수). $( )·백틱·괄호가 든 명령, 병합 외 쓰기 조각이 섞인 명령은 허용 판정 안 함
 MERGE_DIR=""
-MERGE_FLAG_RE='^(--(no-)?(edit|ff|commit|stat|log|autostash|quiet|verbose)|--ff-only|-q|-v)$'   # 전략 옵션(-s·-X)·--squash 등은 확인 유지
+MERGE_FLAG_RE='^(--(no-)?(edit|ff|commit|stat|log|autostash|quiet|verbose)|--ff-only|-q|-v|-m|--message|-F|--file)$'   # 전략 옵션(-s·-X)·--squash 등은 확인 유지
 if printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])git[[:space:]]([^|;&]*[[:space:]])?merge([[:space:]]|$)' && ! printf '%s' "$cmd" | grep -Eq '[`(]|\$\('; then
   scope=$(printf '%s' "$raw_cmd" | python3 -I "$GUARD_DIR/lib/merge_scope.py" "$cwd" 2>/dev/null)
   if [ "$(printf '%s' "$scope" | jq -r '.ok // false' 2>/dev/null)" = true ] && [ "$(printf '%s' "$scope" | jq -r '.pieces | length' 2>/dev/null)" -ge 1 ] 2>/dev/null; then

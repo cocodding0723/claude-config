@@ -53,6 +53,10 @@ exp "git-guard: \${W} 형태·리터럴 cd 허용" $GG "W=$R; git -C \"\${W}\" m
 exp "git-guard: 리터럴 cd && merge 허용" $GG "cd $R && git merge origin/dev" "$SB" allow
 exp "git-guard: fetch 와 병합 연결 허용" $GG "cd $R && git fetch origin && git merge origin/dev" "$SB" allow
 exp "git-guard: 병합 출력 파이프·리디렉션 허용" $GG "cd $R && git merge origin/dev 2>&1 | tail -3" "$SB" allow
+exp "git-guard: 상태 확인 파이프와 같은 줄 받아오기 허용" $GG "cd $R && git status --short | wc -l; git fetch -q origin dev; git merge origin/dev" "$SB" allow
+exp "git-guard: -m 메시지 붙인 받아오기 허용" $GG "cd $R && git merge origin/dev -m 'dev 반영'" "$SB" allow
+exp "git-guard: 로컬 dev 받아오기 허용" $GG "cd $R && git merge --no-edit dev" "$SB" allow
+exp "git-guard: sed 가 섞이면 확인" $GG "cd $R && sed -i '' s/a/b/ x; git merge origin/dev" "$SB" ask
 exp "git-guard: 외부 변수라도 다른 브랜치 섞이면 확인" $GG 'cd "$W" && git merge origin/dev feat/other' "$SB" ask
 exp "git-guard: 외부 변수 로컬 브랜치 병합은 확인" $GG 'git -C "$W" merge feat/other' "$SB" ask
 exp "git-guard: 전략 옵션 -s ours 는 확인" $GG 'cd "$W" && git merge -s ours origin/dev' "$SB" ask
