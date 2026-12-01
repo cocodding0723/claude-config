@@ -1,0 +1,15 @@
+{
+  "_note": "AllAdrift 용 QA 봇 설정 예시(Discord + GitHub). 쓰려면 ~/.config/lrm-hubs/qa-bot.json 으로 복사하거나 LRM_QA_CONF 로 가리킴. 채널·서버·역할·검수자 ID 와 토큰은 discord-bot.env 에만 둠(QA_CHANNEL·DISCORD_GUILD_ID·QA_ROLE_ID·DISCORD_USER_ID·DISCORD_BOT_TOKEN)",
+  "chat": "discord",
+  "tracker": "github",
+  "github": {
+    "repo": "vittgenorg/alladrift",
+    "owner": "@me",
+    "project": 6,
+    "key_prefix": "AA",
+    "labels": ["QA"],
+    "priority_labels": {},
+    "assignee": ""
+  },
+  "severities": {"치명": "Highest", "높음": "High", "보통": "Medium", "낮음": "Low"}
+}

@@ -200,6 +200,10 @@ hubs/scripts/qa_team.py	.config/lrm-hubs/qa_team.py	link
 hubs/scripts/qa_discord.py	.config/lrm-hubs/qa_discord.py	link
 hubs/scripts/qa_discord_socket.py	.config/lrm-hubs/qa_discord_socket.py	link
 hubs/qa-bot.json	.config/lrm-hubs/qa-bot.json	link
+hubs/scripts/qa_policy.py	.config/lrm-hubs/qa_policy.py	link
+hubs/scripts/qa_fix.py	.config/lrm-hubs/qa_fix.py	link
+hubs/scripts/qa_notify.py	.config/lrm-hubs/qa_notify.py	link
+hubs/qa-fix-policy.tsv	.config/lrm-hubs/qa-fix-policy.tsv	link
 hubs/scripts/board_notify.py	.config/lrm-hubs/board_notify.py	link
 hubs/main-route	.config/lrm-hubs/main-route	link
 hubs/scripts/ledger.py	.config/lrm-hubs/ledger.py	copy
@@ -224,6 +228,7 @@ hubs/intake-routes.tsv	.config/lrm-hubs/intake-routes.tsv	link
 hubs/bots/ops/SOUL.md	.orca/bots/ops/SOUL.md	copy
 hubs/launchd/ai.lrm.slacksocket.plist	.config/lrm-hubs/ai.lrm.slacksocket.plist	copy
 hubs/launchd/ai.lrm.qasocket.plist	.config/lrm-hubs/ai.lrm.qasocket.plist	copy
+hubs/launchd/ai.lrm.qadiscord.plist	.config/lrm-hubs/ai.lrm.qadiscord.plist	copy
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
 hubs/roles/role-tutorial.txt.tmpl	.config/lrm-hubs/roles/role-tutorial.txt	render
 hubs/roles/role-docs.txt.tmpl	.config/lrm-hubs/roles/role-docs.txt	render
