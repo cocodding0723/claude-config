@@ -8,6 +8,7 @@ while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T" ;; *) SR
 HERE=$(cd "$(dirname "$SRC")" && pwd -P)
 . "$HERE/lib/py.sh"
 . "$HERE/lib/closed_hubs.sh"
+. "$HERE/lib/hub_name.sh"
 CFG_REPO="${REPO:-$HOME/orca/LoveRevolutionMaker}"
 CFG_WS_ROOT="${WS_ROOT:-$HOME/orca/workspaces/LoveRevolutionMaker}"
 CFG_BOARD="${LRM_BOARD:-$HOME/orca/board}"
@@ -63,10 +64,11 @@ done
 for c in bd orca jq git; do command -v "$c" >/dev/null 2>&1 || die "$c 없음 — 설치하거나 PATH 확인. 아무것도 바꾸지 않음" 3; done
 
 BRANCH="feature/$SLUG"
-HUB="$CFG_WS_ROOT/coord-feat-${SLUG}-hub"
+HUB_NAME=$(hub_name "$SLUG")
+HUB="$CFG_WS_ROOT/$HUB_NAME"
 LABEL="feature:$SLUG"
 WT=$(orca worktree list --limit 1000 --json 2>/dev/null) || die "orca worktree list 실패 — Orca 실행 여부 확인(orca status). 아무것도 바꾸지 않음" 3
-FOUND=$(echo "$WT" | jq -c --arg n "coord-feat-${SLUG}-hub" '[.result.worktrees[]? | select((.path | split("/") | last) == $n) | .path]')
+FOUND=$(echo "$WT" | jq -c --arg n "$HUB_NAME" '[.result.worktrees[]? | select((.path | split("/") | last) == $n) | .path]')
 case "$(echo "$FOUND" | jq length)" in
   0) ;;
   1) HUB=$(echo "$FOUND" | jq -r '.[0]') ;;
@@ -169,7 +171,7 @@ fi
 # 허브 폴더가 이미 지워진 재실행에도 slug 로 만든 이름으로 부름(안 부르면 동시 허브 상한이 영구히 줄어듦).
 # 실패는 FAIL=1 → 마무리 목록 등록을 미루고 종료 1. 재실행이 다시 기록함(기록은 반복해도 같은 결과)
 if [ -f "$CFG_QA_FIX" ]; then
-  run qa_fix "QA 수정 허브 종료 기록" "$PY" -I "$CFG_QA_FIX" --close-hub "coord-feat-${SLUG}-hub" || FAIL=1
+  run qa_fix "QA 수정 허브 종료 기록" "$PY" -I "$CFG_QA_FIX" --close-hub "$HUB_NAME" || FAIL=1
 fi
 
 # 5 epic 닫기

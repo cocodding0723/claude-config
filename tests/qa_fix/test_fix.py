@@ -264,6 +264,14 @@ class Fix(unittest.TestCase):
         qa_fix.close_hub(self.root, "coord-feat-qa-fix-lrm-1-hub", NOW + hold + 120)  # 만료 뒤에도 허브 종료 기록은 남김
         self.assertIn(("closed", "LRM-1"), self.events("closed"))
 
+    def test_hub_name_rule_is_shared_with_feature_scripts(self):
+        lib = os.path.join(HERE, "../../hubs/scripts/lib/hub_name.sh")
+        out = subprocess.run(["bash", "-c", '. "$1"; hub_name qa-fix-lrm-7', "_", lib], capture_output=True, text=True).stdout
+        self.assertEqual(out, qa_fix.hub_name(qa_fix.Policy(POLICY), "LRM-7"))
+        for sh in ("feature_open.sh", "feature_close.sh"):
+            with open(os.path.join(HERE, "../../hubs/scripts", sh), encoding="utf-8") as f:
+                self.assertNotIn("-hub\"", f.read(), sh)  # 허브 이름을 직접 조립하지 않음
+
     def test_open_hubs_ignores_broken_at(self):
         past = [{"event": "started", "key": "LRM-1", "mode": "on", "at": "x"}, {"event": "closed", "key": "LRM-1", "at": 5}]
         self.assertEqual(qa_fix.open_hubs(past, NOW, 1), [])
@@ -464,8 +472,8 @@ class Fix(unittest.TestCase):
         p = os.path.join(d, "p.tsv")
         rows = {"daily_max": "1", "retry_max": "0", "timeout_min": "3", "summary_max": "9", "images_max": "1", "hubs_open_max": "7",
                 "feature_script": "/s/fo.sh", "project": "pj", "base": "bs", "type": "chore", "name_tpl": "N {key}",
-                "slug_tpl": "s-{key_lower}", "hub_tpl": "h-{slug}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A",
-                "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2", "timeout_hold_hours": "1", "timeout_note": "T"}
+                "slug_tpl": "s-{key_lower}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A",
+                "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2", "timeout_hold_hours": "1", "timeout_note": "T", "timeout_reason": "TO", "bad_files_reason": "BF"}
         with open(p, "w", encoding="utf-8") as f:
             f.write("# c\n" + "".join(f"{k}\t{v}\t\n" for k, v in rows.items()))
         self.set_mode("on")

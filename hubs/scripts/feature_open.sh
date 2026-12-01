@@ -6,6 +6,7 @@ export PATH="$PATH:/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/b
 SRC="${BASH_SOURCE[0]}"
 while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T" ;; *) SRC="$(dirname "$SRC")/$T" ;; esac; done
 HERE=$(cd "$(dirname "$SRC")" && pwd -P)
+. "$HERE/lib/hub_name.sh"
 CFG_PROJECTS="${LRM_FEATURE_PROJECTS:-$HERE/../feature_projects.tsv}"   # 프로젝트별 저장소·티켓·브랜치 규칙
 CFG_BOARD="${LRM_BOARD:-$HOME/orca/board}"
 CFG_CREATE_HUB="${LRM_CREATE_HUB:-$HERE/../../skills/orca-hub-create/scripts/create_hub.sh}"
@@ -125,7 +126,7 @@ for c in bd orca jq git; do command -v "$c" >/dev/null 2>&1 || die "$c 없음 �
 [ -d "$CFG_BOARD" ] || die "작업판 폴더 없음: $CFG_BOARD — LRM_BOARD 로 지정" 3
 
 HUB_SLUG="feat-$SLUG"
-HUB="$CFG_WS_ROOT/coord-${HUB_SLUG}-hub"
+HUB="$CFG_WS_ROOT/$(hub_name "$SLUG")"
 LABEL="feature:$SLUG"
 # 통합 브랜치 이름. 이미 연 기능이면 기능 카드에 적힌 이름을 그대로 씀: 스프린트 날짜로 만든 이름이라 다시 계산하면 날이 바뀔 때 다른 브랜치가 됨
 sprint_start() { # 스프린트 시작일. 오늘 날짜로 지어내지 않음: 폴더 이름이 스프린트마다 하나여야 스프린트가 끝날 때 한 덩어리로 정리됨

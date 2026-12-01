@@ -12,7 +12,7 @@
 파일 수(allow_max_files) 한계: qa_bot 큐에는 바꿀 파일 수가 없음(제보 시점엔 모름. 제보의 files 는 Slack 첨부라 다른 값).
   큐 항목에 files 가 있으면 0 이상 정수만 판정하고 그 밖의 형은 excluded. 없으면 통과시키고 착수 지시(goal_tpl {max_files})의 상한으로 막음.
 허브가 끝나면 `qa_fix.py --close <티켓>` 으로 closed 를 기록해 동시 허브 수에서 뺌.
-제한 시간 초과는 허브가 이미 생겼을 수 있어 failed 에 허브 이름(hub_tpl)을 남기고 closed 전까지 동시 허브 수에 셈.
+제한 시간 초과는 허브가 이미 생겼을 수 있어 failed 에 허브 이름(lib/hub_name.tpl, feature_open·close 와 같은 틀)을 남기고 closed 전까지 동시 허브 수에 셈.
   단 timeout_hold_hours 가 지나면 빼냄(허브가 안 생긴 시간 초과가 자리를 영구 점유하지 않게). 알림에 닫는 방법(timeout_note)을 실음.
 열린 허브 판정: 티켓별 마지막 사건(시각 → 기록 순서)이 started·허브 남긴 failed 면 열림, closed 면 닫힘.
 feature_close.sh 는 `--close-hub <허브 폴더 이름>` 을 부름: started 기록의 hub 로 티켓을 찾고, 없으면 파일을 건드리지 않음.
@@ -41,10 +41,11 @@ KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,7}$")
 QUEUE, LOG = "fix-queue.jsonl", "fix-log.jsonl"
 NUMBER_KEYS = ("daily_max", "retry_max", "timeout_min", "summary_max", "images_max", "hubs_open_max", "allow_max_files",
                "timeout_hold_hours")
-TEXT_KEYS = ("feature_script", "project", "base", "type", "name_tpl", "slug_tpl", "hub_tpl", "goal_tpl", "verify_tpl", "out_tpl",
-             "timeout_note")
+TEXT_KEYS = ("feature_script", "project", "base", "type", "name_tpl", "slug_tpl", "goal_tpl", "verify_tpl", "out_tpl",
+             "timeout_note", "timeout_reason", "bad_files_reason")
 STARTED, FAILED = "started", "failed"
-TIMEOUT, FAILED_KIND = "제한 시간 초과", "수정 작업 실패"
+FAILED_KIND = "수정 작업 실패"
+HUB_TPL = os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib", "hub_name.tpl")
 EXIT_KINDS = {1: "단계 실패", 2: "인자 오류", 3: "환경 오류"}  # feature_open.sh 종료 코드 → 사유 종류. 상세는 기록에 안 남김
 
 
@@ -99,8 +100,8 @@ def build_args(pol: "Policy", key: str) -> list:
 
 
 def hub_name(pol: "Policy", key: str) -> str:
-    """feature_open.sh 가 만드는 허브 폴더 이름(slug_tpl → hub_tpl)"""
-    return pol.t["hub_tpl"].format(slug=pol.t["slug_tpl"].format(key=key, key_lower=key.lower()))
+    """feature_open.sh 가 만드는 허브 폴더 이름(slug_tpl → lib/hub_name.tpl)"""
+    return pol.hub_tpl.format(slug=pol.t["slug_tpl"].format(key=key, key_lower=key.lower()))
 
 
 def run_feature(job: dict) -> Outcome:
@@ -114,6 +115,11 @@ class Policy:
         raw = qa_policy.Policy(path)
         self.n = {k: raw.num(k) for k in NUMBER_KEYS}
         self.t = {k: raw.text(k) for k in TEXT_KEYS}
+        try:
+            with open(HUB_TPL, encoding="utf-8") as f:
+                self.hub_tpl = f.read().strip()
+        except OSError as err:
+            raise qa_policy.PolicyError(f"허브 이름 틀 읽기 실패({err.strerror}) — {HUB_TPL}") from None
         self.bad_symptoms, self.bad_areas = set(raw.items("exclude_symptom")), set(raw.items("exclude_area"))
         self.ok_symptoms, self.ok_areas = set(raw.items("allow_symptom")), set(raw.items("allow_area"))
 
@@ -134,7 +140,7 @@ class Policy:
             return ""
         files = row["files"]
         if type(files) is not int or files < 0:  # bool·"12"·12.0·목록이 상한 검사를 건너뛰지 않게
-            return "파일 수 형식 오류"
+            return self.t["bad_files_reason"]
         if files > self.n["allow_max_files"]:
             return f"파일 {files}개 상한 초과"
         return ""
@@ -236,8 +242,9 @@ class Round:
         try:
             res = self.launch({"key": key, "args": args, "timeout_s": self.policy.n["timeout_min"] * 60})
         except (subprocess.TimeoutExpired, TimeoutError):
-            self.write("failed", key, reason=TIMEOUT, hub=hub_name(self.policy, key))
-            self.tell("failed", row, TIMEOUT, self.policy.t["timeout_note"].format(key=key, hours=self.policy.n["timeout_hold_hours"]))
+            why = self.policy.t["timeout_reason"]
+            self.write("failed", key, reason=why, hub=hub_name(self.policy, key))
+            self.tell("failed", row, why, self.policy.t["timeout_note"].format(key=key, hours=self.policy.n["timeout_hold_hours"]))
             return 1
         except Exception as err:  # 한 항목 실패가 회차 전체를 멈추지 않게. 종류만 기록
             self.write("failed", key, reason=type(err).__name__)
