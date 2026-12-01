@@ -7,11 +7,12 @@
 환경: LRM_HUB_DIR 작업 폴더 · LRM_QA_FIX_POLICY 정책 표 · LRM_QA_CONF 설정 파일(qa_bot 과 같음)
 종료 코드: 0 성공(중복 무시 포함), 1 환경 오류(토큰·설정 읽기 실패), 2 인자 오류·큐에 없는 티켓
 
-수정 결과 알림 클래스: QA 글 스레드(채널·글 ts)에 제보자 멘션과 함께 올리고 Jira 에 댓글을 남김.
+수정 결과 알림 클래스: QA 글 스레드에 제보자 멘션과 함께 올리고 트래커(Jira·GitHub)에 댓글을 남김.
+큐 줄의 chat 이 discord 면 Discord 스레드(channel = 스레드 ID)로, 없으면 Slack(channel·ts)으로 보냄.
 
 알림에 싣는 값은 수정 작업 결과(요약·PR 주소·이미지)와 사유 종류뿐. 제보 본문·내부 경로·토큰은 싣지 않음.
 수정 요약은 모델이 쓴 값이라 멘션·링크 문법을 무력화하고 길이를 자름. 이미지는 실제 파일일 때만 올림.
-Slack·Jira 실패는 로그(종류만)에 남기고 호출자를 멈추지 않음.
+채팅·트래커 실패는 로그(종류만)에 남기고 호출자를 멈추지 않음.
 """
 import argparse
 import fcntl
@@ -22,10 +23,10 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 링크 설치에서도 같은 폴더 모듈을 찾음
-import qa_jira  # noqa: E402
+import qa_core  # noqa: E402
 import qa_policy  # noqa: E402
 
-KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,7}$")
+KEY_RE = qa_core.KEY_RE
 QUEUE, SENT = "fix-queue.jsonl", "notify-log.jsonl"
 EXIT_ENV, EXIT_ARG = 1, 2
 
@@ -39,17 +40,31 @@ def clean(text: str, limit: int) -> str:
     return " ".join(t.split())[:limit]
 
 
+def plain(text: str, limit: int) -> str:
+    """Discord 용: 멘션(@)·마크다운 링크 문법을 무력화해 요약이 멘션·링크를 만들지 못하게 함"""
+    t = (text or "").replace("@", "@\u200b").replace("[", "(").replace("]", ")")
+    return " ".join(t.split())[:limit]
+
+
 class Notifier:
-    def __init__(self, web, jira, summary_max: int, images_max: int, log) -> None:
+    def __init__(self, web, jira, summary_max: int, images_max: int, log, discord=None) -> None:
+        """jira: 트래커 계약(qa_core 머리말)을 따르는 아무 트래커. discord: qa_discord.Rest(없으면 Discord 줄은 생략)"""
         self.web, self.jira, self.summary_max, self.images_max, self.log = web, jira, summary_max, images_max, log
+        self.discord = discord
+
+    def _discord(self, row: dict) -> bool:
+        return row.get("chat") == "discord"
 
     def done(self, row: dict, summary: str, pr_url: str, images: list) -> None:
-        key, text = row["key"], clean(summary, self.summary_max) or "(요약 없음)"
+        key = row["key"]
+        dc = self._discord(row)
+        text = (plain if dc else clean)(summary, self.summary_max) or "(요약 없음)"
         pr = pr_url if PR_RE.match(pr_url or "") else ""
-        pr_line = f"수정 PR(draft): <{pr}|{key}>" if pr else "PR 링크 없음 — 확인 필요"
+        link = (f"[{key}]({pr})" if dc else f"<{pr}|{key}>") if pr else ""
+        pr_line = f"수정 PR(draft): {link}" if pr else "PR 링크 없음 — 확인 필요"
         files = [p for p in (images or []) if isinstance(p, str) and os.path.isfile(p)][:self.images_max]
-        slack = f"<@{row.get('reporter', '')}> {key} 자동 수정 완료\n{text}\n{pr_line}" + ("" if files else f"\n{NO_IMAGE}")
-        self.post(row, slack)
+        msg = f"<@{row.get('reporter', '')}> {key} 자동 수정 완료\n{text}\n{pr_line}" + ("" if files else f"\n{NO_IMAGE}")
+        self.post(row, msg)
         for i, path in enumerate(files, 1):
             self.upload(row, path, f"수정 화면 {i}")
         self.comment(key, f"자동 수정 완료 — {text}\n" + (f"draft PR: {pr}" if pr else "PR 링크 없음"))
@@ -71,6 +86,16 @@ class Notifier:
         self.comment(row["key"], f"자동 수정 대상 아님 ({w}) — 사람 확인 필요")
 
     def post(self, row: dict, text: str) -> None:
+        if self._discord(row):
+            if not (row.get("channel") and self.discord):
+                self.log(f"{row['key']} 스레드 알림 생략 — 스레드·Discord 설정 없음")
+                return
+            try:
+                self.discord.call("POST", f"/channels/{row['channel']}/messages",
+                                  {"content": text[:2000], "allowed_mentions": {"users": [u for u in [row.get("reporter")] if u]}})
+            except Exception as err:
+                self.log(f"{row['key']} 스레드 알림 실패 {type(err).__name__}")
+            return
         if not (row.get("channel") and row.get("ts")):
             self.log(f"{row['key']} 스레드 알림 생략 — 채널·글 정보 없음")
             return
@@ -81,6 +106,13 @@ class Notifier:
             self.log(f"{row['key']} 스레드 알림 실패 {type(err).__name__}")
 
     def upload(self, row: dict, path: str, title: str) -> None:
+        if self._discord(row):
+            if row.get("channel") and self.discord:
+                try:
+                    self.discord.upload(row["channel"], path, title)
+                except Exception as err:
+                    self.log(f"{row['key']} 이미지 올리기 실패 {type(err).__name__}")
+            return
         if not (row.get("channel") and row.get("ts")):
             return
         try:
@@ -92,7 +124,7 @@ class Notifier:
         try:
             self.jira.comment(key, text)
         except Exception as err:
-            self.log(f"{key} Jira 댓글 실패 {type(err).__name__}")
+            self.log(f"{key} 트래커 댓글 실패 {type(err).__name__}")
 
 
 # ---- 명령 ------------------------------------------------------------------
@@ -116,15 +148,22 @@ def load_env(path: str) -> dict:
 
 
 def build(root: str, log) -> "Notifier":
-    """환경 파일의 토큰으로 Slack·Jira 클라이언트를 만듦. 실패 사유는 종류만 담음(값 없음)"""
+    """설정의 chat(slack 기본·discord)에 맞는 환경 파일 토큰으로 채팅·트래커 클라이언트를 만듦. 실패 사유는 종류만 담음(값 없음)"""
     try:
-        env = load_env(os.path.join(root, "slack-bot.env"))
         with open(os.environ.get("LRM_QA_CONF", os.path.join(root, "qa-bot.json")), encoding="utf-8") as f:
             conf = json.load(f)
+        discord = conf.get("chat") == "discord"
+        env = load_env(os.path.join(root, "discord-bot.env" if discord else "slack-bot.env"))
         pol = qa_policy.Policy(qa_policy.default_path(root))
         limits = (pol.num("summary_max"), pol.num("images_max"))
     except (OSError, ValueError, qa_policy.PolicyError) as err:
         raise NotifyError(f"설정 읽기 실패 {type(err).__name__}") from None
+    tracker = qa_core.make_tracker(conf, env)
+    if discord:
+        if not env.get("DISCORD_BOT_TOKEN"):
+            raise NotifyError("DISCORD_BOT_TOKEN 없음")
+        import qa_discord
+        return Notifier(None, tracker, limits[0], limits[1], log, discord=qa_discord.Rest(env["DISCORD_BOT_TOKEN"]))
     if not env.get("QA_BOT_TOKEN"):
         raise NotifyError("QA_BOT_TOKEN 없음")
     try:
@@ -132,9 +171,7 @@ def build(root: str, log) -> "Notifier":
         from slack_sdk import WebClient
     except ImportError:
         raise NotifyError("slack_sdk 없음") from None
-    jconf = dict(conf.get("jira") or {})
-    jira = qa_jira.Jira(jconf, env.get("JIRA_EMAIL", ""), env.get("JIRA_TOKEN", ""))
-    return Notifier(WebClient(token=env["QA_BOT_TOKEN"]), jira, limits[0], limits[1], log)
+    return Notifier(WebClient(token=env["QA_BOT_TOKEN"]), tracker, limits[0], limits[1], log)
 
 
 def find_row(root: str, key: str) -> dict:
@@ -174,7 +211,7 @@ def first_call(root: str, key: str, pr: str, now: float) -> bool:
 
 
 def run(root: str, argv: list, factory=build, now: float | None = None) -> int:
-    ap = argparse.ArgumentParser(description="수정 완료 알림(QA 스레드·Jira). 환경 변수는 파일 머리말 참고")
+    ap = argparse.ArgumentParser(description="수정 완료 알림(QA 스레드·트래커). 환경 변수는 파일 머리말 참고")
     ap.add_argument("--ticket", required=True)
     ap.add_argument("--summary", required=True, help="무엇을 왜 고쳤나(제보 본문 인용 금지)")
     ap.add_argument("--pr", required=True, help="draft PR https 주소")

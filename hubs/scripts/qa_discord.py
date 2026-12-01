@@ -8,10 +8,12 @@ Discord 양식 창은 파일을 받지 못해 첨부는 생성된 스레드에 �
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import re
 import urllib.parse
 import urllib.request
+import uuid
 
 import qa_core
 import qa_policy
@@ -53,6 +55,26 @@ class Rest:
         except Exception as err:
             raise ApiError(f"{type(err).__name__} {getattr(err, 'code', '')}".strip()) from None
         return json.loads(raw) if raw else {}
+
+    def upload(self, channel: str, path: str, title: str) -> None:
+        """파일 한 개를 글로 올림(multipart, payload_json)"""
+        bnd = uuid.uuid4().hex
+        name = os.path.basename(path).replace('"', "_")
+        with open(path, "rb") as f:
+            data = f.read(FILE_MAX_BYTES)
+        meta = json.dumps({"content": title[:200], "allowed_mentions": {"parse": []}})
+        body = (f'--{bnd}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n{meta}\r\n'
+                f'--{bnd}\r\nContent-Disposition: form-data; name="files[0]"; filename="{name}"\r\n'
+                f"Content-Type: {mimetypes.guess_type(name)[0] or 'application/octet-stream'}\r\n\r\n").encode() + data + f"\r\n--{bnd}--\r\n".encode()
+        req = urllib.request.Request(f"{API}/channels/{channel}/messages", method="POST", data=body)
+        req.add_header("Authorization", f"Bot {self.token}")
+        req.add_header("Content-Type", f"multipart/form-data; boundary={bnd}")
+        req.add_header("User-Agent", "DiscordBot (lrm-hubs qa, 1)")
+        try:
+            with self.opener(req, timeout=TIMEOUT_S) as res:
+                res.read()
+        except Exception as err:
+            raise ApiError(f"{type(err).__name__} {getattr(err, 'code', '')}".strip()) from None
 
     def fetch(self, url: str) -> bytes:
         """첨부 내려받기. Discord CDN 주소만 허용"""

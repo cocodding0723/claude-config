@@ -27,11 +27,12 @@ import time
 from dataclasses import dataclass
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 링크 설치에서도 같은 폴더 모듈을 찾음
+import qa_core  # noqa: E402
 import qa_policy  # noqa: E402
 
 OFF, DRY, ON = "off", "dry", "on"
 MODES = (OFF, DRY, ON)
-KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,7}$")
+KEY_RE = qa_core.KEY_RE
 QUEUE, LOG = "fix-queue.jsonl", "fix-log.jsonl"
 NUMBER_KEYS = ("daily_max", "retry_max", "timeout_min", "summary_max", "images_max", "hubs_open_max")
 TEXT_KEYS = ("feature_script", "project", "base", "type", "name_tpl", "slug_tpl", "goal_tpl", "verify_tpl", "out_tpl")
