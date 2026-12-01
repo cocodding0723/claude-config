@@ -20,7 +20,7 @@ class WakeTest(unittest.TestCase):
         self.box = os.path.join(d.name, "box.jsonl")
 
     def wakes(self, argv):
-        with mock.patch.dict(os.environ, {"LRM_REPORT_OUTBOX": self.box}), mock.patch.object(hub_report, "HUB_DIR", os.path.dirname(self.box)), \
+        with mock.patch.dict(os.environ, {"LRM_REPORT_OUTBOX": self.box, "LRM_TASKS": self.box + ".tasks"}), mock.patch.object(hub_report, "HUB_DIR", os.path.dirname(self.box)), \
                 mock.patch.object(hub_report, "wake_poller") as wake:
             self.assertEqual(hub_report.main(argv), 0)
         return wake.call_count
