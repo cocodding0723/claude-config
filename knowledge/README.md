@@ -27,6 +27,7 @@ Claude·Codex 가 같이 읽는 작업 지식이다. 진입점(CLAUDE.md·AGENTS
 
 ## 명령
 
+- `knowledge/bin/knowledge-for <카드>` — 카드 label(stage·size·file 경로 접두·project)을 `card-map.tsv` 로 주제에 잇고 파일 경로만 출력. `--labels`·`--json` 지원.
 - `knowledge/bin/memory_index.py --repo ~/orca/LoveRevolutionMaker` — 메모리를 주제별로 분류한 색인 생성. 원본은 그대로 두고 경로·요약만 쓴다.
 
 ## 상태 표시
