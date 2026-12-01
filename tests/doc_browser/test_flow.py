@@ -71,6 +71,12 @@ class FlowApiTest(ServerBase):
         self.assertEqual(len(j["features"]), 2)
         self.assertIn("작업판 읽기 실패", j["error"])
 
+    def test_ui_chip_limit_keeps_open_state(self):
+        ui = open(os.path.join(os.path.dirname(self.db.__file__), "doc_browser_ui.html"), encoding="utf-8").read()
+        self.assertEqual(ui.count("const FLOW_CHIP_LIMIT = 8;"), 1)
+        self.assertIn("flowOpen.has(s.key)", ui)  # 갱신 때 펼친 단계 유지
+        self.assertIn("개 더 보기", ui)
+
     def test_bad_host_denied(self):
         self.assertEqual(self.req("GET", "/api/flow", host="evil.example")[0], 403)
 

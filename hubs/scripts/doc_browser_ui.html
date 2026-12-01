@@ -107,6 +107,7 @@ a.btn:hover{background:var(--row-hover)}
 .fchips{display:flex;flex-direction:column;gap:4px;padding:6px}
 .fc{text-align:left;white-space:normal;font-size:12px;line-height:1.3;padding:4px 6px 4px 8px;border-left:4px solid var(--pc);overflow-wrap:anywhere}
 .fc i{display:block;font-style:normal;color:var(--muted);font-size:11px}
+.fmore{font-size:12px;font-weight:600;color:var(--text);text-decoration:underline;background:none;border:0;padding:2px 8px;text-align:left;cursor:pointer;font-family:inherit}
 .fnone{font-size:12px;color:var(--muted);padding:6px 10px}
 .flegend{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0;font-size:12px;color:var(--muted)}
 .flegend span::before,.prow .pn::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--pc);margin-right:5px;vertical-align:-1px}
@@ -449,6 +450,8 @@ function renderCheck() {
 
 // ---- 흐름: 작업판 기능 카드가 어느 단계에 있는지(읽기 전용). 서버가 60초마다 작업판을 다시 읽음 ----
 const FLOW_HOT_MIN = 4;  // 이보다 적게 몰리면 강조하지 않음
+const FLOW_CHIP_LIMIT = 8;  // 단계 칸당 기본 칩 수. 넘으면 더 보기 버튼
+const flowOpen = new Set();  // 펼친 단계 key. 30초 갱신 뒤에도 유지
 const STAGE_TOKENS = {build: "--error", verify: "--ok", review: "--ok", ship: "--accent"};  // 막대 색: 구현=몰림 주의, 검증·검수=끝 가까움
 const PROJECT_TOKENS = ["--p0", "--p1", "--p2", "--p3", "--p4"];
 function projectColor(projects, p) { return p ? `var(${PROJECT_TOKENS[projects.indexOf(p) % PROJECT_TOKENS.length]})` : "var(--pn)"; }
@@ -481,9 +484,14 @@ function renderFlow() {
   S.forEach((s, i) => {
     const L = by(s.key), chips = el("div", {class: "fchips"});
     if (!L.length) chips.append(el("div", {class: "fnone", text: "없음"}));
-    for (const f of L) {
+    const shown = flowOpen.has(s.key) ? L : L.slice(0, FLOW_CHIP_LIMIT);
+    for (const f of shown) {
       const b = el("button", {type: "button", class: "fc", style: `--pc:${projectColor(projects, f.project)}`}, document.createTextNode(f.title), el("i", {text: f.ticket || f.id}));
       b.onclick = () => openFeature(f); chips.append(b);
+    }
+    if (shown.length < L.length) {
+      const more = el("button", {type: "button", class: "fmore", text: `+${L.length - shown.length}개 더 보기`});
+      more.onclick = () => { flowOpen.add(s.key); renderFlow(); }; chips.append(more);
     }
     flow.append(el("section", {class: "st" + (s === hot ? " hot" : ""), "aria-label": `${s.name} ${L.length}개`},
       el("div", {class: "sh"}, el("h3", {}, el("span", {class: "n", text: i + 1}), document.createTextNode(s.name)), el("span", {class: "c", text: L.length})), chips));
