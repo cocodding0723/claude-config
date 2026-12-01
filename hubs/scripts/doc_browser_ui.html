@@ -7,11 +7,11 @@
 <style>
 /* 토큰: 색은 여기에만 둔다. 보내기만 강조색(--accent)을 쓴다 */
 :root{--bg:#fff;--surface:#f6f8fa;--text:#1f2328;--muted:#59636e;--border:#d0d7de;--accent:#0b57d0;--accent-text:#fff;
---ok:#1a7f37;--warn:#9a6700;--error:#cf222e;--hold:#8250df;--row-hover:#eef3fb;--row-sel:#e2ecfb}
+--ok:#1a7f37;--warn:#9a6700;--error:#cf222e;--hold:#8250df;--row-hover:#eef3fb;--row-sel:#e2ecfb;--hot:#ffebe9;--p0:#1a7f37;--p1:#0b57d0;--p2:#bc4c00;--p3:#8250df;--p4:#bf3989;--pn:#8c959f}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1117;--surface:#161b22;--text:#e6edf3;--muted:#9198a1;--border:#30363d;
---accent:#4c8dff;--accent-text:#0d1117;--ok:#3fb950;--warn:#d29922;--error:#ff7b72;--hold:#bc8cff;--row-hover:#161f2e;--row-sel:#1b2a42}}
+--accent:#4c8dff;--accent-text:#0d1117;--ok:#3fb950;--warn:#d29922;--error:#ff7b72;--hold:#bc8cff;--row-hover:#161f2e;--row-sel:#1b2a42;--hot:#3a1d1d;--p0:#3fb950;--p1:#4c8dff;--p2:#f0883e;--p3:#bc8cff;--p4:#f778ba;--pn:#6e7681}}
 :root[data-theme=dark]{--bg:#0d1117;--surface:#161b22;--text:#e6edf3;--muted:#9198a1;--border:#30363d;
---accent:#4c8dff;--accent-text:#0d1117;--ok:#3fb950;--warn:#d29922;--error:#ff7b72;--hold:#bc8cff;--row-hover:#161f2e;--row-sel:#1b2a42}
+--accent:#4c8dff;--accent-text:#0d1117;--ok:#3fb950;--warn:#d29922;--error:#ff7b72;--hold:#bc8cff;--row-hover:#161f2e;--row-sel:#1b2a42;--hot:#3a1d1d;--p0:#3fb950;--p1:#4c8dff;--p2:#f0883e;--p3:#bc8cff;--p4:#f778ba;--pn:#6e7681}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;height:100vh;display:flex;flex-direction:column}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -92,11 +92,37 @@ a.btn:hover{background:var(--row-hover)}
 .sum{color:var(--muted);font-size:13px}
 .notes{color:var(--warn);font-size:12px;margin:6px 0}
 @media (max-width:900px){.viewer.open{position:fixed;inset:0;width:100%;background:var(--bg);z-index:5}.col-meta,.col-sent{display:none}.thumb{width:64px;height:44px}}
+/* 흐름도: 칸=단계, 칩=기능(왼쪽 띠=프로젝트 색). 기능이 가장 많이 몰린 칸(4개 이상)을 강조 */
+.flowv{flex:1;overflow:auto;padding:12px 16px;min-width:0;width:100%}
+#v-flow{min-width:0;width:100%}
+.fsum{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;margin-bottom:10px}
+.fsum b{font-size:18px}
+.flow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.st{border-right:1px solid var(--border);min-width:0;display:flex;flex-direction:column}
+.st:last-child{border-right:0}
+.st.hot{background:var(--hot)}
+.sh{display:flex;justify-content:space-between;align-items:baseline;padding:8px 10px;border-bottom:1px solid var(--border)}
+.sh h3{margin:0;font-size:14px}.sh .n{font-size:11px;color:var(--muted);margin-right:4px}
+.sh .c{font-size:20px;font-weight:700}.st.hot .sh .c{color:var(--error)}
+.fchips{display:flex;flex-direction:column;gap:4px;padding:6px}
+.fc{text-align:left;white-space:normal;font-size:12px;line-height:1.3;padding:4px 6px 4px 8px;border-left:4px solid var(--pc);overflow-wrap:anywhere}
+.fc i{display:block;font-style:normal;color:var(--muted);font-size:11px}
+.fnone{font-size:12px;color:var(--muted);padding:6px 10px}
+.flegend{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0;font-size:12px;color:var(--muted)}
+.flegend span::before,.prow .pn::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--pc);margin-right:5px;vertical-align:-1px}
+.prow{display:grid;grid-template-columns:120px minmax(0,1fr) 44px;gap:10px;align-items:center;margin:6px 0;font-size:13px}
+.pbar{display:flex;height:16px;border-radius:3px;overflow:hidden;background:var(--surface)}
+.pbar div{height:100%;border-right:1px solid var(--bg)}
+.prow .t{text-align:right}
+.fdl{display:grid;grid-template-columns:90px minmax(0,1fr);gap:6px 10px;margin:8px 0;font-size:13px}
+.fdl dt{color:var(--muted)}.fdl dd{margin:0;overflow-wrap:anywhere}
+@media (max-width:760px){.flow{grid-template-columns:1fr}.st{border-right:0;border-bottom:1px solid var(--border)}.st:last-child{border-bottom:0}.fchips{flex-direction:row;flex-wrap:wrap}.fc{flex:1 1 140px;min-width:0}.fchips,.st,.flow{min-width:0}#q{display:none}.status{flex-basis:100%;order:9}.prow{grid-template-columns:90px minmax(0,1fr) 36px}header{flex-wrap:wrap}}
 </style>
 <header>
   <h1>문서 모아보기</h1>
   <nav class="tabs" role="tablist" aria-label="화면">
     <button type="button" role="tab" id="tab-check" aria-selected="true">확인 목록 <small id="tab-n"></small></button>
+    <button type="button" role="tab" id="tab-flow" aria-selected="false">흐름</button>
     <button type="button" role="tab" id="tab-docs" aria-selected="false">문서</button>
   </nav>
   <input id="q" type="search" placeholder="제목 검색  ( / )" aria-label="제목 검색" autocomplete="off">
@@ -106,6 +132,9 @@ a.btn:hover{background:var(--row-hover)}
 </header>
 <div class="pane" id="v-check" role="tabpanel" aria-labelledby="tab-check">
   <div class="check" id="check"></div>
+</div>
+<div class="pane" id="v-flow" role="tabpanel" aria-labelledby="tab-flow" hidden>
+  <div class="flowv" id="flowv"></div>
 </div>
 <div class="pane" id="v-docs" role="tabpanel" aria-labelledby="tab-docs" hidden>
 <div class="filters">
@@ -140,6 +169,11 @@ a.btn:hover{background:var(--row-hover)}
   <div class="err" id="dlg-err" role="alert"></div>
   <div class="actions"><button id="dlg-cancel" type="button">취소 Esc</button><button id="dlg-ok" class="primary" type="button">확인 후 전송</button></div>
   <div class="hint">누르면 선택한 사람의 Slack DM 으로 문서 파일과 위 메시지가 바로 전송됨</div>
+</dialog>
+<dialog id="fdlg" aria-labelledby="fdlg-h">
+  <h2 id="fdlg-h">기능</h2>
+  <dl class="fdl" id="fdlg-body"></dl>
+  <div class="actions"><button id="fdlg-close" type="button">닫기 Esc</button></div>
 </dialog>
 <dialog id="dec" aria-labelledby="dec-h">
   <h2 id="dec-h">결정</h2>
@@ -327,9 +361,9 @@ async function commitPick() {
 // ---- 확인 목록(첫 화면): 안 함 먼저 · 종류별 묶음. 줄마다 바로 처리 ----
 function setTab(t) {
   state.tab = t;
-  for (const n of ["check", "docs"]) { $("v-" + n).hidden = n !== t; $("tab-" + n).setAttribute("aria-selected", String(n === t)); }
+  for (const n of ["check", "flow", "docs"]) { $("v-" + n).hidden = n !== t; $("tab-" + n).setAttribute("aria-selected", String(n === t)); }
   $("q").style.visibility = t === "docs" ? "visible" : "hidden";
-  if (t === "docs") load(); else loadCheck();
+  if (t === "docs") load(); else if (t === "flow") loadFlow(); else loadCheck();
 }
 async function loadCheck() {
   try {
@@ -412,6 +446,61 @@ function renderCheck() {
     done.forEach((i) => box.append(checkRow(i)));
   }
 }
+
+// ---- 흐름: 작업판 기능 카드가 어느 단계에 있는지(읽기 전용). 서버가 60초마다 작업판을 다시 읽음 ----
+const FLOW_HOT_MIN = 4;  // 이보다 적게 몰리면 강조하지 않음
+const STAGE_TOKENS = {build: "--error", verify: "--ok", review: "--ok", ship: "--accent"};  // 막대 색: 구현=몰림 주의, 검증·검수=끝 가까움
+const PROJECT_TOKENS = ["--p0", "--p1", "--p2", "--p3", "--p4"];
+function projectColor(projects, p) { return p ? `var(${PROJECT_TOKENS[projects.indexOf(p) % PROJECT_TOKENS.length]})` : "var(--pn)"; }
+async function loadFlow() {
+  try {
+    state.flow = await api("/api/flow");
+    renderFlow();
+    if (state.tab === "flow") $("status").textContent = state.flow.error || (state.flow.at ? `작업판 ${fmt(state.flow.at)} 기준` : "수집 중…");
+  } catch (e) { if (state.tab === "flow") $("status").textContent = "흐름 불러오기 실패: " + e.message; }
+}
+function openFeature(f) {
+  const body = $("fdlg-body"); body.replaceChildren();
+  $("fdlg-h").textContent = f.title;
+  const stageName = (state.flow.stages.find((s) => s.key === f.stage) || {}).name || f.stage;
+  const rows = [["단계", stageName + (f.size ? ` · 크기 ${f.size}` : "")], ["카드", f.id], ["프로젝트", f.project || "미지정"],
+    ["티켓", f.ticket], ["브랜치", f.branches.join("\n")], ["PR", f.prs.map((p) => "#" + p).join(" ")],
+    ["마지막 보고", f.report ? `${f.report.text}\n(${f.report.at.replace("T", " ").slice(0, 16)} UTC · ${f.report.card})` : ""]];
+  for (const [k, v] of rows) if (v) body.append(el("dt", {text: k}), el("dd", {text: v, style: "white-space:pre-line"}));
+  $("fdlg").showModal();
+}
+function renderFlow() {
+  const F = state.flow.features, S = state.flow.stages, box = $("flowv"); box.replaceChildren();
+  const projects = [...new Set(F.map((f) => f.project).filter(Boolean))].sort();
+  const by = (k) => F.filter((f) => f.stage === k);
+  const max = Math.max(0, ...S.map((s) => by(s.key).length));
+  const hot = S.find((s) => by(s.key).length === max && max >= FLOW_HOT_MIN);
+  box.append(el("div", {class: "fsum"}, el("b", {text: hot ? `기능 ${F.length}개 중 ${max}개가 ${hot.name} 단계` : `기능 ${F.length}개`}),
+    el("span", {class: "meta", text: "칩을 누르면 티켓·브랜치·PR·마지막 보고"})));
+  const flow = el("div", {class: "flow"});
+  S.forEach((s, i) => {
+    const L = by(s.key), chips = el("div", {class: "fchips"});
+    if (!L.length) chips.append(el("div", {class: "fnone", text: "없음"}));
+    for (const f of L) {
+      const b = el("button", {type: "button", class: "fc", style: `--pc:${projectColor(projects, f.project)}`}, document.createTextNode(f.title), el("i", {text: f.ticket || f.id}));
+      b.onclick = () => openFeature(f); chips.append(b);
+    }
+    flow.append(el("section", {class: "st" + (s === hot ? " hot" : ""), "aria-label": `${s.name} ${L.length}개`},
+      el("div", {class: "sh"}, el("h3", {}, el("span", {class: "n", text: i + 1}), document.createTextNode(s.name)), el("span", {class: "c", text: L.length})), chips));
+  });
+  box.append(flow);
+  const all = [...projects, ...(F.some((f) => !f.project) ? [""] : [])];
+  const legend = el("div", {class: "flegend"});
+  for (const p of all) legend.append(el("span", {style: `--pc:${projectColor(projects, p)}`, text: `${p || "미지정"} ${F.filter((f) => f.project === p).length}`}));
+  box.append(legend, el("h2", {text: "프로젝트별 단계", style: "font-size:14px;margin:14px 0 4px"}));
+  for (const p of all) {
+    const L = F.filter((f) => f.project === p), bar = el("div", {class: "pbar"});
+    S.forEach((s, i) => { const n = L.filter((f) => f.stage === s.key).length; if (n) bar.append(el("div", {title: `${s.name} ${n}`, style: `width:${n / L.length * 100}%;background:var(${STAGE_TOKENS[s.key] || "--muted"})`})); });
+    box.append(el("div", {class: "prow"}, el("span", {class: "pn", style: `--pc:${projectColor(projects, p)}`, text: p || "미지정"}), bar, el("span", {class: "t", text: `${L.length}개`})));
+  }
+}
+$("tab-flow").onclick = () => setTab("flow");
+$("fdlg-close").onclick = () => $("fdlg").close();
 $("tab-check").onclick = () => setTab("check");
 $("tab-docs").onclick = () => setTab("docs");
 
@@ -428,7 +517,7 @@ try { const t = localStorage.getItem("theme"); if (t) document.documentElement.d
 
 document.addEventListener("keydown", (ev) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-  const modal = $("dlg").open || $("dec").open;
+  const modal = $("dlg").open || $("dec").open || $("fdlg").open;
   if (ev.key === "/" && !typing) { ev.preventDefault(); $("q").focus(); }
   else if (ev.key === "Escape" && !modal) { if (typing) document.activeElement.blur(); else closeDoc(); }
   else if (!typing && !modal && (ev.key === "ArrowDown" || ev.key === "ArrowUp")) {
@@ -440,11 +529,11 @@ document.addEventListener("keydown", (ev) => {
 
 // 주소 조각으로 바로 열기: #open=<id> 열람, #send=<id> 보내기 창(확인 전까지 전송 없음)
 const hashOpen = location.hash.match(/^#(open|send)=([0-9a-f]{12})$/);
-if (hashOpen) setTab("docs"); else setTab("check");
+if (hashOpen) setTab("docs"); else setTab(location.hash === "#flow" ? "flow" : "check");
 load().then(() => {
   const d = hashOpen && state.docs.find((x) => x.id === hashOpen[2]);
   if (d) (hashOpen[1] === "open" ? openDoc : openSend)(d);
 });
-setInterval(() => { if (!$("dlg").open && !$("dec").open) (state.tab === "docs" ? load : loadCheck)(); }, 30000);
+setInterval(() => { if (!$("dlg").open && !$("dec").open && !$("fdlg").open) ({docs: load, flow: loadFlow}[state.tab] || loadCheck)(); }, 30000);
 </script>
 </html>
