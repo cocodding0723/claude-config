@@ -460,6 +460,18 @@ def mark_failed(conf: Conf, rid: str, hub: str, why: str, now: float) -> None:
         ledger.set_state(conf.ledger, rid, "보류", None, f"전달 실패: {hub} 허브 — {why}", now, False)
 
 
+BOT_HEAD = "bot:"  # 머리말 표 대상이 이 머리로 시작하면 Orca 봇(예: bot:Ops)
+BOT_SEND_S = 30
+
+
+def send_bot(run, target: str, text: str, rid: str) -> str:
+    """Orca 봇의 새 채팅에 접수 한 줄을 보내 깨움. 성공 ''. 실패는 원인 한 줄"""
+    rc, _ = run(["orchestration", "send", "--to", target, "--chat", "new", "--type", "handoff", "--subject", f"[접수 #{rid}]", "--body", text, "--json"], BOT_SEND_S)
+    if rc == 0:
+        return ""
+    return "봇 전송 시간 초과·도착 여부 불명(재전송 안 함)" if rc is None else f"봇 전송 실패(종료 {rc}) — orca bot list 로 {target} 확인"
+
+
 def deliver(conf: Conf, now: float, run=None, dry: bool = False) -> dict:
     """routes 기록 중 아직 하달 안 한 접수를 담당 허브 터미널에 전달. 결과 {"sent","failed","notified","planned"}(번호 목록, planned 는 dry 에서 보냈을 번호).
     기본 대상(main)은 하달 대상 아님. 상태 파일이 없는 첫 실행은 한 시간보다 묵은 기록을 옛 접수(legacy)로 표시만 하고 보내지 않음.
@@ -497,6 +509,29 @@ def deliver(conf: Conf, now: float, run=None, dry: bool = False) -> dict:
                 if age > conf.deliver_max_age_s:
                     why = "접수 후 한 시간이 지나 하달하지 않음"
                 else:
+                    if hub.startswith(BOT_HEAD):  # Orca 봇: 터미널이 아니라 봇의 새 채팅으로(12-01 운영 봇)
+                        if dry:
+                            out["planned"].append(rid)
+                            continue
+                        st[rid] = {"st": ST_SENDING, "hub": hub, "at": int(now)}
+                        save_sent(conf.sent, st)
+                        why = send_bot(run, hub, line_for(rid, e.get("text") or "", bool(e.get("files")), str(e.get("ts") or "")), rid)
+                        if not why:
+                            st[rid] = {"st": ST_SENT, "hub": hub, "at": int(now)}
+                            out["sent"].append(rid)
+                            with contextlib.suppress(ledger.LedgerError):
+                                ledger.set_state(conf.ledger, rid, "진행", None, f"{hub} 에 하달", now, False)
+                            continue
+                        st[rid] = {"st": ST_FAILED, "hub": hub, "at": int(now), "why": why}
+                        ent = st[rid]
+                        if not ent.get("ledgered"):
+                            mark_failed(conf, rid, hub, why, now)
+                            ent["ledgered"] = True
+                        out["failed"].append(rid)
+                        if tell_main(conf, run, f"[접수 #{rid} 하달 실패 → 메인이 처리] {hub}: {why}\n{line_for(rid, e.get('text') or '')}", rid) != "failed":
+                            ent["st"] = ST_NOTIFIED
+                            out["notified"].append(rid)
+                        continue
                     path = hub_path(conf, hub)
                     handle, why = (None, f"허브 표에 {hub} 행 없음") if path is None else find_hub_terminal(run, path)
                     if handle and dry:  # 계획만. 전송 호출·상태 기록 없음
