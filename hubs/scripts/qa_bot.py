@@ -226,8 +226,10 @@ class QaBot:
         try:
             if not self.jira.ready:
                 raise TrackerError("트래커 설정 없음")
-            files = self.download(r.files)
-            key = self.jira.create(form.title(r), form.description(self.conf, r, qid, item["reporter"], [n for n, _ in files]),
+            # 파일을 못 올리는 트래커(GitHub)는 채팅 첨부 링크를 본문에 남김
+            files = self.download(r.files) if getattr(self.jira, "files", True) else []
+            names = [n for n, _ in files] if getattr(self.jira, "files", True) else self.file_links(r.files)
+            key = self.jira.create(form.title(r), form.description(self.conf, r, qid, item["reporter"], names),
                                    form.priority(self.conf, r))
         except TrackerError as err:
             with self.store.edit() as st:

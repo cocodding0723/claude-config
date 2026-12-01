@@ -195,6 +195,7 @@ hubs/scripts/qa_core.py	.config/lrm-hubs/qa_core.py	link
 hubs/scripts/qa_bot.py	.config/lrm-hubs/qa_bot.py	link
 hubs/scripts/qa_form.py	.config/lrm-hubs/qa_form.py	link
 hubs/scripts/qa_jira.py	.config/lrm-hubs/qa_jira.py	link
+hubs/scripts/qa_github.py	.config/lrm-hubs/qa_github.py	link
 hubs/scripts/qa_team.py	.config/lrm-hubs/qa_team.py	link
 hubs/qa-bot.json	.config/lrm-hubs/qa-bot.json	link
 hubs/scripts/board_notify.py	.config/lrm-hubs/board_notify.py	link
