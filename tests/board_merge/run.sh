@@ -40,6 +40,7 @@ before=$(into); expect "범위 밖 변경은 4" 4 "$BIN" "$c1" w1 --repo "$R"; u
 
 branch w-noev src/a/x.cs 1; c2=$(card 증거없음 w-noev src/a/); claim "$c2" w1
 before=$(into); expect "증거 없으면 6" 6 "$BIN" "$c2" w1 --repo "$R"; unchanged "$before" "증거 없음"
+grep -q '완료 증거 불합격(evidence:compile 줄 없음' "$BOARD_DIR/incidents.jsonl" 2>/dev/null && ok "증거 불합격 사건에 하위 사유 기록" || ko "증거 불합격 하위 사유" "$(tail -1 "$BOARD_DIR/incidents.jsonl" 2>/dev/null)"
 
 branch w-cf src/a/v.cs 2   # 아래 w-vf 병합 뒤 같은 파일 충돌용으로 미리 만듦
 branch w-vf src/a/v.cs 1; c3=$(card 검증실패 w-vf src/a/); claim "$c3" w1; evidence "$c3" w-vf
