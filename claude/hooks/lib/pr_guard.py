@@ -41,7 +41,7 @@ RDY_PREFIX = "D-RDY"
 PR_PREFIX = "D-PR"
 API_CREATE_REASON = "gh api 로 새 PR 생성 — 승인 기록을 확인할 수 없음. gh pr create --draft 로 다시 실행(D-PR 승인 검사)하거나 사용자 승인 확인"
 CREATE_APPROVAL_REASON = ("새 PR 생성은 사용자 승인 뒤에만(사용자 11-16) — [{repo} {branch}]. Orca 하위 작업 공간(부모 있음)에서 그 공간의 "
-                          "작업 브랜치(sprint-YYYYMMDD/…·feature/…·fix/… 등)로 여는 draft PR 은 승인 없이 통과하므로 그 공간 폴더에서 다시 실행. "
+                          "작업 브랜치로 여는 draft PR 은 승인 없이 통과하므로 그 공간 폴더에서 다시 실행. feat/·fix/·hotfix/·feature/·sprint-*/ 브랜치는 어디서든 통과. "
                           "그 밖에는 결정 카드 {did} 의 1번 답 필요. 예: "
                           "slack_notify.sh --kind decide --decision-id {did} --options '1=PR 올리기 => draft PR 생성,2=보류 => 로컬 유지' "
                           "--recommend 1 --no-doc $'{repo} {branch} PR 생성 승인\\n배경: …\\n용어: 없음'. 또는 메인 세션이면 사용자가 메인 대화에서 "
@@ -201,7 +201,7 @@ def current_branch(d):
 
 
 def check_create(toks, flags, repo, here):
-    """gh pr create: --draft 필수 + D-PR<해시> 승인. 저장소·브랜치를 못 풀면 Unknown"""
+    """gh pr create: --draft 필수. 작업 브랜치는 바로 통과, 그 밖은 D-PR<해시> 승인. 저장소·브랜치를 못 풀면 Unknown"""
     if not has_draft(flags):
         return "deny", CREATE_REASON
     head = base = ""
@@ -221,6 +221,8 @@ def check_create(toks, flags, repo, here):
     head = head or current_branch(here)
     if not REPO_RE.fullmatch(repo or "") or not head:
         raise Unknown("새 PR 의 저장소·브랜치를 알 수 없음(-R·--head 로 지정)")
+    if ws.WORK_BRANCH.match(head):  # 작업 브랜치 draft 는 카드 없이(사용자 12-01). 되돌릴 수 있고 ready·병합은 따로 막음
+        return None
     if ws.allowed(here, repo, head, origin_repo) or plan_ok(pa.find_pr, repo, head, base) or prompt_ok("pr"):
         return None
     if fp.find_pr(hub_dir(), repo, head, origin_repo):  # 계획 승인된 기능의 통합 브랜치(11-20). 작업판 조회는 위 길이 다 아닐 때만
