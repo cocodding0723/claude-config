@@ -1,4 +1,5 @@
 """ledger_sync.py 시험. Slack 은 가짜 API(Stub)로 대체해 실제 호출·토큰 없이 확인함. 임시 폴더만 씀."""
+import json
 import os
 import stat
 import subprocess
@@ -66,8 +67,9 @@ class SyncTest(unittest.TestCase):
         with open(table, "w", encoding="utf-8") as f:
             f.write('{"channels":{"work":"CWORK0001","alert":"CALRT0001"},"kinds":{"warn":"alert"},"default":"work"}')
         self.table = table
+        self.sent = os.path.join(self.dir.name, "sent.jsonl")
         self.conf = ls.Conf(ledger=self.ledger, state=self.state, user_id="U1",
-                            table=ls.channel_table.ChannelTable.load(table))
+                            table=ls.channel_table.ChannelTable.load(table), sent_log=self.sent)
         self.sleeps, self.clock = [], [T0]
         self.write(row("F1", "진행", "첫째", "분석 중") + row("F2", "접수", "둘째") + row("F3", "진행", "셋째"))
 
@@ -94,6 +96,18 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(self.st()["channel"], "CWORK0001")
         self.assertEqual(stat.S_IMODE(os.stat(self.state).st_mode), 0o600)
         self.assertEqual(res["replies"], 0)  # 첫 생성은 답글 없음
+
+    def test_new_parent_is_recorded_in_sent_log_once(self):
+        self.run_sync(Stub())
+        self.write(row("F1", "완료", "첫째", "분석 중 · 증거: abc1234") + row("F2", "접수", "둘째") + row("F3", "진행", "셋째"))
+        self.run_sync(Stub())  # 갱신·답글은 기록하지 않음
+        with open(self.sent, encoding="utf-8") as f:
+            recs = [json.loads(x) for x in f]
+        self.assertEqual([(r["channel"], r["ts"]) for r in recs], [("CWORK0001", "1700000000.000100")])
+
+    def test_dry_run_writes_no_sent_log(self):
+        self.run_sync(Stub(), dry=True)
+        self.assertFalse(os.path.exists(self.sent))
 
     def test_never_opens_dm_and_keeps_saved_channel_in_table(self):
         api = Stub()
