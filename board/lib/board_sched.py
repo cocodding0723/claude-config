@@ -1,0 +1,72 @@
+"""동시 실행 계획 공용: 카드 file: 범위 겹침 판정·위상 정렬. board-plan·board-claim 이 같이 씀.
+겹치는 두 카드 사이에 의존 경로가 없으면 같은 묶음에서 동시에 돌 수 있으므로 의존 추가를 제안함(먼저 집은·먼저 만든 쪽이 앞)."""
+import os
+
+import board_scope as bs
+
+BLOCKS = "blocks"   # bd 의존 종류 중 순서를 정하는 것. parent-child 는 순서가 아님
+
+
+def blockers(card):
+    return [d.get("depends_on_id") for d in card.get("dependencies") or [] if d.get("type") == BLOCKS]
+
+
+def scope(card, repo=""):
+    """카드 file: 범위 → [(저장소 id, 저장소 안 경로)]. 상대 경로 기준은 카드 repo:, 없으면 repo"""
+    base = os.path.expanduser(bs.label(card, "repo") or repo)
+    return [bs.locate(p, base) for p in bs.labels(card, "file")]
+
+
+def clash(mine, theirs):
+    """겹치는 첫 쌍 (내 범위, 상대 범위). 없으면 None"""
+    for a in mine:
+        for b in theirs:
+            if bs.loc_overlap(a, b):
+                return a, b
+    return None
+
+
+def _reach(deps, src, dst):
+    """src 가 dst 를 (간접 포함) 기다리면 참. deps[x] = x 가 기다리는 카드들"""
+    seen, stack = set(), [src]
+    while stack:
+        cur = stack.pop()
+        if cur == dst:
+            return True
+        if cur in seen:
+            continue
+        seen.add(cur)
+        stack.extend(deps.get(cur, ()))
+    return False
+
+
+def _rank(card):
+    """앞에 둘 순서: 진행 중 → 먼저 만든 것 → id"""
+    return (card.get("status") != "in_progress", card.get("created_at") or "", card.get("id") or "")
+
+
+def plan(cards, repo="", skip=None):
+    """동시 실행 묶음 계산. skip(loc) 이 참인 범위는 겹침 판정에서 뺌(공용 파일처럼 따로 처리할 것).
+    반환 {waves: [[id…]…], suggest: [{card, after, card_loc, after_loc}], cycle: [id…]}.
+    suggest 는 의존이 없어 같은 묶음에 들 수 있는 겹친 쌍 — card 가 after 를 기다리게 하는 의존을 제안"""
+    order = sorted(cards, key=_rank)
+    ids = {c["id"] for c in order}
+    deps = {c["id"]: {b for b in blockers(c) if b in ids} for c in order}
+    locs = {c["id"]: [l for l in scope(c, repo) if not (skip and skip(l))] for c in order}
+    suggest = []
+    for i, first in enumerate(order):
+        for later in order[i + 1:]:
+            a, b = first["id"], later["id"]
+            hit = clash(locs[b], locs[a])
+            if hit and not _reach(deps, a, b) and not _reach(deps, b, a):
+                deps[b].add(a)
+                suggest.append({"card": b, "after": a, "card_loc": bs.loc_text(hit[0]), "after_loc": bs.loc_text(hit[1])})
+    waves, left = [], [c["id"] for c in order]
+    while left:
+        done = {x for w in waves for x in w}
+        wave = [x for x in left if deps[x] <= done]
+        if not wave:
+            break
+        waves.append(wave)
+        left = [x for x in left if x not in wave]
+    return {"waves": waves, "suggest": suggest, "cycle": left}
