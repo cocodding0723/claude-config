@@ -21,7 +21,8 @@ Slack 으로 들어온 요청을 정리해 기능 코디네이터를 열고 닫�
    - 작은 일: 파일 3개 이하, 화면 구조 변경 없음(문구·데이터 값 등). → 작업자 하나에 바로 맡길 일.
    - 기능: 그 밖. → 기능 코디네이터를 열 일.
    - 애매하면 기능으로 본다.
-3. 동시 상한을 확인한다: 열려 있는 기능 코디네이터 + QA 자동 수정 합계 4개. 열린 기능 수는 `cd ~/orca/board && bd list --type epic --status open,in_progress --label-pattern 'feature:*' --limit 0 --json | jq length` 로 센다. 넘으면 대기열에 둔다고 보고한다.
+3. 동시 상한을 확인한다: 열려 있는 기능 코디네이터 + QA 자동 수정 합계 4개. 지금 일하는 기능 코디네이터 수는 아래 명령으로 센다(작업판의 열린 기능 카드 수가 아님. 오래 열린 카드가 많아 상한 판단에 못 씀).
+   `orca agent list --json | jq '[(.result.agents // .result // .)[] | select((.workspace // "") | test("기능 코디네이터")) | select(.state != "done") | .workspace] | unique | length'` 넘으면 대기열에 둔다고 보고한다.
 4. 보고한다(아래 «보고»).
 
 ## 보고
