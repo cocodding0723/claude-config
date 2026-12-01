@@ -466,7 +466,7 @@ BOT_SEND_S = 30
 
 def send_bot(run, target: str, text: str, rid: str) -> str:
     """Orca 봇의 새 채팅에 접수 한 줄을 보내 깨움. 성공 ''. 실패는 원인 한 줄"""
-    rc, _ = run(["orchestration", "send", "--to", target, "--chat", "new", "--subject", f"[접수 #{rid}]", "--body", text, "--json"], BOT_SEND_S)
+    rc, _ = run(["orchestration", "send", "--to", target, "--chat", "new", "--type", "handoff", "--subject", f"[접수 #{rid}]", "--body", text, "--json"], BOT_SEND_S)
     if rc == 0:
         return ""
     return "봇 전송 시간 초과·도착 여부 불명(재전송 안 함)" if rc is None else f"봇 전송 실패(종료 {rc}) — orca bot list 로 {target} 확인"
