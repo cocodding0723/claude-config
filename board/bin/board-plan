@@ -12,6 +12,8 @@ import board_sched as sched  # noqa: E402
 
 EPILOG = """\
 대상: 기능 카드 바로 아래의 닫히지 않은 카드. 닫힌 카드에 대한 의존은 이미 풀린 것으로 봄.
+공용 파일(board/schedule.tsv 의 shared)은 겹침 판정에서 빼고, 건드리는 카드를 모아 마지막 통합 카드로 분리하라고 제안함.
+폴더 통째 범위·공용 파일 범위는 카드별 경고로 냄. JSON 에는 integrate·warnings 칸.
 겹침 판정은 board-claim 과 같음(저장소 id + 저장소 안 경로, '/' 경계). 제안 순서는 진행 중 → 먼저 만든 카드가 앞.
 종료 코드: 0 계획 냄(제안 있어도 0) · 2 사용법·카드 없음·기능 카드 아님 · 4 환경(bd 실패) · 5 의존 순환(순환 카드는 묶음에서 빠짐)
 예:
@@ -44,7 +46,12 @@ def bd_json(*args):
 def compute(epic):
     kids = bd_json("list", "--parent", epic["id"], "--limit", "0")
     kids = [k for k in kids if k.get("status") != "closed" and k.get("id") != epic["id"]]
-    return kids, sched.plan(kids, repo=os.path.expanduser(sched.bs.label(epic, "repo")))
+    repo = os.path.expanduser(sched.bs.label(epic, "repo"))
+    paths = sched.shared()
+    out = sched.plan(kids, repo=repo, skip=lambda loc: sched.in_shared(loc, paths))
+    out["integrate"] = sched.integration(kids, repo)
+    out["warnings"] = {k["id"]: w for k in kids for w in [sched.scope_warnings(k, repo)] if w}
+    return kids, out
 
 
 def show_table(kids, out):
@@ -53,6 +60,13 @@ def show_table(kids, out):
         print(f"{i}차: " + ", ".join(f"{x}({title[x][:20]})" for x in wave))
     if out["cycle"]:
         print("순환(묶음 밖): " + ", ".join(out["cycle"]) + " — 조치: bd dep list 로 순환 의존을 끊음")
+    for cid, ws in out["warnings"].items():
+        for w in ws:
+            print(f"경고: {cid} {w}")
+    if out["integrate"]:
+        it = out["integrate"]
+        print(f"통합 카드 분리 제안: 공용 {', '.join(it['paths'])} 를 {', '.join(it['cards'])} 에서 빼고 마지막 통합 카드 하나로 — "
+              f"모든 묶음 뒤(bd dep add <통합 카드> <각 카드>)")
     if out["suggest"]:
         print("의존 추가 제안(겹치는데 순서 없음):")
         for s in out["suggest"]:

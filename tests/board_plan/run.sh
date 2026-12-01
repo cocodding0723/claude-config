@@ -45,5 +45,22 @@ t=$(bd create 일 --json | id)
 expect "기능 카드 아니면 2" 2 "$BIN" "$t"
 expect "카드 없음 2" 2 "$BIN" no-such
 expect "--help 0" 0 "$BIN" --help
+
+# 공용 파일: 겹침 판정에서 빼고 통합 카드 분리 제안, 넓은 폴더는 겹침 그대로
+printf 'shared\tShared/opts.yaml\nshared\tGen\n' > "$SB/sched.tsv"; export BOARD_SCHEDULE="$SB/sched.tsv"
+ep2=$(bd create 기능2 -t epic --labels "repo:$R" --json | id)
+k2() { bd create "$1" --parent "$ep2" --labels "$2" --json | id; }
+s1=$(k2 s1 "file:Shared/opts.yaml,file:src/s1.cs"); s2=$(k2 s2 "file:Shared/opts.yaml,file:Gen/a.cs,file:src/s2.cs")
+expect "공용 파일 계획" 0 "$BIN" "$ep2" --json
+[ "$(jq_ 'len(d["suggest"])')" = 0 ] && [ "$(jq_ 'len(d["waves"])')" = 1 ] && ok "공용 파일만 겹치면 같은 묶음" || ko "공용 묶음" "$(cat "$SB/out")"
+[ "$(jq_ 'sorted(d["integrate"]["cards"])==sorted(["'"$s1"'","'"$s2"'"])')" = True ] && ok "통합 카드 분리 제안에 두 카드" || ko "통합 제안" "$(cat "$SB/out")"
+[ "$(jq_ 'any("공용 파일" in w for w in d["warnings"]["'"$s1"'"])')" = True ] && ok "카드별 공용 파일 경고" || ko "공용 경고" "$(cat "$SB/out")"
+s3=$(k2 s3 "file:Shared/"); s4=$(k2 s4 "file:Shared/b.cs")
+expect "공용 파일을 품은 폴더" 0 "$BIN" "$ep2" --json
+[ "$(jq_ '[(x["card"],x["after"]) for x in d["suggest"]]==[("'"$s4"'","'"$s3"'")]')" = True ] && ok "공용 파일을 품은 넓은 폴더는 겹침 판정 유지" || ko "넓은 폴더" "$(cat "$SB/out")"
+[ "$(jq_ 'any("폴더 통째" in w for w in d["warnings"]["'"$s3"'"])')" = True ] && ok "폴더 통째 범위 경고" || ko "폴더 경고" "$(cat "$SB/out")"
+expect "사람용 표" 0 "$BIN" "$ep2"
+grep -q "통합 카드 분리 제안" "$SB/out" && ok "표에 통합 카드 제안" || ko "표 통합" "$(cat "$SB/out")"
+unset BOARD_SCHEDULE
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

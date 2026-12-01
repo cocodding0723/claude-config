@@ -138,5 +138,11 @@ expect "--wait 는 대기 의존을 걸고 17" 17 "$BIN" "$w2" ww2 --wait
 bd show "$w2" --json | python3 -c 'import json,sys;d=json.load(sys.stdin);d=d[0] if isinstance(d,list) else d;sys.exit(0 if any(x.get("id")==sys.argv[1] and x.get("dependency_type")=="blocks" for x in d.get("dependencies") or []) else 1)' "$w1" && ok "대기 의존이 카드에 걸림" || ko "대기 의존" ""
 [ "$(field "$w2" status)" = open ] && ok "--wait 는 집지 않음" || ko "--wait 상태" "$(field "$w2" status)"
 
+# 공용 파일 범위는 경고만 하고 집음
+printf 'shared\tShared/opts.yaml\n' > "$SB/sched.tsv"
+sh=$(new_card sh "file:Shared/opts.yaml,repo:$G")
+BOARD_SCHEDULE="$SB/sched.tsv" "$BIN" "$sh" ws1 >/dev/null 2>"$SB/err"; rc=$?
+[ "$rc" = 0 ] && grep -q '공용 파일 범위' "$SB/err" && ok "공용 파일 범위는 경고 뒤 집음" || ko "공용 경고" "rc $rc $(cat "$SB/err")"
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

@@ -34,6 +34,37 @@ def number(key, default):
         return float(default)
 
 
+def shared():
+    """공용 경로 목록(저장소 안 경로, 정리된 값)"""
+    return [os.path.normpath(p) for p in settings().get("shared", []) if p]
+
+
+def is_shared(loc, paths=None):
+    """이 범위가 공용 경로와 겹치면 참(공용 파일을 품은 폴더 범위 포함)"""
+    rid, rel = loc
+    return bool(rid) and rel != "" and any(bs.overlap(p, rel) for p in (shared() if paths is None else paths))
+
+
+def in_shared(loc, paths=None):
+    """이 범위가 통째로 공용 경로 안이면 참. 계획에서 겹침 판정을 뺄 범위(공용 파일을 품은 넓은 폴더는 빼지 않음)"""
+    rid, rel = loc
+    return bool(rid) and rel != "" and any(bs.covers(p, rel) for p in (shared() if paths is None else paths))
+
+
+def scope_warnings(card, repo=""):
+    """카드 범위 경고: 공용 경로가 들어옴 · 폴더 통째 범위"""
+    base = os.path.expanduser(bs.label(card, "repo") or repo)
+    paths, out = shared(), []
+    for raw in bs.labels(card, "file"):
+        loc = bs.locate(raw, base)
+        if is_shared(loc, paths):
+            out.append(f"공용 파일 범위 {bs.loc_text(loc)} — 작업 카드에서 빼고 기능 마지막 통합 카드가 처리(board-plan 이 분리 제안)")
+        full = os.path.join(base, raw) if base and not os.path.isabs(os.path.expanduser(raw)) else os.path.expanduser(raw)
+        if raw.rstrip().endswith("/") or os.path.isdir(full):
+            out.append(f"폴더 통째 범위 file:{raw} — 고칠 파일로 좁히면 다른 카드와 덜 겹침")
+    return out
+
+
 def blockers(card):
     return [d.get("depends_on_id") for d in card.get("dependencies") or [] if d.get("type") == BLOCKS]
 
@@ -97,3 +128,14 @@ def plan(cards, repo="", skip=None):
         waves.append(wave)
         left = [x for x in left if x not in wave]
     return {"waves": waves, "suggest": suggest, "cycle": left}
+
+
+def integration(cards, repo=""):
+    """공용 경로를 건드리는 카드 → 통합 카드 분리 제안 {cards: [id…], paths: [범위…]}. 없으면 None"""
+    paths, hit, locs = shared(), [], []
+    for c in cards:
+        mine = [l for l in scope(c, repo) if is_shared(l, paths)]
+        if mine:
+            hit.append(c["id"])
+            locs += [bs.loc_text(l) for l in mine if bs.loc_text(l) not in locs]
+    return {"cards": hit, "paths": locs} if hit else None

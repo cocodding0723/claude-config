@@ -23,6 +23,7 @@ file: 표기는 ~/·상대·./·끝 / 가 섞여도 같은 경로로 맞춘 뒤 
 작업자마다 repo: 가 다른 작업 공간(worktree·clone)이어도 같은 저장소의 같은 파일이면 겹침.
 상대 경로는 --repo(기본: 카드 label repo:<경로>) 기준이고, 둘 다 없으면 거부(종료 2).
 겹친 카드가 STALE_HOURS(기본 2)시간 넘게 갱신(heartbeat 포함)이 없으면 '해제 후보' 경고를 함께 냄.
+카드 범위에 공용 파일(board/schedule.tsv 의 shared)이나 폴더 통째 범위가 있으면 경고(집기는 함).
 겹친 카드가 release_hours(board/schedule.tsv) 넘게 갱신이 없고 작업 터미널도 없으면 자동 해제(열림·담당 비움·사건 기록) 뒤 집음.
 
 카드 설명에 '## 지시(사용자 원문 + 뒤 지시)' 칸(또는 '사용자 … 원문: …' 줄)이 비어 있으면 새로 집지 않음.
@@ -143,6 +144,8 @@ def main():
         if broad:
             die(f"거부: {a.card} 의 file:{broad[0]} 은 저장소 전체 범위(검사가 무의미). 조치: 고칠 폴더·파일로 좁혀 bd label 수정", 2)
 
+        for w in sched.scope_warnings(card, repo):
+            print(f"경고: {a.card} {w}", file=sys.stderr)
         busy = [o for o in bd_json("list", "--status", "in_progress", "--limit", "0") if o.get("id") != a.card]
         for other in busy:
             hit = sched.clash(mine, sched.scope(other, repo))
