@@ -7,7 +7,7 @@
   on   feature_open.sh 를 --json 으로 호출(launch 주입점). 성공이면 started 로 기록하고 QA 스레드에 '수정 담당 배정' 알림(notify 주입점).
 인자는 티켓 키와 정책 표의 고정 문구뿐이라 제보 본문이 들어가지 않음(코디네이터가 Jira 에서 읽음). --skip 은 주지 않아 계획 승인·검수를 그대로 거침.
 상한·제한 시간·동시 허브 수·프로젝트·기준 브랜치·문구는 qa-fix-policy.tsv 한 곳(코드에 숫자 없음).
-판정 순서(항목마다): 티켓 키 형식 → 제외 조건 → 이미 처리·재시도 상한 → 동시 허브 상한 → 하루 상한 → dry 기록 | on 실행.
+판정 순서(항목마다): 티켓 키 형식 → 제외 조건 → 허용 범위(영역·증상·파일 수) → 이미 처리·재시도 상한 → 동시 허브 상한 → 하루 상한 → dry 기록 | on 실행.
 큐는 추가만 하고 지우지 않음. 처리 여부는 기록 파일로 판단함(같은 모드의 기록만 봄: dry 기록이 on 을 막지 않음).
 허브가 끝나면 `qa_fix.py --close <티켓>` 으로 closed 를 기록해 동시 허브 수에서 뺌.
 
@@ -33,7 +33,7 @@ OFF, DRY, ON = "off", "dry", "on"
 MODES = (OFF, DRY, ON)
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,7}$")
 QUEUE, LOG = "fix-queue.jsonl", "fix-log.jsonl"
-NUMBER_KEYS = ("daily_max", "retry_max", "timeout_min", "summary_max", "images_max", "hubs_open_max")
+NUMBER_KEYS = ("daily_max", "retry_max", "timeout_min", "summary_max", "images_max", "hubs_open_max", "allow_max_files")
 TEXT_KEYS = ("feature_script", "project", "base", "type", "name_tpl", "slug_tpl", "goal_tpl", "verify_tpl", "out_tpl")
 STARTED, FAILED = "started", "failed"
 TIMEOUT, FAILED_KIND = "제한 시간 초과", "수정 작업 실패"
@@ -83,7 +83,7 @@ def read_mode(path: str) -> str:
 
 def build_args(pol: "Policy", key: str) -> list:
     """feature_open.sh 인자. 티켓 키와 정책 표 문구만 쓰고 --skip 은 주지 않음"""
-    v = {"key": key, "key_lower": key.lower()}
+    v = {"key": key, "key_lower": key.lower(), "max_files": pol.n["allow_max_files"]}
     t = pol.t
     return [os.path.expanduser(t["feature_script"]), "--project", t["project"], "--ticket", key, "--base", t["base"], "--type", t["type"],
             "--name", t["name_tpl"].format(**v), "--slug", t["slug_tpl"].format(**v), "--goal", t["goal_tpl"].format(**v),
@@ -102,12 +102,25 @@ class Policy:
         self.n = {k: raw.num(k) for k in NUMBER_KEYS}
         self.t = {k: raw.text(k) for k in TEXT_KEYS}
         self.bad_symptoms, self.bad_areas = set(raw.items("exclude_symptom")), set(raw.items("exclude_area"))
+        self.ok_symptoms, self.ok_areas = set(raw.items("allow_symptom")), set(raw.items("allow_area"))
 
     def excluded(self, row: dict) -> str:
-        sym = sorted(self.bad_symptoms & set(row.get("symptoms") or []))
+        """제외 조건 먼저, 다음 허용 범위. 허용 목록은 빈 목록이면 전부 막음(좁은 범위만 자동 착수)"""
+        syms = set(row.get("symptoms") or [])
+        sym = sorted(self.bad_symptoms & syms)
         if sym:
             return f"증상 {','.join(sym)}"
-        return f"영역 {row['area']}" if row.get("area") in self.bad_areas else ""
+        if row.get("area") in self.bad_areas:
+            return f"영역 {row['area']}"
+        if row.get("area") not in self.ok_areas:
+            return f"허용 밖 영역 {row.get('area') or '없음'}"
+        out = sorted(syms - self.ok_symptoms)
+        if out or not syms:
+            return f"허용 밖 증상 {','.join(out) or '없음'}"
+        files = row.get("files")
+        if isinstance(files, int) and not isinstance(files, bool) and files > self.n["allow_max_files"]:
+            return f"파일 {files}개 상한 초과"
+        return ""
 
 
 class Round:
