@@ -729,7 +729,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--recommend", help="(decide) 추천 번호")
     a.add_argument("--decision-id", help="(decide) 결정 번호 D-영문·숫자")
     a.add_argument("--reversible", help="(decide) 쉬움|보통|어려움")
-    a.add_argument("--tier", help="(decide) 결정 등급 auto|block. auto 는 카드 없이 추천안으로 진행·묶음 보고. 상한은 hubs/decide_tiers.tsv")
+    a.add_argument("--tier", help="(decide) 결정 등급 auto|proceed|block. auto 는 카드 없이 추천안 진행·묶음 보고, proceed 는 카드를 보내고 추천안으로 먼저 진행. 상한은 hubs/decide_tiers.tsv")
     a.add_argument("--thread", "--reply-to", dest="thread", help="봇 DM 안의 기존 Slack 스레드 ts(숫자.숫자)에 답글로 올림(채널 지정 불가). info·done·warn 만. 하달문 '답할 곳: thread <ts>' 의 ts 를 씀. 진행 스레드 한 줄은 생략")
     a.add_argument("--card", help="작업판 카드 id. 그 카드의 Slack 스레드 답글로 올라감(스레드는 카드의 첫 보고 때만 열림). decide 도 그 스레드 안에 올라감. --thread 와 함께 쓰지 않음")
     a.add_argument("--broadcast", action="store_true", help=f"스레드 답글을 DM 목록에도 보이게 함. 사용자가 봐야 하는 진행 보고(확인·검수 요청)에 사용. {'·'.join(BROADCAST_KINDS)} 는 주지 않아도 보임")

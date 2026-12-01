@@ -1008,6 +1008,7 @@ fi
 
 # 결정 등급 auto 로 자동 진행한 결정의 묶음 보고(decide_tier.py). 정한 시각(기본 10·17시)이 지난 뒤 그 시간대에 한 번만
 if [ -f "$(dirname "$0")/decide_tier.py" ]; then
+  /usr/bin/timeout -k 5 60 env LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/decide_tier.py" settle >/dev/null 2>&1 || true  # proceed 30분 확정·24시간 무응답 만료
   /usr/bin/timeout -k 5 90 env LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/decide_tier.py" digest --if-due >/dev/null 2>&1 || true
 fi
 

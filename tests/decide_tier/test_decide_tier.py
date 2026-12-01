@@ -104,5 +104,56 @@ class AutoTest(unittest.TestCase):
         self.assertEqual(len(sent), 1)
 
 
+class SettleTest(AutoTest.__base__):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = d.name
+        self.store = answer_store.AnswerStore(self.dir)
+        self.told = []
+
+    def sent(self, did, at, ts, rev="쉬움"):
+        rec = {"at": at, "channel": "C1", "ts": ts, "thread_ts": "", "kind": "text", "title": did, "tag": "ui", "form_kind": "decide", **card(did, rev)}
+        dt.append(self.store.sent, rec)
+
+    def settle(self, now):
+        return dt.settle(self.dir, now=now, deliver=lambda store, c: self.told.append(c["decision_id"]))
+
+    def test_proceed_confirms_after_window_only(self):
+        with mock.patch.object(dt.time, "time", return_value=1000):
+            dt.gate("proceed", card("D-P1", "보통"), "t", "ui", self.dir)
+        self.sent("D-P1", 1001, "1001.1")
+        self.assertEqual(self.settle(1001 + 29 * 60), [])
+        self.assertEqual(self.settle(1001 + 31 * 60), [("proceed", "D-P1")])
+        by, rec = self.store.find_answer("D-P1", "1001.1")
+        self.assertEqual((by, rec["pick"]), ("auto", 1))
+        self.assertEqual(self.told, [])
+
+    def test_human_answer_inside_window_wins(self):
+        with mock.patch.object(dt.time, "time", return_value=1000):
+            dt.gate("proceed", card("D-P2", "보통"), "t", "ui", self.dir)
+        self.sent("D-P2", 1001, "1001.2")
+        self.store.record(answer_store.Answer("D-P2", "1001.2", "C1", "t", "2", answer_store.SLACK, {"action": "pick", "pick": 2}))
+        self.assertEqual(self.settle(1001 + 31 * 60), [])
+
+    def test_proceed_rejected_for_easy_cap_block(self):
+        with self.assertRaises(dt.TierError):
+            dt.gate("proceed", card("D-P3", "어려움"), "t", "ui", self.dir)
+
+    def test_expire_non_block_cards_after_24h_and_report(self):
+        h = 3600
+        self.sent("D-E1", 0, "1.1")                # 쉬움 → 만료
+        self.sent("D-E2", 0, "1.2", rev="")        # 되돌리기 미지정 → block, 그대로
+        self.sent("D-RDY3", 0, "1.3")              # 승인 번호 → block, 그대로
+        self.sent("D-E4", -60 * h, "1.4")          # 48시간 넘은 옛 카드는 건드리지 않음
+        self.assertEqual(self.settle(23 * h), [])
+        self.assertEqual(self.settle(25 * h), [("expired", "D-E1")])
+        self.assertEqual(self.told, ["D-E1"])
+        self.assertEqual(self.settle(26 * h), [])
+        rows = dt.pending_rows(self.dir, 0)
+        self.assertEqual([r["decision_id"] for r in rows], ["D-E1"])
+        self.assertIn("무응답", dt.digest_text(rows))
+
+
 if __name__ == "__main__":
     unittest.main()

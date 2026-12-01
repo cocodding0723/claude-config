@@ -36,7 +36,7 @@ usage() {
   --decision-id (--options 필수) 결정 번호 D-영문·숫자 1~16자. 태그에서 만들지 않음(결정끼리 겹치면 답이 다른 결정에 붙음).
                최근 7일 안에 같은 번호로 보낸 카드가 있으면 stderr 경고(전송은 함)
   --reversible (--options 선택) 되돌리기 난이도 쉬움|보통|어려움
-  --tier       (--options 선택) 결정 등급 auto|block(기본 block). auto 는 카드 없이 추천안 진행으로 기록하고 'auto 번호 추천' 출력.
+  --tier       (--options 선택) 결정 등급 auto|proceed|block(기본 block). proceed 는 카드를 보내되 추천안으로 먼저 진행(30분 안 다른 답 = 되돌림). auto 는 카드 없이 추천안 진행으로 기록하고 'auto 번호 추천' 출력.
                허용 상한은 hubs/decide_tiers.tsv(되돌리기 값·결정 번호). 넘으면 미전송·종료 코드 2
   --seq        (--options 선택) 순번/전체(예 3/9)
   --todo-id    (--kind todo 전용) 할 일 번호 T-영문·숫자 1~16자. 본문에 답 줄이 없으면 완료 안내 줄을 붙임
@@ -94,7 +94,7 @@ while [ $# -gt 0 ]; do
     --options) [ $# -ge 2 ] || die "--options 값 필요 — 예 '1=오전 9시,2=오전 10시'"; OPTIONS="$2" OPT_SET=1; shift 2 ;;
     --recommend) [ $# -ge 2 ] || die "--recommend 값 필요 — 선택지 번호"; RECOMMEND="$2" REC_SET=1; shift 2 ;;
     --reversible) [ $# -ge 2 ] || die "--reversible 값 필요 — 쉬움|보통|어려움"; REVERSIBLE="$2" REV_SET=1; shift 2 ;;
-    --tier) [ $# -ge 2 ] || die "--tier 값 필요 — auto|block"; TIER="$2"; shift 2 ;;
+    --tier) [ $# -ge 2 ] || die "--tier 값 필요 — auto|proceed|block"; TIER="$2"; shift 2 ;;
     --decision-id) [ $# -ge 2 ] || die "--decision-id 값 필요 — 예 D-0001"; DECISION_ID="$2" DID_SET=1; shift 2 ;;
     --seq) [ $# -ge 2 ] || die "--seq 값 필요 — 예 3/9"; SEQ="$2" SEQ_SET=1; shift 2 ;;
     --todo-id) [ $# -ge 2 ] || die "--todo-id 값 필요 — 예 T-0001"; TODO_ID="$2" TID_SET=1; shift 2 ;;
