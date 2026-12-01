@@ -7,13 +7,17 @@ PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/cc-unity-run.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
-export LRM_UNITY_SLOT_DIR="$SB/slots" LRM_LOADAVG_CMD='echo 1' LRM_UNITY_SLOT_SH="$US"
+export LRM_UNITY_SLOT_DIR="$SB/slots" LRM_LOADAVG_CMD='echo 1' LRM_UNITY_SLOT_SH="$US" LRM_UNITY_METRICS="$SB/metrics.jsonl" LRM_RSS_POLL=1
 unset LRM_UNITY_SLOTS
 export BOARD_DIR="$SB/board"; mkdir -p "$BOARD_DIR/bin"; ln -s "$HERE/../../board/bin/board-incident" "$BOARD_DIR/bin/board-incident"
 
 bash "$UR" --name t:rc -- sh -c 'exit 7' 2>/dev/null; rc=$?
 [ "$rc" = 7 ] && ok "명령 종료 코드 그대로 전달" || ko "종료 코드" "$rc"
 [ -z "$(ls -d "$SB"/slots/slot-* 2>/dev/null)" ] && ok "끝나면 슬롯 반납" || ko "반납" "$(ls "$SB/slots")"
+
+LRM_SYSINFO_JSON='{"avail_mb":30000,"swapouts":5,"load":2.0,"cores":18}' bash "$UR" --name t:m -- sleep 1.5 2>/dev/null
+m=$(tail -1 "$SB/metrics.jsonl" 2>/dev/null)
+python3 -c 'import json,sys; r=json.loads(sys.argv[1]); assert r["name"]=="t:m" and r["rc"]==0 and r["run_s"]>=1 and r["avail_mb_start"]==30000 and r["swapouts_delta"]==0 and "wait_s" in r and r["peak_rss_mb"]>=0' "$m" 2>/dev/null && ok "실행마다 대기·실행 시간·RSS·남은 메모리·스왑 증가 기록" || ko "실측 기록" "$m"
 
 bash "$UR" --name t:x 2>/dev/null; [ $? = 2 ] && ok "명령 없으면 종료 2" || ko "명령 없음"
 bash "$UR" --bogus -- true 2>/dev/null; [ $? = 2 ] && ok "모르는 인자는 종료 2" || ko "모르는 인자"
