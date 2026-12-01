@@ -7,8 +7,11 @@
   unity_res.py log <JSON>         실측 한 건을 기록 파일 끝에 추가
   unity_res.py path               기록 파일 경로
   unity_res.py allow <사용 중 수>  지금 허용할 Unity 자리 수(1~4). LRM_UNITY_SLOTS 가 있으면 그 값
+  unity_res.py tier <작업이름>     대기 등급(user·focus·maint·nightly). LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1 > 프로젝트 원본 > maint
+  unity_res.py pick <대기 폴더>    다음 차례 대기표 파일 이름(등급 점수 + 대기 시간 가산)
 환경: LRM_UNITY_METRICS(기록 파일, 기본 ~/orca/board/metrics/unity-run.jsonl)
       LRM_SYSINFO_JSON(probe 결과 고정. 시험용) LRM_UNITY_SLOT_DIR(스왑 이력 위치)
+      LRM_PROJECT_TIERS(프로젝트 등급 표 tsv: 작업이름 접두어<TAB>등급)
 """
 import json
 import os
@@ -27,6 +30,12 @@ EST_SAMPLES = 20         # 중앙값에 쓸 최근 기록 수
 RESERVE_MB = 8192        # OS·에이전트·브라우저 몫으로 남길 메모리
 SWAP_WINDOW_S = 300      # '최근' 스왑 판단 구간
 SWAP_PAGES_MAX = 16384   # 구간 내 스왑아웃 허용치(16KB 페이지 기준 약 256MB)
+
+# 대기 등급 점수. 한 등급 차이 = 100점, 대기 18초마다 1점 → 30분 기다리면 한 등급 위와 같아짐(굶주림 방지)
+TIERS = {"user": 300, "focus": 200, "maint": 100, "nightly": 0}
+TIER_DEFAULT = "maint"
+AGE_S_PER_POINT = 18
+PROJECT_TIERS = os.environ.get("LRM_PROJECT_TIERS") or os.path.expanduser("~/orca/board/project_tiers.tsv")
 
 
 def _sh(*cmd):
@@ -126,6 +135,47 @@ def allow_cmd(used, probe, now=None):
     return allowed(used, snap, estimate_mb(), swap_delta(snap["swapouts"], now or time.time(), hist))
 
 
+def project_tier(name, path=None):
+    """프로젝트 우선순위 원본 조회 지점. 지금은 tsv(접두어→등급), 나중에 작업판 등으로 바꿔 끼움"""
+    try:
+        with open(path or PROJECT_TIERS, encoding="utf-8") as fh:
+            rows = [ln.rstrip("\n").split("\t") for ln in fh if ln.strip() and not ln.startswith("#")]
+    except OSError:
+        return TIER_DEFAULT
+    hits = [r[1] for r in sorted(rows, key=lambda r: -len(r[0])) if len(r) > 1 and name.startswith(r[0]) and r[1] in TIERS]
+    return hits[0] if hits else TIER_DEFAULT
+
+
+def resolve_tier(name, env=os.environ):
+    t = env.get("LRM_SLOT_TIER", "")
+    if t in TIERS:
+        return t
+    if env.get("LRM_SLOT_PRIORITY") == "1":
+        return "user"
+    return project_tier(name)
+
+
+def score(tier, waited_s):
+    return TIERS.get(tier, TIERS[TIER_DEFAULT]) + waited_s / AGE_S_PER_POINT
+
+
+def pick(qdir, now=None):
+    """대기표 형식: 1행 '소유pid 이름', 2행 '등급 등록시각'. 점수 최고, 같으면 먼저 온 표"""
+    now = now or time.time()
+    best = None
+    for f in sorted(os.listdir(qdir)):
+        try:
+            with open(os.path.join(qdir, f), encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+            tier, since = lines[1].split()[:2]
+            key = (-score(tier, now - float(since)), float(since), f)
+        except (OSError, IndexError, ValueError):
+            key = (-score(TIER_DEFAULT, 0), now, f)
+        if best is None or key < best:
+            best = key
+    return best[2] if best else ""
+
+
 def main(argv, probe=None):
     probe = probe or Probe()
     cmd = argv[0] if argv else ""
@@ -137,6 +187,10 @@ def main(argv, probe=None):
         log(json.loads(argv[1]))
     elif cmd == "allow" and len(argv) == 2:
         print(allow_cmd(int(argv[1]), probe))
+    elif cmd == "tier" and len(argv) == 2:
+        print(resolve_tier(argv[1]))
+    elif cmd == "pick" and len(argv) == 2:
+        print(pick(argv[1]))
     elif cmd == "path":
         print(METRICS)
     else:

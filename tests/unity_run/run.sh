@@ -48,5 +48,14 @@ order=$(awk '{print $1}' "$SB/log" | tr '\n' ' ')
 peak=$(awk '$1=="start"{n++; if(n>m)m=n} $1=="end"{n--} END{print m+0}' "$SB/log")
 [ "$peak" = 2 ] && [ "$(grep -c '^end' "$SB/log")" = 3 ] && ok "고정 2개면 동시 실행 최대 2개" || ko "동시 실행" "$order"
 
+# 등급: 1자리를 막아 둔 뒤 nightly→user 순으로 줄 세우면 user 가 먼저 받음
+export LRM_UNITY_SLOTS=1 LRM_PROJECT_TIERS="$SB/none.tsv"; : > "$SB/log2"
+bash "$UR" --name t:hold -- sleep 3 2>/dev/null & h=$!; sleep 0.5
+bash "$UR" --name t:night --tier nightly -- sh -c "echo night >> '$SB/log2'" 2>/dev/null & n=$!; sleep 0.5
+bash "$UR" --name t:user --tier user -- sh -c "echo user >> '$SB/log2'" 2>/dev/null & u=$!; sleep 0.5
+bash "$US" status | grep -q 't:user \[user\]' && ok "status 에 대기 등급 표시" || ko "status 등급" "$(bash "$US" status)"
+wait "$h" "$n" "$u"
+[ "$(tr '\n' ' ' < "$SB/log2")" = "user night " ] && ok "높은 등급이 먼저 자리 받음" || ko "등급 순서" "$(cat "$SB/log2")"
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

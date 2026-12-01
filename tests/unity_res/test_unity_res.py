@@ -74,6 +74,49 @@ class AllowTest(unittest.TestCase):
             self.assertEqual(ur.allow_cmd(0, Boom()), 2)
 
 
+class QueueTest(unittest.TestCase):
+    def _q(self, d, f, tier, since):
+        with open(os.path.join(d, f), "w") as fh:
+            fh.write(f"1 job-{f}\n{tier} {since}\n")
+
+    def test_tier_beats_fifo(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._q(d, "a", "nightly", 1000)
+            self._q(d, "b", "maint", 1010)
+            self._q(d, "c", "user", 1020)
+            self.assertEqual(ur.pick(d, now=1030), "c")
+
+    def test_same_tier_fifo(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._q(d, "b", "focus", 1010)
+            self._q(d, "a", "focus", 1000)
+            self.assertEqual(ur.pick(d, now=1030), "a")
+
+    def test_aging_prevents_starvation(self):
+        a = ur.AGE_S_PER_POINT
+        # 야간 작업이 한 등급 차이(100점)보다 오래 먼저 기다렸으면 앞섬
+        with tempfile.TemporaryDirectory() as d:
+            self._q(d, "old", "nightly", 0)
+            self._q(d, "new", "maint", 101 * a)
+            self.assertEqual(ur.pick(d, now=101 * a + 10), "old")
+        with tempfile.TemporaryDirectory() as d:
+            self._q(d, "old", "nightly", 0)
+            self._q(d, "new", "maint", 99 * a)
+            self.assertEqual(ur.pick(d, now=99 * a + 10), "new")
+
+    def test_resolve_tier(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.tsv")
+            with open(p, "w") as fh:
+                fh.write("# 접두어\t등급\nui:\tfocus\nui:night\tnightly\n")
+            with mock.patch.object(ur, "PROJECT_TIERS", p):
+                self.assertEqual(ur.resolve_tier("ui:render", {}), "focus")
+                self.assertEqual(ur.resolve_tier("ui:nightly", {}), "nightly")
+                self.assertEqual(ur.resolve_tier("qa:x", {}), "maint")
+                self.assertEqual(ur.resolve_tier("qa:x", {"LRM_SLOT_PRIORITY": "1"}), "user")
+                self.assertEqual(ur.resolve_tier("ui:render", {"LRM_SLOT_TIER": "nightly", "LRM_SLOT_PRIORITY": "1"}), "nightly")
+
+
 class LogTest(unittest.TestCase):
     def test_append(self):
         with tempfile.TemporaryDirectory() as d:
