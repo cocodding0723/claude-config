@@ -323,7 +323,7 @@ FDESC=$'- 목표: 시험\n- 확인 방법: 시험'
 FB_OLD="${BOARD_DIR:-}"; export BOARD_DIR="$SB/fplan-board"; mkdir -p "$BOARD_DIR"; (cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1)
 fepic() { (cd "$BOARD_DIR" && bd create "$1" -t epic -d "$FDESC" --labels "$2" --external-ref "$3" --json 2>/dev/null | jq -r .id); }
 FE1=$(fepic 준비됨 "flow:v1,size:small,branch:feat/fplan,repo:$PR" jira-LRM-500)
-FE2=$(fepic 승인전 "flow:v1,size:normal,branch:feat/fwait,repo:$PR" jira-LRM-501)
+FE2=$(fepic 승인전 "flow:v1,size:large,branch:feat/fwait,repo:$PR" jira-LRM-501)
 FE3=$(fepic 옛방식 "size:small,branch:feat/fold,repo:$PR" jira-LRM-502)
 FE4=$(fepic 다른저장소 "flow:v1,size:small,branch:feat/frepo,repo:$R" jira-LRM-503)
 exp "feature-plan: 구현 가능한 기능의 통합 브랜치는 draft PR 생성 통과" $PD 'gh pr create --draft -R Org/RepoA --head feat/fplan -t t' "$PR"

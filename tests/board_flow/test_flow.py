@@ -25,7 +25,7 @@ def card(**over):
 
 # (설명, 집으려는 카드, 그 기능 카드, 계획 승인됐나, 막혀야 하나)
 GATE_CASES = [
-    ("보통 크기, 계획 승인 전", card(), epic(), False, True),
+    ("보통 크기는 계획 승인 없이 구현", card(), epic(), False, False),
     ("보통 크기, 계획 승인됨", card(), epic(), True, False),
     ("큰 일, 계획 승인 전", card(), epic("size:large", drop=("size:normal",)), False, True),
     ("작은 일은 계획 승인 없이 구현", card(), epic("size:small", drop=("size:normal",)), False, False),
@@ -93,9 +93,10 @@ STAGE_CASES = [
     ("굵게 쓴 칸 이름·전각 쌍점·붙여 쓴 '확인방법'도 채운 것으로 봄", feature(desc="**목표**: 결말이 열린다\n확인방법：세이브로 시작해 캡처"), "understand", False, False),
     ("크기를 안 정하고 넘어가기", feature(drop=("size:normal",)), "understand", False, True),
     ("설계까지는 승인 없이", feature(), "design", False, False),
-    ("보통 크기, 승인 전 구현으로", feature(), "build", False, True),
+    ("보통 크기는 승인 없이 구현으로", feature(), "build", False, False),
+    ("큰 일, 승인 전 구현으로", feature("size:large", drop=("size:normal",)), "build", False, True),
     ("보통 크기, 승인 뒤 구현으로", feature(), "build", True, False),
-    ("승인 전 검증으로 건너뛰기", feature(), "verify", False, True),
+    ("큰 일, 승인 전 검증으로 건너뛰기", feature("size:large", drop=("size:normal",)), "verify", False, True),
     ("작은 일은 접수에서 바로 구현으로", feature("size:small", drop=("size:normal",)), "build", False, False),
     ("검수 단계는 완료 검사가 옮김(손으로 못 옮김)", feature(), "review", True, True),
     ("반영 단계도 손으로 못 옮김", feature(), "ship", True, True),
@@ -156,7 +157,7 @@ class FlowTest(unittest.TestCase):
                 self.assertEqual(bool(bf.claim_block(c, e, lambda did: approved)), want)
 
     def test_block_message_says_what_to_do_next(self):
-        self.assertIn(PLAN, bf.claim_block(card(), epic(), lambda did: False))
+        self.assertIn(PLAN, bf.claim_block(card(), epic("size:large", drop=("size:normal",)), lambda did: False))
         self.assertIn("size:", bf.claim_block(card(), epic(drop=("size:normal",)), lambda did: True))
 
     def test_plan_decision_id_is_derived_from_the_feature_card(self):

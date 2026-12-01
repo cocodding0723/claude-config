@@ -435,7 +435,7 @@ def small_refusal(card, repo, head):
     size, reasons = board_size.judge(names, size_rules())
     if GATE["risk"]:
         reasons = reasons + [f"위험 영역 파일: {', '.join(GATE['risk'][:3])}"]
-    return reasons if size != board_size.SMALL or GATE["risk"] else None
+    return reasons if size == board_size.LARGE or GATE["risk"] else None  # 보통까지 모아 받기(12-01). 큰 기능·위험 파일만 건별 검수
 
 
 def check_prefab_diff(path):

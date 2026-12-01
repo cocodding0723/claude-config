@@ -24,8 +24,7 @@ expect "--size 로 크기를 정하며 이해로" 0 "$BIN" "$E" understand co --
 bd comments "$E" --json | jq -r '.[].text' | grep -q '단계: 1 이해 — 기획 대조 시작' && ok "단계가 바뀐 것과 한 줄 메모가 코멘트로 남음" || ko "코멘트" "$(bd comments "$E" --json | jq -r '.[].text')"
 expect "번호로도 옮김(2 = 설계)" 0 "$BIN" "$E" 2 co
 [ "$(labels "$E")" = "feature:end,flow:v1,size:normal,stage:design" ] && ok "단계 label 은 하나만 남음" || ko "단계 하나" "$(labels "$E")"
-expect "계획 승인 전에는 구현으로 못 넘어감(15)" 15 "$BIN" "$E" build co
-grep -q "$(planid "$E")" "$SB/out" && ok "거부 안내에 올릴 계획 승인 결정 번호가 있음" || ko "승인 안내" "$(cat "$SB/out")"
+expect "보통 크기는 계획 승인 없이 구현으로(12-01)" 0 "$BIN" "$E" build co
 printf '{"decision_id":"%s","ts":"9.1","form_kind":"decide","options":{"1":"승인","2":"수정 요청"}}\n' "$(planid "$E")" > "$LRM_HUB_DIR/slack-sent.jsonl"
 printf '{"type":"button","decision_id":"%s","parent_ts":"9.1","action":"pick","pick":1,"source":"slack"}\n' "$(planid "$E")" > "$LRM_HUB_DIR/slack-inbox.jsonl"
 expect "사용자가 승인하면 구현으로" 0 "$BIN" "$E" 구현 co
@@ -63,8 +62,7 @@ typed() { python3 -c 'import json,sys,datetime,time; print(json.dumps({"type":"u
 Y=$(bd create "[LRM-3] 창에서 승인" -t epic --labels "feature:typed,flow:v1" -d $'- 목표: 창에서 승인한다\n- 확인 방법: 단계가 구현으로 넘어간다\n- 기능 코디네이터 허브: /w/coord-feat-typed-hub' --json | jq -r .id)
 expect "창 승인: 설계까지는 그냥 감" 0 "$BIN" "$Y" design co --size normal
 typed 5 "작업 빠르게 진행 ㄱㄱ"
-expect "'진행 ㄱㄱ'만으로는 구현으로 못 넘어감(15)" 15 "$BIN" "$Y" build co
-grep -q "스킵" "$SB/out" && ok "거부 안내가 창에서 승인·스킵하는 길을 알려 줌" || ko "창 승인 안내" "$(cat "$SB/out")"
+expect "보통 크기는 창 승인 없이도 구현으로(12-01)" 0 "$BIN" "$Y" build co
 typed 10 "스킵하고 진행"
 expect "사용자가 창에 '스킵하고 진행'이라고 치면 구현으로" 0 "$BIN" "$Y" build co
 unset BOARD_CLAUDE_DIRS

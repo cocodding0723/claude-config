@@ -2,7 +2,7 @@
 board-claim(집기)과 board-stage(단계 옮기기)가 같이 씀. 규칙을 글로만 두면 건너뛰므로 집기 도구가 막음.
 
 흐름: 0 접수 → 1 이해 → 2 설계(계획 승인) → 3 구현 → 4 검증 → 5 검수 → 6 반영.
-크기: 작음은 설계를 건너뛰고(0 → 3) 보통·큼은 계획 승인 뒤에만 구현 카드를 집음. 작음은 다른 모델 검수·녹화 없이 반영으로 가고, 사용자 검수는 반영 뒤 모아 받음(board-done --review-batch).
+크기: 작음은 설계를 건너뛰고(0 → 3) 큼만 계획 승인 뒤에 구현 카드를 집음(12-01, 보통은 승인 없이). 보통은 사용자 검수를 모아 받되 녹화는 요구함. 작음은 다른 모델 검수·녹화 없이 반영으로 가고, 사용자 검수는 반영 뒤 모아 받음(board-done --review-batch).
 적용 대상: 기능 카드(epic)에 label flow:v1 이 있는 기능만. 옛 방식으로 떠 있는 기능은 막지 않음.
 
 계획 승인 = 그 기능의 계획 승인 카드(결정 번호 plan_id(기능 카드 id), 1번 선택지가 '승인')에 사용자가 Slack·문서 사이트에서 1번이나 추천대로를 고른 것,
@@ -71,6 +71,8 @@ UNDERSTAND_OPTIONS = (f"1={CONFIRM_WORD} => 설계 단계로 넘어간다,"
 UNDERSTAND_BACKGROUND = "큰 기능이라 설계 전에 요구 이해가 맞는지 확인받는다. 이해 정리는 작업 스레드에 있다."
 # 작은 기능 빠른 길: 다른 모델 검수·녹화 없이 닫고 반영 단계로 감. 사용자 검수는 반영 뒤 하루치를 한 장으로 모아 받음
 SMALL_SKIP = ("review", "recording")  # 작은 기능이 board-done --epic 에서 요구받지 않는 증거
+NORMAL_SKIP = ("review",)  # 보통 기능: 사용자 검수 카드는 모아 받기로, 화면 녹화는 그대로 요구
+AUTO_PLAN = (SMALL, NORMAL)  # 계획 승인 카드 없이 착수하는 크기(12-01 승인 병목 줄이기). 큰 기능만 사용자 승인
 BATCH_LABEL, BATCHED_LABEL = "review:batch", "review:batched"  # 모아 받기 대기 / 모아 올림 끝
 BATCH_NOTE = "모아 받기 카드:"   # 모아 올릴 때 기능 카드에 남기는 머리. 결정 번호가 날짜·묶음 지문이라 나중에 다시 계산할 수 없음
 BATCH_HEAD = "D-BTCH"            # 모아 받기 결정 번호 머리글자. 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
@@ -279,7 +281,7 @@ def size_reason(epic: "dict | None") -> str:
 
 def skip_evidence(epic: "dict | None") -> tuple:
     """board-done --epic 이 이 기능에서 요구하지 않는 증거 종류"""
-    return SMALL_SKIP if size_of(epic) == SMALL else ()
+    return {SMALL: SMALL_SKIP, NORMAL: NORMAL_SKIP}.get(size_of(epic), ())
 
 
 def batch_id(day: str, ids) -> str:
@@ -670,7 +672,7 @@ def claim_block(card: dict, epic: "dict | None", approved) -> str:
     if not size:
         return (f"기능 {epic['id']} 의 크기를 정하지 않음(접수 단계) — 목표·확인 방법을 적고 "
                 f"bd label add {epic['id']} {SIZE_HEAD}{SMALL}|{NORMAL}|{LARGE} 중 하나를 붙인 뒤 다시 집음")
-    if size == SMALL or "plan" in skips(epic):
+    if size in AUTO_PLAN or "plan" in skips(epic):
         return ""
     did = plan_id(epic["id"])
     if approved(did):
