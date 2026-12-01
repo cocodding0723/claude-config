@@ -14,6 +14,7 @@ CFG_BOARD="${LRM_BOARD:-$HOME/orca/board}"
 CFG_RELEASE="${LRM_RELEASE_WS:-$HERE/release_ws.sh}"
 CFG_GC="${LRM_WS_GC:-$HERE/ws_gc.sh}"
 CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 스레드에 마무리 보고를 예약하는 CLI
+CFG_QA_FIX="${LRM_QA_FIX:-$HERE/qa_fix.py}"   # QA 수정 허브면 closed 기록(동시 허브 수에서 뺌)
 
 usage() {
   cat <<'USAGE'
@@ -162,6 +163,11 @@ if [ -n "$EPIC" ] && [ "$EPIC_STATUS" != closed ]; then
   if [ -n "$RESULT" ] && [ ! -f "$RESULT" ]; then echo "⚠️ 결과 문서 없음: $RESULT — 문서 없이 한 줄만 보고" >&2; RESULT=""; fi
   [ -n "$RESULT" ] && CLOSE_ARGS+=(--file "$RESULT")
   run thread "기능 스레드 마무리 보고 예약${RESULT:+ (결과 문서 $(basename "$RESULT"))}" python3 "$CFG_HUB_REPORT" "${CLOSE_ARGS[@]}" || :
+fi
+
+# 4-1 QA 수정 허브 종료 기록. 허브 이름으로 started 기록을 찾으므로 일반 기능 허브는 무동작. 실패는 경고만
+if [ -n "$HUB" ] && [ -f "$CFG_QA_FIX" ]; then
+  run qa_fix "QA 수정 허브 종료 기록" "$PY" -I "$CFG_QA_FIX" --close-hub "$(basename "$HUB")" || :
 fi
 
 # 5 epic 닫기

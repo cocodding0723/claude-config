@@ -403,6 +403,45 @@ class Fix(unittest.TestCase):
         with self.assertRaises(qa_policy.PolicyError):
             qa_fix.run(self.root, self.mode, p, NOW)
 
+    def test_close_hub_records_only_matching_open_tickets(self):
+        self.set_mode("on")
+        self.queue(row("LRM-1"), row("LRM-2"))
+        hubs = iter(["coord-a-hub", "coord-b-hub"])
+        self.go(launch=lambda job: started(next(hubs)))
+        qa_fix.close_hub(self.root, "coord-a-hub", NOW)
+        qa_fix.close_hub(self.root, "coord-a-hub", NOW)
+        self.assertEqual(self.events("closed"), [("closed", "LRM-1")])
+
+    def test_close_hub_without_match_touches_nothing(self):
+        root = tempfile.mkdtemp()
+        res = qa_fix.close_hub(root, "coord-feat-mail-hub", NOW)
+        self.assertEqual(res["items"], [])
+        self.assertEqual(os.listdir(root), [])
+
+    def test_off_main_does_nothing(self):
+        env = dict(os.environ)
+        root = tempfile.mkdtemp()
+        os.environ.update(LRM_HUB_DIR=root, LRM_QA_FIX_MODE=os.path.join(root, "none"), LRM_QA_FIX_POLICY="/nope")
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(qa_fix.main([]), 0)
+            self.assertEqual(json.loads(out.getvalue())["mode"], "off")
+            self.assertEqual(os.listdir(root), [])
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+
+    def test_launchd_plist_runs_runner_every_10_min_and_is_archived(self):
+        import plistlib
+        with open(os.path.join(HERE, "../../hubs/launchd/ai.lrm.qafix.plist"), "rb") as f:
+            p = plistlib.load(f)
+        self.assertEqual(p["StartInterval"], 600)
+        self.assertTrue(p["ProgramArguments"][-1].endswith("/qa_fix.py"))
+        with open(os.path.join(HERE, "../../links.tsv"), encoding="utf-8") as f:
+            dst = [ln.split("\t")[1] for ln in f if ln.startswith("hubs/launchd/ai.lrm.qafix.plist\t")]
+        self.assertEqual(dst, [".config/lrm-hubs/ai.lrm.qafix.plist"])  # LaunchAgents 밖: 설치해도 적재 안 됨
+
     def test_main_exit_codes_and_close(self):
         env = dict(os.environ)
         os.environ.update(LRM_HUB_DIR=self.root, LRM_QA_FIX_MODE=self.mode, LRM_QA_FIX_POLICY=POLICY)

@@ -10,6 +10,7 @@
 판정 순서(항목마다): 티켓 키 형식 → 제외 조건 → 허용 범위(영역·증상·파일 수) → 이미 처리·재시도 상한 → 동시 허브 상한 → 하루 상한 → dry 기록 | on 실행.
 큐는 추가만 하고 지우지 않음. 처리 여부는 기록 파일로 판단함(같은 모드의 기록만 봄: dry 기록이 on 을 막지 않음).
 허브가 끝나면 `qa_fix.py --close <티켓>` 으로 closed 를 기록해 동시 허브 수에서 뺌.
+feature_close.sh 는 `--close-hub <허브 폴더 이름>` 을 부름: started 기록의 hub 로 티켓을 찾고, 없으면 파일을 건드리지 않음.
 
 환경: LRM_HUB_DIR 작업 폴더 · LRM_QA_FIX_MODE 모드 파일 · LRM_QA_FIX_POLICY 정책 표 · LRM_QA_FIX_NOW 현재 시각 epoch 초(시험용)
 종료 코드: 0 성공(off·상한 정지 포함), 1 정책 표·파일 읽기 쓰기 실패, 2 인자 오류
@@ -267,6 +268,21 @@ def close(root: str, key: str, now: float) -> dict:
     return rnd.out
 
 
+def close_hub(root: str, hub: str, now: float) -> dict:
+    """허브 이름으로 열린 수정 티켓을 찾아 closed 기록. 일치 없으면 읽기만 함(일반 기능 허브 종료에 부작용 없음)"""
+    rnd = Round(root, None, ON, now)
+    past = rnd.rows(rnd.log)
+    closed = {r["key"] for r in past if r.get("event") == "closed"}
+    keys = sorted({r["key"] for r in past if r.get("event") == STARTED and hub and r.get("hub") == hub} - closed)
+    if not keys:
+        return rnd.out
+    with open(rnd.log + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        for key in keys:
+            rnd.write("closed", key, hub=hub)
+    return rnd.out
+
+
 def make_notifier(root: str, mode_path: str):
     """on 모드에서만 토큰을 읽어 알림기를 만듦. 실패하면 알림 없이 진행(허브 열기가 알림 설정에 막히지 않게)"""
     if read_mode(mode_path) != ON:
@@ -282,6 +298,7 @@ def make_notifier(root: str, mode_path: str):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="QA 수정 실행기(모드 파일 off|dry|on). 환경 변수는 파일 머리말 참고")
     ap.add_argument("--close", metavar="티켓", help="수정 허브가 끝난 티켓을 closed 로 기록(동시 허브 수에서 뺌)")
+    ap.add_argument("--close-hub", metavar="허브", help="허브 폴더 이름으로 열린 수정 티켓을 찾아 closed 로 기록(feature_close.sh 가 부름)")
     args = ap.parse_args(argv)
     root = hub_dir()
     mode_path = os.environ.get("LRM_QA_FIX_MODE") or os.path.join(root, "qa-fix.mode")
@@ -289,6 +306,8 @@ def main(argv=None) -> int:
     try:
         if args.close:
             res = close(root, args.close, now)
+        elif args.close_hub:
+            res = close_hub(root, os.path.basename(args.close_hub.rstrip("/")), now)
         else:
             res = run(root, mode_path, qa_policy.default_path(root), now, launch=run_feature, notify=make_notifier(root, mode_path))
     except (qa_policy.PolicyError, OSError) as err:
