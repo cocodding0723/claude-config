@@ -1,0 +1,19 @@
+# 결정 등급 상한 표(판정은 hubs/scripts/decide_tier.py). 칸은 탭으로 나눔. 값은 여기 한 곳에만 둠
+# 등급: auto(카드 없이 추천안 진행, 묶음 보고) < proceed(추천안 먼저 진행, 카드는 보냄) < block(답을 기다림)
+# 허용 상한 = 되돌리기 값 상한과 번호 규칙 상한 중 엄한 쪽. --tier 가 상한보다 느슨하면 거부(전송 안 함)
+# reversible<TAB>값<TAB>상한             --reversible 값별 상한. 값이 없으면 block
+# id<TAB>결정 번호 정규식<TAB>상한<TAB>설명   번호 앞부분이 맞으면 적용. 여러 줄이 맞으면 가장 엄한 상한
+reversible	쉬움	auto
+reversible	보통	proceed
+reversible	어려움	block
+id	D-RDY	block	draft 해제(ready) 승인. pr_guard 가 승인 근거로 읽음
+id	D-PR	block	PR 생성·병합 승인. pr_guard 가 승인 근거로 읽음
+id	D-MRG	block	병합 묶음 승인. merge_batch 가 병합 근거로 읽음
+id	D-[0-9A-Za-z]*MERGE	block	병합 관련 결정
+id	D-JST	block	Jira 상태 전환 승인. jira_guard 가 승인 근거로 읽음
+id	D-[0-9A-Za-z]*SHEET	block	시트 반영(운영 데이터)
+id	D-PLAN	block	계획 승인. 작업판 관문이 사용자 답만 인정
+id	D-REVW	block	검수 통과. 작업판 관문이 사용자 답만 인정
+id	D-UNDR	block	이해 확인. 작업판 관문이 사용자 답만 인정
+id	D-BTCH	block	모아 받기 승인. 작업판 관문이 사용자 답만 인정
+id	D-B	block	작업판 카드 결정(board_slack). 답이 작업판 카드로 가야 함
