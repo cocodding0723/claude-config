@@ -72,7 +72,8 @@ sw --json > "$SB/o"; chk "이어서 변화 없음: 감지 없음" '[ "$(cards)" 
 mkfix 45 1
 sw --json > "$SB/o"
 chk "묶음 카드 1장(w3 45분 무응답 + w6 새로 멈춤)" '[ "$(cards)" = 1 ] && grep -q "\"count\": *2\|\"count\":2" "$SB/o"'
-chk "결정 카드·선택지 담당 허브에 알리기/무시" 'grep -qx decide "$FAKE_NOTIFY_LOG" && grep -qx "1=담당 허브에 알리기 => 담당 허브 코디네이터에 한 줄만 전달. 워커는 건드리지 않음,2=무시 => 아무것도 안 하고 카드를 닫음" "$FAKE_NOTIFY_LOG" && grep -q "^• 배경:" "$FAKE_NOTIFY_LOG" && grep -q "^• 용어:" "$FAKE_NOTIFY_LOG" && grep -Eqx "D-ST[0-9a-f]{10}" "$FAKE_NOTIFY_LOG"'
+chk "버튼 없는 알림(warn): 결정 카드·선택지·결정 번호 없음" 'grep -qx warn "$FAKE_NOTIFY_LOG" && ! grep -qx decide "$FAKE_NOTIFY_LOG" && ! grep -q "^--options$" "$FAKE_NOTIFY_LOG" && grep -q "^• 배경:" "$FAKE_NOTIFY_LOG" && grep -q "^• 용어:" "$FAKE_NOTIFY_LOG" && ! grep -Eq "D-ST[0-9a-f]{10}" "$FAKE_NOTIFY_LOG"'
+chk "알림과 함께 담당 허브에 자동 전달(알파·베타 코디네이터에 한 줄씩)" 'grep -q "^term_a1	\[멈춘 워커 감시\] 응답 없는 워커: .*알파 새 작업" "$FAKE_DIR/sends.log" && grep -q "^term_b2	.*베타 구현" "$FAKE_DIR/sends.log" && grep -q "허브 2곳 알림" "$SB/o"'
 chk "허브별 한 줄: 허브·작업 제목·상태(분)" 'grep -q "• 베타 허브 (beta) · 워커 ws-ctx_3 · 베타 구현 LRM-3 — 4[0-9]분째 응답 없음 · 마지막 출력 [0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]" "$FAKE_NOTIFY_LOG" && grep -q "• 알파 허브 (alpha) · 워커 ws-ctx_6 · 알파 새 작업 @U1 — 종료 보고 없이 멈춤 · 마지막 출력 미확인" "$FAKE_NOTIFY_LOG"'
 chk "기준선 워커(ctx_1)·끝난 작업(ctx_2)·최근 관찰(ctx_4)·관찰 없음(ctx_5)은 제외" '! grep -q "알파 옛 작업\|끝난 작업\|최근 관찰\|관찰 없음" "$FAKE_NOTIFY_LOG"'
 chk "문구는 '응답 없음', '죽음' 표현 없음·Slack 멘션 문자 제거" 'grep -q "응답 없음" "$FAKE_NOTIFY_LOG" && ! grep -q "죽" "$FAKE_NOTIFY_LOG" && ! grep -q "<@U1>" "$FAKE_NOTIFY_LOG"'
@@ -110,12 +111,8 @@ FAKE_NOTIFY_FAIL=1 sw --json > "$SB/o" 2>"$SB/e"; rc=$?
 chk "전송 실패: 종료 1·등록 철회·dispatch 미기록(다음 주기 재시도)" '[ $rc = 1 ] && [ "$(python3 -I "$CA" list | wc -l | tr -d " ")" = "$PENDING" ] && ! grep -q ctx_3 "$STATE"'
 sw --json > "$SB/o"; chk "재시도 성공(총 3장)" '[ "$(cards)" = 3 ]'
 
-# ---- 5. 버튼: 🅰️ 알림만 / 🅱️ 무동작 --------------------------------------------------------------
-DID=$(grep -Eo "D-ST[0-9a-f]{10}" "$FAKE_NOTIFY_LOG" | tail -1)
+# ---- 5. card_actions notify(옛 버튼 경로·자동 전달 공용) ---------------------------------------------------
 : > "$FAKE_DIR/sends.log"; rm -f "$INB"; : > "$FAKE_DIR/calls.log"
-python3 -I "$CA" handle --did "$DID" --pick 2 > "$SB/o"
-chk "무시(2번): 전송·orca 호출 없음" '[ ! -s "$FAKE_DIR/sends.log" ] && [ ! -s "$FAKE_DIR/calls.log" ]'
-python3 -I "$CA" handle --did "$DID" --pick 1 > "$SB/o"; chk "무시로 지워진 카드는 다시 눌러도 동작 없음" '[ ! -s "$FAKE_DIR/sends.log" ]'
 python3 - <<PY
 import sys; sys.path.insert(0, "$SCRIPTS")
 import card_actions as c
@@ -153,6 +150,7 @@ addappr 4 ctx_w8 T8 alpha
 sw --json > "$SB/o"
 chk "승인 대기 4분: 카드 없음(기준 5분 미만)" '[ "$(cards)" = "$BEFORE" ] && grep -q none "$SB/o"'
 addappr 6 ctx_w7 T7 alpha
+: > "$FAKE_DIR/sends.log"; rm -f "$INB"
 sw --json > "$SB/o"
 chk "승인 대기 6분: 새 카드 1장" '[ "$(cards)" = "$((BEFORE + 1))" ] && grep -q "\"count\": *1\|\"count\":1" "$SB/o"'
 LAST=$(python3 -c "import sys;print([c for c in open(sys.argv[1],encoding='utf-8').read().split('---\n') if c.strip()][-1])" "$FAKE_NOTIFY_LOG")
@@ -165,9 +163,6 @@ bad=[(i,g) for i,c in enumerate(cards) for g in b.text_gaps(c,skip_first=True) i
 assert cards and not bad,(len(cards),bad)" "$HERE/../../hubs/scripts" "$FAKE_NOTIFY_LOG"'
 chk "카드: 비밀 값 가림(토큰 원문 없음)" 'printf "%s" "$LAST" | grep -q "\[가림\]" && ! printf "%s" "$LAST" | grep -q "123456789012-abcdef"'
 chk "카드: 4분짜리(T8)는 포함되지 않음" '! printf "%s" "$LAST" | grep -q "T8"'
-DID=$(printf "%s" "$LAST" | grep -Eo "D-ST[0-9a-f]{10}" | head -1)
-: > "$FAKE_DIR/sends.log"; rm -f "$INB"; : > "$FAKE_DIR/calls.log"
-python3 -I "$CA" handle --did "$DID" --pick 1 > "$SB/o"
 chk "승인 대기 알리기: 허브 코디네이터에 한 줄만, 확인 창에는 입력하지 않음" '[ "$(wc -l < "$FAKE_DIR/sends.log" | tr -d " ")" = 1 ] && grep -q "^term_a1	.*승인 대기 6분째" "$FAKE_DIR/sends.log" && ! grep -q "term_ctx_w7" "$FAKE_DIR/sends.log"'
 
 # ---- 7. 동시 실행: 프로세스 간 잠금 ---------------------------------------------------------------------

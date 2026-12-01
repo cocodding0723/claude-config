@@ -56,7 +56,7 @@ def inbox_texts(hub):
                 d = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(d, dict) and d.get("type") in ANSWER_TYPES and d.get("ts"):
+            if isinstance(d, dict) and d.get("type") in ANSWER_TYPES and d.get("ts") and d.get("source") != "auto":  # 자동 진행 기록은 사용자 말이 아님
                 out[str(d["ts"])] = norm(str(d.get("text") or ""))
     return out
 

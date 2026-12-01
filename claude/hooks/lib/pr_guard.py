@@ -92,13 +92,16 @@ def open_store():
     return answer_store.AnswerStore(d)
 
 
+AUTO_SOURCE = "auto"  # answer_store.AUTO. 설치본 모듈이 옛 판이어도 같은 값으로 거름
+
+
 def card_ok(store, did, repo=""):
     """결정 카드 did 의 가장 최근 답이 approve 또는 pick 1 이면 True. repo 를 주면 제목에 다른 저장소#번호만 적힌 카드는 무시"""
     recs = [r for r in store.read_inbox() if r.get("decision_id") == did and r.get("kind") == "decide" and r.get("parent_ts")]
     done, last = store.read_done(), None
     for ts in dict.fromkeys(r["parent_ts"] for r in recs):  # 올라온 순서 유지
         _, rec = store.judge(store.read_inbox(), done, did, ts)
-        if not rec:
+        if not rec or rec.get("source") == AUTO_SOURCE:  # 결정 등급 auto 의 자동 진행 기록은 사람 승인이 아님
             continue
         card = store.find_card(did, ts) or {}
         named = CARD_REPO_RE.findall(f"{card.get('title', '')} {rec.get('title', '')}")

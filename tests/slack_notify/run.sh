@@ -994,5 +994,22 @@ printf '{"recipients":[{"slack_id":"UREC0001"}]}' > "$CFG/doc-recipients.json"
 run_n --to-user UREC0001 "안내"
 [ "$RC" = 0 ] && [ "$(grep -c '^http.*conversations.open' "$LOG/calls.log")" = 1 ] && grep -q 'users=UREC0001' "$LOG/calls.log" && [ "$(lastrec | jq -r '.to_user')" = UREC0001 ] && ok "U --to-user 는 그 사람 DM 을 엶(conversations.open 1건)" || ko "U to-user" "rc=$RC $(cat "$SB/err")"
 
+# ---- V. 결정 등급(--tier) ----------------------------------------------------------------------
+newhome tier
+TBODY=$'\n배경: 설정 화면 버튼 색을 하나로 맞추는 중\n용어: 없음'
+TOPT='1=파랑 => 버튼이 파랑,2=빨강 => 버튼이 빨강'
+run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR1 --reversible 쉬움 --tier auto --tag ui "버튼 색$TBODY"
+[ "$RC" = 0 ] && nocall && [ "$(tail -n 1 "$SB/out")" = "auto D-COLOR1 1" ] && grep -q '"source": "auto"' "$CFG/slack-inbox.jsonl" && [ "$(lastrec | jq -r '.tier')" = auto ] \
+  && ok "V auto: Slack 호출 0회, 'auto 번호 추천' 출력, source=auto 답·카드 기록" || ko "V auto" "rc=$RC $(cat "$SB/out" "$SB/err")"
+run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-PR77 --reversible 쉬움 --tier auto "PR 생성$TBODY"
+[ "$RC" = 2 ] && nocall && grep -q '허용 안 됨' "$SB/err" && ok "V 승인 번호(D-PR) auto → 종료 코드 2, 호출 0회" || ko "V D-RDY auto" "rc=$RC $(cat "$SB/err")"
+run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR2 --tier auto "버튼 색 2$TBODY"
+[ "$RC" = 2 ] && nocall && ok "V 되돌리기 값 없는 auto → 거부" || ko "V 되돌리기 없음" "rc=$RC"
+run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR3 --reversible 쉬움 "버튼 색 3$TBODY"
+[ "$RC" = 0 ] && posted && [ "$(payload '.attachments[0].blocks[1].block_id')" = "lrm_decide:D-COLOR3" ] && ok "V --tier 없으면 기존대로 카드 전송" || ko "V 기본 block" "rc=$RC"
+LRM_REVERT_ROWS='[{"decision_id":"D-COLOR1","line":"버튼 색","options":{"2":"빨강"}},{"decision_id":"D-FONT1","line":"글꼴","options":{"1":"고딕","3":"명조"}}]' run_n --kind progress "자동 진행한 결정 2건"
+[ "$RC" = 0 ] && [ "$(payload '[.attachments[0].blocks[] | select(.type=="actions") | .block_id] | join(",")')" = "lrm_decide:D-COLOR1,lrm_decide:D-FONT1" ] \
+  && [ "$(payload '.attachments[0].blocks[2].elements[1].value')" = "D-FONT1|3" ] && ok "V 묶음 보고: 줄마다 되돌리기 버튼(값은 결정 카드 버튼과 같은 꼴)" || ko "V 묶음 버튼" "rc=$RC $(cat "$LOG/post.json")"
+
 printf '\n결과: PASS %s, FAIL %s\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
