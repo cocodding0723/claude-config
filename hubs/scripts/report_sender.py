@@ -126,6 +126,7 @@ class Conf:
     bd: str = ""
     board: str = ""
     bd_left: float = BD_ROUND_S
+    channels: str = ""  # 채널 표 경로. 옛 DM 주제를 채널로 옮길 때 씀
     tell: "Callable[[str, str], str] | None" = None  # (허브, 한 줄) → card_actions 전송 상태
     cards: dict = field(default_factory=dict)  # 한 Conf(회차) 안의 카드 조회 캐시
 
@@ -140,6 +141,7 @@ class Conf:
         self.ledger = self.ledger or env("LRM_LEDGER") or join("feedback-ledger.tsv")  # intake.py 와 같은 기본 경로
         self.sync_state = self.sync_state or env("LRM_LEDGER_STATE") or join("ledger-sync.state.json")
         self.sent = self.sent or env("LRM_REPORT_SENT") or join("slack-sent.jsonl")
+        self.channels = self.channels or env("LRM_CHANNELS") or join("slack-channels.json")
         self.log = self.log or env("LRM_REPORT_LOG") or join("report-sender.log")
         self.bd = self.bd or env("LRM_REPORT_BD") or shutil.which("bd") or BD_FALLBACK
         self.board = self.board or env("BOARD_DIR") or os.path.expanduser("~/orca/board")
@@ -957,10 +959,10 @@ def feature_thread(conf: Conf, rep: dict, st: dict) -> "tuple[str, str]":
         return "", ""
     rows = bd_json(conf, "list", "-t", "epic", "-l", f"feature:{hub[len(FEATURE_HUB):]}", "--all", "--limit", "0") or []
     for row in rows:
-        ts = next((lb.split(":", 1)[1] for lb in row.get("labels") or [] if lb.startswith("slack-thread:")), "")
-        topic = st["topics"].get(f"card:{row.get('id')}", {})
-        if not ts and topic.get("attached") is False:
-            ts = topic.get("ts", "")
+        # 전송기 상태가 먼저: 채널로 옮긴 스레드는 카드에 옛 DM 라벨이 남아 있음
+        ts = st["topics"].get(f"card:{row.get('id')}", {}).get("ts", "")
+        if not ts:
+            ts = next((lb.split(":", 1)[1] for lb in row.get("labels") or [] if lb.startswith("slack-thread:")), "")
         if ts:
             return row.get("id") or "", ts
     return "", ""
@@ -977,6 +979,51 @@ def in_thread(rep: dict, topic: dict) -> bool:
     if not topic.get("shared"):
         return True
     return str(rep.get("hub") or "").startswith(FEATURE_HUB) and not (rep.get("card") and rep.get("ws"))
+
+
+def progress_channel(conf: Conf) -> str:
+    """새 주제 부모가 올라갈 채널. 표가 없거나 틀리면 빈 문자열(옮기지 않음)"""
+    import channel_table
+    try:
+        return channel_table.ChannelTable.load(conf.channels).channel_for("progress")
+    except channel_table.TableError:
+        return ""
+
+
+def move_off_dm(conf: Conf, rep: dict, st: dict, deadline: float) -> None:
+    """옛 DM 에 있는 주제 스레드를 채널 표의 채널에 새로 열고, 같은 스레드를 쓰던 주제를 모두 새 스레드로 바꿈.
+    11-30 채널 전환 전 스레드는 DM 에 남아 답글이 계속 DM 으로 감. 옛 글은 지우지 않음.
+    상태에서 주제를 지우면 보낸 보고가 주제를 잃어 상태 검사가 멈추므로, 지우지 않고 ts·채널만 바꿈"""
+    topic = st["topics"].get(topic_key(rep))
+    if not topic or not str(topic.get("channel", "")).startswith("D"):
+        return
+    target = progress_channel(conf)
+    if not target or target.startswith("D"):
+        return
+    root = f"card:{topic['shared']}" if topic.get("shared") else topic_key(rep)
+    old = st["topics"].get(root, topic)
+    if not str(old.get("channel", "")).startswith("D"):  # 부모는 이미 옮김. 이 주제만 따라감
+        st["topics"][topic_key(rep)] = dict(topic, ts=old["ts"], channel=old["channel"])
+        save_state(conf.state, st)
+        return
+    if root.startswith("card:"):
+        root_rep = dict(rep, card=root[len("card:"):], ws=None, thread=None)
+    else:
+        root_rep = dict(rep, card=None, ws=None, thread=None)
+    old_ts = old["ts"]
+    st["topics"].pop(root, None)
+    try:
+        open_topic(conf, root_rep, st, deadline)
+    finally:
+        if root not in st["topics"]:  # 전송 실패: 옛 주제로 되돌려 다음 회차에 다시 시도
+            st["topics"][root] = old
+            save_state(conf.state, st)
+    new = st["topics"][root]
+    for k, v in st["topics"].items():
+        if k != root and v.get("ts") == old_ts:
+            st["topics"][k] = dict(v, ts=new["ts"], channel=new.get("channel", ""))
+    save_state(conf.state, st)
+    log(conf, f"DM 주제 {root} {old_ts} → 채널 {new.get('channel', '')} {new['ts']}")
 
 
 def open_topic(conf: Conf, rep: dict, st: dict, deadline: float) -> None:
@@ -1070,6 +1117,8 @@ def deliver(conf: Conf, rep: dict, st: dict, deadline: float, defer_files: bool 
     threaded = not decide or bool(rep.get("card")) or bool(feature_thread(conf, rep, st)[1])
     if decide and rep.get("top"):
         threaded = False  # 사용자가 새 메시지로 올리라고 한 결정: 스레드를 열지도 찾지도 않음
+    if threaded:
+        move_off_dm(conf, rep, st, deadline)
     if threaded and key not in st["topics"]:
         open_topic(conf, rep, st, deadline)
     elif threaded:

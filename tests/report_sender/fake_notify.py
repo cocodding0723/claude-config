@@ -49,7 +49,7 @@ n = len(open(os.path.join(d, "calls.jsonl")).read().splitlines())
 ts = f"1700000000.{n:06d}"
 if not is_upload:
     with open(os.path.join(d, "sent.jsonl"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"channel": "D1", "ts": ts}) + "\n")
+        f.write(json.dumps({"channel": rd("channel") or "D1", "ts": ts}) + "\n")  # channel 파일: 새 글이 올라갈 채널
 if is_upload:
     record_upload()
 print("ok file_id=" + ",".join(f"Ffake{i}" for i in range(1, len(up_files) + 1)) if is_upload else f"ok {ts}")
