@@ -2,10 +2,12 @@
 """훅 거부 사유에 사유 코드와 '대신 이렇게' 명령을 붙임(deny-hint.sh 가 부름).
 
 왜: 같은 거부가 세션마다 반복됨(11월 7일간 582건). 막기만 하고 갈 길을 안 알려 주면 모델이 우회·재시도를 되풀이함.
-입력: stdin 감싼 훅의 출력(JSON 한 줄 또는 빈 값). 
-출력: deny 면 사유 앞에 '[코드]', 뒤에 '대신: …'. 그 밖은 원문 그대로.
+입력: stdin 감싼 훅의 출력(JSON 한 줄 또는 빈 값). 인자: 세션 id(없으면 반복 판정 안 함).
+출력: deny 면 사유 앞에 '[코드]', 뒤에 '대신: …'. 같은 세션에서 같은 코드 2회째부터는 짧은 안내만. 그 밖은 원문 그대로.
+상태: <CLAUDE_HOOKS_STATE>/sessions/<세션>.denies (코드별 횟수, 7일 지나면 common.sh prune_state 가 지움)
 """
 import json
+import os
 import re
 import sys
 
@@ -52,12 +54,40 @@ def classify(reason: str):
     return None, None
 
 
+def bump(session: str, code: str) -> int:
+    """이번 거부까지 센 횟수. 상태를 못 쓰면 1(첫 안내)"""
+    if not session or not re.fullmatch(r"[\w.-]+", session):
+        return 1
+    d = os.path.join(os.environ.get("CLAUDE_HOOKS_STATE") or os.path.expanduser("~/.claude/hooks/state"), "sessions")
+    path = os.path.join(d, f"{session}.denies")
+    counts = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                k, _, v = ln.rstrip("\n").partition("\t")
+                if v.isdigit():
+                    counts[k] = int(v)
+    except OSError:
+        pass
+    counts[code] = counts.get(code, 0) + 1
+    try:
+        os.makedirs(d, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(f"{k}\t{v}\n" for k, v in counts.items())
+    except OSError:
+        return 1
+    return counts[code]
+
+
 def rewrite(reason: str, session: str) -> str:
     if CODE_PREFIX.match(reason):
         return reason
     code, hint = classify(reason)
     if not code:
         return reason
+    n = bump(session, code)
+    if n >= 2:
+        return f"[{code}] 같은 거부 {n}회째 — 같은 명령을 고쳐 다시 시도하지 말 것. 대신: {hint}"
     return f"[{code}] {reason} — 대신: {hint}"
 
 
