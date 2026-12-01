@@ -6,6 +6,7 @@
 - 훅은 Claude 와 같은 목록이 돈다(`~/.codex/hooks/claude-compat.py`). Codex 가 지원하지 않는 확인(ask)은 거부로 바뀐다. 거부된 명령은 우회하지 않고 이유와 사용자 직접 실행 대안을 알린다. 게시 승인 명령은 `rules/claude-parity.rules` 에도 등록돼 있다.
 - 훅은 Codex 대화에서 한 승인을 읽지 못한다. 승인이 필요한 PR 생성 등이 거부되면 사용자에게 직접 실행을 요청한다.
 - 모델·상태 표시줄·알림은 Codex 기존 설정을 쓴다. Claude Desktop 전용 synced 스킬은 도구가 달라 자동 이관하지 않는다. 기존 Codex 문서·브라우저 플러그인을 사용한다.
+- Codex 는 Claude 메모리·스킬 본문을 자동으로 읽지 않는다. 설계 패턴(MVP·DDD·DI)·도구 사용법은 `~/.claude/knowledge/README.md` 색인에서 필요한 파일만 열어 따른다. 위 「지식 저장소」 절과 같다.
 - 아래 always-on 출력 규칙은 스킬 명시 호출 여부와 무관하게 적용한다. 사용자가 해제를 요청하면 그 지시를 따른다.
 
 ## 출력 스타일 (i-have-adhd, always-on)

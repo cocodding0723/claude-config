@@ -88,6 +88,11 @@ Unity의 GUID·임포트 설정 동작: [Asset metadata](https://docs.unity.com/
 - 내부 기호(P1·fixup·ctx_·항목 코드)와 고유명사는 풀어 쓴다. 필요하면 맨 아래 참고 칸에만 둔다.
 - 결정 요청은 정할 것 + 선택지 2~3개 + 추천 + 배경 한 줄. 상세 양식은 `doc-kit`.
 
+## 지식 저장소 (2026-12-01)
+- 작업 지식(설계 패턴 예시·도구 사용법·도메인·비주얼 피드백)은 `~/.claude/knowledge/README.md` 색인에서 주제 파일을 골라 연다. 본문을 이 파일에 붙이지 않는다.
+- 카드 작업은 `~/.claude/knowledge/bin/knowledge-for <카드>` 가 준 경로만 먼저 읽는다.
+- 저장소 메모리 분류 색인: `~/.claude/knowledge/generated/memory-<저장소>.md` (없으면 `memory_index.py --repo <메인 체크아웃>`).
+
 ## 보안
 - `.env`, 키/인증서 파일(`*.pem`, `*.keystore`, `~/.ssh` 등)은 읽지 않는다. 값이 필요하면 사용자에게 묻는다.
 - 시크릿을 코드나 커밋에 넣지 않는다.
