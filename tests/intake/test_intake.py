@@ -380,6 +380,34 @@ class DeliverTest(Base):
         self.assertEqual(self.row()["state"], "진행")
         self.assertIn("ui 허브에 하달", self.row()["note"])
 
+    def bot_table(self):
+        path = os.path.join(self.d, "routes.tsv")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("운영\tbot:Ops\n*\tmain\n")
+        self.conf.table = path
+
+    def test_bot_route_wakes_bot_in_new_chat(self):
+        self.bot_table()
+        calls = []
+        self.put(msg("운영: 우편함 기능 만들어줘", 1))
+        self.run_intake()
+        dv = intake.deliver(self.conf, NOW, run=lambda a, t: (calls.append(a), (0, {}))[1])
+        self.assertEqual(dv["sent"], ["C0001"])
+        args, = calls
+        self.assertEqual(args[:5], ["orchestration", "send", "--to", "bot:Ops", "--chat"])
+        self.assertIn("우편함 기능 만들어줘", args[args.index("--body") + 1])
+        self.assertIn("bot:Ops 에 하달", self.row()["note"])
+        self.assertEqual(intake.deliver(self.conf, NOW, run=lambda a, t: (calls.append(a), (0, {}))[1])["sent"], [], "다시 보내지 않음")
+
+    def test_bot_send_failure_goes_to_main(self):
+        self.bot_table()
+        self.put(msg("운영: 우편함", 1))
+        self.run_intake()
+        dv = intake.deliver(self.conf, NOW, run=lambda a, t: (1, None) if a[0] == "orchestration" else intake.mt.run_orca(self.conf.orca, a, t))
+        self.assertEqual(dv["failed"], ["C0001"])
+        self.assertEqual(self.row()["state"], "보류")
+        self.assertIn("봇 전송 실패", self.inbox()[0][1])
+
     def test_rerun_does_not_resend(self):
         self.go(msg("ui: a", 1))
         again = intake.deliver(self.conf, NOW)
