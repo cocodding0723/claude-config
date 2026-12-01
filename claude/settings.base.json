@@ -373,7 +373,11 @@
       "effortLevel": "xhigh"
     },
     "claude-opus-5-5": {
-      "effortLevel": "low"
+      "effortLevel": "low",
+      "autoCompactWindow": 400000
+    },
+    "claude-fable-5-2": {
+      "autoCompactWindow": 400000
     }
   },
   "skipDangerousModePermissionPrompt": true,
