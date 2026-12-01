@@ -9,29 +9,37 @@
 값(창·라벨·문구·채널·저장소)은 qa-night-test.tsv 한 곳. Jira·PR·보고는 Ports 주입점(시험은 가짜).
 기록: <작업 폴더>/qa/night-test.jsonl 한 줄 = 회차 1번.
 
+아침 보고는 hub_report 상한(3줄·400자) 안의 3줄: 결과 · 단계 · 정리. 정리(닫기)는 보고 전에 해 결과를 보고에 실음.
+시작 시각 기준은 정책 표 window 시작시 하나. plist Hour 는 그 값과 같아야 함(시험이 검사). 창 밖 회차도 기록에 한 줄 남김.
+
 환경: LRM_HUB_DIR 작업 폴더 · LRM_QA_NIGHT_MODE 모드 파일 · LRM_QA_NIGHT_POLICY 정책 표 · LRM_QA_FIX_POLICY 수정 정책 표 · LRM_QA_NIGHT_NOW 현재 시각 epoch 초(시험용)
-종료 코드: 0 회차 끝(단계 실패·창 밖·off 포함), 1 정책 표·기록 파일 실패, 2 인자 오류
+종료 코드: 0 회차 끝(단계 실패·창 밖·off 포함), 1 정책 표·기록 파일 실패, 2 인자 오류, 3 아침 보고 전송 실패(기록에는 남김)
 """
 import argparse
 import datetime
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 링크 설치에서도 같은 폴더 모듈을 찾음
+import hub_report  # noqa: E402
 import qa_fix  # noqa: E402
 import qa_policy  # noqa: E402
 
 OFF, DRY, ON = "off", "dry", "on"
-STAGES = ("report", "issue", "queue", "start", "pr")
-STAGE_NAMES = {"report": "가짜 제보", "issue": "발급", "queue": "큐 기록", "start": "착수 판정", "pr": "draft PR"}
+STAGES = ("report", "issue", "queue", "start", "pr")  # 단계 id. 보고 이름은 정책 표 stage_name_<id>
 TEXT_KEYS = ("window", "ticket_label", "ticket_title", "ticket_body", "ticket_priority", "ticket_close_transition", "report_area",
-             "report_symptom", "report_channel", "report_hub", "pr_title_prefix", "pr_base", "pr_branch_tpl", "pr_marker")
+             "report_symptom", "report_channel", "report_hub", "pr_title_prefix", "pr_base", "pr_branch_tpl", "pr_marker", "dry_key",
+             "report_head", "report_stages", "report_cleanup", "result_ok", "result_fail", "mark_ok", "mark_fail", "mark_skip",
+             "cleanup_dry", "cleanup_keep", "cleanup_none", "cleanup_target_pr", "cleanup_target_issue", "dry_issue", "dry_pr",
+             *(f"stage_name_{s}" for s in STAGES))
+NUM_KEYS = ("pr_close_after_report", "detail_max", "git_timeout", "gh_timeout", "report_timeout")
 LOG = "night-test.jsonl"
-DRY_KEY = "DRY-1"
+EXIT_REPORT = 3
 
 
 class Policy:
@@ -39,7 +47,8 @@ class Policy:
         raw = qa_policy.Policy(path)
         self.t = {k: raw.text(k) for k in TEXT_KEYS}
         self.t["pr_repo"] = (raw.items("pr_repo") or [""])[0]
-        self.close_after = raw.num("pr_close_after_report") == 1
+        self.n = {k: raw.num(k) for k in NUM_KEYS}
+        self.close_after = self.n["pr_close_after_report"] == 1
         try:
             start, end = (int(x) for x in self.t["window"].split("-"))
         except ValueError:
@@ -85,8 +94,8 @@ class Night:
 
     def issue(self) -> str:
         if self.mode == DRY:
-            self.key = DRY_KEY
-            return "dry: 발급 안 함"
+            self.key = self.p.t["dry_key"]
+            return self.p.t["dry_issue"]
         t = self.p.t
         self.key = self.ports.jira.create(t["ticket_title"], t["ticket_body"], t["ticket_priority"], [t["ticket_label"]])
         return self.key
@@ -109,7 +118,7 @@ class Night:
 
     def pr(self) -> str:
         if self.mode == DRY:
-            return "dry: PR 안 엶"
+            return self.p.t["dry_pr"]
         t = self.p.t
         self.url = self.ports.pr.open(f"{t['pr_title_prefix']} {self.key}", f"{t['ticket_body']}\n\n{self.key}", self.day)
         return self.url
@@ -121,25 +130,40 @@ class Night:
             self.step("queue", lambda: self.queue_and_start(root))
             self.step("start", self.start)
             self.step("pr", self.pr)
-        text = self.morning()
-        sent = self.send(text)
         cleanup = self.cleanup() if self.p.close_after else []
+        text = self.morning(cleanup)
+        sent = self.send(text)
         return {"mode": self.mode, "day": self.day, "key": self.key, "url": self.url, "stages": self.res, "detail": self.detail,
                 "report": text, "report_sent": sent, "cleanup": cleanup}
 
-    def morning(self) -> str:
+    def morning(self, cleanup: list) -> str:
+        """hub_report 상한 안의 3줄. 상세(오류 이유)는 detail_max 자로 자름. 전체 상세는 기록 파일"""
+        t, cut = self.p.t, self.p.n["detail_max"]
         ok = all(self.res[s] for s in STAGES)
-        head = f"QA 야간 전체 시험 {self.day} ({self.mode}): {'성공' if ok else '실패'}"
-        marks = {True: "성공", False: "실패", None: "건너뜀"}
-        lines = [f"- {STAGE_NAMES[s]}: {marks[self.res[s]]}{' — ' + self.detail[s] if self.detail.get(s) else ''}" for s in STAGES]
-        return "\n".join([head, *lines])
+        marks = {True: t["mark_ok"], False: t["mark_fail"], None: t["mark_skip"]}
+        stages = " · ".join(f"{t['stage_name_' + s]} {marks[self.res[s]]}"
+                            + (f"({self.detail[s][:cut]})" if self.res[s] is False and self.detail.get(s) else "") for s in STAGES)
+        if self.mode == DRY:
+            done = t["cleanup_dry"]
+        elif not self.p.close_after:
+            done = t["cleanup_keep"]
+        else:
+            done = " · ".join(f"{t['cleanup_target_' + c['target']]} {t['mark_ok'] if c['ok'] else t['mark_fail'] + '(' + c['reason'] + ')'}"
+                              for c in cleanup) or t["cleanup_none"]
+        lines = [t["report_head"].format(day=self.day, mode=self.mode, result=t["result_ok"] if ok else t["result_fail"]),
+                 t["report_stages"].format(stages=stages), t["report_cleanup"].format(cleanup=done)]
+        return "\n".join(lines)[:hub_report.MAX_CHARS]
 
     def send(self, text: str) -> str:
+        """실패는 삼키지 않고 이유를 돌려줌. 호출부가 기록·종료 코드에 반영"""
         if self.mode == DRY:
             return "dry"
         try:
             self.ports.report(text)
             return "ok"
+        except subprocess.CalledProcessError as err:
+            why = (err.stderr or "").strip().splitlines()
+            return f"{type(err).__name__}({err.returncode}): {why[-1][:self.p.n['detail_max']] if why else ''}"
         except Exception as err:
             return type(err).__name__
 
@@ -169,8 +193,9 @@ def run(root: str, mode_path: str, policy_path: str, fix_policy: str, now: float
         return {"mode": OFF}
     pol = Policy(policy_path)
     if not ignore_window and not pol.in_window(now):
-        return {"mode": mode, "result": "outside_window"}
-    res = Night(pol, fix_policy, ports, mode, now).run()
+        res = {"mode": mode, "result": "outside_window"}
+    else:
+        res = Night(pol, fix_policy, ports, mode, now).run()
     os.makedirs(os.path.join(root, "qa"), exist_ok=True)
     with open(os.path.join(root, "qa", LOG), "a", encoding="utf-8") as f:
         f.write(json.dumps({"at": int(now), **res}, ensure_ascii=False) + "\n")
@@ -191,31 +216,50 @@ class JiraPort:
 
 
 class GhPr:
-    """시험 전용 저장소에 표지 파일 1개를 바꾼 브랜치를 올리고 draft PR 을 엶. 닫을 때 원격 브랜치도 지움(병합 없음)"""
+    """시험 전용 저장소에 표지 파일 1개를 바꾼 브랜치를 올리고 draft PR 을 엶. 닫을 때 원격 브랜치도 지움(병합 없음).
+    open 이 중간에 실패하거나 SIGTERM 으로 끊겨도 원래 브랜치로 돌아가고 시험 브랜치(로컬·원격)를 지움"""
 
-    def __init__(self, t: dict) -> None:
-        self.t, self.repo = t, os.path.expanduser(t["pr_repo"])
+    def __init__(self, t: dict, n: dict, run=subprocess.run) -> None:
+        self.t, self.n, self.repo, self._run = t, n, os.path.expanduser(t["pr_repo"]), run
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", self.repo, *args], check=True, capture_output=True, text=True, timeout=120).stdout
+        return self._run(["git", "-C", self.repo, *args], check=True, capture_output=True, text=True, timeout=self.n["git_timeout"]).stdout
 
     def open(self, title, body, day):
         if not self.t["pr_repo"]:
             raise RuntimeError("pr_repo 미설정")
         branch = self.t["pr_branch_tpl"].format(day=day)
-        self.git("fetch", "origin", self.t["pr_base"])
-        self.git("switch", "-C", branch, f"origin/{self.t['pr_base']}")
-        with open(os.path.join(self.repo, self.t["pr_marker"]), "w", encoding="utf-8") as f:
-            f.write(f"{day}\n")
-        self.git("add", self.t["pr_marker"])
-        self.git("commit", "-m", title)
-        self.git("push", "-u", "origin", branch)
-        out = subprocess.run(["gh", "pr", "create", "--draft", "--base", self.t["pr_base"], "--head", branch, "--title", title, "--body", body],
-                             cwd=self.repo, check=True, capture_output=True, text=True, timeout=120).stdout
-        return out.strip().splitlines()[-1]
+        home = self.git("rev-parse", "--abbrev-ref", "HEAD").strip()
+        pushed, url = False, ""
+        try:
+            self.git("fetch", "origin", self.t["pr_base"])
+            self.git("switch", "-C", branch, f"origin/{self.t['pr_base']}")
+            with open(os.path.join(self.repo, self.t["pr_marker"]), "w", encoding="utf-8") as f:
+                f.write(f"{day}\n")
+            self.git("add", self.t["pr_marker"])
+            self.git("commit", "-m", title)
+            pushed = True  # push 가 중간에 끊겨도 원격에 남았을 수 있어 지우기 대상
+            self.git("push", "-u", "origin", branch)
+            out = self._run(["gh", "pr", "create", "--draft", "--base", self.t["pr_base"], "--head", branch, "--title", title, "--body", body],
+                            cwd=self.repo, check=True, capture_output=True, text=True, timeout=self.n["gh_timeout"]).stdout
+            url = out.strip().splitlines()[-1]
+            return url
+        finally:
+            self._restore(home, branch, pushed and not url)
+
+    def _restore(self, home: str, branch: str, drop_remote: bool) -> None:
+        """정리는 하나씩 시도. 실패해도 다음 정리를 계속함(원래 예외를 가리지 않음)"""
+        steps = [("switch", "--force", home), ("branch", "-D", branch)]
+        if drop_remote:
+            steps.append(("push", "origin", "--delete", branch))
+        for step in steps:
+            try:
+                self.git(*step)
+            except (subprocess.SubprocessError, OSError):
+                pass
 
     def close(self, url):
-        subprocess.run(["gh", "pr", "close", url, "--delete-branch"], cwd=self.repo, check=True, capture_output=True, text=True, timeout=120)
+        self._run(["gh", "pr", "close", url, "--delete-branch"], cwd=self.repo, check=True, capture_output=True, text=True, timeout=self.n["gh_timeout"])
 
 
 def report_kind(root: str, channel: str) -> str:
@@ -241,8 +285,8 @@ def real_ports(root: str, pol: Policy) -> Ports:
     def report(text):
         subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py"), "add",
                         "--hub", pol.t["report_hub"], "--task", "없음", "--kind", kind, "--text", text, "--auto"],
-                       check=True, capture_output=True, text=True, timeout=60)
-    return Ports(jira, GhPr(pol.t), report)
+                       check=True, capture_output=True, text=True, timeout=pol.n["report_timeout"])
+    return Ports(jira, GhPr(pol.t, pol.n), report)
 
 
 def main(argv=None) -> int:
@@ -253,6 +297,7 @@ def main(argv=None) -> int:
     mode_path = os.environ.get("LRM_QA_NIGHT_MODE") or os.path.join(root, "qa-night-test.mode")
     policy_path = os.environ.get("LRM_QA_NIGHT_POLICY") or os.path.join(root, "qa-night-test.tsv")
     now = float(os.environ.get("LRM_QA_NIGHT_NOW") or time.time())
+    signal.signal(signal.SIGTERM, _on_term)
     try:
         ports = Ports()
         if qa_fix.read_mode(mode_path) == ON:
@@ -262,7 +307,15 @@ def main(argv=None) -> int:
         print(f"야간 시험 실패: {err}", file=sys.stderr)
         return 1
     print(json.dumps(res, ensure_ascii=False))
+    if res.get("report_sent") not in (None, "ok", "dry"):
+        print(f"야간 시험 아침 보고 전송 실패: {res['report_sent']}", file=sys.stderr)
+        return EXIT_REPORT
     return 0
+
+
+def _on_term(signum, frame):
+    """SIGTERM 을 SystemExit 로 바꿔 GhPr.open 의 finally 정리가 돌게 함"""
+    raise SystemExit(128 + signum)
 
 
 if __name__ == "__main__":
