@@ -71,6 +71,10 @@ class Notifier:
         self.post(row, f"{row['key']} 자동 수정 대상 아님 ({w}) — 사람 확인 필요")
         self.comment(row["key"], f"자동 수정 대상 아님 ({w}) — 사람 확인 필요")
 
+    def stopped(self, row: dict, why: str, note: str) -> None:
+        """상한 정지로 기다리는 티켓 스레드에 알림. note 는 정책 표 문구(stop_note). Jira 댓글은 남기지 않음(착수 전 상태)"""
+        self.post(row, f"{row['key']} {clean(note, self.summary_max) or clean(why, 60)}")
+
     def post(self, row: dict, text: str) -> None:
         if not (row.get("channel") and row.get("ts")):
             self.log(f"{row['key']} 스레드 알림 생략 — 채널·글 정보 없음")

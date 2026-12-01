@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../hubs/scripts"))
@@ -38,6 +39,10 @@ class Fix(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "qa"))
         self.launched = []
         self.pol = qa_policy.Policy(POLICY)
+        self.ws = tempfile.mkdtemp()  # 허브 작업 공간 상위(WS_ROOT). 실제 workspaces 를 보지 않음
+        env = unittest.mock.patch.dict(os.environ, {"WS_ROOT": self.ws})
+        env.start()
+        self.addCleanup(env.stop)
 
     def queue(self, *rows):
         with open(os.path.join(self.root, "qa", "fix-queue.jsonl"), "a", encoding="utf-8") as f:
@@ -264,6 +269,92 @@ class Fix(unittest.TestCase):
         qa_fix.close_hub(self.root, "coord-feat-qa-fix-lrm-1-hub", NOW + hold + 120)  # 만료 뒤에도 허브 종료 기록은 남김
         self.assertIn(("closed", "LRM-1"), self.events("closed"))
 
+    def timeouts_then_expire(self):
+        """상한만큼 시간 초과를 남기고 점유 시간이 지난 시각을 돌려줌"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, cap + 1)])
+        self.go(launch=lambda job: (_ for _ in ()).throw(subprocess.TimeoutExpired("c", 1)))
+        self.queue(row("LRM-9"))
+        return NOW + self.n("timeout_hold_hours") * 3600 + 60
+
+    def test_timeout_hold_keeps_existing_hub(self):
+        """결함1: 점유 시간만 지나면 실제로 생긴 허브도 빠져 동시 상한을 넘겨 착수했음"""
+        later = self.timeouts_then_expire()
+        for i in range(1, self.n("hubs_open_max") + 1):
+            os.makedirs(os.path.join(self.ws, f"coord-feat-qa-fix-lrm-{i}-hub"))
+        res = self.go(now=later)
+        self.assertEqual(self.events("started"), [])
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        os.rmdir(os.path.join(self.ws, "coord-feat-qa-fix-lrm-1-hub"))
+        self.go(now=later)
+        self.assertEqual(self.events("started"), [("started", "LRM-1")])  # 실제로 없는 것만 빠짐
+
+    def test_timeout_hold_kept_when_ws_root_unknown(self):
+        later = self.timeouts_then_expire()
+        with unittest.mock.patch.dict(os.environ, {"WS_ROOT": ""}), unittest.mock.patch.object(qa_fix, "PROJECTS", "/nope"):
+            res = self.go(now=later)
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        with unittest.mock.patch.dict(os.environ, {"WS_ROOT": os.path.join(self.ws, "없음")}):
+            self.assertEqual(self.go(now=later)["stopped"], "동시 허브 상한 도달")  # 상위 폴더가 없어도 확인 못 함
+        self.assertEqual(self.events("started"), [])
+
+    def test_ws_root_from_project_table(self):
+        d = tempfile.mkdtemp()
+        tsv = os.path.join(d, "fp.tsv")
+        with open(tsv, "w", encoding="utf-8") as f:
+            f.write(f"#key\trepo\tws_root\tt\tre\tb\tbase\n{self.pol.text('project')}\t~/r\t{self.ws}\trequired\t-\tsprint\tdev\n")
+        with unittest.mock.patch.dict(os.environ, {"WS_ROOT": ""}), unittest.mock.patch.object(qa_fix, "PROJECTS", tsv):
+            self.assertEqual(qa_fix.Policy(POLICY).ws_root(), self.ws)
+
+    def test_stop_open_list_is_current(self):
+        """결함2: 정지 때 닫을 대상이 회차 시작 기록이라 이번 회차 착수가 빠졌음"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, cap + 2)])
+        res = self.go()
+        self.assertEqual(res["open"], [f"LRM-{i}" for i in range(1, cap + 1)])
+
+    def test_retry_success_counts_once(self):
+        """결함2: 시간 초과 티켓이 같은 회차 재시도로 열리면 2개로 세어 자리가 하나 덜 났음"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(row("LRM-1"))
+        self.go(launch=lambda job: (_ for _ in ()).throw(subprocess.TimeoutExpired("c", 1)))
+        self.queue(*[row(f"LRM-{i}") for i in range(2, cap + 2)])
+        res = self.go(now=NOW + 60)
+        self.assertEqual(len(self.events("started")), cap)
+        self.assertEqual(res["open"], [f"LRM-{i}" for i in range(1, cap + 1)])
+
+    def test_stop_notify_off_by_default_then_once_a_day(self):
+        calls = []
+
+        class N:
+            def started(self, row):
+                pass
+
+            def stopped(self, row, why, note):
+                calls.append((row["key"], why, note))
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, cap + 2)])
+        self.assertEqual(self.pol.text("stop_notify"), "off")
+        self.go(notify=N())
+        self.assertEqual(calls, [])
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "p.tsv")
+        with open(POLICY, encoding="utf-8") as f:
+            text = f.read().replace("stop_notify\toff", "stop_notify\ton")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text)
+        for t in (NOW, NOW + 600, NOW + DAY):
+            qa_fix.run(self.root, self.mode, p, t, self.fake_launch, N())
+        self.assertEqual(len(calls), 2)  # 같은 사유는 하루 1회
+        key, why, note = calls[0]
+        self.assertEqual((key, why), (f"LRM-{cap + 1}", "동시 허브 상한 도달"))
+        self.assertIn("LRM-1", note)
+        self.assertEqual(len(self.events("stop_notified")), 2)
+
     def test_hub_name_rule_is_shared_with_feature_scripts(self):
         lib = os.path.join(HERE, "../../hubs/scripts/lib/hub_name.sh")
         out = subprocess.run(["bash", "-c", '. "$1"; hub_name qa-fix-lrm-7', "_", lib], capture_output=True, text=True).stdout
@@ -473,7 +564,8 @@ class Fix(unittest.TestCase):
         rows = {"daily_max": "1", "retry_max": "0", "timeout_min": "3", "summary_max": "9", "images_max": "1", "hubs_open_max": "7",
                 "feature_script": "/s/fo.sh", "project": "pj", "base": "bs", "type": "chore", "name_tpl": "N {key}",
                 "slug_tpl": "s-{key_lower}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A",
-                "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2", "timeout_hold_hours": "1", "timeout_note": "T", "timeout_reason": "TO", "bad_files_reason": "BF"}
+                "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2", "timeout_hold_hours": "1", "timeout_note": "T", "timeout_reason": "TO", "bad_files_reason": "BF",
+                "stop_notify": "off", "stop_note": "S"}
         with open(p, "w", encoding="utf-8") as f:
             f.write("# c\n" + "".join(f"{k}\t{v}\t\n" for k, v in rows.items()))
         self.set_mode("on")

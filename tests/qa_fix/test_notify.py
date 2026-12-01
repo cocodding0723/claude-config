@@ -132,6 +132,14 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("사람 확인 필요", self.web.named("chat_postMessage")[0]["text"])
         self.assertIn("사람 확인 필요", self.jira.comments[0][1])
 
+    def test_stopped_posts_policy_note_in_thread_only(self):
+        n = self.make()
+        n.stopped(ROW, "동시 허브 상한 도달", POLICY.text("stop_note").format(reason="동시 허브 상한 도달", keys="LRM-1, <@U1>"))
+        text = self.web.named("chat_postMessage")[0]["text"]
+        self.assertIn("LRM-1", text)
+        self.assertNotIn("<@U1>", text)  # 문구 안 멘션 무력화
+        self.assertEqual(self.jira.comments, [])
+
     def test_slack_failure_logs_kind_and_still_comments(self):
         n = self.make(web=Web(fail="chat_postMessage"))
         n.done(ROW, "요약", "https://x.y/z", [])
