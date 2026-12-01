@@ -36,6 +36,8 @@ usage() {
   --decision-id (--options 필수) 결정 번호 D-영문·숫자 1~16자. 태그에서 만들지 않음(결정끼리 겹치면 답이 다른 결정에 붙음).
                최근 7일 안에 같은 번호로 보낸 카드가 있으면 stderr 경고(전송은 함)
   --reversible (--options 선택) 되돌리기 난이도 쉬움|보통|어려움
+  --tier       (--options 선택) 결정 등급 auto|block(기본 block). auto 는 카드 없이 추천안 진행으로 기록하고 'auto 번호 추천' 출력.
+               허용 상한은 hubs/decide_tiers.tsv(되돌리기 값·결정 번호). 넘으면 미전송·종료 코드 2
   --seq        (--options 선택) 순번/전체(예 3/9)
   --todo-id    (--kind todo 전용) 할 일 번호 T-영문·숫자 1~16자. 본문에 답 줄이 없으면 완료 안내 줄을 붙임
   --alive      주제(첫 줄) 아래에 봇 생존 줄('봇: 연결됨 · 마지막 수신 N분 전', bot_alive.py)을 넣음. 정기 점검·진행 메시지용
@@ -75,6 +77,7 @@ ATTACHED=() LINK_TO="" QUOTE="" NO_DOC=0 TO_USER=""
 FROM="" SUBJECT="" STATE="" DEDUP_RID=""
 TAG="" TITLE="" THREAD="" UPDATE="" KIND="" NOCHECK=0 ALIVE=0CHOICES="" CHOICES_SET=0 EMOJISET=custom
 # 번호 카드 인자. 값 검증은 FORM_PY opts 가 함. *_SET 은 빈 값으로 준 경우도 '준 것'으로 보기 위함
+TIER=""
 OPTIONS="" OPT_SET=0 RECOMMEND="" REC_SET=0 REVERSIBLE="" REV_SET=0 DECISION_ID="" DID_SET=0 SEQ="" SEQ_SET=0 TODO_ID="" TID_SET=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -91,6 +94,7 @@ while [ $# -gt 0 ]; do
     --options) [ $# -ge 2 ] || die "--options 값 필요 — 예 '1=오전 9시,2=오전 10시'"; OPTIONS="$2" OPT_SET=1; shift 2 ;;
     --recommend) [ $# -ge 2 ] || die "--recommend 값 필요 — 선택지 번호"; RECOMMEND="$2" REC_SET=1; shift 2 ;;
     --reversible) [ $# -ge 2 ] || die "--reversible 값 필요 — 쉬움|보통|어려움"; REVERSIBLE="$2" REV_SET=1; shift 2 ;;
+    --tier) [ $# -ge 2 ] || die "--tier 값 필요 — auto|block"; TIER="$2"; shift 2 ;;
     --decision-id) [ $# -ge 2 ] || die "--decision-id 값 필요 — 예 D-0001"; DECISION_ID="$2" DID_SET=1; shift 2 ;;
     --seq) [ $# -ge 2 ] || die "--seq 값 필요 — 예 3/9"; SEQ="$2" SEQ_SET=1; shift 2 ;;
     --todo-id) [ $# -ge 2 ] || die "--todo-id 값 필요 — 예 T-0001"; TODO_ID="$2" TID_SET=1; shift 2 ;;
@@ -415,6 +419,25 @@ def buttons(spec):
                 "text": {"type": "plain_text", "text": "직접 입력", "emoji": True}})
     return {"type": "actions", "block_id": "lrm_decide:%s" % did, "elements": els}
 
+def revert_rows():
+    """결정 등급 묶음 보고(decide_tier.py digest)가 환경으로 넘긴 되돌리기 줄. 없거나 틀리면 빈 목록"""
+    try:
+        rows = json.loads(os.environ.get("LRM_REVERT_ROWS") or "[]")
+    except ValueError:
+        return []
+    return [r for r in rows if isinstance(r, dict) and RX["decision_id"].fullmatch(str(r.get("decision_id") or ""))
+            and isinstance(r.get("options"), dict) and r["options"]][:REVERT_MAX]
+
+REVERT_MAX = 20  # Slack 메시지 블록 50개 상한 안
+
+def revert_block(row):
+    """묶음 보고 한 줄의 되돌리기 버튼. block_id·value 는 결정 카드 버튼과 같은 꼴이라 slack_socket.py 가 평소 답으로 처리"""
+    did = row["decision_id"]
+    els = [{"type": "button", "action_id": "pick_%s" % n, "value": "%s|%s" % (did, n),
+            "text": {"type": "plain_text", "text": ("되돌리기 %s. %s · %s" % (n, t, row.get("line", "")))[:BUTTON_TEXT_MAX], "emoji": True}}
+           for n, t in sorted(row["options"].items())]
+    return {"type": "actions", "block_id": "lrm_decide:%s" % did, "elements": els}
+
 def build_payload(msg, kind, channel, thread, card="", unfurl="", broadcast="", mention=""):
     """chat.postMessage 본문 JSON. kind 가 색 표에 있으면 attachment 색 띠에 본문을 담고, 알림 미리보기용 text 에는 제목만 둠.
     번호 카드(card 에 options)면 색 띠 안을 section + 버튼 블록으로 바꿈. 이모지 답 줄은 버튼이 안 될 때를 위해 남김"""
@@ -430,6 +453,10 @@ def build_payload(msg, kind, channel, thread, card="", unfurl="", broadcast="", 
         if "options" in spec:
             att = {"color": KIND_COLOR[kind], "fallback": title, "blocks": [
                 {"type": "section", "text": {"type": "mrkdwn", "text": bold_title(msg)[:SECTION_MAX]}}, buttons(spec)]}
+        rows = revert_rows()
+        if rows and "options" not in spec:
+            att = {"color": KIND_COLOR[kind], "fallback": title, "blocks": [
+                {"type": "section", "text": {"type": "mrkdwn", "text": bold_title(msg)[:SECTION_MAX]}}] + [revert_block(r) for r in rows]}
         body["attachments"] = [att]
     if thread:
         body["thread_ts"] = thread
@@ -672,6 +699,17 @@ if [ -n "$CARD_JSON" ]; then
 fi
 
 [ -n "$TITLE" ] || TITLE="${MSG%%$'\n'*}"
+# 결정 등급: 상한 검사(표 한 곳)와 auto 기록은 decide_tier.py. auto 면 카드 없이 끝냄. 도구가 없으면 block 만 허용
+if [ -n "$TIER" ] && [ "$OPT_SET" = 0 ]; then die "--tier 는 --options 카드와만 사용 — --options 를 함께 지정"; fi
+if [ "$OPT_SET" = 1 ] && [ "$KIND" = decide ]; then
+  DT="$(dirname "$HR")/decide_tier.py"
+  if [ -f "$DT" ]; then
+    TOUT="$("$PY" -I "$DT" gate --tier "${TIER:-block}" --card-json "$CARD_JSON" --title "${1%%$'\n'*}" --tag "$TAG" --hub-dir "$DIR")" || exit $?
+    case "$TOUT" in auto\ *) echo "$TOUT"; exit 0 ;; esac
+  elif [ "${TIER:-block}" != block ]; then
+    die "결정 등급 도구 없음: decide_tier.py — --tier 를 빼고 보내세요"
+  fi
+fi
 # 자동 알림 하루 1회 판정(--from 을 준 호출만). 사용자가 요청한 전송(스레드·파일·--to-user·할 일)은 거치지 않음.
 # 판정 도구가 실패하면 보냄(알림을 잃지 않는 쪽). 보낸 뒤 실패하면 종료 때 예약을 되돌림
 if [ -n "$FROM" ] && [ -z "$THREAD" ] && [ $# -lt 2 ] && [ -z "$TO_USER" ] && [ "$TID_SET" = 0 ]; then

@@ -198,7 +198,7 @@ def run_notify(conf: Conf, args: list, deadline: float, upload: bool = False) ->
     last = (p.stdout.strip().splitlines() or [""])[-1]
     if upload and p.returncode == 0 and (m := re.fullmatch(r"ok(?:\s+file_id=(\S*))?", last)):
         return m.group(1) or ""
-    if p.returncode == 0 and last == "suppressed":  # 하루 1회 판정이 막음(--from 호출만). 보낸 것은 아니지만 실패도 아님
+    if p.returncode == 0 and (last == "suppressed" or last.startswith("auto ")):  # 하루 1회 판정이 막음, 또는 결정 등급 auto 로 카드 없이 기록함. 실패 아님
         return ""
     if p.returncode == 0 and last.startswith("ok ") and last[3:].strip():
         return last[3:].strip()
@@ -753,6 +753,7 @@ def thread_args(ts: str) -> list:
 def decide_args(rep: dict) -> list:
     a = ["--tag", rep["hub"], "--kind", "decide", "--options", rep["options"], "--recommend", rep["recommend"], "--decision-id", rep["decision_id"]]
     a += ["--no-doc"] if rep.get("no_doc") and not rep["files"] else []
+    a += ["--tier", rep["tier"]] if rep.get("tier") else []
     return a + (["--reversible", rep["reversible"]] if rep.get("reversible") else [])
 
 

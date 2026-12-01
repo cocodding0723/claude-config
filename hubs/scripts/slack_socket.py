@@ -71,12 +71,17 @@ def card_title(message: dict) -> str:
     return (message.get("text") or "").split("\n", 1)[0].strip()
 
 
-def answered(message: dict, line: str) -> list:
-    """버튼 블록을 '선택됨' 한 줄로 바꾼 attachments. 본문 section 은 유지"""
+def answered(message: dict, line: str, did: str = "") -> list:
+    """버튼 블록을 '선택됨' 한 줄로 바꾼 attachments. 본문 section 은 유지.
+    결정 번호가 여럿인 글(결정 등급 묶음 보고)은 누른 번호의 버튼 블록만 그 자리에서 바꿈 — 다른 줄 버튼은 남김"""
     out = []
+    ids = {b.get("block_id") for att in message.get("attachments") or [] for b in att.get("blocks") or [] if b.get("type") == "actions"}
     for att in message.get("attachments") or []:
         att = dict(att)
-        if att.get("blocks"):
+        if att.get("blocks") and did and len(ids) > 1:
+            ctx = {"type": "context", "elements": [{"type": "mrkdwn", "text": line}]}
+            att["blocks"] = [ctx if b.get("block_id") == f"lrm_decide:{did}" else b for b in att["blocks"]]
+        elif att.get("blocks"):
             att["blocks"] = [b for b in att["blocks"] if b.get("type") != "actions"] + \
                 [{"type": "context", "elements": [{"type": "mrkdwn", "text": line}]}]
         out.append(att)
@@ -227,7 +232,7 @@ class Decide:
             line = f"ℹ️ 이전 답의 전달 기록이 없어 다시 전달함 — 이번 선택은 반영하지 않음 ({at})"
         else:
             line = f"ℹ️ {claim.late_text()} — 이번 선택은 반영하지 않음 ({at})" if claim.late else f"✅ {label} 선택됨 ({at})"
-        self.update_card(ch, ts, msg, did, answered(msg, line), "버튼은 남음")
+        self.update_card(ch, ts, msg, did, answered(msg, line, did), "버튼은 남음")
         if claim.redeliver:
             extra0, label0 = claim.replay()
             log(f"결정 {did} 전달 기록 없는 이전 답 — 원문 다시 전달")

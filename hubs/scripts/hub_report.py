@@ -430,7 +430,7 @@ def plain_filter(lines: list, strict: bool) -> "tuple[list, list]":
 
 
 def make_report(hub, task, kind, text, files, options=None, recommend=None, decision_id=None, reversible=None,
-                thread=None, no_doc=False, card=None, ws=None, broadcast=False, top=False, strict=True) -> dict:
+                thread=None, no_doc=False, card=None, ws=None, broadcast=False, top=False, strict=True, tier=None) -> dict:
     """입력 검증 → 보고 dict(id·at 제외). 잘못되면 ReportError.
     비밀 검사는 모든 입력 필드(hub·task·kind 포함)에 가장 먼저 함. 형식 오류 메시지가 입력을 되비추기 전에 걸러야 비밀이 출력·로그로 새지 않음.
     내부 용어는 거부·줄 빼기 없이 백틱으로 감쌈(plain_filter). strict=False(자동 감시기)는 stderr 안내도 생략"""
@@ -489,10 +489,17 @@ def make_report(hub, task, kind, text, files, options=None, recommend=None, deci
         rep.update({"options": options, "recommend": recommend, "decision_id": decision_id})
         if reversible:
             rep["reversible"] = reversible
+        if tier:  # 상한 위반은 접수에서 먼저 거부(전송기에서 막히면 보고가 outbox 에 남음). 규칙은 decide_tier 한 곳
+            import decide_tier
+            if why := decide_tier.check(tier, decision_id, reversible or ""):
+                raise ReportError(why)
+            rep["tier"] = tier
         if no_doc and not files:
             rep["no_doc"] = True
     elif no_doc:
         raise ReportError("--no-doc 는 --kind decide 에서만 사용")
+    elif tier:
+        raise ReportError("--tier 는 --kind decide 에서만 사용")
     elif any(extra):
         raise ReportError("--options·--recommend·--decision-id·--reversible 는 --kind decide 에서만 사용")
     if thread:
@@ -547,6 +554,8 @@ def valid_record(d) -> bool:
     if d.get("no_doc") is not None and not isinstance(d["no_doc"], bool):
         return False
     if d.get("reversible") is not None and not isinstance(d["reversible"], str):
+        return False
+    if d.get("tier") is not None and not isinstance(d["tier"], str):
         return False
     if d.get("thread") is not None and not (isinstance(d["thread"], str) and TS_RE.match(d["thread"]) and d["kind"] in THREAD_KINDS):
         return False
@@ -720,6 +729,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--recommend", help="(decide) 추천 번호")
     a.add_argument("--decision-id", help="(decide) 결정 번호 D-영문·숫자")
     a.add_argument("--reversible", help="(decide) 쉬움|보통|어려움")
+    a.add_argument("--tier", help="(decide) 결정 등급 auto|block. auto 는 카드 없이 추천안으로 진행·묶음 보고. 상한은 hubs/decide_tiers.tsv")
     a.add_argument("--thread", "--reply-to", dest="thread", help="봇 DM 안의 기존 Slack 스레드 ts(숫자.숫자)에 답글로 올림(채널 지정 불가). info·done·warn 만. 하달문 '답할 곳: thread <ts>' 의 ts 를 씀. 진행 스레드 한 줄은 생략")
     a.add_argument("--card", help="작업판 카드 id. 그 카드의 Slack 스레드 답글로 올라감(스레드는 카드의 첫 보고 때만 열림). decide 도 그 스레드 안에 올라감. --thread 와 함께 쓰지 않음")
     a.add_argument("--broadcast", action="store_true", help=f"스레드 답글을 DM 목록에도 보이게 함. 사용자가 봐야 하는 진행 보고(확인·검수 요청)에 사용. {'·'.join(BROADCAST_KINDS)} 는 주지 않아도 보임")
@@ -750,7 +760,7 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "add":
             rep = make_report(args.hub, args.task, args.kind, args.text, args.files,
-                              args.options, args.recommend, args.decision_id, args.reversible, args.thread, args.no_doc, args.card, os.path.expanduser(args.ws) if args.ws else None, args.broadcast, args.top, strict=not args.auto)
+                              args.options, args.recommend, args.decision_id, args.reversible, args.thread, args.no_doc, args.card, os.path.expanduser(args.ws) if args.ws else None, args.broadcast, args.top, strict=not args.auto, tier=args.tier)
             rep["files"] = [resolve_file(f) for f in rep["files"]]
             for f in rep["files"]:
                 if why := file_problem(f):

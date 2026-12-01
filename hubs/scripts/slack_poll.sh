@@ -1006,6 +1006,11 @@ if [ -f "$DIR/merge-batch-repos.txt" ]; then
   /usr/bin/timeout -k 5 60 env LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/merge_batch.py" ask --if-due >/dev/null 2>&1 || true
 fi
 
+# 결정 등급 auto 로 자동 진행한 결정의 묶음 보고(decide_tier.py). 정한 시각(기본 10·17시)이 지난 뒤 그 시간대에 한 번만
+if [ -f "$(dirname "$0")/decide_tier.py" ]; then
+  /usr/bin/timeout -k 5 90 env LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/decide_tier.py" digest --if-due >/dev/null 2>&1 || true
+fi
+
 # 새 메시지 묶음 전달(push). 수집이 실패한 회차에도 대기분을 전달하도록 RC 와 무관하게 호출.
 # 워커는 분리돼 바로 반환하므로 이 잠금(300초)을 쥐지 않고, 출력 파이프도 닫아 소켓 수신기의 capture_output 이 기다리지 않음
 LRM_HUB_DIR="$DIR" /bin/bash "$(dirname "$0")/slack_push.sh" --kick >/dev/null 2>&1 || true
