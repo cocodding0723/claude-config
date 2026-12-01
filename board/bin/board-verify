@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# 작업자 자가 검증. 완료 보고 전에 병합 검사와 같은 판정(board-done 게이트)을 돌리고, 통과하면 카드에 verified 기록을 남김.
+set -uo pipefail
+HERE=$(cd "$(dirname "$(perl -MCwd=realpath -e 'print realpath shift' "${BASH_SOURCE[0]}")")" && pwd -P)
+case "${1:-}" in
+  -h|--help|"")
+    cat <<'H'
+사용: board-verify <카드> <작업자> [--json] [--no-capture "<이유>"]
+  board-done <카드> <작업자> --check 와 같음. 카드를 닫지 않음.
+  통과: 카드 코멘트 'verified: <브랜치 끝 해시> tree=<tree>' 기록 → 완료 보고. 그 뒤 커밋이 더 생기면 다시 실행.
+  불합격: 항목마다 사유와 '만들기:' 명령(board-run --card … 은 증거 줄을 카드에 직접 닮)을 출력.
+종료: board-done 과 같음(0 통과 / 6 증거 누락 / 7 증거 불합격 / 그 밖은 board-done --help)
+예:
+  board-verify lrm-12 ui-worker
+  board-verify lrm-12 ui-worker --json
+H
+    [ -n "${1:-}" ] && exit 0; exit 2 ;;
+esac
+exec "$HERE/board-done" "$@" --check

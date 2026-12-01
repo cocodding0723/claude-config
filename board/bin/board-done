@@ -80,6 +80,7 @@ epic 이 닫히면 label stage:review(사용자 검수 대기)를 붙임. 기능
   5 작업자 불일치  6 증거 누락  7 증거 내용 불합격  8 bd close 실패  9 검수 카드 올리기 실패(--ask-review 만)
 """
 
+VERIFIED = "verified:"  # board-verify 통과 기록 머리. 줄 모양 'verified: <브랜치 끝 해시> tree=<tree>'
 FIX_DONE = "수정 완료:"  # kind:fix 카드를 닫을 때 기능 카드에 남기는 머리. --ask-review 가 모음
 EXIT_OK, EXIT_USAGE, EXIT_ENV, EXIT_STATE, EXIT_ACTOR, EXIT_MISSING, EXIT_INVALID, EXIT_CLOSE, EXIT_CARD = 0, 2, 3, 4, 5, 6, 7, 8, 9
 
@@ -461,6 +462,20 @@ CONTENT = {
     "review": lambda p, _t: check_review(p),
 }
 
+# --check 가 내는 '만들기' 명령의 시험 명령 칸. repos.json 의 같은 키(compile·editmode·test)가 있으면 그 값으로 채움
+RUN_KINDS = {"compile": "<컴파일 명령>", "editmode": "<EditMode 명령>", "test": "<시험 명령>"}
+
+
+def how(need, card, actor):
+    """부족한 증거를 만드는 명령 한 줄. board-run --card 는 성공 시 commit= 붙은 증거 줄을 카드에 직접 닮(줄 누락·해시 누락 방지)"""
+    repo = GATE.get("repo") or "<작업 공간>"
+    if need not in RUN_KINDS:
+        return FIX[need]
+    cmd = board_config.get(repo, need) or RUN_KINDS[need]
+    res = " --result <결과 xml>" if need == "editmode" else ""
+    return f"cd {repo} && board-run {need}{res} --card {card['id']} --actor {actor} -- {cmd}   # 브랜치 끝을 커밋한 상태에서"
+
+
 FIX = {
     "compile": "board-run compile -- <컴파일 명령> 을 브랜치 끝에서 돌려 출력된 evidence:compile=… 줄 추가",
     "editmode": "board-run editmode --result <xml> -- <EditMode 명령> 을 돌려 출력된 evidence:editmode=… 줄 추가",
@@ -535,6 +550,7 @@ def gate(card, actor, epic, warnings, no_capture=None):
     GATE["risk"] = risk_changes(card, repo, head, owner)
     GATE["notes"] = []
     tree = git(repo, "rev-parse", head + "^{tree}")
+    GATE["head"], GATE["tree"] = head, tree
     since = max(parse_time(card.get("started_at") or card["created_at"]), head_time)
     found = collect_evidence(card)
     needs = REQUIRED[base_kind(repo, head)] + REQUIRED[kind] if kind == "fix" else list(REQUIRED[kind])
@@ -746,6 +762,7 @@ def main():
     ap.add_argument("actor", nargs="?", help="카드를 집은 작업자 이름(BD_ACTOR 로 씀. --review-batch 는 생략 가능)")
     ap.add_argument("--epic", action="store_true", help="기능 묶음(epic) 완료. 하위 카드 전부 닫힘 + 화면 촬영·녹화 요구")
     ap.add_argument("--dry-run", action="store_true", help="검사만 하고 닫지 않음")
+    ap.add_argument("--check", action="store_true", help="자가 검증(board-verify). 닫지 않고 검사, 통과하면 카드에 verified 기록, 불합격이면 항목별 만들 명령 출력")
     ap.add_argument("--no-capture", default=None, metavar="이유", help="--epic·kind:fix: 화면에 보이는 변화가 없어 캡처·녹화를 생략. 화면 파일이 바뀌었으면 거부")
     ap.add_argument("--user-ok", default=None, metavar="원문", help="--epic: 사용자 검수 통과 원문. stage:review 를 떼고 stage:ship 을 붙이며 원문을 남김")
     ap.add_argument("--user-ok-typed", action="store_true", help="--epic: 사용자가 코디네이터 창에 직접 친 '통과'(완료 검사 뒤에 친 글)를 읽어 검수 통과로 기록. 그런 글이 없으면 종료 4")
@@ -771,6 +788,8 @@ def main():
     elif not (a.card_id and a.actor):
         print("거부: 카드 id 와 작업자 이름이 필요\n조치: board-done [--epic] <id> <작업자>", file=sys.stderr)
         sys.exit(EXIT_USAGE)
+    if a.check:
+        a.dry_run = True
     out = {"id": a.card_id, "actor": a.actor, "epic": a.epic, "dry_run": a.dry_run}
     board = os.environ.get("BOARD_DIR", os.path.expanduser("~/orca/board"))
     try:
@@ -862,6 +881,9 @@ def main():
         for w in warnings if not a.json else []:
             print(f"경고: {w}", file=sys.stderr)
         bad = [c for c in checks if not c["ok"]]
+        if a.check:
+            for c in bad:
+                c["how"] = how(c["kind"], card, a.actor)
         if bad:
             code = min(c["code"] for c in bad)
             raise Fail(code, "; ".join(c["cause"] for c in bad), " / ".join(dict.fromkeys(c["fix"] for c in bad)))
@@ -872,6 +894,10 @@ def main():
             r = bd("close", a.card_id, "--reason", reason, "--json", actor=a.actor)
             if r.returncode != 0 or "cannot close" in (r.stdout + r.stderr):
                 raise Fail(EXIT_CLOSE, f"bd close 실패: {(r.stderr or r.stdout).strip()[:300]}", "메시지 원인 해소 뒤 다시 실행")
+        if a.check:
+            # 완료 게이트가 이 줄의 head 와 브랜치 끝을 대조함. 커밋이 더 생기면 다시 검증
+            bd("comments", "add", a.card_id, f"{VERIFIED} {GATE['head']} tree={GATE['tree']}", actor=a.actor)
+            out["verified"] = GATE["head"]
         out.update(ok=True, closed=not a.dry_run, exit=EXIT_OK)
         if owner and not a.dry_run:
             # 검수 카드를 다시 올릴 때 이 코멘트로 고친 것을 모아 보임. 기능 단계는 그대로 둠
@@ -915,12 +941,14 @@ def main():
     if a.json:
         print(json.dumps(out, ensure_ascii=False))
     elif out["ok"]:
-        print(f"{'검사 통과(닫지 않음)' if a.dry_run else '닫음'}: {a.card_id} ({out['kind']}) → {a.actor}")
+        print(f"{'자가 검증 통과(기록함)' if a.check else '검사 통과(닫지 않음)' if a.dry_run else '닫음'}: {a.card_id} ({out['kind']}) → {a.actor}")
         if out.get("next"):
             print(out["next"])
     else:
         for c in out.get("checks", []):
             print(f"  {'통과' if c['ok'] else '불합격'} {c['kind']} {c.get('path', '')}", file=sys.stderr)
+            if c.get("how"):
+                print(f"    사유: {c['cause']}\n    만들기: {c['how']}", file=sys.stderr)
         print(f"거부: {out['cause']}\n조치: {out['fix']}", file=sys.stderr)
     sys.exit(out["exit"])
 
