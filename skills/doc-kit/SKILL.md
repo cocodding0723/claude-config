@@ -27,6 +27,7 @@ description: 구조안·변경 해설·설계 기록(계획·계약·규약·명
 | 기록 | 설계 기록·계획·계약·규약·데이터 명세·런북·README·가이드 | [record.md](references/record.md) | 저장소 문서(md) |
 | 보고서 | 여러 커밋에 걸친 작업 결과를 남에게 넘길 때 | [report.md](references/report.md) | 자체 완결 HTML |
 | 비주얼 | 화면이 바뀌는 변경을 받는 사람에게 보여 줄 때 | [visual.md](references/visual.md) | 자체 완결 HTML |
+| 결정 | 결정 카드(Slack)에 붙여 바로 고르게 할 때 | 아래 «결정 문서» | `templates/decide.html` |
 
 기록 유형은 하위 종류(설계 기록·계획·계약·규약·폴더형·데이터 명세·런북)를 [record.md](references/record.md) 가 다룬다. HTML 레이아웃·코드 강조·다크 모드는 [html-spec.md](references/html-spec.md), 한국어 기술 문서 일반 원칙은 [korean-technical-writing.md](references/korean-technical-writing.md).
 
@@ -70,6 +71,28 @@ description: 구조안·변경 해설·설계 기록(계획·계약·규약·명
   4. 추천 1개(✅ 표시) + 이유. 이유는 "지금 X 때문에 Y 가 생긴다 → 그래서 A 는 X 를 없앤다" 와 인정하는 단점("감수하는 단점") 한 구절이다.
   5. 답하는 법 `결정1 A`.
 - 선택지 '결과' 칸은 "~하므로 ~된다", "~하면 ~된다" 꼴이다. 비용 단위(근무일·파일 수 등)는 카드 안에서 정의한다. 결정 칸에는 카드만 둔다. 미룬 결정도 카드로 둔다.
+
+### 결정 문서
+
+결정 카드에 붙는 HTML(`<meta name="doc-kit-kind" content="결정">`)은 첫 화면에서 바로 고르게 만든다. 위 «결정 카드» 의 내용 규칙(질문·멈추는 것·배경·용어·되돌리기 라벨·감수하는 단점)은 그대로다. 맨 위 요약표와 선택지 표는 아래 카드 배치로 대신한다. `templates/decide.html` 을 복사해 쓴다.
+
+```
+┌ 결정1. 질문 한 줄                  멈추는 것: … ┐
+│ 배경: 한 줄                                     │
+├ ✅ A.(추천, 굵은 테두리) │ B.                   ┤
+│ [고른 뒤 흐름 미니 도식] │ [흐름 도식]          │
+│ 왜·감수하는 단점·되돌리기 │ 단점·되돌리기        │
+│ [화면 캡처 이미지]       │                      │
+└─────────────────────────────────────────────────┘
+▸ 근거·용어·검수 기록 (<details> 접힘)
+```
+
+- 선택지는 가로 카드로 나란히 둔다. 좁은 화면·Slack 미리보기에서는 세로로 접힌다(`auto-fit`).
+- 카드마다 "고르면 이렇게 흘러간다" 미니 도식을 넣는다(인라인 SVG 상자 2~4개 또는 PUML 렌더). 화면이 관련되면 캡처를 `<img>` 로 카드 안에 넣는다. 경로 문자열만 적으면 실패다.
+- 추천은 한 번만 표시한다(`class="opt rec"` 테두리 + ✅). 3줄 요약·결정 요약 표·before/after 표는 쓰지 않는다. 같은 추천이 반복되기 때문이다.
+- 결정이 여러 개면 블록을 세로로 쌓고 맨 위에 "한 번에 답하기" 한 줄을 둔다.
+- Slack 카드 본문의 `배경:`·`용어:` 줄 규칙(decide_card.py)은 카드 쪽 규칙이라 그대로다. 문서에서는 `배경:` 을 질문 아래 한 줄로, `용어:` 를 접힌 칸에 둔다.
+- `check.py` 가 결정 문서에서 3줄 요약·before/after·추천 중복·흐름 도식 없는 선택지·캡처 경로 문자열을 막는다.
 
 ### 문장 규칙과 충돌 해결
 
@@ -128,6 +151,7 @@ description: 구조안·변경 해설·설계 기록(계획·계약·규약·명
 | `scripts/image_diff.py before.png after.png out.png` | 화면 캡처 비교 이미지. 바뀐 영역에 빨간 상자 |
 | `scripts/screen_flow.sh 영상.mp4 출력폴더` | 장면 바뀐 프레임 띠와 미리보기 GIF |
 | `templates/doc.html` | 구조안·보고서 HTML 템플릿 |
+| `templates/decide.html` | 결정 문서 HTML 템플릿(선택지 가로 카드) |
 | `templates/before.puml`·`after.puml` | 도식 시작점 |
 
 문장 다듬기는 `writing-clearly-and-concisely`, 상투어는 `writing-humanizer`, 표현 검사는 `prose-lint`.

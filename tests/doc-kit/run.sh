@@ -104,8 +104,22 @@ import re, sys
 p = sys.argv[1]; s = open(p, encoding="utf-8").read(); s = re.sub(r"<svg.*?</svg>", "", s, count=1, flags=re.S); open(p, "w", encoding="utf-8").write(s)
 PY
 chk "$W/d-one.html" >/dev/null 2>&1; [ "$?" = 1 ] && ok "check.py 도식: 구조안에 도식 1개면 실패(2개 필요)" || ko "구조안 1개" ""
+# 결정 문서: 선택지 가로 카드 + 카드마다 흐름 도식, 추천 한 번, 3줄 요약·before/after 금지
+DEC="$FIX/decide-ok.html"
+chk "$DEC" >/dev/null 2>&1 && ok "check.py 결정: 새 배치 예시 통과" || ko "결정 예시" "$(chk "$DEC" 2>&1 | tail -3 | tr '\n' ' ')"
 sed 's#content="구조안"#content="결정"#' "$W/d-one.html" > "$W/d-dec.html"
-chk "$W/d-dec.html" >/dev/null 2>&1 && ok "check.py 도식: 결정 문서는 도식 1개로 통과" || ko "결정 1개" ""
+out=$(chk "$W/d-dec.html" 2>&1); [ "$?" = 1 ] && echo "$out" | grep -q '3줄 요약' && echo "$out" | grep -q 'before/after' && ok "check.py 결정: 3줄 요약·before/after 표가 있으면 실패" || ko "결정 반복 요소" ""
+sed 's#class="opt" data-check="opt"#class="opt rec" data-check="opt"#' "$DEC" > "$W/dec-rec2.html"
+out=$(chk "$W/dec-rec2.html" 2>&1); echo "$out" | grep -q '추천은 결정마다 한 번' && ok "check.py 결정: 추천 카드 두 개면 실패" || ko "추천 중복" ""
+python3 - "$DEC" "$W/dec-noflow.html" <<'PY2'
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+i = s.index('<article class="opt" ')
+open(sys.argv[2], "w", encoding="utf-8").write(s[:i] + re.sub(r'<div class="flow">.*?</div>', "", s[i:], count=1, flags=re.S))
+PY2
+out=$(chk "$W/dec-noflow.html" 2>&1); echo "$out" | grep -q '선택지 2: 고른 뒤 흐름 도식' && ok "check.py 결정: 흐름 도식 없는 선택지 검출" || ko "선택지 도식" ""
+sed 's#<b>되돌리기:</b> 보통#<b>되돌리기:</b> 화면 shots/grade.png 참고. 보통#' "$DEC" > "$W/dec-path.html"
+out=$(chk "$W/dec-path.html" 2>&1); echo "$out" | grep -q 'shots/grade.png' && ok "check.py 결정: 캡처 경로 문자열 검출" || ko "경로 문자열" ""
 js=$(chk --json "$W/d-ok.html" 2>&1); echo "$js" | grep -q '"diagrams": 2' && echo "$js" | grep -q '"kind": "구조안"' && ok "check.py --json: 종류·도식 수만 한 줄 출력(검사 문구 없음)" || ko "check.py --json" "$js"
 js=$(chk --json "$W/d-icon.html" 2>&1); rc=$?; [ "$rc" = 0 ] && echo "$js" | grep -q '"diagrams": 0' && ok "check.py --json: 검사에 실패하는 문서도 종료 코드 0·도식 0 보고" || ko "check.py --json 도식 0" "rc=$rc $js"
 mk "$W/d-img.html" 구조안 "$IMG"; chk "$W/d-img.html" >/dev/null 2>&1 && ok "check.py 도식: data URI 이미지도 도식으로 셈" || ko "data 이미지" ""

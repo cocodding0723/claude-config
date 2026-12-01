@@ -1,0 +1,67 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 결정 문서(결정 카드에 붙는 HTML). 첫 화면 = 질문·선택지·단점·되돌리기. 3줄 요약·결정 요약 표·before/after 표 금지. 추천은 한 번(테두리·✅) -->
+<meta name="doc-kit-kind" content="결정">
+<title>{{제목}}</title>
+<style>
+:root{--bg:#fff;--fg:#1f2328;--muted:#59636e;--card:#f6f8fa;--line:#d0d7de;--warn:#fff8c5;--ok:#1a7f37;--okbg:#dafbe1;--box:#fff;--arrow:#59636e}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1;--card:#161b22;--line:#30363d;--warn:#3a2f00;--ok:#3fb950;--okbg:#0f2e1a;--box:#0d1117;--arrow:#9198a1}}
+:root[data-theme=dark]{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1;--card:#161b22;--line:#30363d;--warn:#3a2f00;--ok:#3fb950;--okbg:#0f2e1a;--box:#0d1117;--arrow:#9198a1}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,"Apple SD Gothic Neo",sans-serif;margin:0 auto;max-width:1040px;padding:16px;word-break:keep-all}
+h1{font-size:20px;margin:4px 0 10px}
+.ask{background:var(--warn);border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:14px;margin-bottom:10px}
+.decision{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 16px}
+.dhead{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between}
+.dhead h2{font-size:18px;margin:0}.blocks{font-size:13.5px;color:var(--muted)}.bg{font-size:13.5px;color:var(--muted);margin:2px 0 10px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.opt{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card)}
+.opt.rec{border:3px solid var(--ok);background:var(--okbg)}
+.opt h3{font-size:16px;margin:0 0 6px}.opt p{margin:4px 0;font-size:14px}
+.flow{background:var(--box);border:1px solid var(--line);border-radius:8px;padding:4px}.flow svg{width:100%;height:auto;display:block}
+.flow svg rect{fill:var(--card);stroke:var(--line)}.flow svg text{fill:var(--fg);font-size:12px}.flow svg line,.flow svg path{stroke:var(--arrow);fill:none}
+.shot{width:100%;max-height:220px;object-fit:contain;border:1px solid var(--line);border-radius:8px;margin-top:6px}
+.answer{font-size:13.5px;margin:8px 0 0}
+details.ref{color:var(--muted);font-size:14px;margin-top:8px}
+</style>
+<h1>{{제목}}</h1>
+<!-- 결정이 둘 이상일 때만: <div class="ask"><b>한 번에 답하기:</b> <code>전부 추천</code> 또는 <code>결정1 A, 결정2 B</code></div> -->
+
+<div data-check="decision">
+<section class="decision" data-check="dcard">
+<div class="dhead"><h2>결정1. {{A/B 로 답할 질문 한 문장}}</h2>
+<span class="blocks" data-check="blocks">멈추는 것: {{안 정하면 멈추는 일}}</span></div>
+<p class="bg">배경: {{지금 무슨 작업 중이고 왜 이 질문이 생겼나 한 줄}}</p>
+<div class="opts">
+<article class="opt rec" data-check="opt">
+<h3>✅ A. {{선택지 이름}} <small>추천</small></h3>
+<div class="flow"><svg viewBox="0 0 300 60" role="img" aria-label="A 를 고른 뒤 흐름">
+<rect x="2" y="15" width="84" height="30" rx="6"/><text x="44" y="34" text-anchor="middle">{{단계1}}</text>
+<line x1="86" y1="30" x2="106" y2="30"/><path d="M100 25 L106 30 L100 35"/>
+<rect x="108" y="15" width="84" height="30" rx="6"/><text x="150" y="34" text-anchor="middle">{{단계2}}</text>
+<line x1="192" y1="30" x2="212" y2="30"/><path d="M206 25 L212 30 L206 35"/>
+<rect x="214" y="15" width="84" height="30" rx="6"/><text x="256" y="34" text-anchor="middle">{{결과}}</text></svg></div>
+<p data-check="why-rec"><b>왜:</b> {{지금 X 때문에 Y 가 생기므로 A 는 X 를 없앤다 한 줄}}</p>
+<p><b>감수하는 단점:</b> {{한 줄}}</p>
+<p><b>되돌리기:</b> {{쉬움/보통/어려움 — 방법 한 줄}}</p>
+<!-- 화면이 관련되면 캡처를 실제로 넣는다(경로 문자열 금지): <img class="shot" src="data:image/png;base64,…" alt="A 를 고르면 보이는 화면"> -->
+</article>
+<article class="opt" data-check="opt">
+<h3>B. {{선택지 이름}}</h3>
+<div class="flow"><svg viewBox="0 0 300 60" role="img" aria-label="B 를 고른 뒤 흐름">
+<rect x="2" y="15" width="84" height="30" rx="6"/><text x="44" y="34" text-anchor="middle">{{단계1}}</text>
+<line x1="86" y1="30" x2="106" y2="30"/><path d="M100 25 L106 30 L100 35"/>
+<rect x="108" y="15" width="84" height="30" rx="6"/><text x="150" y="34" text-anchor="middle">{{결과}}</text></svg></div>
+<p><b>단점:</b> {{고르면 무엇이 막히나 한 줄}}</p>
+<p><b>되돌리기:</b> {{쉬움/보통/어려움 — 방법 한 줄}}</p>
+</article>
+</div>
+<p class="answer">답: <code>결정1 A</code></p>
+</section>
+</div>
+<!-- 결정이 더 있으면 section.decision 을 위에 이어 세로로 쌓는다 -->
+
+<details class="ref" data-check="ref"><summary>근거·용어·검수 기록</summary>
+<p><b>근거:</b> {{비용·자료·로그 한두 줄}}</p>
+<p><b>용어:</b> {{낯선 말 한 줄 풀이, 없으면 없음}}</p>
+<p data-check="review"><b>검수 기록:</b> {{날짜, 모델, 지적 수, 반영 수}}</p>
+</details>
+</html>
