@@ -119,6 +119,13 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("제한 시간 초과", self.jira.comments[0][1])
         self.assertEqual(self.web.named("files_upload_v2"), [])
 
+    def test_failed_note_carries_close_command(self):
+        n = self.make()
+        note = POLICY.text("timeout_note").format(key="LRM-9", hours=POLICY.num("timeout_hold_hours"))
+        n.failed(ROW, "제한 시간 초과", note)
+        self.assertIn("qa_fix.py --close LRM-9", self.web.named("chat_postMessage")[0]["text"])
+        self.assertIn("qa_fix.py --close LRM-9", self.jira.comments[0][1])
+
     def test_excluded_notice(self):
         n = self.make()
         n.excluded(ROW, "증상 currency")

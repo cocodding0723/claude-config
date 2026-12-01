@@ -234,6 +234,40 @@ class Fix(unittest.TestCase):
         self.go(launch=lambda job: started(f"coord-feat-qa-fix-{job['key'].lower()}-hub"))
         self.assertEqual(len(self.events("started")), 1)  # 닫힌 1개만큼 자리가 남
 
+    def test_closed_before_retry_keeps_retry_hub_open(self):
+        """결함: 시간 초과 → closed → 재시도 started 순서에서 키 집합 뺄셈이 나중 started 를 지워 상한을 넘겼음"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(row("LRM-1"))
+        self.go(launch=lambda job: (_ for _ in ()).throw(subprocess.TimeoutExpired("c", 1)))
+        qa_fix.close(self.root, "LRM-1", NOW + 60)
+        self.go(now=NOW + 120)
+        self.assertEqual(self.events("started"), [("started", "LRM-1")])
+        self.queue(*[row(f"LRM-{i}") for i in range(2, cap + 3)])
+        res = self.go(now=NOW + 180)
+        self.assertEqual(len(self.events("started")), cap)
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        self.assertIn("LRM-1", res["open"])
+
+    def test_timeout_hold_expires(self):
+        """결함: 허브가 안 생긴 시간 초과가 자리를 영구 점유해 날이 바뀌어도 상한 정지만 반복했음"""
+        cap, hold = self.n("hubs_open_max"), self.n("timeout_hold_hours") * 3600
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, cap + 1)])
+        self.go(launch=lambda job: (_ for _ in ()).throw(subprocess.TimeoutExpired("c", 1)))
+        self.queue(row("LRM-9"))
+        res = self.go(now=NOW + hold - 60)
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        self.assertEqual(res["open"], [f"LRM-{i}" for i in range(1, cap + 1)])
+        self.go(now=NOW + hold + 60)
+        self.assertIn(("started", "LRM-1"), self.events("started"))  # 점유가 풀려 재시도 착수
+        qa_fix.close_hub(self.root, "coord-feat-qa-fix-lrm-1-hub", NOW + hold + 120)  # 만료 뒤에도 허브 종료 기록은 남김
+        self.assertIn(("closed", "LRM-1"), self.events("closed"))
+
+    def test_open_hubs_ignores_broken_at(self):
+        past = [{"event": "started", "key": "LRM-1", "mode": "on", "at": "x"}, {"event": "closed", "key": "LRM-1", "at": 5}]
+        self.assertEqual(qa_fix.open_hubs(past, NOW, 1), [])
+
     def test_launch_error_logs_type_only(self):
         self.set_mode("on")
         self.queue(row("LRM-1"))
@@ -277,7 +311,7 @@ class Fix(unittest.TestCase):
             def started(self, row):
                 calls.append(("started", row["key"]))
 
-            def failed(self, row, kind):
+            def failed(self, row, kind, note=""):
                 calls.append(("failed", row["key"], kind))
 
             def excluded(self, row, why):
@@ -330,7 +364,7 @@ class Fix(unittest.TestCase):
 
         class N:
             def started(self, row): pass
-            def failed(self, row, why): pass
+            def failed(self, row, why, note=""): pass
             def excluded(self, row, why): calls.append((row["key"], why))
 
         self.set_mode("on")
@@ -362,7 +396,7 @@ class Fix(unittest.TestCase):
 
         class N:
             def started(self, row): pass
-            def failed(self, row, why): pass
+            def failed(self, row, why, note=""): pass
             def excluded(self, row, why): calls.append(row["key"])
 
         self.set_mode("dry")
@@ -431,7 +465,7 @@ class Fix(unittest.TestCase):
         rows = {"daily_max": "1", "retry_max": "0", "timeout_min": "3", "summary_max": "9", "images_max": "1", "hubs_open_max": "7",
                 "feature_script": "/s/fo.sh", "project": "pj", "base": "bs", "type": "chore", "name_tpl": "N {key}",
                 "slug_tpl": "s-{key_lower}", "hub_tpl": "h-{slug}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A",
-                "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2"}
+                "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2", "timeout_hold_hours": "1", "timeout_note": "T"}
         with open(p, "w", encoding="utf-8") as f:
             f.write("# c\n" + "".join(f"{k}\t{v}\t\n" for k, v in rows.items()))
         self.set_mode("on")
