@@ -28,10 +28,11 @@ esac
 EOS
 printf '#!/bin/bash\necho "허브 열림"\n' > "$BIN/create_hub.sh"
 printf '#!/bin/bash\nexit 0\n' > "$BIN/ws_gc.sh"
+printf 'import sys\nopen("%s/qafix", "a").write(" ".join(sys.argv[1:]) + "\\n")\n' "$SB" > "$BIN/qa_fix.py"
 # 가짜 hub_report: 호출 인자를 한 줄로 기록. FAKE_REPORT_FAIL=1 이면 실패
 printf '#!/usr/bin/env python3\nimport os, sys\nif os.environ.get("FAKE_REPORT_FAIL") == "1": sys.exit(1)\nopen(os.environ["CALLS"], "a").write(" ".join(sys.argv[1:]) + "\\n")\n' > "$BIN/hub_report.py"
 chmod +x "$BIN/orca" "$BIN/create_hub.sh" "$BIN/ws_gc.sh" "$BIN/hub_report.py"
-export PATH="$BIN:$PATH" CALLS="$SB/calls" REPO WS_ROOT="$WSR" LRM_BOARD="$BOARD" BOARD_DIR="$BOARD" LRM_CREATE_HUB="$BIN/create_hub.sh" LRM_ROLES_DIR="$ROLES" LRM_HUB_REPORT="$BIN/hub_report.py" LRM_WS_GC="$BIN/ws_gc.sh"
+export PATH="$BIN:$PATH" CALLS="$SB/calls" REPO WS_ROOT="$WSR" LRM_BOARD="$BOARD" BOARD_DIR="$BOARD" LRM_CREATE_HUB="$BIN/create_hub.sh" LRM_ROLES_DIR="$ROLES" LRM_HUB_REPORT="$BIN/hub_report.py" LRM_WS_GC="$BIN/ws_gc.sh" LRM_QA_FIX="$BIN/qa_fix.py"
 export LRM_SPRINT_DATE=20261118   # 브랜치의 스프린트 폴더 날짜 = 스프린트 시작일. 시험은 고정
 : > "$CALLS"
 epic_of() { (cd "$BOARD" && bd list -t epic -l "feature:$1" --all --json | jq -r '.[0].id // empty'); }
@@ -90,6 +91,7 @@ printf '<p>결과</p>' > "$SB/result.html"
 chk "feature_close --yes --dry-run: 예약은 계획 단계로만 표시" '[ "$RC" = 0 ] && grep -q "기능 스레드 마무리 보고 예약" "$SB/out" && [ ! -s "$CALLS" ]' "rc=$RC $(cat "$SB/out" "$SB/err")"
 : > "$CALLS"; bash "$SCR/feature_close.sh" --slug mail --yes >"$SB/out" 2>"$SB/err"; RC=$?
 chk "feature_close --yes: 결과 문서(epic 코멘트의 html 경로)를 붙여 마무리 한 줄 예약" '[ "$RC" = 0 ] && [ "$(cat "$CALLS")" = "add --hub feat-mail --task 없음 --kind done --card $EPIC --text 기능 마무리: 남은 카드 0개·미머지 브랜치 0개. 통합 브랜치 sprint-20261118/feat-LRM-701-mail 유지 --file $SB/result.html" ]' "rc=$RC $(cat "$CALLS" "$SB/err")"
+chk "feature_close --yes: QA 수정 실행기에 허브 종료 기록 요청" '[ "$(cat "$SB/qafix")" = "--close-hub coord-feat-mail-hub" ]' "$(cat "$SB/qafix" 2>&1)"
 chk "feature_close: 마무리 예약 뒤 epic 닫음" '[ "$(cd "$BOARD" && bd list --all --id "$EPIC" --limit 0 --json | jq -r ".[0].status")" = closed ]'
 chk "feature_close 재실행: 닫힌 epic 이라 다시 예약하지 않음" ': > "$CALLS"; bash "$SCR/feature_close.sh" --slug mail --yes >/dev/null 2>&1; [ ! -s "$CALLS" ]'
 

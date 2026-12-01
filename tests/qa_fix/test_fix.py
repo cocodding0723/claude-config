@@ -305,6 +305,50 @@ class Fix(unittest.TestCase):
         self.go()
         self.assertEqual(len(self.events("excluded")), 2)
 
+    def test_outside_allow_scope_is_excluded_with_notice(self):
+        calls = []
+
+        class N:
+            def started(self, row): pass
+            def failed(self, row, why): pass
+            def excluded(self, row, why): calls.append((row["key"], why))
+
+        self.set_mode("on")
+        cap = self.n("allow_max_files")
+        self.queue(row("LRM-1", area="기타"), row("LRM-2", symptoms=("block", "crash")), row("LRM-3", symptoms=()),
+                   row("LRM-4", area=""), dict(row("LRM-5"), files=cap + 1), dict(row("LRM-6"), files=cap), row("LRM-7", symptoms=("text",)))
+        self.go(notify=N())
+        self.assertEqual([j["key"] for j in self.launched], ["LRM-6", "LRM-7"])
+        self.assertEqual([k for k, _ in calls], ["LRM-1", "LRM-2", "LRM-3", "LRM-4", "LRM-5"])
+        self.assertEqual(calls[0][1], "허용 밖 영역 기타")
+        self.assertEqual(calls[1][1], "허용 밖 증상 crash")
+        self.assertIn("상한 초과", calls[4][1])
+
+    def test_empty_allow_list_blocks_all(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "p.tsv")
+        with open(POLICY, encoding="utf-8") as f:
+            kept = [ln for ln in f if not ln.startswith("allow_area")]
+        with open(p, "w", encoding="utf-8") as f:
+            f.writelines(kept)
+        self.set_mode("on")
+        self.queue(row("LRM-1"))
+        qa_fix.run(self.root, self.mode, p, NOW, self.fake_launch)
+        self.assertEqual(self.launched, [])
+        self.assertEqual(self.events("excluded"), [("excluded", "LRM-1")])
+
+    def test_max_files_goes_into_goal(self):
+        args = qa_fix.build_args(qa_fix.Policy(POLICY), "LRM-1")
+        goal = args[args.index("--goal") + 1]
+        self.assertIn(f"{self.n('allow_max_files')}개 이하", goal)
+
+    def test_three_open_hubs_cap(self):
+        self.assertEqual(self.n("hubs_open_max"), 3)
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, 6)])
+        self.go()
+        self.assertEqual([j["key"] for j in self.launched], ["LRM-1", "LRM-2", "LRM-3"])
+
     def test_bad_key_and_broken_lines_skipped(self):
         self.set_mode("on")
         self.queue("not json", "[1]", row("lrm-1; rm -rf /"), row("LRM-9"))
@@ -335,7 +379,8 @@ class Fix(unittest.TestCase):
         p = os.path.join(d, "p.tsv")
         rows = {"daily_max": "1", "retry_max": "0", "timeout_min": "3", "summary_max": "9", "images_max": "1", "hubs_open_max": "7",
                 "feature_script": "/s/fo.sh", "project": "pj", "base": "bs", "type": "chore", "name_tpl": "N {key}",
-                "slug_tpl": "s-{key_lower}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A"}
+                "slug_tpl": "s-{key_lower}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A",
+                "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2"}
         with open(p, "w", encoding="utf-8") as f:
             f.write("# c\n" + "".join(f"{k}\t{v}\t\n" for k, v in rows.items()))
         self.set_mode("on")
@@ -357,6 +402,45 @@ class Fix(unittest.TestCase):
             f.write("daily_max\tfive\t\n")
         with self.assertRaises(qa_policy.PolicyError):
             qa_fix.run(self.root, self.mode, p, NOW)
+
+    def test_close_hub_records_only_matching_open_tickets(self):
+        self.set_mode("on")
+        self.queue(row("LRM-1"), row("LRM-2"))
+        hubs = iter(["coord-a-hub", "coord-b-hub"])
+        self.go(launch=lambda job: started(next(hubs)))
+        qa_fix.close_hub(self.root, "coord-a-hub", NOW)
+        qa_fix.close_hub(self.root, "coord-a-hub", NOW)
+        self.assertEqual(self.events("closed"), [("closed", "LRM-1")])
+
+    def test_close_hub_without_match_touches_nothing(self):
+        root = tempfile.mkdtemp()
+        res = qa_fix.close_hub(root, "coord-feat-mail-hub", NOW)
+        self.assertEqual(res["items"], [])
+        self.assertEqual(os.listdir(root), [])
+
+    def test_off_main_does_nothing(self):
+        env = dict(os.environ)
+        root = tempfile.mkdtemp()
+        os.environ.update(LRM_HUB_DIR=root, LRM_QA_FIX_MODE=os.path.join(root, "none"), LRM_QA_FIX_POLICY="/nope")
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(qa_fix.main([]), 0)
+            self.assertEqual(json.loads(out.getvalue())["mode"], "off")
+            self.assertEqual(os.listdir(root), [])
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+
+    def test_launchd_plist_runs_runner_every_10_min_and_is_archived(self):
+        import plistlib
+        with open(os.path.join(HERE, "../../hubs/launchd/ai.lrm.qafix.plist"), "rb") as f:
+            p = plistlib.load(f)
+        self.assertEqual(p["StartInterval"], 600)
+        self.assertTrue(p["ProgramArguments"][-1].endswith("/qa_fix.py"))
+        with open(os.path.join(HERE, "../../links.tsv"), encoding="utf-8") as f:
+            dst = [ln.split("\t")[1] for ln in f if ln.startswith("hubs/launchd/ai.lrm.qafix.plist\t")]
+        self.assertEqual(dst, [".config/lrm-hubs/ai.lrm.qafix.plist"])  # LaunchAgents 밖: 설치해도 적재 안 됨
 
     def test_main_exit_codes_and_close(self):
         env = dict(os.environ)
