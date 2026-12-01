@@ -1,11 +1,37 @@
 """동시 실행 계획 공용: 카드 file: 범위 겹침 판정·위상 정렬. board-plan·board-claim 이 같이 씀.
 겹치는 두 카드 사이에 의존 경로가 없으면 같은 묶음에서 동시에 돌 수 있으므로 의존 추가를 제안함(먼저 집은·먼저 만든 쪽이 앞)."""
+import csv
 import os
 
 import board_scope as bs
 
+CONF_ENV = "BOARD_SCHEDULE"
+DEFAULTS = {"release_hours": 4}  # 표가 없을 때만 쓰는 값. 고칠 땐 schedule.tsv
+CONF_PATH = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "schedule.tsv")
+
 BLOCKS = "blocks"   # bd 의존 종류 중 순서를 정하는 것. parent-child 는 순서가 아님
 NEXT_MAX = 5        # 겹쳐서 거부할 때 보여 줄 다음 집을 카드 수
+
+
+def settings():
+    """schedule.tsv → {키: [값…]}(같은 키 여러 줄은 목록). 표가 없으면 {}"""
+    out = {}
+    try:
+        with open(os.environ.get(CONF_ENV) or CONF_PATH, encoding="utf-8") as f:
+            for row in csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
+                if len(row) >= 2 and row[0] and not row[0].startswith("#"):
+                    out.setdefault(row[0].strip(), []).append(row[1].strip())
+    except OSError:
+        pass
+    return out
+
+
+def number(key, default):
+    """설정 숫자 하나. 없거나 숫자가 아니면 default"""
+    try:
+        return float(settings().get(key, [default])[-1])
+    except ValueError:
+        return float(default)
 
 
 def blockers(card):

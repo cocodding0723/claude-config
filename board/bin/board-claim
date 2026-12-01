@@ -7,13 +7,13 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import board_beat as bb  # noqa: E402
 import board_flow as bf  # noqa: E402
 import board_scope as bs  # noqa: E402
 import board_sched as sched  # noqa: E402
+import board_release as brel  # noqa: E402
 
 EXIT_WAIT = 17
 
@@ -22,7 +22,8 @@ file: 표기는 ~/·상대·./·끝 / 가 섞여도 같은 경로로 맞춘 뒤 
 겹침은 (저장소, 저장소 안 경로) 로 비교함. 저장소는 origin 주소 → 공통 git 폴더 순으로 알아내므로
 작업자마다 repo: 가 다른 작업 공간(worktree·clone)이어도 같은 저장소의 같은 파일이면 겹침.
 상대 경로는 --repo(기본: 카드 label repo:<경로>) 기준이고, 둘 다 없으면 거부(종료 2).
-겹친 카드가 STALE_HOURS(기본 2)시간 넘게 갱신(heartbeat 포함)이 없으면 '해제 후보' 경고를 함께 냄. 자동 해제는 하지 않음.
+겹친 카드가 STALE_HOURS(기본 2)시간 넘게 갱신(heartbeat 포함)이 없으면 '해제 후보' 경고를 함께 냄.
+겹친 카드가 release_hours(board/schedule.tsv) 넘게 갱신이 없고 작업 터미널도 없으면 자동 해제(열림·담당 비움·사건 기록) 뒤 집음.
 
 카드 설명에 '## 지시(사용자 원문 + 뒤 지시)' 칸(또는 '사용자 … 원문: …' 줄)이 비어 있으면 새로 집지 않음.
 새 흐름 기능(기능 카드 label flow:v1)의 구현 카드는 크기(size:small|normal|large)를 정한 뒤, 큼이면 계획 승인 뒤에만 집음(종료 15). 보통은 12-01 부터 승인 없이 집음.
@@ -35,7 +36,7 @@ file: 표기는 ~/·상대·./·끝 / 가 섞여도 같은 경로로 맞춘 뒤 
   board-claim lrm-12 ui-worker
   board-claim lrm-12 ui-worker --repo ~/orca/LoveRevolutionMaker
   board-claim lrm-12 ui-worker --wait        겹치면 대기 의존을 걸고 17
-환경: BOARD_DIR(기본 ~/orca/board) STALE_HOURS(2)
+환경: BOARD_DIR(기본 ~/orca/board) STALE_HOURS(2) BOARD_ORCA(orca 실행 파일, 시험용)
 """
 
 
@@ -61,15 +62,7 @@ def die(msg, code):
     sys.exit(code)
 
 
-def age_hours(card):
-    """마지막 갱신 뒤 경과 시간. heartbeat 는 updated_at 을 안 바꾸므로 둘 중 늦은 쪽(없으면 0)"""
-    ts = []
-    for key in ("heartbeat_at", "updated_at", "started_at", "created_at"):
-        try:
-            ts.append(datetime.fromisoformat(card[key].replace("Z", "+00:00")))
-        except (KeyError, AttributeError, ValueError):
-            pass
-    return (datetime.now(timezone.utc) - max(ts)).total_seconds() / 3600 if ts else 0.0
+age_hours = brel.age_hours
 
 
 def feature_epic(card):
@@ -154,6 +147,10 @@ def main():
         for other in busy:
             hit = sched.clash(mine, sched.scope(other, repo))
             if not hit:
+                continue
+            free, why = brel.verdict(other)
+            if free and brel.release(other, a.actor, why, "board-claim"):
+                print(f"경고: 겹친 {other['id']} 자동 해제 — {why}", file=sys.stderr)
                 continue
             if a.wait:
                 r = bd("dep", "add", a.card, other["id"], actor=a.actor)

@@ -302,6 +302,9 @@ board/bin/board-skip	orca/board/bin/board-skip	link
 board/lib/board_evidence.py	orca/board/lib/board_evidence.py	link
 board/bin/board-plan	orca/board/bin/board-plan	link
 board/lib/board_sched.py	orca/board/lib/board_sched.py	link
+board/bin/board-release	orca/board/bin/board-release	link
+board/lib/board_release.py	orca/board/lib/board_release.py	link
+board/schedule.tsv	orca/board/schedule.tsv	link
 hubs/jira_free_transitions.tsv	.config/lrm-hubs/jira_free_transitions.tsv	link
 hubs/jira_evidence.tsv	.config/lrm-hubs/jira_evidence.tsv	link
 hubs/scripts/hook_stats.py	.config/lrm-hubs/hook_stats.py	link
