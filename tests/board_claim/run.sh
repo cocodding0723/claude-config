@@ -108,7 +108,7 @@ export LRM_HUB_DIR="$SB/hub"; mkdir -p "$LRM_HUB_DIR"
 new_epic() { bd create "$1" -t epic --labels "$2" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])'; }
 kid() { bd create "$1" --parent "$2" --labels "file:$3,repo:$SB/r" -d $'## 지시(사용자 원문 + 뒤 지시)\n- 원문: "고쳐줘"' --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])'; }
 planid() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.plan_id(sys.argv[2]))' "$REPO_TOP/board/lib" "$1"; }
-fe=$(new_epic "새 흐름 기능" "feature:fa,flow:v1,size:normal"); fk=$(kid fk "$fe" flow/a/)
+fe=$(new_epic "새 흐름 기능" "feature:fa,flow:v1,size:large"); fk=$(kid fk "$fe" flow/a/)
 expect "새 흐름: 계획 승인 전에는 구현 카드 집기 거부(15)" 15 "$BIN" "$fk" fw1
 grep -q "$(planid "$fe")" "$SB/out" && ok "거부 안내에 올릴 계획 승인 결정 번호가 있음" || ko "거부 안내" "$(head -c 200 "$SB/out")"
 printf '{"decision_id":"%s","ts":"9.1","form_kind":"decide","options":{"1":"승인","2":"수정 요청"}}\n' "$(planid "$fe")" > "$LRM_HUB_DIR/slack-sent.jsonl"

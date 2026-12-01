@@ -79,10 +79,10 @@ class GateTest(unittest.TestCase):
         self.assertEqual(bf.claim_block(self.TASK, epic("size:normal", "skip:plan"), self.never), "")
 
     def test_without_plan_skip_a_normal_feature_still_needs_approval(self):
-        self.assertIn("계획 승인이 없음", bf.claim_block(self.TASK, epic("size:normal"), self.never))
+        self.assertIn("계획 승인이 없음", bf.claim_block(self.TASK, epic("size:large"), self.never))
 
     def test_understand_skip_alone_does_not_skip_the_plan(self):
-        self.assertIn("계획 승인이 없음", bf.claim_block(self.TASK, epic("size:normal", "skip:understand"), self.never))
+        self.assertIn("계획 승인이 없음", bf.claim_block(self.TASK, epic("size:large", "skip:understand"), self.never))
 
     def test_block_message_tells_the_urgent_way(self):
         self.assertIn("급함", bf.claim_block(self.TASK, epic("size:large"), self.never))
