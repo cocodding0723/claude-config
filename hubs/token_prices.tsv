@@ -1,0 +1,3 @@
+# 모델별 토큰 단가(100만 토큰당 USD). session_events.py 가 이벤트 cost_usd 계산에 씀.
+# 칸: model<TAB>input<TAB>output<TAB>cache_read<TAB>cache_write — model 은 세션 기록의 모델 이름 그대로(예 claude-opus-5-5, gpt-6.1-sol)
+# 공식 가격표로 확인한 값만 넣음. 없는 모델은 비용을 비워 두고 토큰만 셈(추정값 금지).

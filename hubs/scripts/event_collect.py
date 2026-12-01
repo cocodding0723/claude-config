@@ -392,6 +392,7 @@ def load_plugins():
     """세션 기록 수집기 같은 추가 원본. 없으면 허브 기록만"""
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
+    sys.modules.setdefault("event_collect", sys.modules[__name__])  # 직접 실행해도 추가 원본이 같은 표에 등록되게
     try:
         import session_events  # noqa: F401  (불러오면 EXTRA_SOURCES 에 등록)
     except ImportError:
