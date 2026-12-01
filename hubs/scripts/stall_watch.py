@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""멈춘 워커 감시 카드. 읽기 전용으로 모든 Run 의 워커를 조회해 응답 없는 워커를 허브별로 묶은 Slack 카드 1장을 보냄.
+"""멈춘 워커 감시 알림. 읽기 전용으로 모든 Run 의 워커를 조회해 응답 없는 워커를 허브별로 묶은 Slack 알림(warn) 1장을 보내고 담당 허브에 한 줄씩 전달함.
 
 대상: (a) 워커 stopped + 터미널 retained(= 종료 보고 worker_done 없이 멈춤) 이고 작업이 아직 열려 있음
       (b) 작업이 진행 중인데 워커 관찰(lastObservedAt)이 SILENCE_MIN 분 넘게 갱신 없음
       (c) 확인 창(승인·권한 질문)에서 approval_min 분 넘게 멈춘 워커. 카드에 화면 마지막 줄 요약(비밀 값 가림)을 싣고, 확인 창은 대신 누르지 않음(사용자만)
-침묵·시간 초과는 워커 사망의 증거가 아니므로 문구는 '응답 없음'. 워커를 멈추거나 재시작하지 않고, 🅰️ 선택 시 허브 코디네이터에 한 줄 알림만 보냄(card_actions.py).
+침묵·시간 초과는 워커 사망의 증거가 아니므로 문구는 '응답 없음'. 워커를 멈추거나 재시작하지 않고, 허브 코디네이터에 한 줄 알림만 보냄(card_actions.run_notify).
+버튼 카드를 쓰지 않는 이유: 선택지가 '허브에 알리기/무시' 뿐이라 사람이 고를 일이 아님(12-01 결정 카드 병목). 확인 창 승인은 원래 사용자가 그 창에서 누름.
 중복 방지: 같은 dispatch 는 DEDUPE_H 시간 안에 다시 알리지 않음(stall-watch.json). 첫 실행은 이미 멈춰 있던 옛 워커를 기준선으로만 기록(카드 없음).
 제외: 멈춘 워커의 작업을 다른 워커가 이어받아 돌고 있으면 대상 아님(11-13~20 알림 표본 14건 중 조치가 필요했던 것은 1~2건. 한도 소진으로 멈춘 워커를 코디네이터가 이미 교체한 경우가 많았음).
 조용한 시간: LRM_STALL_QUIET(기본 22-8, 로컬 시)에는 카드를 보내지 않고 본 것으로도 적지 않음. 아침 첫 점검이 그때도 멈춰 있는 것만 한 장으로 보냄(11-19~20 밤 카드는 답까지 4시간 넘게 걸렸고 무응답이 14장).
 호출은 slack_socket.py 의 감시 루프가 주기적으로 함.
 """
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -79,8 +79,6 @@ STATE = os.path.join(DIR, "stall-watch.json")
 LOCK = os.path.join(DIR, ".stall-watch.lock")
 ORCA, NOTIFY = rw.ORCA, rw.NOTIFY
 ORCA_TIMEOUT_S = 30
-DID_PREFIX = "D-ST"
-STALL_OPTIONS = "1=담당 허브에 알리기 => 담당 허브 코디네이터에 한 줄만 전달. 워커는 건드리지 않음,2=무시 => 아무것도 안 하고 카드를 닫음"
 CLOSED_TASK = frozenset({"completed", "failed", "cancelled", "canceled", "done"})  # 이미 끝난 작업의 멈춘 워커는 대상 아님
 RUNNING_TASK = frozenset({"dispatched", "running", "in_progress"})
 HUB_RE = re.compile(r"/coord-([a-z0-9-]+)-hub(?:@@|$)")  # 작업 생성 기록(@@ 뒤 붙음)·터미널 폴더(끝) 둘 다
@@ -282,7 +280,7 @@ def build(items: list, names: dict, dups: dict) -> tuple:
     for it in items:
         by_hub.setdefault(it["slug"], []).append(it)
     lines = [f"멈춘 워커 감시 — 응답 없음 {len(items)}건", "",
-             "• 배경: 허브가 맡긴 워커 중 일부가 끝났다는 보고 없이 한동안 출력이 없음. 허브가 알아야 할지 묻는 중",
+             "• 배경: 허브가 맡긴 워커 중 일부가 끝났다는 보고 없이 한동안 출력이 없음. 담당 허브에 한 줄씩 자동으로 알림",
              "• 용어: 워커 — 허브가 일을 맡긴 작업 세션 · 허브 — 작업 묶음을 맡는 코디네이터 세션",
              f"• 무엇: 종료 보고 없이 멈췄거나 응답이 없는 워커 {len(items)}건(허브 {len(by_hub)}곳)"]
     for slug, ts in sorted(dups.items()):
@@ -302,12 +300,16 @@ def build(items: list, names: dict, dups: dict) -> tuple:
     return "\n".join(lines), notify
 
 
-def card_state(st: dict, notify: dict) -> str:
-    """하루 1회 판정용 상태: 대기 중인 허브 집합. 지난 카드가 이미 처리됐으면(card_actions 에서 사라짐) 처리 뒤 새 대기로 구분함"""
-    hubs = ",".join(sorted(notify))
-    last = st.get("lastDid", "")
-    answered = bool(last) and last not in card_actions.load()
-    return f"waiting:{hubs}" + (f":after-{last}" if answered else "")
+def send_alert(text: str, state: str):
+    """알림 1장 전송. 하루 1회 판정이 막았으면 "suppressed"(참, 보낸 것은 아님)"""
+    cmd = [NOTIFY, "--kind", "warn", "--from", "stall_watch", "--state", state, text]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=rw.NOTIFY_TIMEOUT_S, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if p.returncode == 0 and p.stdout.strip() == "suppressed":
+        return "suppressed"
+    return p.returncode == 0
 
 
 def check(limits: Limits, dry: bool, report_existing: bool, now: float | None = None):
@@ -344,26 +346,22 @@ def _check(limits: Limits, dry: bool, report_existing: bool, now: float | None =
         if c and len(c) >= 2:
             dups[slug] = c
     text, notify = build(fresh, names, dups)
-    did = DID_PREFIX + hashlib.sha1(("|".join(sorted(i["dispatch"] for i in fresh)) + str(time.time_ns())).encode()).hexdigest()[:10]
-    summary = {"did": did, "count": len(fresh), "hubs": sorted(notify), "dispatches": [i["dispatch"] for i in fresh], "card": text}
+    summary = {"count": len(fresh), "hubs": sorted(notify), "dispatches": [i["dispatch"] for i in fresh], "card": text}
     if dry:
         return 0, {"status": "would_card", **summary}
-    card_actions.register(did, "notify", {"hubs": [{"slug": s, "lines": ls} for s, ls in notify.items()],
-                                          "dups": [{"slug": s, "titles": [t for _h, t in c]} for s, c in dups.items()]})
-    sent = rw.send_card(did, text, STALL_OPTIONS, ("--from", "stall_watch", "--state", card_state(st, notify)))
+    sent = send_alert(text, "waiting:" + ",".join(sorted(notify)))
     if not sent:
-        card_actions.take(did)
         return 1, {"status": "send_failed", **summary}
-    if sent == "suppressed":  # 같은 날 같은 대기 상태라 카드를 안 보냄. 답할 카드가 없으니 등록도 거둠
-        card_actions.take(did)
+    if sent == "suppressed":  # 같은 날 같은 허브 묶음은 Slack 알림 생략. 새 dispatch 라 허브 전달은 그대로 함
         summary["status_note"] = "suppressed"
-    else:
-        st["lastDid"] = did
+    _rc, summary["notify"] = card_actions.execute({"kind": "notify", "args": {
+        "hubs": [{"slug": s, "lines": ls} for s, ls in notify.items()],
+        "dups": [{"slug": s, "titles": [t for _h, t in c]} for s, c in dups.items()]}}, card_actions.RUN_PICK)
     for i in fresh:
         st["seen"][i["dispatch"]] = {"at": now}
     st["seen"] = {k: v for k, v in st["seen"].items() if v.get("baseline") or now - v.get("at", 0) < 7 * 24 * 3600}
     rw.save_state_at(STATE, st)
-    return 0, {"status": "carded", **summary}
+    return 0, {"status": "carded", **summary}  # 허브 전달 실패는 메인 받은 편지함 대리 전달까지 card_actions 몫이라 종료 코드에 넣지 않음
 
 
 def main(argv=None) -> int:
