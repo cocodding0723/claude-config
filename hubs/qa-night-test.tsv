@@ -41,3 +41,4 @@ detail_max	60	보고에 싣는 오류 이유 최대 글자 수(전체는 기록 
 git_timeout	120	시험 저장소 git 명령 1회 제한 시간(초)
 gh_timeout	120	gh pr create·close 1회 제한 시간(초)
 report_timeout	60	hub_report 호출 제한 시간(초)
+stage_terminated	SIGTERM 중단	종료 신호로 끊긴 단계의 상세. 뒤 단계는 건너뛰고 정리·보고는 함
