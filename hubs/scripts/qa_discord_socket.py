@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""QA 봇 Discord 수신기: 게이트웨이로 상호작용을 받아 qa_discord 로 넘기고 응답·후속 작업을 실행. launchd 상주.
+
+discord.py 는 연결·심박·재연결만 맡김. 상호작용은 원본 JSON 그대로 받아(enable_debug_events) 흐름 코드가 discord.py 에 묶이지 않게 함.
+환경 파일: ~/.config/lrm-hubs/discord-bot.env (DISCORD_BOT_TOKEN·DISCORD_USER_ID·QA_CHANNEL·DISCORD_GUILD_ID·QA_ROLE_ID).
+python: ~/.config/lrm-hubs/venv (discord.py 설치). 값은 로그에 남기지 않음.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import qa_discord  # noqa: E402
+
+DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
+COMMANDS = [{"name": "qa", "type": 1, "description": "QA 버그 제보 양식 열기"}]
+
+
+def log(msg: str) -> None:
+    print(f"{time.strftime('%m-%d %H:%M:%S')} {msg}", flush=True)
+
+
+def load_env(path: str) -> dict:
+    values = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            values[key.removeprefix("export ").strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def dispatch(bot, api, it: dict) -> None:
+    """응답을 먼저 보내고 후속 작업 실행. 응답이 3초를 넘기면 Discord 가 '상호작용 실패'를 띄움"""
+    try:
+        reply, after = bot.handle(it)
+    except Exception as err:  # 수신기는 어떤 입력에도 죽지 않음
+        log(f"QA 처리 예외 {type(err).__name__}")
+        return
+    if reply:
+        try:
+            api.call("POST", f"/interactions/{it['id']}/{it['token']}/callback", reply)
+        except qa_discord.ApiError as err:
+            log(f"QA 응답 실패 {err}")
+    if after:
+        try:
+            after()
+        except Exception as err:
+            log(f"QA 후속 작업 예외 {type(err).__name__}")
+
+
+def main() -> int:
+    try:
+        env = load_env(os.path.join(DIR, "discord-bot.env"))
+    except OSError:
+        log("discord-bot.env 없음 — DISCORD_BOT_TOKEN·QA_CHANNEL 을 넣고 권한 600")
+        return 2
+    if not env.get("DISCORD_BOT_TOKEN"):
+        log("DISCORD_BOT_TOKEN 없음")
+        return 2
+    try:
+        import discord
+    except ImportError:
+        log("discord.py 없음 — ~/.config/lrm-hubs/venv 에 pip install discord.py")
+        return 2
+    api = qa_discord.Rest(env["DISCORD_BOT_TOKEN"])
+    bot = qa_discord.load(DIR, env, api, log)
+    if not bot:
+        return 2
+    client = discord.Client(intents=discord.Intents.default(), enable_debug_events=True)
+
+    @client.event
+    async def on_ready():
+        guild = env.get("DISCORD_GUILD_ID", "")
+        if guild:  # 서버 단위 등록은 즉시 반영됨(전역 등록은 최대 1시간)
+            try:
+                await asyncio.to_thread(api.call, "PUT", f"/applications/{client.application_id}/guilds/{guild}/commands", COMMANDS)
+            except qa_discord.ApiError as err:
+                log(f"/qa 등록 실패 {err}")
+        log("연결됨")
+
+    @client.event
+    async def on_socket_raw_receive(raw):
+        try:
+            msg = json.loads(raw)
+        except (TypeError, ValueError):
+            return
+        if msg.get("t") == "INTERACTION_CREATE":
+            await asyncio.to_thread(dispatch, bot, api, msg.get("d") or {})
+
+    client.run(env["DISCORD_BOT_TOKEN"], log_handler=None)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
