@@ -4,3 +4,5 @@ release_hours	4	진행 중 카드가 이 시간 넘게 갱신(heartbeat 포함)�
 # shared: 여러 기능이 늘 같이 고치는 공용 파일·폴더(저장소 안 경로). 작업 카드가 잡지 않고 기능 마지막 통합 카드가 처리
 shared	Assets/AddressableImportOptions.yaml	Addressables 설정. 병합 거부 '범위 밖 파일' 반복
 shared	Assets/Game/Data/ExternalModule/LocalizationModule/Generated	번역 생성물. 병합 거부 반복
+# build_limit: 프로젝트(label project:)마다 구현 단계에 동시에 있을 기능 수. build_limit:<프로젝트> 줄이 있으면 그 프로젝트만 덮어씀
+build_limit	5	넘으면 board-stage 가 구현 진입을 거부하고 끝낼 후보를 보여 줌. 사용자 승인(--user-said)으로 넘을 수 있음

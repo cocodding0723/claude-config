@@ -6,7 +6,7 @@ import os
 import board_scope as bs
 
 CONF_ENV = "BOARD_SCHEDULE"
-DEFAULTS = {"release_hours": 4}  # 표가 없을 때만 쓰는 값. 고칠 땐 schedule.tsv
+DEFAULTS = {"release_hours": 4, "build_limit": 5}  # 표가 없을 때만 쓰는 값. 고칠 땐 schedule.tsv
 CONF_PATH = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "schedule.tsv")
 
 BLOCKS = "blocks"   # bd 의존 종류 중 순서를 정하는 것. parent-child 는 순서가 아님
@@ -63,6 +63,31 @@ def scope_warnings(card, repo=""):
         if raw.rstrip().endswith("/") or os.path.isdir(full):
             out.append(f"폴더 통째 범위 file:{raw} — 고칠 파일로 좁히면 다른 카드와 덜 겹침")
     return out
+
+
+OVER_LABEL = "cap:over"   # 사용자 승인으로 구현 상한을 넘긴 기능 카드 표시
+BUILD_LABEL = "stage:build"
+
+
+def project(epic):
+    """상한을 세는 단위: label project:, 없으면 repo:"""
+    return bs.label(epic, "project") or bs.label(epic, "repo")
+
+
+def build_limit(proj):
+    rows = settings()
+    v = rows.get(f"build_limit:{proj}") or rows.get("build_limit") or [DEFAULTS["build_limit"]]
+    try:
+        return int(float(v[-1]))
+    except ValueError:
+        return DEFAULTS["build_limit"]
+
+
+def building(epic, epics):
+    """같은 프로젝트에서 지금 구현 단계인 다른 기능 카드들(닫힌 것 제외)"""
+    proj = project(epic)
+    return [e for e in epics if e.get("id") != epic.get("id") and e.get("status") != "closed"
+            and BUILD_LABEL in (e.get("labels") or []) and project(e) == proj]
 
 
 def blockers(card):
