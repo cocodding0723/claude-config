@@ -113,37 +113,37 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/night-ask.sh ~/.claude/hooks/git-guard.sh",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/night-ask.sh ~/.claude/hooks/git-guard.sh",
             "timeout": 10,
             "statusMessage": "git-guard 검사 중"
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/search-guard.sh",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/search-guard.sh",
             "timeout": 10,
             "statusMessage": "search-guard 검사 중"
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/ai-trace-guard.sh",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/ai-trace-guard.sh",
             "timeout": 10,
             "statusMessage": "ai-trace-guard 검사 중"
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/night-ask.sh ~/.claude/hooks/pr-draft-guard.sh",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/night-ask.sh ~/.claude/hooks/pr-draft-guard.sh",
             "timeout": 10,
             "statusMessage": "pr-draft-guard 검사 중"
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/main-send-guard.sh",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/main-send-guard.sh",
             "timeout": 10,
             "statusMessage": "main-send-guard 검사 중"
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/slack-format-guard.sh",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/slack-format-guard.sh",
             "timeout": 10,
             "statusMessage": "slack-format-guard 검사 중"
           }
@@ -154,7 +154,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/night-ask.sh ~/.claude/hooks/jira-approval-guard.sh",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/night-ask.sh ~/.claude/hooks/jira-approval-guard.sh",
             "timeout": 10,
             "statusMessage": "jira-approval-guard 검사 중"
           }
@@ -165,7 +165,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I ~/.claude/hooks/lib/jira_evidence_guard.py",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/jira_evidence_guard.py",
             "timeout": 10,
             "statusMessage": "Jira 댓글 검사 중"
           }
@@ -176,7 +176,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/night-ask.sh ~/.claude/hooks/plan-approval-write-guard.sh",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/night-ask.sh ~/.claude/hooks/plan-approval-write-guard.sh",
             "timeout": 10,
             "statusMessage": "plan-approval-write-guard 검사 중"
           }
@@ -187,7 +187,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I ~/.claude/hooks/lib/ws_token_guard.py",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/ws_token_guard.py",
             "timeout": 10,
             "statusMessage": "ws-token-guard 검사 중"
           }
@@ -198,7 +198,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I ~/.claude/hooks/lib/epic_scope_guard.py",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/epic_scope_guard.py",
             "timeout": 30,
             "statusMessage": "epic-scope-guard 검사 중"
           }
@@ -209,7 +209,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/night-ask.sh python3 -I ~/.claude/hooks/lib/main_work_guard.py",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/night-ask.sh python3 -I ~/.claude/hooks/lib/main_work_guard.py",
             "timeout": 10,
             "statusMessage": "main-work-guard 검사 중"
           }
