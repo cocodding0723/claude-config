@@ -184,9 +184,36 @@ class Night(unittest.TestCase):
             nt.JiraPort(j.jira, "없는 전환").close("LRM-1")
 
     def test_pr_without_repo_fails_with_reason(self):
-        pr = nt.GhPr({"pr_repo": "", "pr_branch_tpl": "b/{day}"}, {})
-        with self.assertRaises(RuntimeError):
+        pr = nt.GhPr({"pr_repo": "", "pr_branch_tpl": "b/{day}", "pr_repo_missing": self.pol.text("pr_repo_missing")}, {})
+        with self.assertRaisesRegex(RuntimeError, self.pol.text("pr_repo_missing")):
             pr.open("t", "b", "2026-12-02")
+
+    def test_sigterm_in_stage_still_cleans_logs_and_reports(self):
+        """결함: SIGTERM 의 SystemExit 가 step 의 except Exception 을 지나 티켓 닫기·아침 보고·기록이 모두 빠졌음"""
+        self.set_mode("on")
+        self.pr.open = lambda *a: nt._on_term(signal.SIGTERM, None)
+        try:
+            res = self.go()
+            self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)  # 정리 중 두 번째 신호 무시
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        self.assertEqual(res["terminated"], 128 + signal.SIGTERM)
+        self.assertIs(res["stages"]["pr"], False)
+        self.assertEqual(self.jira.closed, ["LRM-900"])
+        self.assertEqual(len(self.reports), 1)
+        self.assertIn(self.pol.text("stage_terminated"), self.reports[0])
+        with open(os.path.join(self.root, "qa", "night-test.jsonl")) as f:
+            self.assertEqual(json.loads(f.read())["terminated"], 128 + signal.SIGTERM)
+
+    def test_start_failure_text_from_policy(self):
+        self.set_mode("dry")
+        bad = os.path.join(self.root, "p.tsv")
+        with open(POLICY, encoding="utf-8") as f:
+            txt = f.read().replace("start_fail\t착수 안 됨({why})", "start_fail\tNOSTART[{why}]")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write(txt.replace("report_area\t매점", "report_area\t서버"))
+        res = self.go(policy=bad)
+        self.assertTrue(res["detail"]["start"].startswith("NOSTART["), res["detail"])
 
     def test_main_off_and_plist(self):
         env = dict(os.environ)
@@ -204,6 +231,9 @@ class Night(unittest.TestCase):
         start = int(self.pol.text("window").split("-")[0])
         self.assertEqual(p["StartCalendarInterval"], {"Hour": start, "Minute": 0})  # 시작 시각 기준은 표 window 한 곳
         self.assertTrue(p["ProgramArguments"][-1].endswith("/qa_night_test.py"))
+        n = lambda k: self.pol.num(k)  # noqa: E731
+        # SIGTERM 뒤 정리 최악: 진행 중 git 1 + 복귀 git 3 · PR 닫기·생성 중 gh 2 · 보고 1
+        self.assertGreaterEqual(p.get("ExitTimeOut", 20), 4 * n("git_timeout") + 2 * n("gh_timeout") + n("report_timeout"))
 
 
 class Report(unittest.TestCase):
@@ -224,6 +254,16 @@ class Report(unittest.TestCase):
         sent = []
         nt.run(self.root, self.mode, POLICY, FIX_POLICY, NIGHT, nt.Ports(jira or FakeJira(), pr or FakePr(), sent.append))
         return sent[0]
+
+    def test_sigterm_report_accepted_by_hub_report(self):
+        pr = FakePr()
+        pr.open = lambda *a: nt._on_term(signal.SIGTERM, None)
+        try:
+            text = self.morning(pr=pr)
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        r = self.hub_report_dry(text)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_success_accepted_by_hub_report(self):
         r = self.hub_report_dry(self.morning())
@@ -304,8 +344,11 @@ class GhPrCleanup(unittest.TestCase):
         with self.assertRaises(SystemExit):
             pr.open("t", "b", "2026-12-02")
         self.assertEqual(self.git_tail(calls)[-1], ["push", "origin", "--delete", "qa-night-test/2026-12-02"])
-        with self.assertRaises(SystemExit):
-            nt._on_term(signal.SIGTERM, None)
+        try:
+            with self.assertRaises(nt.Terminated):
+                nt._on_term(signal.SIGTERM, None)
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
     def test_success_keeps_remote_and_returns_home(self):
         pr, calls = self.make(lambda c: None)

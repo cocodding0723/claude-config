@@ -9,11 +9,13 @@
 값(창·라벨·문구·채널·저장소)은 qa-night-test.tsv 한 곳. Jira·PR·보고는 Ports 주입점(시험은 가짜).
 기록: <작업 폴더>/qa/night-test.jsonl 한 줄 = 회차 1번.
 
+SIGTERM(launchd 종료·사용자 중단)은 Terminated 로 바꿔 진행 중 단계를 실패(stage_terminated)로 처리하고 정리·기록·보고까지 한 뒤
+종료 코드 128+신호로 끝냄. 두 번째 SIGTERM 은 무시(정리 중 끊기지 않게). 정리 시간은 plist ExitTimeOut 안이어야 함(시험이 검사).
 아침 보고는 hub_report 상한(3줄·400자) 안의 3줄: 결과 · 단계 · 정리. 정리(닫기)는 보고 전에 해 결과를 보고에 실음.
 시작 시각 기준은 정책 표 window 시작시 하나. plist Hour 는 그 값과 같아야 함(시험이 검사). 창 밖 회차도 기록에 한 줄 남김.
 
 환경: LRM_HUB_DIR 작업 폴더 · LRM_QA_NIGHT_MODE 모드 파일 · LRM_QA_NIGHT_POLICY 정책 표 · LRM_QA_FIX_POLICY 수정 정책 표 · LRM_QA_NIGHT_NOW 현재 시각 epoch 초(시험용)
-종료 코드: 0 회차 끝(단계 실패·창 밖·off 포함), 1 정책 표·기록 파일 실패, 2 인자 오류, 3 아침 보고 전송 실패(기록에는 남김)
+종료 코드: 0 회차 끝(단계 실패·창 밖·off 포함), 1 정책 표·기록 파일 실패, 2 인자 오류, 3 아침 보고 전송 실패(기록에는 남김), 143 SIGTERM 중단(정리·기록 뒤)
 """
 import argparse
 import datetime
@@ -36,10 +38,19 @@ TEXT_KEYS = ("window", "ticket_label", "ticket_title", "ticket_body", "ticket_pr
              "report_symptom", "report_channel", "report_hub", "pr_title_prefix", "pr_base", "pr_branch_tpl", "pr_marker", "dry_key",
              "report_head", "report_stages", "report_cleanup", "result_ok", "result_fail", "mark_ok", "mark_fail", "mark_skip",
              "cleanup_dry", "cleanup_keep", "cleanup_none", "cleanup_target_pr", "cleanup_target_issue", "dry_issue", "dry_pr",
+             "start_fail", "start_no_result", "pr_repo_missing", "stage_terminated",
              *(f"stage_name_{s}" for s in STAGES))
 NUM_KEYS = ("pr_close_after_report", "detail_max", "git_timeout", "gh_timeout", "report_timeout")
 LOG = "night-test.jsonl"
 EXIT_REPORT = 3
+
+
+class Terminated(Exception):
+    """SIGTERM. Exception 이라 step 이 단계 실패로 받아 정리·기록·보고까지 진행함(SystemExit 는 모두 건너뛰었음)"""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.code = 128 + signum
 
 
 class Policy:
@@ -75,6 +86,7 @@ class Night:
         self.res = {s: None for s in STAGES}
         self.detail = {}
         self.key, self.url = "", ""
+        self.terminated = 0  # 받은 신호의 종료 코드. 0 이면 정상
 
     def step(self, name: str, fn) -> bool:
         """앞 단계가 실패했으면 건너뜀(None 유지). 예외는 종류만 남김(응답 본문에 비밀 값이 섞일 수 있음)"""
@@ -83,6 +95,9 @@ class Night:
         try:
             self.detail[name] = fn() or ""
             self.res[name] = True
+        except Terminated as err:
+            self.res[name], self.terminated = False, err.code
+            self.detail[name] = self.p.t["stage_terminated"]
         except Exception as err:
             self.res[name] = False
             self.detail[name] = str(err) if isinstance(err, (qa_policy.PolicyError, RuntimeError)) else type(err).__name__
@@ -112,8 +127,8 @@ class Night:
     def start(self) -> str:
         items = [i for i in self._fix["items"] if i.get("key") == self.key]
         if not any(i["event"] == "would_send" for i in items):
-            why = next((i.get("reason") for i in items if i.get("reason")), self._fix.get("stopped") or "판정 결과 없음")
-            raise RuntimeError(f"착수 안 됨({why})")
+            why = next((i.get("reason") for i in items if i.get("reason")), self._fix.get("stopped") or self.p.t["start_no_result"])
+            raise RuntimeError(self.p.t["start_fail"].format(why=why))
         return "would_send"
 
     def pr(self) -> str:
@@ -134,7 +149,7 @@ class Night:
         text = self.morning(cleanup)
         sent = self.send(text)
         return {"mode": self.mode, "day": self.day, "key": self.key, "url": self.url, "stages": self.res, "detail": self.detail,
-                "report": text, "report_sent": sent, "cleanup": cleanup}
+                "report": text, "report_sent": sent, "cleanup": cleanup, "terminated": self.terminated}
 
     def morning(self, cleanup: list) -> str:
         """hub_report 상한 안의 3줄. 상세(오류 이유)는 detail_max 자로 자름. 전체 상세는 기록 파일"""
@@ -227,7 +242,7 @@ class GhPr:
 
     def open(self, title, body, day):
         if not self.t["pr_repo"]:
-            raise RuntimeError("pr_repo 미설정")
+            raise RuntimeError(self.t["pr_repo_missing"])
         branch = self.t["pr_branch_tpl"].format(day=day)
         home = self.git("rev-parse", "--abbrev-ref", "HEAD").strip()
         pushed, url = False, ""
@@ -284,7 +299,7 @@ def real_ports(root: str, pol: Policy) -> Ports:
 
     def report(text):
         subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py"), "add",
-                        "--hub", pol.t["report_hub"], "--task", "없음", "--kind", kind, "--text", text, "--auto"],
+                        "--hub", pol.t["report_hub"], "--task", hub_report.NO_TASK, "--kind", kind, "--text", text, "--auto"],
                        check=True, capture_output=True, text=True, timeout=pol.n["report_timeout"])
     return Ports(jira, GhPr(pol.t, pol.n), report)
 
@@ -306,7 +321,13 @@ def main(argv=None) -> int:
     except (qa_policy.PolicyError, OSError, ValueError) as err:
         print(f"야간 시험 실패: {err}", file=sys.stderr)
         return 1
+    except Terminated as err:  # 단계 밖(준비·기록 중) 신호. 만든 것이 없거나 기록만 빠짐
+        print("야간 시험 중단(SIGTERM): 단계 밖에서 받음", file=sys.stderr)
+        return err.code
     print(json.dumps(res, ensure_ascii=False))
+    if res.get("terminated"):
+        print(f"야간 시험 중단(SIGTERM): 정리·기록 뒤 종료 — {LOG} 확인", file=sys.stderr)
+        return res["terminated"]
     if res.get("report_sent") not in (None, "ok", "dry"):
         print(f"야간 시험 아침 보고 전송 실패: {res['report_sent']}", file=sys.stderr)
         return EXIT_REPORT
@@ -314,8 +335,9 @@ def main(argv=None) -> int:
 
 
 def _on_term(signum, frame):
-    """SIGTERM 을 SystemExit 로 바꿔 GhPr.open 의 finally 정리가 돌게 함"""
-    raise SystemExit(128 + signum)
+    """SIGTERM 을 Terminated 로 바꿈. GhPr.open 의 finally 정리와 회차 정리·보고가 이어서 돎"""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # 정리 중 두 번째 신호로 끊기지 않게
+    raise Terminated(signum)
 
 
 if __name__ == "__main__":
