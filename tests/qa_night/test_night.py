@@ -205,6 +205,60 @@ class Night(unittest.TestCase):
         with open(os.path.join(self.root, "qa", "night-test.jsonl")) as f:
             self.assertEqual(json.loads(f.read())["terminated"], 128 + signal.SIGTERM)
 
+    def term(self, *a, **k):
+        nt._on_term(signal.SIGTERM, None)
+
+    def run_term(self):
+        self.set_mode("on")
+        try:
+            return self.go()
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+    def test_sigterm_in_cleanup_keeps_cleaning(self):
+        """결함3: _try 의 except Exception 이 정리 중 신호를 삼켜 종료 0, 신호 뒤 정리도 멈출 수 있었음"""
+        self.pr.close = self.term
+        res = self.run_term()
+        self.assertEqual(res["terminated"], 128 + signal.SIGTERM)
+        self.assertEqual(self.jira.closed, ["LRM-900"])  # PR 닫기 중 신호 뒤에도 티켓 닫기 진행
+        self.assertEqual(res["cleanup"][0], {"target": "pr", "ok": False, "reason": nt.Terminated.__name__})
+        self.assertEqual(len(self.reports), 1)
+
+    def test_sigterm_in_send_exits_143(self):
+        """결함3: 보고 전송 중 신호가 전송 실패로 바뀌어 종료 3"""
+        self.reports = []
+        self.ports = lambda: nt.Ports(self.jira, self.pr, self.term)
+        res = self.run_term()
+        self.assertEqual(res["terminated"], 128 + signal.SIGTERM)
+        self.assertEqual(res["report_sent"], nt.Terminated.__name__)
+        self.assertEqual(self.jira.closed, ["LRM-900"])
+
+    def test_sigterm_during_jira_call_is_stage_terminated(self):
+        """결함3: qa_jira 가 발급 호출 중 신호를 JiraError 로 바꿔 stage_terminated 가 안 찍히고 종료 0"""
+        import qa_jira
+        jira = qa_jira.Jira({"base": "https://example.invalid", "project": "LRM", "issue_type": "Bug"}, "e", "t", opener=self.term)
+        self.jira = nt.JiraPort(jira, "닫힘")
+        res = self.run_term()
+        self.assertEqual(res["terminated"], 128 + signal.SIGTERM)
+        self.assertEqual(res["detail"]["issue"], self.pol.text("stage_terminated"))
+
+    def test_sigterm_between_stages_still_cleans(self):
+        """단계 사이(단계 밖) 신호도 같은 정리·보고를 탐"""
+        orig = nt.Night.step
+
+        def step(night, name, fn):
+            if name == "start":
+                nt._on_term(signal.SIGTERM, None)
+            return orig(night, name, fn)
+        nt.Night.step = step
+        try:
+            res = self.run_term()
+        finally:
+            nt.Night.step = orig
+        self.assertEqual(res["terminated"], 128 + signal.SIGTERM)
+        self.assertEqual(self.jira.closed, ["LRM-900"])
+        self.assertEqual(len(self.reports), 1)
+
     def test_start_failure_text_from_policy(self):
         self.set_mode("dry")
         bad = os.path.join(self.root, "p.tsv")
@@ -232,8 +286,10 @@ class Night(unittest.TestCase):
         self.assertEqual(p["StartCalendarInterval"], {"Hour": start, "Minute": 0})  # 시작 시각 기준은 표 window 한 곳
         self.assertTrue(p["ProgramArguments"][-1].endswith("/qa_night_test.py"))
         n = lambda k: self.pol.num(k)  # noqa: E731
-        # SIGTERM 뒤 정리 최악: 진행 중 git 1 + 복귀 git 3 · PR 닫기·생성 중 gh 2 · 보고 1
-        self.assertGreaterEqual(p.get("ExitTimeOut", 20), 4 * n("git_timeout") + 2 * n("gh_timeout") + n("report_timeout"))
+        import qa_jira
+        # SIGTERM 뒤 정리 최악: 진행 중 git 1 + 복귀 git 3 · PR 닫기·생성 중 gh 2 · Jira 닫기(전환 조회·전환) 2 · 보고 1
+        self.assertGreaterEqual(p.get("ExitTimeOut", 20), 4 * n("git_timeout") + 2 * n("gh_timeout") + 2 * qa_jira.TIMEOUT_S
+                                + n("report_timeout"))
 
 
 class Report(unittest.TestCase):
@@ -262,6 +318,17 @@ class Report(unittest.TestCase):
             text = self.morning(pr=pr)
         finally:
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        r = self.hub_report_dry(text)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_sigterm_in_cleanup_report_accepted_by_hub_report(self):
+        pr = FakePr()
+        pr.close = lambda url: nt._on_term(signal.SIGTERM, None)
+        try:
+            text = self.morning(pr=pr)
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        self.assertIn(nt.Terminated.__name__, text)
         r = self.hub_report_dry(text)
         self.assertEqual(r.returncode, 0, r.stderr)
 
