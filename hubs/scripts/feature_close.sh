@@ -165,9 +165,11 @@ if [ -n "$EPIC" ] && [ "$EPIC_STATUS" != closed ]; then
   run thread "기능 스레드 마무리 보고 예약${RESULT:+ (결과 문서 $(basename "$RESULT"))}" python3 "$CFG_HUB_REPORT" "${CLOSE_ARGS[@]}" || :
 fi
 
-# 4-1 QA 수정 허브 종료 기록. 허브 이름으로 started 기록을 찾으므로 일반 기능 허브는 무동작. 실패는 경고만
-if [ -n "$HUB" ] && [ -f "$CFG_QA_FIX" ]; then
-  run qa_fix "QA 수정 허브 종료 기록" "$PY" -I "$CFG_QA_FIX" --close-hub "$(basename "$HUB")" || :
+# 4-1 QA 수정 허브 종료 기록. 허브 이름으로 started 기록을 찾으므로 일반 기능 허브는 무동작.
+# 허브 폴더가 이미 지워진 재실행에도 slug 로 만든 이름으로 부름(안 부르면 동시 허브 상한이 영구히 줄어듦).
+# 실패는 FAIL=1 → 마무리 목록 등록을 미루고 종료 1. 재실행이 다시 기록함(기록은 반복해도 같은 결과)
+if [ -f "$CFG_QA_FIX" ]; then
+  run qa_fix "QA 수정 허브 종료 기록" "$PY" -I "$CFG_QA_FIX" --close-hub "coord-feat-${SLUG}-hub" || FAIL=1
 fi
 
 # 5 epic 닫기
