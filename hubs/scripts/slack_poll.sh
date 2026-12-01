@@ -1000,6 +1000,12 @@ LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/intake.py" --once >/dev/null 2>&1 |
 # 기능 스레드 답글 → 그 기능 epic 코멘트·코디네이터 상자(feedback_route.py). 메인 전달보다 먼저 불러 같은 답글이 메인에 가지 않게 함
 LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/feedback_route.py" --once >/dev/null 2>&1 || true
 
+# 병합 묶음 승인(merge_batch.py): 카드에 1번을 누른 묶음 병합 → 정한 시각이면 새 묶음 카드. 대상 저장소 목록이 없으면 아무것도 안 함
+if [ -f "$DIR/merge-batch-repos.txt" ]; then
+  /usr/bin/timeout -k 5 60 env LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/merge_batch.py" run >/dev/null 2>&1 || true
+  /usr/bin/timeout -k 5 60 env LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/merge_batch.py" ask --if-due >/dev/null 2>&1 || true
+fi
+
 # 새 메시지 묶음 전달(push). 수집이 실패한 회차에도 대기분을 전달하도록 RC 와 무관하게 호출.
 # 워커는 분리돼 바로 반환하므로 이 잠금(300초)을 쥐지 않고, 출력 파이프도 닫아 소켓 수신기의 capture_output 이 기다리지 않음
 LRM_HUB_DIR="$DIR" /bin/bash "$(dirname "$0")/slack_push.sh" --kick >/dev/null 2>&1 || true
