@@ -59,11 +59,12 @@ class Notifier:
         self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 수정 담당이 배정됨 — 계획 승인·검수를 거쳐 draft PR 로 알림")
         self.comment(row["key"], "자동 수정 시작 — 수정 담당(기능 코디네이터)이 배정됨. 계획 승인·검수를 거침")
 
-    def failed(self, row: dict, kind: str) -> None:
-        """kind: 사유 종류(제한 시간 초과·예외 이름 등). 상세는 호출자가 로그에만 남김"""
+    def failed(self, row: dict, kind: str, note: str = "") -> None:
+        """kind: 사유 종류(제한 시간 초과·예외 이름 등). 상세는 호출자가 로그에만 남김. note: 정책 표의 조치 문구(timeout_note)"""
         k = clean(kind, 60) or "알 수 없음"
-        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 자동 수정 실패 ({k}) — 사람이 확인 필요")
-        self.comment(row["key"], f"자동 수정 실패 ({k}) — 사람 확인 필요")
+        tail = f"\n{clean(note, self.summary_max)}" if note else ""
+        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 자동 수정 실패 ({k}) — 사람이 확인 필요{tail}")
+        self.comment(row["key"], f"자동 수정 실패 ({k}) — 사람 확인 필요{tail}")
 
     def excluded(self, row: dict, why: str) -> None:
         w = clean(why, 60)
