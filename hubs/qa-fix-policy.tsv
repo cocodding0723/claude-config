@@ -13,7 +13,7 @@ allow_area	스토리
 allow_symptom	display	자동 수정 허용 증상 id. 제보 증상이 모두 이 목록 안이어야 착수. 목록이 비면 전부 막음
 allow_symptom	text	
 allow_symptom	block	
-allow_max_files	5	수정 1건이 바꿀 수 있는 파일 수 상한. 큐 항목에 files 가 있으면 판정에 쓰고, 착수 지시(goal_tpl {max_files})에도 실음
+allow_max_files	5	수정 1건이 바꿀 수 있는 파일 수 상한. 착수 지시(goal_tpl {max_files})에 실음. 큐 항목에 files(0 이상 정수)가 있을 때만 판정에도 씀, 정수 아니면 제외. qa_bot 큐에는 files 가 없음(제보 시점엔 모름)
 summary_max	500	알림에 싣는 수정 요약 글자 상한
 images_max	4	스레드에 올리는 전/후 이미지 개수 상한
 hubs_open_max	3	동시에 열려 있는 수정 허브 상한(건). 시작은 기록(started), 닫힘은 qa_fix.py --close 로 기록

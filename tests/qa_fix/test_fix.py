@@ -276,7 +276,8 @@ class Fix(unittest.TestCase):
         self.assertEqual(calls, [])
         self.set_mode("on")
         self.go(launch=launch, notify=N())
-        self.assertEqual(calls, [("started", "LRM-1"), ("failed", "LRM-2", "제한 시간 초과"), ("failed", "LRM-3", "환경 오류")])
+        self.assertEqual(calls, [("started", "LRM-1"), ("failed", "LRM-2", "제한 시간 초과"), ("failed", "LRM-3", "환경 오류"),
+                                 ("excluded", "LRM-4", "영역 서버")])  # dry 의 excluded 는 on 알림을 막지 않음
         calls.clear()
         self.root = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.root, "qa"))
@@ -323,6 +324,37 @@ class Fix(unittest.TestCase):
         self.assertEqual(calls[0][1], "허용 밖 영역 기타")
         self.assertEqual(calls[1][1], "허용 밖 증상 crash")
         self.assertIn("상한 초과", calls[4][1])
+
+    def test_max_files_must_be_int(self):
+        """결함: files 가 정수가 아니면("12"·12.0·목록·참거짓) 상한 검사를 건너뛰어 통과했음"""
+        self.set_mode("on")
+        cap = self.n("allow_max_files")
+        self.queue(dict(row("LRM-1"), files=str(cap + 7)), dict(row("LRM-2"), files=float(cap)), dict(row("LRM-3"), files=["a"]),
+                   dict(row("LRM-4"), files=True), dict(row("LRM-5"), files=-1), row("LRM-6"))
+        self.go()
+        self.assertEqual([j["key"] for j in self.launched], ["LRM-6"])  # files 없음은 판정 불가라 통과(착수 지시의 상한이 막음)
+        reasons = [r["reason"] for r in self.log() if r["event"] == "excluded"]
+        self.assertEqual(len(reasons), 5)
+        self.assertTrue(all("파일 수 형식" in r for r in reasons), reasons)
+
+    def test_dry_excluded_rejudged_and_notified_in_on(self):
+        """결함: dry 의 excluded 기록이 on 의 재판정·사람 확인 알림을 막았음. 같은 모드 기록만 봄"""
+        calls = []
+
+        class N:
+            def started(self, row): pass
+            def failed(self, row, why): pass
+            def excluded(self, row, why): calls.append(row["key"])
+
+        self.set_mode("dry")
+        self.queue(row("LRM-1", area="서버"), row("LRM-2", area="기타"))
+        self.go()
+        self.set_mode("on")
+        self.go(notify=N())
+        self.assertEqual(calls, ["LRM-1", "LRM-2"])
+        self.go(notify=N())
+        self.assertEqual(calls, ["LRM-1", "LRM-2"])  # on 에서 한 번 알린 뒤에는 다시 알리지 않음
+        self.assertEqual([r["mode"] for r in self.log() if r["event"] == "excluded"], ["dry", "dry", "on", "on"])
 
     def test_empty_allow_list_blocks_all(self):
         d = tempfile.mkdtemp()
