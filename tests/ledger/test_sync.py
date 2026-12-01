@@ -104,6 +104,7 @@ class SyncTest(unittest.TestCase):
         with open(self.sent, encoding="utf-8") as f:
             recs = [json.loads(x) for x in f]
         self.assertEqual([(r["channel"], r["ts"]) for r in recs], [("CWORK0001", "1700000000.000100")])
+        self.assertIsInstance(recs[0]["at"], int, "수집기가 at 을 숫자로 비교함. 문자열이면 수집 회차가 죽음")
 
     def test_dry_run_writes_no_sent_log(self):
         self.run_sync(Stub(), dry=True)
