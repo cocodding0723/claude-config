@@ -15,6 +15,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import qa_discord  # noqa: E402
+import qa_media  # noqa: E402
 import qa_relay  # noqa: E402
 
 DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
@@ -70,16 +71,36 @@ def kick_fix() -> None:
         log(f"수정 실행기 실패 {type(err).__name__}")
 
 
+def media_notes(api, atts: list, out: str) -> str:
+    """영상·음성 첨부를 읽어 시각별 화면 프레임·받아쓰기 줄을 덧붙임. 실패는 종류만"""
+    notes = []
+    for i, a in enumerate(atts):
+        what = qa_media.kind(a.get("filename", ""), a.get("content_type", ""))
+        if not what:
+            continue
+        try:
+            body = qa_media.from_bytes(api.fetch(a["url"]), a.get("filename", ""), os.path.join(out, str(i)), what)
+        except Exception as err:
+            body = f"(분석 실패 {type(err).__name__})"
+        notes.append(f"\n\n[첨부 분석: {a.get('filename', '')} — 화면 프레임은 그림 파일로 열어 볼 것]\n{body}")
+        log(f"첨부 분석 {what} {a.get('filename', '')[:40]}")
+    return "".join(notes)
+
+
 def forward(d: dict, api=None) -> None:
     """QA 스레드에 사람이 쓴 글을 맡은 코디네이터로 전달. 봇 글은 무시"""
     author = d.get("author") or {}
     if author.get("bot") or not d.get("channel_id"):
         return
     link = f"https://discord.com/channels/{d.get('guild_id', '@me')}/{d['channel_id']}/{d.get('id', '')}"
-    files = [a.get("url", "") for a in d.get("attachments") or [] if a.get("url")]
+    atts = [a for a in d.get("attachments") or [] if a.get("url")]
+    files = [a["url"] for a in atts]
+    text = d.get("content") or ""
+    if api is not None and qa_relay.Routes(DIR).get(str(d["channel_id"])):
+        text += media_notes(api, atts, os.path.join(DIR, "qa", "media", str(d["channel_id"]), str(d.get("id", ""))))
     try:
         qa_relay.relay(DIR, str(d["channel_id"]), f"{author.get('global_name') or author.get('username', '?')}({author.get('id', '')})",
-                       d.get("content") or "", link, files, log, str(d.get("id", "")), api)
+                       text, link, files, log, str(d.get("id", "")), api)
     except Exception as err:  # 전달 실패가 수신기를 멈추지 않음
         log(f"답글 전달 예외 {type(err).__name__}")
 

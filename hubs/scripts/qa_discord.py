@@ -262,12 +262,29 @@ class DiscordQa:
                 big.append(name)
                 continue
             try:
-                self.api.send_file(th, name, self.api.fetch(a.get("url", "")), f"첨부 {name}")
+                data = self.api.fetch(a.get("url", ""))
+                self.api.send_file(th, name, data, f"첨부 {name}")
+                self.read_media(qid, th, name, a.get("content_type", ""), data)
             except ApiError as err:
                 self.log(f"QA #{qid} 첨부 올리기 실패 {err}")
                 big.append(name)
         if big:
             self.say(qid, f"용량 초과 — 이 스레드에 직접 올려 주세요: {', '.join(big)[:1500]}")
+
+    def read_media(self, qid: int, th: str, name: str, content_type: str, data: bytes) -> None:
+        """영상·음성 첨부의 시각별 화면·받아쓰기를 스레드에 남김. 코디네이터·감독님이 같은 내용을 봄"""
+        import qa_media
+        what = qa_media.kind(name, content_type)
+        if not what:
+            return
+        out = os.path.join(os.path.dirname(self.store.dir), "qa", "media", th, f"form-{qid}-{re.sub(r'[^A-Za-z0-9._-]', '_', name)[:60]}")
+        try:
+            body = qa_media.from_bytes(data, name, out, what)
+        except Exception as err:  # 분석 실패가 접수를 막지 않음
+            self.log(f"QA #{qid} 첨부 분석 실패 {type(err).__name__}")
+            return
+        body = "\n".join(ln.replace(out + "/", "") for ln in body.splitlines())
+        self.say(qid, f"첨부 분석 {name} (프레임 파일: {out})\n{body}"[:1900])
 
     def summary(self, qid: int, item: dict) -> str:
         r = item["report"]
