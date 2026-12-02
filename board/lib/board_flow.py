@@ -689,3 +689,22 @@ def claim_block(card: dict, epic: "dict | None", approved) -> str:
     return (f"기능 {epic['id']}({SIZES[size]}) 의 계획 승인이 없음 — 계획서를 작업 스레드에 결정 카드 {did} 로 올리고"
             f"(1번 선택지 '{APPROVE_WORD}') 사용자가 승인한 뒤 다시 집음. 사용자가 코디네이터 창에 '승인'이나 '스킵'이라고 직접 쳐도 됨. "
             f"작은 일이면 {SIZE_HEAD}{SMALL} 로 바꿈. 급한 일이면 사용자가 코디네이터 창에 '급함'이라고 치거나 /orca-feature skip 으로 준비를 건너뜀(board-skip)")
+
+
+# 기능 상태 문서(hubs/scripts/feature_state_doc.py) 자동 재생성: 단계 이동·완료·병합 뒤 백그라운드로 다시 만듦.
+# 실패해도 본 흐름은 그대로: 결과를 기다리지 않고 출력도 버림. 시험은 LRM_STATE_DOC=off 로 끔
+STATE_DOC_ENV, STATE_DOC_GEN_ENV = "LRM_STATE_DOC", "LRM_STATE_DOC_GEN"
+STATE_DOC_GEN = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "hubs", "scripts", "feature_state_doc.py")
+CARD_ARG = re.compile(r"^[a-z][a-z0-9]*-[a-z0-9]+(?:\.\d+)*$")  # 작업판 카드 id 꼴(lrm-quxg, lrm-quxg.3)
+
+
+def state_doc_kick(card_id: str, popen=subprocess.Popen) -> bool:
+    """그 카드가 속한 기능의 상태 문서를 백그라운드로 다시 만듦. 띄웠으면 True"""
+    gen = os.environ.get(STATE_DOC_GEN_ENV) or STATE_DOC_GEN
+    if os.environ.get(STATE_DOC_ENV) == "off" or not CARD_ARG.match(str(card_id or "")) or not os.path.isfile(gen):
+        return False
+    try:
+        popen(["python3", gen, card_id], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return False
+    return True

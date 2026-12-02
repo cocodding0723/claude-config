@@ -975,4 +975,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as stop:  # 성공(0)으로 끝난 완료·병합 뒤에만 상태 문서를 다시 만듦. board-merge 도 끝에 이 명령을 부름
+        if stop.code in (0, None) and len(sys.argv) > 1:
+            bf.state_doc_kick(sys.argv[1])
+        raise
+    if len(sys.argv) > 1:
+        bf.state_doc_kick(sys.argv[1])

@@ -212,6 +212,7 @@ def main():
     else:
         print(f"단계: {epic['id']} → {bf.order(st)} {st.name}")
         print_next(st)
+    bf.state_doc_kick(epic["id"])
 
 
 if __name__ == "__main__":

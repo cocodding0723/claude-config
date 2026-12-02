@@ -8,7 +8,7 @@ PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/bstage-test.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
-export BOARD_DIR="$SB/board" LRM_HUB_DIR="$SB/hub" BD_LAST_TOUCHED_FALLBACK=0
+export BOARD_DIR="$SB/board" LRM_HUB_DIR="$SB/hub" BD_LAST_TOUCHED_FALLBACK=0 LRM_STATE_DOC=off
 mkdir -p "$BOARD_DIR" "$LRM_HUB_DIR" && cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1 || { echo "bd init 실패"; exit 1; }
 expect() { local name=$1 want=$2; shift 2; "$@" >"$SB/out" 2>&1; local got=$?; [ "$got" = "$want" ] && ok "$name" || ko "$name" "종료 $got(기대 $want): $(head -c 300 "$SB/out")"; }
 labels() { bd show "$1" --json | jq -r '(if type=="array" then .[0] else . end).labels // [] | sort | join(",")'; }
@@ -35,6 +35,11 @@ grep -q -- '--user-said' "$SB/out" && ok "거부 안내가 낮추는 법을 알�
 expect "사용자 원문을 함께 주면 낮춤" 0 "$BIN" "$E" build co --size small --user-said "이건 문구만 바꾸는 거라 작게 가자"
 bd comments "$E" --json | jq -r '.[].text' | grep -q '크기 변경: 보통 → 작음 (사용자 원문: 이건 문구만 바꾸는 거라 작게 가자)' && ok "크기를 낮춘 근거가 코멘트로 남음" || ko "낮춘 근거" "$(bd comments "$E" --json | jq -r '.[].text' | tail -2)"
 expect "작음에서 보통으로 올리기는 그냥 됨" 0 "$BIN" "$E" build co --size normal
+# 단계를 옮기면 상태 문서 생성기를 백그라운드로 부름(가짜 생성기가 받은 카드 id 를 적음)
+printf 'import sys\nopen(sys.argv[0] + ".kicked", "a").write(sys.argv[1] + "\\n")\n' > "$SB/gen.py"
+LRM_STATE_DOC= LRM_STATE_DOC_GEN="$SB/gen.py" expect "단계 이동 뒤 상태 문서 재생성 신호" 0 "$BIN" "$E" build co
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/gen.py.kicked" ] && break; python3 -c 'import time; time.sleep(0.2)'; done
+grep -qx "$E" "$SB/gen.py.kicked" 2>/dev/null && ok "생성기가 기능 카드 id 로 불림" || ko "재생성 신호" "$(cat "$SB/gen.py.kicked" 2>/dev/null)"
 "$BIN" "$E" >"$SB/out" 2>&1; RC=$?
 [ "$RC" = 0 ] && grep -q '3 구현' "$SB/out" && grep -q '보통' "$SB/out" && grep -q '계획 승인: 됨' "$SB/out" && ok "단계만 물으면 지금 단계·크기·계획 승인 여부를 보여 줌" || ko "조회" "rc=$RC $(cat "$SB/out")"
 "$BIN" "$E" --json >"$SB/out" 2>&1
