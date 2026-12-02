@@ -20,6 +20,10 @@ GG=git-guard.sh
 exp "git-guard: 강제 push 차단" $GG 'git push --force origin x' "$R" deny
 exp "git-guard: reset --hard 차단" $GG 'git reset --hard' "$R" deny
 exp "git-guard: branch -D 차단" $GG 'git branch -D x' "$R" deny
+exp "git-guard: BOARD_VERIFY=off 대입 차단" $GG 'BOARD_VERIFY=off ~/orca/board/bin/board-merge x' "$R" deny
+exp "git-guard: export BOARD_MERGE_VERIFY=off 차단" $GG 'export BOARD_MERGE_VERIFY=off; ls' "$R" deny
+exp "git-guard: env BOARD_VERIFY=0 차단" $GG 'env A=1 BOARD_VERIFY=0 make' "$R" deny
+exp "git-guard: 커밋 메시지 속 BOARD_VERIFY=off 문구는 통과" $GG 'git commit -m "BOARD_VERIFY=off 차단"' "$R"
 exp "git-guard: stash clear 차단" $GG 'git stash clear' "$R" deny
 exp "git-guard: stash drop 통과" $GG 'git stash drop stash@{1}' "$R"
 exp "git-guard: 새 브랜치 feat/ 통과" $GG 'git checkout -b feat/x' "$R"

@@ -12,6 +12,11 @@ cwd=$(printf '%s' "$input" | jq -r '.cwd // ""')
 
 V='("[^"]*"|'"'[^']*'"'|[^[:space:]"'"'"'])+'   # 옵션 값 하나(따옴표 값은 strip 뒤 빈 따옴표로 남음)
 GIT='(^|[[:space:];&|("`'"'"'])([^[:space:];&|("`'"'"']*/)?git[[:space:]]+'   # 따옴표·백틱 바로 뒤도 명령 위치(bash -c "git …"), /usr/bin/git 포함. 문구 속 git 은 strip_text.py 가 이미 지움
+# 작업판 병합 검증 끄기 금지: AI 명령의 BOARD_VERIFY·BOARD_MERGE_VERIFY 대입(값 무관). 따옴표 속 문구는 strip 뒤라 걸리지 않음
+if printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])(export[[:space:]]+|env[[:space:]]+([^[:space:]]+[[:space:]]+)*)?BOARD(_MERGE)?_VERIFY='; then
+  jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"BOARD_VERIFY·BOARD_MERGE_VERIFY 설정 차단됨. 병합 전 검증은 끄지 않음. 검증 실패면 원인을 고치거나 사용자에게 보고."}}'
+  exit 0
+fi
 printf '%s' "$cmd" | grep -Eq "$GIT" || exit 0   # git 명령 아니면 즉시 통과
 G="${GIT}((-C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path)[[:space:]]+${V}[[:space:]]+|-${V}[[:space:]]+)*"   # 값을 따로 받는 전역 옵션은 값까지 건너뜀
 SHARED_RE='^(main|master|live|dev|develop|release/.+)$'          # 공유 브랜치 이력 보호
