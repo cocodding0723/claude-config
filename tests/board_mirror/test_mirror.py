@@ -139,6 +139,14 @@ class MirrorTest(unittest.TestCase):
         self.run_mirror()
         self.assertIn("지금 반영 단계", self.queue()[0]["text"])
 
+    def test_design_stage_has_no_user_todo(self):
+        # 12-02 계획 승인 폐지: 설계 단계에서 사용자에게 기다리는 답이 없음
+        self.run_mirror()
+        self.root["labels"].append("stage:design")
+        self.add("계획서 기록")
+        self.run_mirror()
+        self.assertIn("지금 설계 단계 · 할 일: 없음", self.queue()[0]["text"])
+
     def test_status_without_stage_says_none(self):
         self.run_mirror()
         self.add("관련 시험 통과")

@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
@@ -68,8 +69,9 @@ class SkipKeysTest(unittest.TestCase):
                 self.assertEqual(bf.skip_keys(words), want)
 
 
+@mock.patch.object(bf, "PLAN_GATE", (bf.LARGE,))
 class GateTest(unittest.TestCase):
-    """건너뛴 기능의 구현 착수. 승인 조회는 늘 '승인 없음'"""
+    """건너뛴 기능의 구현 착수. 승인 조회는 늘 '승인 없음'. 12-02 부터 계획 승인이 없어 큰 기능을 관문에 넣었을 때로 시험"""
     TASK = {"id": "lrm-x.1", "issue_type": "task", "status": "open"}
 
     def never(self, _did):

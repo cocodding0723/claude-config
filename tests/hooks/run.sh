@@ -360,28 +360,28 @@ exp "pr-create: 다른 브랜치(--head)는 거부" $PD 'gh pr create --draft --
 exp "pr-create: -R·--head 지정이면 cd 변수 뒤도 판정(통과)" $PD 'cd "$W" && gh pr create --draft -R Org/RepoA --head tmp/x -t t' "$PR"
 exp "pr-create: 다른 저장소는 거부" $PD 'gh pr create --draft -R Org/RepoB -t t' "$PR" deny
 
-# ---- 기능의 계획 승인이 PR·Jira 훅 승인으로 이어짐(11-20, feature_plan). 작은 크기·계획 건너뛰기는 계획 승인이 필요 없는 기능 ----
+# ---- 구현 단계로 갈 수 있는 기능이면 PR·Jira 훅 승인으로 이어짐(11-20, feature_plan). 12-02 부터 계획 승인이 없어 접수 칸·크기만 보면 됨 ----
 FDESC=$'- 목표: 시험\n- 확인 방법: 시험'
 FB_OLD="${BOARD_DIR:-}"; export BOARD_DIR="$SB/fplan-board"; mkdir -p "$BOARD_DIR"; (cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1)
 fepic() { (cd "$BOARD_DIR" && bd create "$1" -t epic -d "$FDESC" --labels "$2" --external-ref "$3" --json 2>/dev/null | jq -r .id); }
 FE1=$(fepic 준비됨 "flow:v1,size:small,branch:wip/fplan,repo:$PR" jira-LRM-500)
-FE2=$(fepic 승인전 "flow:v1,size:large,branch:wip/fwait,repo:$PR" jira-LRM-501)
+FE2=$(fepic 접수중 "flow:v1,branch:wip/fwait,repo:$PR" jira-LRM-501)
 FE3=$(fepic 옛방식 "size:small,branch:wip/fold,repo:$PR" jira-LRM-502)
 FE4=$(fepic 다른저장소 "flow:v1,size:small,branch:wip/frepo,repo:$R" jira-LRM-503)
 exp "feature-plan: 구현 가능한 기능의 통합 브랜치는 draft PR 생성 통과" $PD 'gh pr create --draft -R Org/RepoA --head wip/fplan -t t' "$PR"
 exp "feature-plan: 그래도 --draft 없으면 거부" $PD 'gh pr create -R Org/RepoA --head wip/fplan -t t' "$PR" deny
-exp "feature-plan: 계획 승인 전 기능의 브랜치는 거부" $PD 'gh pr create --draft -R Org/RepoA --head wip/fwait -t t' "$PR" deny
+exp "feature-plan: 크기를 정하기 전(접수 중) 기능의 브랜치는 거부" $PD 'gh pr create --draft -R Org/RepoA --head wip/fwait -t t' "$PR" deny
 exp "feature-plan: 새 흐름 표시 없는 기능은 거부" $PD 'gh pr create --draft -R Org/RepoA --head wip/fold -t t' "$PR" deny
 exp "feature-plan: 기능 카드의 저장소가 다르면 거부" $PD 'gh pr create --draft -R Org/RepoA --head wip/frepo -t t' "$PR" deny
-(cd "$BOARD_DIR" && bd update "$FE2" --add-label skip:plan >/dev/null 2>&1)
-exp "feature-plan: 사용자가 계획을 건너뛰게 한 기능은 통과" $PD 'gh pr create --draft -R Org/RepoA --head wip/fwait -t t' "$PR"
-(cd "$BOARD_DIR" && bd update "$FE2" --remove-label skip:plan >/dev/null 2>&1)
+(cd "$BOARD_DIR" && bd update "$FE2" --add-label size:large >/dev/null 2>&1)
+exp "feature-plan: 큰 기능도 크기를 정하면 계획 승인 없이 통과(12-02)" $PD 'gh pr create --draft -R Org/RepoA --head wip/fwait -t t' "$PR"
+(cd "$BOARD_DIR" && bd update "$FE2" --remove-label size:large >/dev/null 2>&1)
 JT='{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"cloudId":"c","issueIdOrKey":"%s","transitionId":"%s"}}'
 jrun0() { local out; out=$(printf '%s' "$1" | HOME="$SB/home" bash "$H/jira-approval-guard.sh" 2>/dev/null); [ -z "$out" ] && { echo pass; return; }; printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision'; }
 fj() { local got; got=$(jrun0 "$(printf "$JT" "$2" "$3")"); [ "$got" = "${4:-pass}" ] && ok "$1" || ko "$1" "기대 ${4:-pass}, 실제 $got"; }
 fj "feature-plan: 구현 가능한 기능의 티켓은 확인 대기 전환 통과" LRM-500 31
 fj "feature-plan: 그 티켓도 완료 전환은 거부" LRM-500 41 deny
-fj "feature-plan: 계획 승인 전 기능의 티켓은 확인 대기 거부" LRM-501 31 deny
+fj "feature-plan: 접수 중 기능의 티켓은 확인 대기 거부" LRM-501 31 deny
 fj "feature-plan: 기능 카드가 없는 티켓은 확인 대기 거부" LRM-999 31 deny
 (cd "$BOARD_DIR" && bd close "$FE1" --force >/dev/null 2>&1)
 exp "feature-plan: 닫힌 기능의 브랜치는 거부" $PD 'gh pr create --draft -R Org/RepoA --head wip/fplan -t t' "$PR" deny
@@ -418,7 +418,7 @@ jexp "jira: 승인 기록을 못 읽어도 발급은 통과(기록을 안 읽음
 jexp "jira: 승인 기록을 못 읽으면 상태 변경은 ask" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-12","transition":{"id":"31"}}}' ask
 chmod 600 "$HUB/slack-inbox.jsonl"
 
-# ---- 계획 승인 기록(사용자 11-16 "전부 추천대로"): 계획서 컨펌 1회가 적힌 발급·draft PR·상태 전환을 함께 승인 ----
+# ---- 묶음 승인 기록(사용자 11-16 "전부 추천대로"): 기록에 적힌 draft PR·상태 전환을 함께 승인. 12-02 부터 계획서 컨펌 없이 묶음 승인에만 씀 ----
 PA="$HUB/plan-approvals"; mkdir -p "$PA"
 plan() { printf '%s' "${2//@NOW@/$NOW}" > "$PA/$1.json"; }
 NOW=$(python3 -c 'import datetime;print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=1)).isoformat(timespec="seconds"))')
@@ -429,7 +429,8 @@ exp "plan: 계획에 적힌 repo:branch 는 카드 없이 draft PR 생성 통과
 exp "plan: 계획 승인이어도 --draft 없으면 거부" $PD 'gh pr create -R Org/RepoA --head wip/plan -t t' "$PR" deny
 exp "plan: 계획에 없는 브랜치는 거부" $PD 'gh pr create --draft -R Org/RepoA --head wip/other -t t' "$PR" deny
 msg=$(printf '%s' "$(jq -cn --arg c 'gh pr create --draft -R Org/RepoA --head wip/other -t t' --arg d "$PR" '{tool_input:{command:$c},cwd:$d}')" | HOME="$SB/home" bash "$H/$PD" | jq -r '.hookSpecificOutput.permissionDecisionReason')
-case "$msg" in *"계획서에 이 PR 을 추가한 뒤 컨펌"*) ok "plan: PR 거부 메시지에 계획서 추가 조치";; *) ko "plan: PR 거부 메시지" "$msg";; esac
+case "$msg" in *"묶음 승인"*"plan-approvals"*) ok "plan: PR 거부 메시지에 묶음 승인 기록 조치";; *) ko "plan: PR 거부 메시지" "$msg";; esac
+case "$msg" in *"계획서에 이 PR 을 추가한 뒤 컨펌"*) ko "plan: PR 거부 메시지에 폐기된 계획 컨펌 안내" "$msg";; *) ok "plan: PR 거부 메시지에 계획 컨펌 안내 없음(12-02)";; esac
 exp "plan: 계획 승인은 ready 를 허용하지 않음" $PD 'gh pr ready 30 -R Org/RepoA' "$PR" deny
 exp "plan: 계획 승인은 gh api draft 해제를 허용하지 않음" $PD 'gh api -X PATCH repos/Org/RepoA/pulls/30 -F draft=false' "$PR" deny
 ! grep -q 'merge' "$H/lib/plan_approval.py" && ok "plan: 계획 승인 모듈이 병합을 다루지 않음" || ko "plan: 병합 고정" "plan_approval.py 확인"
@@ -447,7 +448,7 @@ jexp "plan: 계획에 적힌 이슈 상태 전환 통과" '{"tool_name":"mcp__at
 jexp "plan: 대상 상태가 다르면 거부" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-77","transition":{"id":"31","name":"완료"}}}' deny
 jexp "plan: 계획에 없는 이슈 전환은 거부" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-78","transition":{"id":"41"}}}' deny
 jmsg=$(printf '%s' '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-78","transition":{"id":"41"}}}' | HOME="$SB/home" bash "$H/jira-approval-guard.sh" | jq -r '.hookSpecificOutput.permissionDecisionReason')
-case "$jmsg" in *"계획서에 추가한 뒤 컨펌"*"D-JSTLRM78"*) ok "plan: Jira 상태 변경 거부 메시지에 계획서 추가 조치·D-JST 번호";; *) ko "plan: Jira 거부 메시지" "$jmsg";; esac
+case "$jmsg" in *"묶음 승인"*"D-JSTLRM78"*) ok "plan: Jira 상태 변경 거부 메시지에 묶음 승인 조치·D-JST 번호";; *) ko "plan: Jira 거부 메시지" "$jmsg";; esac
 plan P2 '{"plan_id":"P2","approved_at":"@NOW@","approver_quote":"  ","tickets":[{"summary":"인용 없는 티켓"}],"prs":[{"repo":"Org/RepoA","branch":"wip/noquote"}]}'
 plan P3 '{"plan_id":"다른이름","approved_at":"x","approver_quote":"좋아","prs":[{"repo":"Org/RepoA","branch":"wip/badid"}]}'
 plan P4 '{"plan_id":"P4","approver_quote":"좋아","prs":[{"repo":"Org/RepoA","branch":"wip/notime"}]}'

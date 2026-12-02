@@ -1,4 +1,5 @@
-"""이해 확인(board_flow.understand_block·ask_understand) 시험. 큰 기능만 설계 이상에서 막고, 최근 카드의 1번 Slack 답만 인정, 대기 중이면 재발행 안 함."""
+"""이해 확인(board_flow.understand_block·ask_understand) 시험. 12-02 부터 어느 크기도 막지 않음(UNDERSTAND_GATE 빈 값).
+관문 장치는 큰 기능을 UNDERSTAND_GATE 에 넣고 봄: 설계 이상에서 막고, 최근 카드의 1번 Slack 답만 인정, 대기 중이면 재발행 안 함."""
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
@@ -27,6 +29,17 @@ def write(path, *rows):
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
+class NoGate(unittest.TestCase):
+    def test_no_size_needs_understand_by_default(self):
+        hub = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, hub, True)
+        for size in bf.SIZES:
+            self.assertFalse(bf.understand_needed(epic(size)), size)
+            for target in ("design", "build", "verify"):
+                self.assertEqual(bf.understand_block(epic(size), target, hub), "", (size, target))
+
+
+@mock.patch.object(bf, "UNDERSTAND_GATE", (bf.LARGE,))
 class Understand(unittest.TestCase):
     def setUp(self):
         self.hub = tempfile.mkdtemp()

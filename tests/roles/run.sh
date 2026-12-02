@@ -24,7 +24,7 @@ require(len(role) + len(common) <= 7000,
         f"두 역할 합계 {len(role) + len(common)}자 / 상한 7000자")
 for text, phrases in (
     (common, (
-        "① 계획 컨펌 1회 ② 최종 결과 검수 ③ dev/main 병합·라이브·강제 push",
+        "① 최종 결과 검수 ② PR ready·dev/main 병합·라이브·강제 push", "계획·구조안은 묻지 않고 기록으로 보낸 뒤 진행",
         "decisions.tsv", "구현자와 다른 모델 검수", "board-claim <카드> <이름>",
         "board-merge <카드> <작업자>", "git merge·bd close 직접 금지",
         "board-merge-check", "AI 흔적 금지", "Co-Authored-By·Generated with",
@@ -34,7 +34,7 @@ for text, phrases in (
     (role, (
         "직접 지시(이 창에 사용자가 친 글)는 계획·검수 모델 지적·티켓 기준보다 우선",
         "board-said {{EPIC}}", "--sync", "--mark <번호>", "확인 못 함",
-        "large는 사용자 이해 확인", "--user-ok-typed", "--user-ok", "--shipped",
+        "--user-ok-typed", "--user-ok", "--shipped",
         "--ask-review", "--review-note", "검수 카드(1=통과, 2=고칠 점 있음)는 완료 검사가 올린다",
         "검수 통과만으로 종료하지 않는다", "board-skip {{EPIC}}", "준비(이해·계획)만",
         "--no-capture", "기존 작업자·공간", "--card {{EPIC}} --ws", "--top",
@@ -52,16 +52,28 @@ require("전송기가 옮김" not in common
         "일반 허브의 HTML·Slack 직접 보고 유지")
 require("허브 작업 공간에는 문서·설정만 있고 게임 코드가 없다" in common,
         "공통 sparse 작업 공간 규칙 유지")
-require("계획 카드를 다시 올리면 기존 승인이 무효" in role,
-        "계획 카드 재발행 승인 무효 경고")
+plan_line = next((ln for ln in role.splitlines() if ln.startswith("- 계획 기록:")), "")
+require("--kind info" in plan_line and "--decision-id" not in plan_line and "답 기다리지 않음" in plan_line
+        and "board-stage {{EPIC}} build" in plan_line,
+        "계획은 기록 보고로만 올리고 바로 구현으로(12-02, 승인 카드 없음)")
+require("계획 컨펌 1회" not in role and "재승인" not in role, "기능 역할에 계획 승인·재승인 대기 없음")
+require("컨펌" not in common, "일반 허브 공통 규칙에도 계획 컨펌·재컨펌 없음(12-02)")
+understand_line = next((ln for ln in role.splitlines() if ln.startswith("- 이해:")), "")
+require("--kind info" in understand_line and "바로 설계" in understand_line and "이해 확인 대기" not in role,
+        "이해 정리도 기록 보고로만 올리고 바로 설계로(12-02, 이해 확인 대기 없음)")
 sys.path.insert(0, str(root / "hubs/scripts"))
 sys.dont_write_bytecode = True
-import decide_card
+import hub_report
 
-example = re.search(r"--text (\$'[^']*')", role)[1]
+example = re.search(r"--text (\$'[^']*')", plan_line)[1]
 body = subprocess.check_output(["bash", "-c", "printf '%s' " + example], text=True)
-require(not decide_card.problem(body, "1=승인 => 계획대로 구현,2=수정 요청 => 계획 수정"),
-        "계획 승인 예시의 배경·용어·선택지 검사 통과")
+try:
+    hub_report.make_report("feat-test", "없음", "info", body, ["/tmp/plan.html"], card="lrm-test", ws="/tmp")
+    plan_ok = True
+except hub_report.ReportError as e:
+    plan_ok = False
+    print(e)
+require(plan_ok, "계획 기록 예시가 보고 도구 검사(info 3줄·400자) 통과")
 require("board-stage" not in common and "0 접수" not in common,
         "기능 전용 단계는 역할 파일에 한정")
 require(set(re.findall(r"\{\{(\w+)\}\}", role)) ==

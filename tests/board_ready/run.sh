@@ -44,14 +44,17 @@ grep -q "기다림: $b .*$a" "$SB/out" && grep -q "create_worker_ws.sh" "$SB/out
 bd close "$d" >/dev/null
 "$BIN" "$ep" --json >"$SB/json" 2>&1; in_ ready "$c" && ok "의존 닫히면 ready" || ko "의존 닫힘" ""
 
-# 계획 승인 전(flow:v1·normal): board-claim 이 거부하므로 시작 가능에서 뺌
-fp=$(bd create 승인전 -t epic --labels branch:feat/p,flow:v1,size:normal --json | id)
+# 크기 미정(flow:v1): board-claim 이 거부하므로 시작 가능에서 뺌
+fp=$(bd create 크기미정 -t epic --labels branch:feat/p,flow:v1 --json | id)
 pa=$(kid pa "$fp" 1 "file:/abs/p/")
 "$BIN" "$fp" --json >"$SB/json" 2>&1
-! in_ ready "$pa" && in_ blocked "$pa" && grep -q '계획 승인이 없음' "$SB/json" && ok "계획 승인 전 카드는 집기 막힘" || ko "승인 전" "$(cat "$SB/json")"
-expect "승인 전 사람용 출력 0" 0 "$BIN" "$fp"
-[ "$(grep -c '^집기 막힘:' "$SB/out")" = 1 ] && grep -q "집기 막힘: $pa — .*계획 승인이 없음" "$SB/out" && ! grep -q '시작 가능:' "$SB/out" && ok "막힘 이유 한 줄" || ko "막힘 출력" "$(cat "$SB/out")"
-bd label add "$fp" size:small >/dev/null; bd label remove "$fp" size:normal >/dev/null
+! in_ ready "$pa" && in_ blocked "$pa" && grep -q '크기를 정하지 않음' "$SB/json" && ok "크기 미정 기능의 카드는 집기 막힘" || ko "크기 미정" "$(cat "$SB/json")"
+expect "크기 미정 사람용 출력 0" 0 "$BIN" "$fp"
+[ "$(grep -c '^집기 막힘:' "$SB/out")" = 1 ] && grep -q "집기 막힘: $pa — .*크기를 정하지 않음" "$SB/out" && ! grep -q '시작 가능:' "$SB/out" && ok "막힘 이유 한 줄" || ko "막힘 출력" "$(cat "$SB/out")"
+# 계획 승인은 12-02 부터 없음: 큰 기능도 크기만 정하면 시작 가능(board-claim 과 같음)
+bd label add "$fp" size:large >/dev/null
+"$BIN" "$fp" --json >"$SB/json" 2>&1; in_ ready "$pa" && ! in_ blocked "$pa" && ok "큰 기능도 계획 승인 없이 시작 가능" || ko "큰 기능" "$(cat "$SB/json")"
+bd label add "$fp" size:small >/dev/null; bd label remove "$fp" size:large >/dev/null
 "$BIN" "$fp" --json >"$SB/json" 2>&1; in_ ready "$pa" && ok "small 은 승인 없이 시작 가능(board-claim 과 같음)" || ko "small" "$(cat "$SB/json")"
 
 expect "epic 아님은 2" 2 "$BIN" "$a"

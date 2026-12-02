@@ -56,8 +56,8 @@ class Notifier:
 
     def started(self, row: dict) -> None:
         """수정 담당(기능 코디네이터)이 열린 시점. 허브 이름·경로는 싣지 않음"""
-        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 수정 담당이 배정됨 — 계획 승인·검수를 거쳐 draft PR 로 알림")
-        self.comment(row["key"], "자동 수정 시작 — 수정 담당(기능 코디네이터)이 배정됨. 계획 승인·검수를 거침")
+        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 수정 담당이 배정됨 — 검수를 거쳐 draft PR 로 알림")
+        self.comment(row["key"], "자동 수정 시작 — 수정 담당(기능 코디네이터)이 배정됨. 검수를 거침")
 
     def failed(self, row: dict, kind: str, note: str = "") -> None:
         """kind: 사유 종류(제한 시간 초과·예외 이름 등). 상세는 호출자가 로그에만 남김. note: 정책 표의 조치 문구(timeout_note)"""

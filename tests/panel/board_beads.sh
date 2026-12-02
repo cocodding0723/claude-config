@@ -119,7 +119,7 @@ KS=$(echo "$P5" | jq -c --arg e "$E2" '.sources.board.value.features[] | select(
 
 # 단계 띠·다음 차례: 단계 이름·순서와 계획 승인 판정은 board/lib/board_flow.py 를 읽어 씀(수집기에 다시 적지 않음)
 SB_BUILD=$(b create "구현 중 기능" -t epic -l flow:v1,stage:build,size:normal --json | id_of)
-SB_PLAN=$(b create "계획 대기 기능" -t epic -l flow:v1,stage:design,size:normal --json | id_of)
+SB_PLAN=$(b create "계획 올린 큰 기능" -t epic -l flow:v1,stage:design,size:large --json | id_of)
 SB_PLAN0=$(b create "계획서 쓰는 중 기능" -t epic -l flow:v1,stage:design,size:normal --json | id_of)
 SB_CLOSED_BUILD=$(b create "닫힌 구현 단계 기능" -t epic -l flow:v1,stage:build,size:normal --json | id_of); b close "$SB_CLOSED_BUILD" >/dev/null
 SB_CLOSED_VERIFY=$(b create "닫힌 검증 단계 기능" -t epic -l flow:v1,stage:verify,size:normal --json | id_of); b close "$SB_CLOSED_VERIFY" >/dev/null
@@ -140,7 +140,7 @@ sf() { echo "$PS" | jq -r --arg e "$1" ".sources.board.value.features[] | select
 [ "$(sf "$SB_BUILD" '.stage.names|join(",")')" = "접수,이해,설계,구현,검증,검수,반영" ] && ok "단계 이름 목록은 board_flow.STAGES 순서 그대로" || ko "단계 이름 목록" "$(sf "$SB_BUILD" '.stage')"
 [ "$(sf "$SB_OLD" '.stage')/$(sf "$SB_NOST" '.stage')" = "null/null" ] && ok "옛 기능(flow:v1 없음)·단계 label 없는 기능은 단계 null" || ko "단계 null" "$(sf "$SB_OLD" '.stage')/$(sf "$SB_NOST" '.stage')"
 [ "$(sf "$SB_OLD" '"\(.done)/\(.total)/\(.asks)/\(.next)"')" = "0/0/0/null" ] && ok "옛 기능의 나머지 원료는 그대로(다음 차례 null)" || ko "옛 기능 원료" "$(sf "$SB_OLD" '.')"
-[ "$(sf "$SB_PLAN" '"\(.next.who)/\(.next.why)"')" = "user/계획 승인 대기" ] && ok "다음 차례: 설계 단계·보통 크기·승인 없음 → 사용자 '계획 승인 대기'" || ko "계획 승인 대기" "$(sf "$SB_PLAN" '.next')"
+[ "$(sf "$SB_PLAN" '"\(.next.who)/\(.next.why)"')" = "ai/설계 진행" ] && ok "다음 차례: 설계 단계·큰 기능·계획 카드 올림 → 계획 승인 대기 아님(AI 차례, 12-02)" || ko "계획 승인 대기 없음" "$(sf "$SB_PLAN" '.next')"
 [ "$(sf "$SB_PLAN0" '"\(.stage.key)/\(.next.who)"')" = "design/ai" ] && ok "계획 카드를 아직 안 올렸으면 설계 단계여도 AI 차례(계획서 쓰는 중)" || ko "계획 카드 전" "$(sf "$SB_PLAN0" '.next')"
 [ "$(sf "$SB_CLOSED_BUILD" '"\(.stage)/\(.next)"')/$(sf "$SB_CLOSED_VERIFY" '"\(.stage)/\(.next)"')" = "null/null/null/null" ] && ok "닫힌 기능의 낡은 단계(구현·검증)는 단계·다음 차례 null" || ko "닫힌 낡은 단계" "$(sf "$SB_CLOSED_BUILD" '.stage')/$(sf "$SB_CLOSED_VERIFY" '.next')"
 [ "$(sf "$SB_CLOSED_REV" '"\(.stage.key)/\(.next.who)/\(.next.why)"')" = "review/user/검수 통과 답 대기" ] && ok "닫힌 기능이라도 검수 단계면 단계·사용자 차례를 냄(board_flow.HAND_OFF)" || ko "닫힌 검수" "$(sf "$SB_CLOSED_REV" '.stage')"
