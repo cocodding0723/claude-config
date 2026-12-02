@@ -51,7 +51,7 @@ def run(args: list) -> dict:
 
 def _item_id(res: dict) -> str:
     item = res.get("item", res)
-    iid = item.get("id") if isinstance(item, dict) else None
+    iid = (item.get("uid") or item.get("id")) if isinstance(item, dict) else None  # 실제 응답은 item.uid
     if not iid:
         raise ItemError("orca 응답에 항목 id 없음 — `orca bot item list --bot 통합` 으로 확인")
     return iid

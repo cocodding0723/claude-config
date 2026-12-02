@@ -10,7 +10,7 @@ SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "
 FAKE = """#!/bin/sh
 echo "$@" >> "$LOG"
 case "$*" in *"$FAIL_ON"*) [ -n "$FAIL_ON" ] && { echo '{"ok":false,"error":{"message":"x"}}'; exit 1; } ;; esac
-echo '{"ok":true,"result":{"item":{"id":"it-1"}}}'
+echo '{"ok":true,"result":{"item":{"uid":"it-1","number":1}}}'
 """
 
 
