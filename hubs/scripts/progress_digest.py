@@ -693,7 +693,9 @@ def main(argv=None):
 
 def _slack_on():  # Slack 발송 차단 스위치(lib/slack_off.sh 와 같은 규칙)
     d = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
-    return os.environ.get("LRM_SLACK") == "on" or os.path.exists(os.path.join(d, "slack-on"))
+    local = os.environ.get("SLACK_API_BASE", "").startswith(("http://127.0.0.1", "http://localhost"))  # 가짜 API(시험)는 실제 발송 아님
+    local = local or os.environ.get("LRM_DIGEST_LOCAL_ONLY") == "1"  # 로컬 전용 모드는 원격 주소를 요청 전에 거부함
+    return local or os.environ.get("LRM_SLACK") == "on" or os.path.exists(os.path.join(d, "slack-on"))
 
 
 if __name__ == "__main__":
