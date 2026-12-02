@@ -22,6 +22,7 @@ ROUTES = "thread-routes.json"
 BODY_MAX = 3000
 TIMEOUT_S = 30
 SEEN, DONE = "👀", "✅"
+SENDER = "bot:judy"
 
 
 def react(api, channel: str, msg: str, emoji: str, remove: bool = False) -> None:
@@ -92,10 +93,11 @@ def relay(root: str, thread: str, author: str, text: str, link: str, files: list
         "---", "답·진행 보고는 같은 스레드에: python3 ~/.config/lrm-hubs/qa_thread_post.py " + thread + ' "<본문>" [--ask] [--file 경로]',
         *([f"이 답글 처리를 끝내면(반영·답변 완료) 받음 표시 👀 를 ✅ 로: python3 ~/.config/lrm-hubs/qa_relay.py --done {thread} {msg}"] if msg else []),
     ])
-    res = subprocess.run(["orca", "orchestration", "send", "--to", term, "--subject", f"QA 답글 {route.get('key') or thread}",
+    # launchd 에는 ORCA_TERMINAL_HANDLE 이 없어 보낸 쪽을 봇 이름으로 지정해야 함
+    res = subprocess.run(["orca", "orchestration", "send", "--from", SENDER, "--to", term, "--subject", f"QA 답글 {route.get('key') or thread}",
                           "--body", body], capture_output=True, text=True, timeout=TIMEOUT_S)
     if res.returncode != 0:
-        log(f"전달 실패 — orca 종료 {res.returncode}")
+        log(f"전달 실패 — orca 종료 {res.returncode} {(res.stderr or '').strip().splitlines()[:1]}")
         return False
     log(f"답글 전달 {route.get('key') or thread} → {route['hub']}")
     if api is not None and msg:

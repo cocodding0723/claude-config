@@ -89,10 +89,12 @@ class Rest:
         if urllib.parse.urlparse(url).hostname not in ("cdn.discordapp.com", "media.discordapp.net"):
             raise ApiError("CDN 주소 아님")
         try:
-            with self.opener(urllib.request.Request(url), timeout=TIMEOUT_S) as res:
+            req = urllib.request.Request(url)
+            req.add_header("User-Agent", "DiscordBot (lrm-hubs qa, 1)")  # 없으면 CDN 이 403
+            with self.opener(req, timeout=TIMEOUT_S) as res:
                 return res.read(FILE_MAX_BYTES + 1)[:FILE_MAX_BYTES]
         except Exception as err:
-            raise ApiError(type(err).__name__) from None
+            raise ApiError(f"내려받기 {type(err).__name__} {getattr(err, 'code', '')}".strip()) from None
 
 
 def _say(text: str) -> dict:
