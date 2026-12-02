@@ -78,3 +78,11 @@ Orca 자동화 실행 방식은 두 가지다.
 
 - Orca precheck 는 실행된다(`skipped_precheck` 기록 확인). 시간 제한 최대 600초.
 - precheck 는 사용자 계정·zsh·전체 PATH 로, 봇 폴더(`~/.orca/bots/<봇>`)에서 돈다. 뒤로 돌린 작업(`&`)은 precheck 가 끝난 뒤에도 살아남는다(시험 자동화로 확인 뒤 삭제). 600초를 넘는 작업은 `nohup … &` 로 돌린다.
+
+## 7. 묶음 C 결과 (2026-12-02)
+
+- 표: `hubs/bot_automations.c.tsv`(묶음별 파일). 등록: `hubs/scripts/bot_automations.sh --apply --table hubs/bot_automations.c.tsv`. 5·6칸 = precheck·제한 초.
+- 자동화(통합 봇, 실행 위치 = 봇 폴더): 정리 패널 수집(매분)·정리 작업판 정리·정리 워커 창·정리 작업 공간(`*/30`)·정리 작업판 DB gc(매일 04:30, nohup 백그라운드).
+- 건너뛴 실행(`skipped_precheck`)은 실행 기록에만 남고 봇 채팅에는 안 쌓인다 → "운영 정리" 봇 불필요.
+- panelcollect 의 WatchPaths(작업판 변경 즉시 수집)는 사라지고 1분 주기만 남는다.
+- 되돌리기: `orca automations delete --id <id>` 뒤 5절 launchd 복원.
