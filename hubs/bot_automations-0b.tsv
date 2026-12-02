@@ -1,0 +1,5 @@
+# 묶음 0b 봇 예약 실행(통합 봇). bot_automations.sh 가 precheck·모델 칸을 아직 몰라 등록은 아래 명령으로 직접 함
+# 이름<TAB>주기<TAB>precheck<TAB>모델<TAB>할 일
+# 등록: orca automations create --name <이름> --bot 통합 --trigger <주기> --precheck "<precheck>" --agent claude --model <모델> --runs-in chat --results-to none --prompt "<할 일>"
+# 되돌리기: orca automations remove --id <id> 뒤 허브에서 LRM_REPORT_SINK=slack
+허브 보고 옮기기	*/2 * * * *	python3 ~/orca/claude-config/hubs/scripts/orca_item.py pending	claude-haiku-5-5	python3 ~/orca/claude-config/hubs/scripts/orca_item.py drain 을 한 번 실행하고 출력 한 줄만 남김. 종료 코드 1(멈춤)이면 그 사유를 한 줄로. 다른 작업·Slack 전송 금지

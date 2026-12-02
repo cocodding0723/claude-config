@@ -15,7 +15,7 @@
 | 단계별 모델 표 + 한도 대체 순서 | `hubs/models.tsv`, `hubs/scripts/model_for.sh` | 완료 |
 | 박힌 모델 값 → 표 | `feature_open.sh`, `restart_hub.sh`, `roles/role-{automa,prfix,datasrc,config}.txt` | 완료 |
 | Slack 발송 차단 스위치(기본 꺼짐, `LRM_SLACK=on` 또는 `slack-on` 파일로 다시 켬) | `scripts/lib/slack_off.sh`, `slack_notify.sh`, `slack_pending.sh`, `progress_digest.py`, `slack_list_create.py` | 완료 |
-| Orca 항목 보고 헬퍼(hub_report → orca bot item) | 미착수 — 묶음 0b 로 분리 | 남음 |
+| Orca 항목 보고 헬퍼(hub_report → orca bot item) | `orca_item.py`(add·comment·needs-you·pending·drain). 항목은 봇 채팅 실행 안에서만 써지므로 hub_report 는 outbox 기록만, 통합 봇 자동화 「허브 보고 옮기기」(2분, precheck, haiku)가 옮김. 표 `bot_automations-0b.tsv` | 완료 |
 
 Slack API 를 직접 부르는 파일은 위 5개(+수신 `slack_poll.sh`)뿐이라 스위치 하나로 모든 발송이 멈춘다. `hub_report.py` 는 outbox 에 쌓기만 하고, 전송기 `report_sender.py` 는 `slack_poll.sh` 안에서만 돌므로 slackpoll 을 내리면 전송도 멈춘다.
 
