@@ -639,6 +639,26 @@ chk "[LM] 창이 붙은 로컬 병합은 표시만(다음 회차 정리)" '[ -e 
 chk "[LM] 병합 안 된 곳은 창이 붙어 있으면 보존" '[ -e "$W/lm_unm" ] && has "SKIP live repoA/lm_unm"' "$(pdlog lm_unm)"
 chk "[LM] 병합 뒤 새 커밋·빨리 감기 병합은 로컬 병합으로 안 침(미커밋 보존)" '[ -e "$W/lm_after" ] && [ -e "$W/lm_ff" ] && ! has "repoA/lm_after pr_done" && ! has "repoA/lm_ff pr_done"' "$(pdlog lm_after; pdlog lm_ff)"
 
+# ---- UC. Unity 생성 gitignore 파일은 캐시(12-02): 보관 없이 삭제, Assets 아래 gitignore 설정은 보관 ----
+unity_junk() { # 이름: Unity·IDE 생성물(gitignore) + Unity 프로젝트 표시 파일(추적)
+  mkdir -p "$W/$1/ProjectSettings" "$W/$1/Library/com.singularitygroup.hotreload/Solution" "$W/$1/.vscode" "$W/$1/UserSettings" "$W/$1/.claude"
+  echo 'm_EditorVersion: 6000.0' > "$W/$1/ProjectSettings/ProjectVersion.txt"; git -C "$W/$1" add ProjectSettings/ProjectVersion.txt; oldc "$1" unity; git -C "$W/$1" push -q origin HEAD 2>/dev/null
+  printf '.vscode/\nUserSettings/\n.claude/\n*.csproj\n*.slnx\nAssets/Editor/Auth/\n' >> "$W/$1/.git/info/exclude"
+  echo p > "$W/$1/Library/com.singularitygroup.hotreload/Solution/A.csproj"; echo v > "$W/$1/.vscode/settings.json"
+  echo u > "$W/$1/UserSettings/EditorUserSettings.asset"; echo c > "$W/$1/.claude/notes.json"; echo p > "$W/$1/Game.csproj"; echo s > "$W/$1/Game.slnx"
+}
+mk uc_clean feat/uc_clean; unity_junk uc_clean
+mk uc_plain feat/uc_plain; unity_junk uc_plain; git -C "$W/uc_plain" rm -q ProjectSettings/ProjectVersion.txt; oldc uc_plain no-unity; git -C "$W/uc_plain" push -q origin HEAD 2>/dev/null
+mkpd uc_auth feat/uc_auth 40;   unity_junk uc_auth; prh feat/uc_auth 130 MERGED uc_auth
+  mkdir -p "$W/uc_auth/Assets/Editor/Auth"; echo token > "$W/uc_auth/Assets/Editor/Auth/GoogleEditorAuthSettings.asset"
+regen_live
+gc --only uc_
+chk "[UC] Unity 생성물만 남은 곳: 미확인으로 안 세고 후보" 'has "CANDIDATE repoA/uc_clean "' "$(pdlog uc_clean)"
+chk "[UC] Unity 프로젝트가 아니면 예전처럼 미확인으로 보존" 'has "SKIP dirty repoA/uc_plain"' "$(pdlog uc_plain)"
+FAKE_RM_CHECK_DIRTY=1 gc --only uc_auth --apply
+D=$(ls -d "$ARC"/uc_auth-* 2>/dev/null | head -1)
+chk "[UC] 병합된 곳: Assets 아래 gitignore 설정은 보관, Unity 생성물은 보관 안 함" '[ ! -e "$W/uc_auth" ] && [ -f "$D/files/Assets/Editor/Auth/GoogleEditorAuthSettings.asset" ] && [ ! -e "$D/files/Library" ] && [ ! -e "$D/files/.vscode" ] && [ ! -e "$D/files/UserSettings" ] && [ ! -e "$D/files/Game.csproj" ]' "$(pdlog uc_auth) $(ls -A "$D/files" 2>/dev/null | tr '\n' ' ')"
+
 # ---- PL. Orca 밖 수동 작업 공간(git worktree) ------------------------------------------------
 mkdir -p "$SB/plain"
 plwt() { # 이름 [merge] [recent]
