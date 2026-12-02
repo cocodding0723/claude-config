@@ -4,7 +4,7 @@
 
 - 컴파일만 확인: Roslyn 직접 호출(Bee rsp 재사용, 약 8초). 메모리 `roslyn-fast-compile`.
 - EditMode: 에디터 브릿지 대신 배치모드(`-batchmode -runTests`). 잠금은 `/tmp/lrm-unity-batch.lock` 디렉터리(mkdir).
-- 이 Mac 은 배치모드만, GUI 포커스 금지, 동시 1개(`unity_slot.sh`).
+- 이 Mac 은 배치모드만, GUI 포커스 금지. 동시 개수는 남은 메모리·부하·최근 스왑으로 1~4 동적(`unity-run` → `unity_slot.sh`, 고정은 `LRM_UNITY_SLOTS`).
 - 스모크는 런타임 부트 경로를 건드릴 때만, 항상 녹화(`verify.sh --editor --record`).
 - 워크트리 Library 는 메인 Library 에서 APFS 클론(`~/orca/scripts/open-unity.sh`). 메인 Library 를 지우지 않는다.
 

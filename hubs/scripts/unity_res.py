@@ -23,9 +23,10 @@ import time
 # 실측 기록 위치. 설정은 여기 한 곳
 METRICS = os.environ.get("LRM_UNITY_METRICS") or os.path.expanduser("~/orca/board/metrics/unity-run.jsonl")
 
-# 동적 자리 기준. 근거: 12-01 실측 부하 4.3·남은 메모리 약 36GB 였지만 4일간 스왑아웃 4,500만(바닥 순간 있었음)
+# 동적 자리 기준. 근거: 12-01 실측 부하 4.3·남은 메모리 약 36GB 였지만 4일간 스왑아웃 4,500만(누적값이라 압박 판단엔 최근 증가량만 씀)
 SLOT_MIN, SLOT_MAX = 1, 4
-EST_DEFAULT_MB = 12288   # 기록 없을 때 Unity 1개 추정치. 보수적으로 크게
+EST_DEFAULT_MB = 6144    # 기록 없을 때 Unity 1개 추정치. 12GB 는 남은 26.8GB 에서 자리 1개만 나옴(12-02). 실측이 쌓이면 중앙값으로 대체
+LOAD_PER_CORE = 2.0      # 부하 > 코어×이 값이면 압박. 짧은 프로세스가 많아 부하가 코어 수를 넘어도 CPU 유휴 35~49%(11-25 실측)
 EST_SAMPLES = 20         # 중앙값에 쓸 최근 기록 수
 RESERVE_MB = 8192        # OS·에이전트·브라우저 몫으로 남길 메모리
 SWAP_WINDOW_S = 300      # '최근' 스왑 판단 구간
@@ -119,9 +120,9 @@ def swap_delta(swapouts, now, hist_path):
 
 
 def allowed(used, snap, est_mb, swap_d):
-    """허용 자리 수. 압박(스왑 증가·부하 > 코어)이면 늘리지 않음. 실행 중 자리는 줄이지 않음"""
+    """허용 자리 수. 압박(최근 스왑 증가·부하 > 코어×LOAD_PER_CORE)이면 늘리지 않음. 실행 중 자리는 줄이지 않음"""
     by_mem = used + max(0, (snap["avail_mb"] - RESERVE_MB) // est_mb)
-    if swap_d > SWAP_PAGES_MAX or snap["load"] > snap["cores"]:
+    if swap_d > SWAP_PAGES_MAX or snap["load"] > snap["cores"] * LOAD_PER_CORE:
         by_mem = used
     return max(SLOT_MIN, min(SLOT_MAX, by_mem))
 

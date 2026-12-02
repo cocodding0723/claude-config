@@ -1,8 +1,11 @@
 #!/bin/bash
 # Unity 실행 래퍼. 슬롯은 실행 직전에만 받고 종료 시 반드시 반납(미리 잡기·반납 누수 방지)
 set -u
-SLOT_SH="${LRM_UNITY_SLOT_SH:-$(cd "$(dirname "$0")" && pwd)/unity_slot.sh}"
-RES="${LRM_UNITY_RES:-$(cd "$(dirname "$0")" && pwd)/unity_res.py}"
+# 설치본은 ~/.config/lrm-hubs 의 링크. 형제 파일은 링크를 푼 원본 폴더에서 찾음(unity_res.py 가 설치 목록에 없어 allow 실패 → 자리 1 고정이던 원인, 12-02)
+SRC="$0"; while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T" ;; *) SRC="$(dirname "$SRC")/$T" ;; esac; done
+HERE=$(cd "$(dirname "$SRC")" && pwd -P)
+SLOT_SH="${LRM_UNITY_SLOT_SH:-$HERE/unity_slot.sh}"
+RES="${LRM_UNITY_RES:-$HERE/unity_res.py}"
 T0=$(date +%s)
 # 부하 기준 기본값 = 코어 수 × 3(18코어 = 54). ×1.5 는 짧은 프로세스가 많아 CPU 유휴 35~49%(순간 8%)에서도 상시 초과였음(11-25 실측 부하 35~47)
 CORES=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)
