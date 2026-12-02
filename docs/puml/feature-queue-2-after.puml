@@ -1,0 +1,19 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontSize 13
+skinparam RectangleRoundCorner 10
+title 변경 후: 10분마다 조건을 확인해 충족되면 자동으로 연다
+rectangle "launchd\n10분 주기" as L #DAFBE1
+rectangle "feature_queue.py" as Q #DAFBE1
+rectangle "feature_queue.tsv\n대기 줄·선행 조건" as T #DAFBE1
+rectangle "gh\n병합 PR 조회" as G
+rectangle "feature_open.sh" as F
+rectangle "상태 파일\n완료 줄 id" as S #DAFBE1
+rectangle "Slack 봇 알림" as N #DAFBE1
+L --> Q : 회차 실행
+Q --> T : 읽기
+Q --> G : 조건 판정
+Q --> F : 충족한 줄만 1회
+Q --> S : 완료 표시(재실행 안전)
+Q --> N : 열었음 알림
+@enduml

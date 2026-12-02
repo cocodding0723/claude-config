@@ -1,0 +1,15 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontSize 13
+skinparam RectangleRoundCorner 10
+title 지금: 선행 PR 이 병합돼도 사람이 알아채고 직접 열어야 시작
+rectangle "선행 PR\ndev 병합" as P
+rectangle "gh_watch\nPR·CI 감시" as G
+rectangle "사용자\n병합을 알아챔" as U #FFEBE9
+rectangle "/orca-feature open\n(feature_open.sh)" as F
+rectangle "기능 코디네이터" as C
+P --> G : 상태 변화
+G ..> U : 알림만, 코디네이터는 안 엶
+U --> F : 손으로 실행
+F --> C : 허브·epic·세션 생성
+@enduml
