@@ -16,7 +16,7 @@ CFG_ROLE_OUT="${LRM_ROLES_DIR:-$HOME/.config/lrm-hubs/roles}"   # restart_hub.sh
 CFG_MODEL="${LRM_FEATURE_MODEL:-$("$HERE/model_for.sh" coord)}"   # 단계별 모델 표 hubs/models.tsv
 CFG_EFFORT="${LRM_FEATURE_EFFORT:-medium}"
 CFG_SPRINT_FILE="${LRM_SPRINT_FILE:-$HOME/.config/lrm-hubs/sprint-start}"   # 이 스프린트의 시작일 한 줄(YYYYMMDD). 스프린트가 바뀔 때 한 번 고침
-CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 Slack 스레드 시작 보고를 예약하는 CLI
+CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 시작 보고를 예약하는 CLI(봇 항목, 채팅을 켰으면 기능 스레드)
 CFG_CAPS="${LRM_BOARD_CAPS:-$HERE/../../board/lib/board_caps.py}"   # 구현 동시 상한 계산. board-stage 와 같은 함수
 
 usage() {
@@ -35,8 +35,9 @@ usage() {
   4 역할 파일 ~/.config/lrm-hubs/roles/role-feat-<slug>.txt 와 Opus 코디네이터 기동
     (살아 있는 코디네이터가 있으면 기동하지 않음)
     구현 동시 상한(board_caps.py, 자원·진행 중 기능 상태로 계산)을 함께 보여 주고, 이미 찼으면 경고. 접수·설계는 진행되고 구현 진입은 board-stage 가 막음
-  5 기능 Slack 스레드 시작 예약: hub_report 에 epic 주제 "시작" 한 줄(같은 내용은 중복 무시라 재실행 안전).
-    스레드를 열고 epic 에 label slack-thread:<ts> 를 붙이는 일은 report_sender 가 함. 예약 실패는 경고만 하고 종료 코드에 영향 없음
+  5 기능 시작 보고 예약: hub_report 에 epic 주제 "시작" 한 줄(같은 내용은 중복 무시라 재실행 안전).
+    Orca 봇 항목(FEATURE_BOT 이면 그 봇)으로 감. Slack·Discord 를 켰으면 report_sender 가 스레드를 열고 epic 에 slack-thread:<ts> 를 붙임.
+    예약 실패는 경고만 하고 종료 코드에 영향 없음
 
 옵션:
   --project 키    feature_projects.tsv 의 key. 생략하면 티켓에 맞는 행(Jira 는 ticket_re, GitHub 이슈는 REPO 와 같은 repo), 그것도 없으면 첫 행(lrm)
