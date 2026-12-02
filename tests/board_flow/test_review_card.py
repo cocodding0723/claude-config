@@ -160,6 +160,8 @@ class AskReview(unittest.TestCase):
         """진짜 hub_report.py 를 임시 허브 폴더로 불러 양식 검사(배경·용어·선택지 결과·제목 길이)를 통과하는지"""
         os.environ[bf.REPORT_ENV] = os.path.abspath(os.path.join(REPO, "hubs", "scripts", "hub_report.py"))
         self.addCleanup(os.environ.pop, bf.REPORT_ENV, None)
+        os.environ[bf.STATE_DOC_ENV] = "off"  # 양식 검사만 봄. 상태 문서 필수 첨부는 tests/hub_report/test_state_doc.py
+        self.addCleanup(os.environ.pop, bf.STATE_DOC_ENV, None)
         r = bf.ask_review({**EPIC, "title": "[LRM-9] " + "긴 이름 " * 12}, self.hub, note="한 줄 메모")
         self.assertTrue(r["posted"], r["failed"])
         rows = bf.read_jsonl(os.path.join(self.hub, bf.OUTBOX_NAME))

@@ -684,6 +684,58 @@ def add(path: str, rep: dict, now: float, dry: bool, stage: bool = False) -> tup
     return rep, True
 
 
+STATE_SWITCH = "state"  # report_attach.tsv 의 상태 문서 줄 이름. off 면 --state-doc 무시·최종 결정 필수 첨부 끔
+STATE_FILL = "-"  # --state-doc 와 함께 --text - 이면 본문을 상태 문서의 '바뀐 부분' 줄로 채움
+
+
+def state_switch_on() -> bool:
+    path = os.environ.get("LRM_REPORT_ATTACH") or os.path.join(HUB_DIR, "report_attach.tsv")
+    with contextlib.suppress(OSError):
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                parts = ln.strip().split("\t")
+                if len(parts) >= 2 and parts[0].strip() == STATE_SWITCH:
+                    return parts[1].strip() != "off"
+    return True
+
+
+def is_final(kind: str, did: str, heads) -> bool:
+    return kind == "decide" and any(str(did or "").startswith(h) for h in heads)
+
+
+def state_doc(args, run=None) -> "tuple[str, list]":
+    """기능 상태 문서를 최신으로 다시 만들고 (경로, 바뀐 부분 줄). 필요 없으면 ('', []).
+    --state-doc 를 줬거나 최종 결정(검수·병합 준비) 카드면 붙임. 최종 결정은 문서를 못 만들면 거부"""
+    import feature_state_doc as fsd
+    conf = fsd.load_conf()
+    heads = [h.strip() for h in conf["final_heads"].split(",") if h.strip()]
+    final = is_final(args.kind, args.decision_id, heads) and bool(args.card)
+    if not (args.state_doc or final) or not state_switch_on() or os.environ.get("LRM_STATE_DOC") == "off":
+        return "", []
+    if not args.card:
+        raise ReportError("--state-doc 는 --card 와 함께 사용 — 어느 기능의 상태 문서인지 카드로 정함")
+    gen = os.path.join(os.path.dirname(os.path.realpath(fsd.__file__)), "feature_state_doc.py")
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        (run or subprocess.run)(["python3", gen, args.card], stdin=subprocess.DEVNULL, capture_output=True, timeout=float(conf["regen_timeout_s"]))
+    path = fsd.latest(args.card, conf)
+    if not path:
+        raise ReportError(f"기능 상태 문서 없음({fsd.epic_id(args.card)}) — python3 {gen} {args.card} 로 만든 뒤 다시 기록"
+                          + (". 최종 결정 카드는 상태 문서 첨부 필수" if final else ""))
+    if args.state_doc and args.kind == "info" and any(f.lower().endswith((".html", ".htm")) for f in args.files):
+        raise ReportError("--state-doc 보고에 다른 html 첨부 — 중간보고는 상태 문서 1개로 대신함. 새 근거는 카드 코멘트(evidence: 줄)로 남기면 상태 문서에 실림")
+    return path, fsd.changes(args.card, conf)
+
+
+def state_doc_kick(card: str) -> None:
+    """결정 카드 기록 뒤 상태 문서를 백그라운드로 다시 만듦(새 결정이 '결정할 것'에 실림). 실패는 무시"""
+    if os.environ.get("LRM_STATE_DOC") == "off" or not card:
+        return
+    with contextlib.suppress(OSError, ImportError):
+        import feature_state_doc as fsd
+        subprocess.Popen(["python3", os.path.realpath(fsd.__file__), card], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 POLLER_LABEL = "ai.lrm.slackpoll"
 
 
@@ -749,6 +801,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--broadcast", action="store_true", help=f"스레드 답글을 DM 목록에도 보이게 함. 사용자가 봐야 하는 진행 보고(확인·검수 요청)에 사용. {'·'.join(BROADCAST_KINDS)} 는 주지 않아도 보임")
     a.add_argument("--top", action="store_true", help="(decide 전용) 결정 카드를 스레드 안이 아니라 새 메시지로 올림. 사용자가 '새 메시지로 올려'라고 했을 때만. --card·--ws 는 그대로 줘서 답이 이 세션으로 오게 함")
     a.add_argument("--ws", help="(--card 와 함께) 담당 작업 공간 절대 경로. 카드 스레드 답을 그 작업 공간 세션에 전달하는 근거")
+    a.add_argument("--state-doc", action="store_true", help="(--card 필요) 기능 상태 문서 최신판 1개를 다시 만들어 첨부. --text - 면 본문을 '바뀐 부분' 3줄로 채움. "
+                   "info 는 다른 html 을 같이 붙이지 않음. 최종 결정(hubs/state_doc.tsv final_heads)은 주지 않아도 붙음. 끄기: report_attach.tsv 'state off'")
     a.add_argument("--no-doc", action="store_true", help="(decide) 근거 문서 없는 결정임을 명시. decide 는 --file 없이는 이게 있어야 기록됨")
     a.add_argument("--now", action="store_true", help="기록 직후 전송기를 1회 실행. 다른 전송기가 돌고 있으면 다음 폴러 회차가 올림")
     a.add_argument("--dry-run", action="store_true", help="쓰지 않고 기록될 보고만 출력")
@@ -776,6 +830,14 @@ def main(argv=None) -> int:
             if args.task == NO_TASK and (guess := request_origin.guess_task(args.hub)):
                 sys.stderr.write(f"작업 번호 자동: {guess} — 장부에서 허브 {args.hub} 가 맡은 작업. 다르면 --task 로 지정\n")
                 args.task = guess
+            doc, changed = state_doc(args)
+            if doc:
+                if args.text.strip() == STATE_FILL:
+                    args.text = "\n".join(changed) or "상태 문서 갱신"
+                if os.path.abspath(doc) not in (os.path.abspath(os.path.expanduser(f)) for f in args.files):
+                    args.files.append(doc)
+            elif args.text.strip() == STATE_FILL:
+                raise ReportError("--text - 는 --state-doc 와 함께만 — 상태 문서의 바뀐 부분으로 본문을 채우는 표시")
             rep = make_report(args.hub, args.task, args.kind, args.text, args.files,
                               args.options, args.recommend, args.decision_id, args.reversible, args.thread, args.no_doc, args.card, os.path.expanduser(args.ws) if args.ws else None, args.broadcast, args.top, strict=not args.auto, tier=args.tier)
             if why := origin_problem(rep, args.auto):
@@ -801,6 +863,8 @@ def main(argv=None) -> int:
                 send_now()
             elif args.kind == "decide" and fresh and not args.dry_run:
                 wake_poller(path)
+            if args.kind == "decide" and fresh and not args.dry_run:
+                state_doc_kick(args.card or "")
         elif args.cmd == "bullet-body":
             sys.stdout.write(bullet_body(sys.stdin.read()))
         elif args.cmd == "check-decide":

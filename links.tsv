@@ -354,3 +354,7 @@ board/bin/board-delegate	orca/board/bin/board-delegate	link
 board/bin/board-verify	orca/board/bin/board-verify	link
 board/lib/board_delegation.py	orca/board/lib/board_delegation.py	link
 hubs/scripts/pr_bot_precheck.py	.config/lrm-hubs/pr_bot_precheck.py	link
+hubs/scripts/feature_state_doc.py	.config/lrm-hubs/feature_state_doc.py	link
+hubs/state_doc.tsv	.config/lrm-hubs/state_doc.tsv	link
+hubs/scripts/code_impact.py	.config/lrm-hubs/code_impact.py	link
+hubs/scripts/impact_view.py	.config/lrm-hubs/impact_view.py	link
