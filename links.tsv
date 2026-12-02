@@ -144,6 +144,7 @@ hubs/scripts/tls_ctx.py	.config/lrm-hubs/tls_ctx.py	link
 hubs/scripts/ws_gc.sh	.config/lrm-hubs/ws_gc.sh	link
 hubs/scripts/mem_link.sh	.config/lrm-hubs/mem_link.sh	link
 hubs/scripts/release_ws.sh	.config/lrm-hubs/release_ws.sh	link
+hubs/scripts/pr_merged_cleanup.sh	.config/lrm-hubs/pr_merged_cleanup.sh	link
 hubs/scripts/scrum_run.sh	.config/lrm-hubs/scrum_run.sh	link
 hubs/scripts/scrum_post.py	.config/lrm-hubs/scrum_post.py	link
 hubs/scripts/scrum_collect.py	.config/lrm-hubs/scrum_collect.py	link
