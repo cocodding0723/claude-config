@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import board_flow as bf  # noqa: E402
+import board_caps as caps  # noqa: E402
 import board_sched as sched  # noqa: E402
 
 EXIT_CAP = 18
@@ -26,7 +27,9 @@ EPILOG = """\
 검수 결정 번호(review_id): 검수 카드는 이 번호로, 1번 선택지를 '통과'로 올림. 완료 검사의 --user-ok 가 이 카드에 사용자가 1번을 누른 기록을 찾음.
 옛 방식 기능(flow:v1 없음)은 단계 표시만 하고 막지 않음.
 
-구현 동시 상한: 같은 프로젝트(label project:)의 구현 단계 기능이 build_limit(board/schedule.tsv, 기본 5)개면 새로 구현에 들어가지 못함(종료 18, 끝낼 후보 표시).
+구현 동시 상한: 같은 프로젝트(label project:)의 구현 단계 기능 가중 합이 상한이면 새로 구현에 들어가지 못함(종료 18, 끝낼 후보 표시).
+  상한은 남은 메모리·부하·Unity 자리로 매번 계산(lib/board_caps.py, 기준값 schedule.tsv build_*). 막힌 기능·하루 넘게 갱신 없는 기능은 0, 진행 중 하위 카드가 없는 기능은 0.5 로 셈.
+  고정: BOARD_BUILD_LIMIT=N 또는 schedule.tsv build_limit 줄. 지금 값: python3 lib/board_caps.py status --project <키>
   사용자 승인은 --user-said "<원문>" 로 넘김(label cap:over + 코멘트). 검증에서 구현으로 되돌아가기는 세지 않음.
 종료 코드: 0 옮김(또는 조회) · 2 사용법·카드 없음·기능 카드 아님·접수 칸이나 크기 없음·손으로 못 옮기는 단계 · 4 환경(bd 실패) · 15 계획 승인 전 · 16 이해 확인 전(큰 기능) · 18 구현 동시 상한
 예:
@@ -91,16 +94,17 @@ def cap_check(epic, st, said):
     epics = list_json("-t", "epic")
     if epics is None:
         die("실패: bd list -t epic. 조치: BOARD_DIR·bd 설치 확인", 4)
-    busy, limit = sched.building(epic, epics), sched.build_limit(sched.project(epic))
-    if len(busy) < limit:
+    busy, kids = sched.building(epic, epics), list_json() or []
+    load = caps.used(busy, kids)
+    limit, why = caps.limit(sched.project(epic), busy=load)
+    if load + 1 <= limit:
         return ""
     if said:
-        return f"{len(busy)}/{limit} (사용자 원문: {said})"
-    kids = list_json() or []
+        return f"{load:g}/{limit} (사용자 원문: {said})"
     left = {e["id"]: sum(1 for k in kids if k.get("parent") == e["id"]) for e in busy}
     busy.sort(key=lambda e: (left[e["id"]], e.get("updated_at") or ""))
     lines = "\n".join(f"  {e['id']} {e.get('title', '')[:30]} — 남은 카드 {left[e['id']]}" for e in busy[:sched.NEXT_MAX])
-    die(f"거부: 프로젝트 {sched.project(epic) or '?'} 의 구현 단계 기능이 {len(busy)}개로 상한 {limit}(board/schedule.tsv build_limit)에 닿음. "
+    die(f"거부: 프로젝트 {sched.project(epic) or '?'} 의 구현 단계 기능이 {len(busy)}개(가중 {load:g})로 상한 {limit}({why})에 닿음. "
         f"조치: 아래 후보 중 하나를 끝내거나, 사용자 승인을 받아 --user-said \"<사용자 원문>\" 로 다시 실행\n끝낼 후보(남은 카드 적은 순):\n{lines}", EXIT_CAP)
 
 

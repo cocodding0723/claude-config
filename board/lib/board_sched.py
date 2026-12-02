@@ -6,7 +6,7 @@ import os
 import board_scope as bs
 
 CONF_ENV = "BOARD_SCHEDULE"
-DEFAULTS = {"release_hours": 4, "build_limit": 5}  # 표가 없을 때만 쓰는 값. 고칠 땐 schedule.tsv
+DEFAULTS = {"release_hours": 4}  # 표가 없을 때만 쓰는 값. 고칠 땐 schedule.tsv
 CONF_PATH = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "schedule.tsv")
 
 BLOCKS = "blocks"   # bd 의존 종류 중 순서를 정하는 것. parent-child 는 순서가 아님
@@ -72,15 +72,6 @@ BUILD_LABEL = "stage:build"
 def project(epic):
     """상한을 세는 단위: label project:, 없으면 repo:"""
     return bs.label(epic, "project") or bs.label(epic, "repo")
-
-
-def build_limit(proj):
-    rows = settings()
-    v = rows.get(f"build_limit:{proj}") or rows.get("build_limit") or [DEFAULTS["build_limit"]]
-    try:
-        return int(float(v[-1]))
-    except ValueError:
-        return DEFAULTS["build_limit"]
 
 
 def building(epic, epics):

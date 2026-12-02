@@ -4,5 +4,16 @@ release_hours	4	진행 중 카드가 이 시간 넘게 갱신(heartbeat 포함)�
 # shared: 여러 기능이 늘 같이 고치는 공용 파일·폴더(저장소 안 경로). 작업 카드가 잡지 않고 기능 마지막 통합 카드가 처리
 shared	Assets/AddressableImportOptions.yaml	Addressables 설정. 병합 거부 '범위 밖 파일' 반복
 shared	Assets/Game/Data/ExternalModule/LocalizationModule/Generated	번역 생성물. 병합 거부 반복
-# build_limit: 프로젝트(label project:)마다 구현 단계에 동시에 있을 기능 수. build_limit:<프로젝트> 줄이 있으면 그 프로젝트만 덮어씀
-build_limit	5	넘으면 board-stage 가 구현 진입을 거부하고 끝낼 후보를 보여 줌. 사용자 승인(--user-said)으로 넘을 수 있음
+# 구현 동시 상한(board/lib/board_caps.py 가 계산). 프로젝트(label project:)마다 구현 단계 기능의 가중 합이 상한이면 board-stage 가 구현 진입 거부, 사용자 승인(--user-said)으로 넘김
+# 상한 = min(진행 중 수 + 남은 메모리÷build_mb_per, Unity 자리×build_per_unity), 부하 압박이면 진행 중 수 그대로, 범위 build_min~build_max
+# 고정하려면 build_limit	N(전체) 또는 build_limit:<프로젝트>	N 줄을 추가하거나 환경 BOARD_BUILD_LIMIT=N
+build_min	2	압박 중에도 보장할 수
+build_max	8	자원이 넉넉해도 넘지 않을 수. 검수·병합이 병목이라 더 늘려도 끝나는 속도가 같음
+build_mb_per	4096	구현 중 기능 1개가 쓰는 메모리 MB(작업자 2~3개·빌드 도구)
+build_reserve_mb	8192	OS·브라우저 몫 MB
+build_load_per_core	2.0	부하가 코어×이 값을 넘으면 압박. Unity 자리 기준과 같음
+build_per_unity	3	Unity 자리 1개로 검증을 돌릴 수 있는 기능 수
+build_weight_blocked	0	막힌 기능(카드 상태 blocked)이 차지하는 몫
+build_weight_idle	0.5	진행 중 하위 카드가 없는 기능(답·검수 대기)이 차지하는 몫
+build_stale_hours	24	이 시간 넘게 갱신 없는 기능은 멈춘 것으로 봄
+build_weight_stale	0	멈춘 기능이 차지하는 몫. 12-02 작업판 구현 단계 30개 중 절반이 3일 넘게 갱신 없음

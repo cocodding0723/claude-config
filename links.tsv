@@ -279,6 +279,7 @@ board/bin/board-size	orca/board/bin/board-size	link
 board/lib/board_size.py	orca/board/lib/board_size.py	link
 board/size_rules.tsv	orca/board/size_rules.tsv	link
 board/lib/board_scope.py	orca/board/lib/board_scope.py	link
+board/lib/board_caps.py	orca/board/lib/board_caps.py	link
 board/bin/board-merge-check	orca/board/bin/board-merge-check	link
 board/bin/board-merge	orca/board/bin/board-merge	link
 board/bin/board-run	orca/board/bin/board-run	link

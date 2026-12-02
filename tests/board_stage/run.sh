@@ -140,10 +140,27 @@ expect "상한이면 구현 진입 거부(18)" 18 "$BIN" "$c2" build co
 grep -q "끝낼 후보" "$SB/out" && grep -q "$c1" "$SB/out" && ok "거부 안내에 끝낼 후보" || ko "끝낼 후보" "$(cat "$SB/out")"
 expect "프로젝트별 상한 덮어쓰기" 0 "$BIN" "$c3" build co
 expect "사용자 원문이면 상한을 넘김" 0 "$BIN" "$c2" build co --user-said "이건 급하니 같이 가자"
-labels "$c2" | grep -q 'cap:over' && bd comments "$c2" --json | jq -r '.[].text' | grep -q '구현 상한 초과 승인: 1/1 (사용자 원문: 이건 급하니 같이 가자)' && ok "넘긴 표시·근거가 카드에 남음" || ko "넘긴 기록" "$(labels "$c2")"
+labels "$c2" | grep -q 'cap:over' && bd comments "$c2" --json | jq -r '.[].text' | grep -q '구현 상한 초과 승인: 0.5/1 (사용자 원문: 이건 급하니 같이 가자)' && ok "넘긴 표시·근거가 카드에 남음" || ko "넘긴 기록" "$(labels "$c2")"
 expect "검증에서 구현으로 되돌아가기는 세지 않음" 0 "$BIN" "$c1" verify co
 expect "되돌아가기" 0 "$BIN" "$c1" build co
 unset BOARD_SCHEDULE
+
+# 동적 상한: 표에 고정 줄이 없으면 자원으로 계산. 남은 메모리가 예비(8GB)뿐이면 진행 중 수 그대로(하한 1), 막힌 기능은 세지 않음, 환경 고정값이 우선
+printf 'build_min\t1\nbuild_max\t8\nbuild_mb_per\t4096\nbuild_reserve_mb\t8192\n' > "$SB/dyn.tsv"
+export BOARD_SCHEDULE="$SB/dyn.tsv" LRM_UNITY_SLOTS=4 LRM_SYSINFO_JSON='{"avail_mb":8192,"swapouts":0,"load":1,"cores":18}'
+d1=$(bd create 동적1 -t epic --labels "project:dyn,size:small" -d "$D" --json | jq -r .id)
+d2=$(bd create 동적2 -t epic --labels "project:dyn,size:small" -d "$D" --json | jq -r .id)
+k1=$(bd create 동적1-작업 --parent "$d1" --json | jq -r .id); bd update "$k1" --status in_progress >/dev/null
+expect "동적 상한 1 안이면 구현으로" 0 "$BIN" "$d1" build co
+expect "동적 상한에 닿으면 거부(18)" 18 "$BIN" "$d2" build co
+grep -q "메모리 8GB→1" "$SB/out" && ok "거부 안내에 상한 근거(메모리·Unity·부하)" || ko "근거" "$(cat "$SB/out")"
+bd update "$d1" --status blocked >/dev/null
+expect "막힌 기능은 상한에서 빼고 셈" 0 "$BIN" "$d2" build co
+d3=$(bd create 동적3 -t epic --labels "project:dyn,size:small" -d "$D" --json | jq -r .id)
+LRM_SYSINFO_JSON='{"avail_mb":99999,"swapouts":0,"load":1,"cores":18}' expect "메모리가 넉넉하면 상한이 늘어남" 0 "$BIN" "$d3" build co
+bd label remove "$d3" stage:build >/dev/null 2>&1; bd label add "$d3" stage:intake >/dev/null 2>&1
+BOARD_BUILD_LIMIT=1 LRM_SYSINFO_JSON='{"avail_mb":99999,"swapouts":0,"load":1,"cores":18}' expect "환경 고정값이 계산보다 우선" 18 "$BIN" "$d3" build co
+unset BOARD_SCHEDULE LRM_UNITY_SLOTS LRM_SYSINFO_JSON
 
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
