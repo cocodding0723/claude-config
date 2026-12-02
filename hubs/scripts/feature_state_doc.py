@@ -32,7 +32,7 @@ import impact_view as iv  # noqa: E402
 
 CONF_NAME = "state_doc.tsv"
 DEFAULTS = {"out_dir": "$BOARD_DIR/out/state", "final_heads": "D-REVW,D-RDY,D-BTCH", "attention": "attention.md",
-            "change_lines": "3", "regen_timeout_s": "40", "impact_depth": "1", "impact_max": "25", "ba_files": "4", "ba_hunks": "3",
+            "change_lines": "3", "regen_timeout_s": "40", "impact_depth": "1", "impact_files": "6", "ba_files": "4", "ba_hunks": "3",
             "ba_lines": "40", "flow_input": "flow.puml,flow.md"}
 SNAP_NAME, CHANGES_NAME = "state.json", "changes.txt"
 REVIEWED_RE = re.compile(r"^\s*reviewed by\s+(\S.*)$", re.I)
@@ -483,7 +483,7 @@ def render_html(m: dict, now: str) -> str:
     res = imp.get("res") or {}
     keep = m.get("keep")
     s.append("<h2>🔄 흐름 도식</h2>" + iv.flow_section(res, m["flow"], keep=keep))
-    s.append("<h2>📄 코드 영향 도식</h2>" + (f"<p>{esc(imp['error'])}</p>" if imp.get("error") else iv.impact_section(res, m.get("impact_max", 25), keep=keep)))
+    s.append("<h2>📄 코드 영향 도식</h2>" + (f"<p>{esc(imp['error'])}</p>" if imp.get("error") else iv.impact_section(res, m.get("impact_files", 6), keep=keep)))
     s.append("<h2>🔄 핵심 변경 before / after</h2>" + iv.ba_section(imp.get("ba", []), shots(m["evidence"]["files"])))
     s.append("<h2>🔄 결정 기록</h2><p class=\"meta\">사람 없이 넘어간 결정(자동 진행·자율주행·같이 일하기)도 함께 적는다. 근거 칸은 가리키는 것만 적는다.</p>")
     s.append("<table><tr><th>시각</th><th>단계</th><th>결정</th><th>왜</th><th>근거</th><th>누가</th><th>결과</th></tr>")
@@ -529,7 +529,7 @@ def generate(card: str, hub_dir: str = "", conf: "dict | None" = None, bd=bd_jso
     conf = conf or load_conf()
     hub_dir = hub_dir or os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
     m = build(gather(card, hub_dir, conf, bd, prs, impact))
-    m["impact_max"] = int(conf["impact_max"])
+    m["impact_files"] = int(conf["impact_files"])
     m["keep"] = lambda name, text: write(os.path.join(paths(conf, m["id"])["dir"], name), text)  # doc-kit: PUML 원본 보존
     p = paths(conf, m["id"])
     os.makedirs(p["dir"], exist_ok=True)

@@ -1,6 +1,7 @@
 """code_impact 결과 → 문서 조각(HTML): 흐름 activity 도식(이전/이후), 코드 영향 component 도식, 핵심 변경 before/after.
 doc-kit 장치를 따름: 도식은 PlantUML 을 로컬 렌더한 인라인 SVG(실패하면 원문 코드), before/after 는 data-check=ba 블록(.before/.after 코드 + data-check=why), 외부 요청 없음."""
 import html
+import os
 import re
 
 EDGE_COLOR = {"di": "#8250df", "event": "#bf3989", "inherit": "#1a7f37", "call": "#0969da", "ref": "#8c959f", "guid": "#bc4c00"}
@@ -76,69 +77,6 @@ def diagram(src: str, run=None) -> str:
     return f'<p class="meta">도식 렌더 실패. 원문 PlantUML 을 그대로 둔다.</p><pre><code>{esc(src)}</code></pre>'
 
 
-def folder(path: str) -> str:
-    return "/".join(str(path or "").split("/")[-3:-1]) or "(루트)"
-
-
-def impact_pick(res: dict, limit: int) -> "tuple[list, dict]":
-    """그릴 노드와 접힌 폴더. 노드가 limit 를 넘으면 직접 바뀐 것 + 연결 많은 1단계만 그리고 나머지는 폴더 단위로 접음"""
-    deg = degree(res)
-    nodes = sorted(res["nodes"], key=lambda n: (n["level"], -deg.get(n["id"], 0), n["id"]))
-    if len(nodes) <= limit:
-        return nodes, {}
-    shown = nodes[:limit]
-    folded = {}
-    for n in nodes[limit:]:
-        folded.setdefault((n.get("asm", ""), "그 밖"), []).append(n)  # 어셈블리마다 상자 1개. 폴더마다 접으면 상자가 20개 넘게 늘어남
-    return shown, folded
-
-
-def impact_puml(res: dict, limit: int = 25) -> str:
-    """코드 영향 component 도식: 어셈블리 package 로 묶음. 직접 바뀜 진한 색·1단계 연한 색, 선 라벨은 연결 종류, 시험 있으면 <<시험>>"""
-    shown, folded = impact_pick(res, limit)
-    ids, seen = {n["id"] for n in shown}, {}
-    lines = ["@startuml", "skinparam componentStyle rectangle", "skinparam shadowing false", "skinparam defaultFontSize 12",
-             "skinparam packageStyle rectangle", "skinparam backgroundColor white", "skinparam ranksep 40", "skinparam nodesep 20"]
-    by_asm = {}
-    for n in shown:
-        by_asm.setdefault(n.get("asm") or "기타", []).append(n)
-    for (asm, fold), group in folded.items():
-        by_asm.setdefault(asm or "기타", [])
-    fold_alias = {}
-    for asm, group in by_asm.items():
-        lines.append(f'package "{puml_label(asm)}" {{')
-        for n in group:
-            color = COLOR_CHANGED if n["level"] == 0 else COLOR_IMPACT
-            tag = " <<시험>>" if n["tested"] else ""
-            lines.append(f'  [{puml_label(n["label"])}] as {alias(n["id"], seen)}{tag} {color}')
-        for (fasm, fold), rest in folded.items():
-            if (fasm or "기타") == asm:
-                a = fold_alias.setdefault((fasm, fold), f"f{len(fold_alias)}")
-                lines.append(f'  [그 밖 {len(rest)}개 접음] as {a} {COLOR_FOLD}')
-        lines.append("}")
-    drawn = set()
-    for e in res["edges"]:
-        src, dst = e["from"], e["to"]
-        if src not in ids:
-            n = next((x for x in res["nodes"] if x["id"] == src), {})
-            key = (n.get("asm", ""), "그 밖")
-            if key not in fold_alias or dst not in ids:
-                continue
-            a = fold_alias[key]
-        elif dst in ids:
-            a = alias(src, seen)
-        else:
-            continue
-        k = (a, alias(dst, seen), e["kind"])
-        if k in drawn:
-            continue
-        drawn.add(k)
-        lines.append(f'{a} --> {alias(dst, seen)} : {EDGE_NAME[e["kind"]]}')
-    lines += ["legend right", f"  <back:{COLOR_CHANGED}> 직접 바뀜 </back>  <back:{COLOR_IMPACT}> 1단계 영향(쓰는 쪽) </back>  <back:{COLOR_FOLD}> 접은 폴더 </back>",
-              "  <<시험>> = EditMode 시험이 이 타입을 참조함", "endlegend", "@enduml"]
-    return "\n".join(lines)
-
-
 def flow_puml(res: dict, nodes: list, after: bool) -> str:
     """activity 도식: 층 순서(진입점 → 화면 → 조정 → 서비스 → 도메인 → 데이터)로 단계. 이후 판은 추가 초록·바뀜 노랑"""
     added = set(res.get("added", []))
@@ -185,26 +123,128 @@ def flow_section(res: dict, flow_input: dict, run=None, keep=None) -> str:
             '경로·이름으로 층을 가늠한 자동 추출이라 틀릴 수 있다. 기능 폴더에 flow.puml 이나 flow.md 를 두면 그걸 우선한다.</p>' + ref_table(nodes, "uses"))
 
 
-def impact_section(res: dict, limit: int = 25, run=None, keep=None) -> str:
-    """코드 영향 component 도식 + 아래 파일:줄 상세 표 + 접은 노드 표"""
+# 도식 가독성 규칙(12-02 리서치): 도식당 요소 10~15개 안(C4 권고), 같은 두 노드 사이 선은 하나(edge compression),
+# 많이 쓰이는 노드는 묶음 노드 하나로, 추이 축약, 선 라벨 대신 선 모양·색(ortho 는 라벨 위치 버그라 polyline)
+KIND_RANK = ("inherit", "di", "event", "guid", "call", "ref")  # 두 노드 사이 선이 여럿이면 앞쪽 종류 하나만 그림
+ARROW = {"inherit": "-[#1a7f37,bold]-|>", "di": "-[#8250df,bold]->", "event": "-[#bf3989,dashed]->", "guid": "-[#bc4c00,dashed]->",
+         "call": "-[#0969da]->", "ref": "-[#8c959f,dotted]->"}
+PUML_HEAD = ["skinparam componentStyle rectangle", "skinparam shadowing false", "skinparam defaultFontSize 12", "skinparam backgroundColor white",
+             "skinparam linetype polyline", "left to right direction", "skinparam nodesep 12", "skinparam ranksep 50"]
+PER_DIAGRAM = 12  # 도식 하나에 그리는 노드 상한
+HUB_MIN = 5       # 쓰는 곳이 이 수를 넘으면 묶음 노드 하나로
+
+
+def merged_edges(edges) -> dict:
+    """(쓰는 쪽, 쓰이는 쪽) → 대표 종류. 같은 두 노드 사이 여러 선을 하나로"""
+    best = {}
+    for e in edges:
+        k = (e["from"], e["to"])
+        if k not in best or KIND_RANK.index(e["kind"]) < KIND_RANK.index(best[k]):
+            best[k] = e["kind"]
+    return best
+
+
+def reduce_transitive(pairs: dict) -> dict:
+    """A→B→C 와 A→C 가 같이 있으면 A→C 를 뺌(길이 2 까지)"""
+    out = dict(pairs)
+    succ = {}
+    for a, b in pairs:
+        succ.setdefault(a, set()).add(b)
+    for a, c in list(pairs):
+        if any(c in succ.get(b, ()) for b in succ.get(a, ()) if b != c):
+            out.pop((a, c), None)
+    return out
+
+
+def legend() -> list:
+    return ["legend right", "  초록 굵은 선 + 삼각형 = 상속·구현 / 보라 굵은 선 = DI 등록 / 분홍 점선 = 이벤트·구독",
+            "  주황 점선 = 프리팹·씬 직렬화 / 파랑 선 = 호출 / 회색 점선 = 타입 참조",
+            f"  <back:{COLOR_CHANGED}> 바뀐 파일 </back> <back:{COLOR_IMPACT}> 쓰는 쪽·쓰이는 쪽 </back> <back:{COLOR_FOLD}> 묶음 </back>  <<시험>> = EditMode 시험 있음",
+            "endlegend"]
+
+
+def file_puml(res: dict, path: str) -> "tuple[str, list]":
+    """바뀐 파일 하나의 도식(깊이 1): 쓰는 쪽 → 이 파일의 타입 → 이 파일이 쓰는 바뀐 타입. 반환 (PUML, 도식에 오른 노드)"""
+    by = {n["id"]: n for n in res["nodes"]}
+    center = [n for n in res["nodes"] if n.get("file") == path and n["level"] == 0]
+    ids = {n["id"] for n in center}
+    pairs = merged_edges(res["edges"])
+    users = sorted({a for a, b in pairs if b in ids and a not in ids})
+    used = sorted({b for a, b in pairs if a in ids and b not in ids})
+    seen, lines = {}, ["@startuml", *PUML_HEAD]
+    room = PER_DIAGRAM - len(center)
+    shown_used = used[:max(2, room // 3)]
+    room -= len(shown_used)
+    bundle = len(users) > min(HUB_MIN, room)
+    shown_users = [] if bundle else users
+    drawn = center + [by[x] for x in shown_users + shown_used if x in by]
+    for n in drawn:
+        color = COLOR_CHANGED if n["id"] in ids else COLOR_IMPACT
+        lines.append(f'[{puml_label(n["label"])}] as {alias(n["id"], seen)}{" <<시험>>" if n["tested"] else ""} {color}')
+    keep = {k: v for k, v in reduce_transitive(pairs).items() if k[0] in seen and k[1] in seen}
+    if bundle:
+        tested = sum(1 for u in users if by.get(u, {}).get("tested"))
+        asms = sorted({by[u].get("asm", "") for u in users if u in by})
+        lines.append(f'[쓰는 곳 {len(users)}개\\n시험 있음 {tested}개\\n{puml_label(", ".join(asms))[:40]}] as hub {COLOR_FOLD}')
+        for c in center:
+            if any(b == c["id"] for a, b in pairs if a in users):
+                lines.append(f"hub {ARROW['call']} {alias(c['id'], seen)}")
+    for (a, b), kind in keep.items():
+        lines.append(f"{alias(a, seen)} {ARROW[kind]} {alias(b, seen)}")
+    if len(used) > len(shown_used):
+        lines.append(f'[쓰는 바뀐 타입 {len(used) - len(shown_used)}개 더] as more {COLOR_FOLD}')
+    lines += legend() + ["@enduml"]
+    return "\n".join(lines), drawn + ([by[u] for u in users if u in by] if bundle else [])
+
+
+def summary_puml(res: dict) -> str:
+    """어셈블리 단위 요약: 어셈블리 상자(바뀐 수·영향 수)와 어셈블리 사이 연결 수"""
+    by = {n["id"]: n for n in res["nodes"]}
+    count = {}
+    for n in res["nodes"]:
+        c = count.setdefault(n.get("asm") or "기타", [0, 0])
+        c[0 if n["level"] == 0 else 1] += 1
+    links = {}
+    for (a, b), _ in merged_edges(res["edges"]).items():
+        x, y = (by.get(a, {}).get("asm") or "기타"), (by.get(b, {}).get("asm") or "기타")
+        if x != y:
+            links[(x, y)] = links.get((x, y), 0) + 1
+    seen, lines = {}, ["@startuml", *PUML_HEAD]
+    for asm, (chg, imp) in sorted(count.items()):
+        color = COLOR_CHANGED if chg else COLOR_IMPACT
+        lines.append(f'[{puml_label(asm)}\\n바뀜 {chg} · 영향 {imp}] as {alias(asm, seen)} {color}')
+    for (x, y), n in links.items():
+        lines.append(f"{alias(x, seen)} -[#0969da]-> {alias(y, seen)} : {n}")
+    lines += ["@enduml"]
+    return "\n".join(lines)
+
+
+def impact_section(res: dict, limit: int = 6, run=None, keep=None) -> str:
+    """코드 영향: 어셈블리 요약 도식 1장 + 바뀐 C# 파일별 작은 도식(깊이 1, 접음). 각 도식 아래 파일:줄 표"""
     if not res or not res.get("nodes"):
         return "<p>코드 영향 분석 결과 없음</p>"
-    src = impact_puml(res, limit)
+    deg = degree(res)
+    files = sorted({n["file"] for n in res["nodes"] if n["level"] == 0 and str(n.get("file", "")).endswith(".cs")},
+                   key=lambda f: -sum(deg.get(n["id"], 0) for n in res["nodes"] if n.get("file") == f))
+    summ = summary_puml(res)
     if keep:
-        keep("impact.puml", src)
-    shown, folded = impact_pick(res, limit)
+        keep("impact-summary.puml", summ)
     kinds = {}
     for e in res["edges"]:
         kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
-    count = ", ".join(f"{EDGE_NAME[k]} {v}" for k, v in kinds.items())
-    rest = [n for v in folded.values() for n in v]
-    more = ""
+    out = [f'<p class="meta">바뀐 파일 {len(res["files"])}개 · 노드 {len(res["nodes"])}개 · 연결 '
+           + esc(", ".join(f"{EDGE_NAME[k]} {v}" for k, v in kinds.items())) + '. 먼저 어셈블리 요약, 아래는 바뀐 파일마다 쓰는 쪽 → 그 파일 → 그 파일이 쓰는 바뀐 타입.</p>',
+           "<h3>어셈블리 요약</h3>" + diagram(summ, run)]
+    for i, f in enumerate(files[:limit]):
+        src, drawn = file_puml(res, f)
+        if keep:
+            keep(f"impact-{i + 1}.puml", src)
+        out.append(f'<details class="impact-file"{" open" if i < 2 else ""}><summary><b>{esc(os.path.basename(f))}</b> <code>{esc(f)}</code></summary>'
+                   + diagram(src, run) + ref_table(drawn) + "</details>")
+    rest = files[limit:]
     if rest:
-        more = ("<details><summary>접은 노드 " + str(len(rest)) + "개</summary><table><tr><th>단계</th><th>이름</th><th>어셈블리</th><th>시험</th><th>파일</th></tr>"
-                + "".join(f"<tr><td>{n['level']}</td><td>{esc(n['label'])}</td><td>{esc(n.get('asm'))}</td><td>{'있음' if n['tested'] else '없음'}</td><td><code>{esc(n.get('file'))}</code></td></tr>" for n in rest)
-                + "</table></details>")
-    return (f'<p class="meta">바뀐 파일 {len(res["files"])}개 · 노드 {len(res["nodes"])}개(그린 것 {len(shown)}개) · 연결 {esc(count)}.</p>'
-            + diagram(src, run) + ref_table(shown) + more)
+        out.append("<p class=\"meta\">도식을 그리지 않은 바뀐 파일: " + ", ".join(f"<code>{esc(f)}</code>" for f in rest) + "</p>")
+    return "".join(out)
 
 
 def _side(lines) -> str:
