@@ -204,6 +204,9 @@ hubs/scripts/qa_policy.py	.config/lrm-hubs/qa_policy.py	link
 hubs/scripts/qa_fix.py	.config/lrm-hubs/qa_fix.py	link
 hubs/scripts/qa_notify.py	.config/lrm-hubs/qa_notify.py	link
 hubs/qa-fix-policy.tsv	.config/lrm-hubs/qa-fix-policy.tsv	link
+hubs/scripts/sentry_api.py	.config/lrm-hubs/sentry_api.py	link
+hubs/scripts/sentry_poll.py	.config/lrm-hubs/sentry_poll.py	link
+hubs/sentry-autofix.example.tsv	.config/lrm-hubs/sentry-autofix.example.tsv	link
 hubs/scripts/board_notify.py	.config/lrm-hubs/board_notify.py	link
 hubs/main-route	.config/lrm-hubs/main-route	link
 hubs/scripts/ledger.py	.config/lrm-hubs/ledger.py	copy
@@ -229,6 +232,8 @@ hubs/bots/ops/SOUL.md	.orca/bots/ops/SOUL.md	copy
 hubs/launchd/ai.lrm.slacksocket.plist	.config/lrm-hubs/ai.lrm.slacksocket.plist	copy
 hubs/launchd/ai.lrm.qasocket.plist	.config/lrm-hubs/ai.lrm.qasocket.plist	copy
 hubs/launchd/ai.lrm.qadiscord.plist	.config/lrm-hubs/ai.lrm.qadiscord.plist	copy
+hubs/launchd/ai.lrm.sentrypoll.plist	.config/lrm-hubs/ai.lrm.sentrypoll.plist	copy
+hubs/docs/sentry-autofix-runbook.md	.config/lrm-hubs/docs/sentry-autofix-runbook.md	link
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
 hubs/roles/role-tutorial.txt.tmpl	.config/lrm-hubs/roles/role-tutorial.txt	render
 hubs/roles/role-docs.txt.tmpl	.config/lrm-hubs/roles/role-docs.txt	render

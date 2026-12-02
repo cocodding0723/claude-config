@@ -21,6 +21,7 @@ import qa_discord  # noqa: E402
 import sentry_poll  # noqa: E402
 
 POLICY = os.path.join(HERE, "policy.tsv")
+FAKE_CLI = os.path.join(HERE, "fake_sentry")
 NOW = datetime.datetime(2026, 12, 2, 12, 0).timestamp()
 DAY = 86400
 SENTRY_TOKEN, DISCORD_TOKEN = "sntrys_SECRET_SENTRY_123", "DISCORD_SECRET_456"
@@ -129,7 +130,7 @@ class Base(unittest.TestCase):
             f.write(text)
 
     def set_policy(self, **over):
-        """키 값 바꾸기. None 이면 그 키 줄을 지움"""
+        """키 값 바꾸기·보태기. None 이면 그 키 줄을 지움"""
         out = []
         with open(POLICY, encoding="utf-8") as f:
             for ln in f.read().splitlines():
@@ -139,6 +140,8 @@ class Base(unittest.TestCase):
                         out.append(f"{key}\t{over[key]}\t시험")
                     continue
                 out.append(ln)
+        have = {o.split("\t")[0] for o in out}
+        out += [f"{k}\t{v}\t시험" for k, v in over.items() if v is not None and k not in have]
         self.write(self.policy, "\n".join(out) + "\n")
 
     def fake_fix(self, root, policy, timeout_s):
@@ -306,6 +309,51 @@ class OnFlow(Base):
         self.assertEqual(args[args.index("--ticket") + 1], "#42")
         self.assertIn("스레드 m2", args[args.index("--goal") + 1])
         self.assertNotIn("--skip", args)
+
+
+class CliTransport(Base):
+    """기본 전송(cli): 가짜 sentry 실행 파일이 응답. 토큰 파일은 열지 않음"""
+
+    def setUp(self):
+        super().setUp()
+        self.set_policy(sentry_transport=None, sentry_cli=FAKE_CLI)
+        os.remove(self.auth)  # 열려고 하면 실패하도록
+        self.cli = os.path.join(self.tmp, "cli")
+        os.makedirs(self.cli)
+        patch = mock.patch.dict(os.environ, {"FAKE_SENTRY_DIR": self.cli})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.put("event.json", event())
+
+    def put(self, name, data):
+        self.write(os.path.join(self.cli, name), json.dumps(data))
+
+    def test_cli_transport_issues_once_without_token_file(self):
+        self.put("issues.json", [issue(n, seen=NOW - DAY) for n in (2, 1)])
+        self.assertEqual(self.go()["items"], [{"event": "baseline", "count": 2}])
+        self.put("issues.json", [issue(3), issue(2, seen=NOW - DAY), issue(1, seen=NOW - DAY)])
+        self.go(NOW + 300)
+        self.go(NOW + 600)
+        self.assertEqual(len(self.gh.creates()), 1)
+        self.assertEqual([r["sentry"] for r in self.queue()], ["3"])
+        with open(os.path.join(self.cli, "calls"), encoding="utf-8") as f:
+            calls = f.read().splitlines()
+        self.assertTrue(all(c.startswith("api organizations/vittgen/issues/") for c in calls))
+        self.assertEqual(sum(c.endswith("/events/latest/") for c in calls), 1)
+
+    def test_cli_failure_stops_round_with_exit_code_only(self):
+        self.put("issues.json", [])
+        self.go()
+        self.write(os.path.join(self.cli, "exit"), "60")
+        out = self.go(NOW + 300)
+        self.assertEqual(out["stopped"], "Sentry 읽기 실패")
+        self.assertEqual(out["items"][0]["reason"], "sentry 종료 60")
+        self.assertNotIn("FAKE_CLI_SECRET", json.dumps(out))
+
+    def test_unknown_transport_is_policy_error(self):
+        self.set_policy(sentry_transport="ssh")
+        with self.assertRaises(sentry_poll.qa_policy.PolicyError):
+            self.go()
 
 
 class Safety(Base):

@@ -9,11 +9,12 @@
 중복 차단: Sentry 이슈 ID 별 진행 단계를 상태 파일에 남기고, 발급 전 GitHub 본문 표식(sentry-issue:<ID>)을 검색함(상태 파일 유실 대비).
 중간 실패는 그 단계에서 멈추고 다음 실행이 남은 단계만 이음(발급을 되풀이하지 않음).
 수준(levels)·환경(environments)이 안 맞으면 filtered 로 기록만 함. 하루 상한(daily_max)은 새 발급(dry 는 would_send)만 셈.
-정책 값(주소·조직·프로젝트·수준·환경·채널·상한·저장소·label)은 정책 표 한 곳. 토큰은 환경 파일에서만 읽고 출력·기록하지 않음.
+정책 값(전송·조직·프로젝트·수준·환경·채널·상한·저장소·label)은 정책 표 한 곳.
+Sentry 읽기 전송은 정책 표 sentry_transport: cli(기본, 인증된 sentry CLI. 토큰 파일을 열지 않음) | token(환경 파일의 토큰). 토큰은 출력·기록하지 않음.
 push·PR 생성은 하지 않음. qa_fix 가 여는 수정 작업의 승인 조건은 정책 표 문구(goal_tpl·out_tpl)가 정함.
 
 환경: LRM_SENTRY_DIR 작업 폴더(기본 ~/.config/lrm-hubs/sentry) · LRM_SENTRY_POLICY 정책 표(기본 작업 폴더의 sentry-autofix.tsv)
-      LRM_SENTRY_AUTH Sentry 토큰 파일(기본 ~/.config/lrm-hubs/sentry-auth.env 의 SENTRY_AUTH_TOKEN)
+      LRM_SENTRY_AUTH Sentry 토큰 파일(token 전송만. 기본 ~/.config/lrm-hubs/sentry-auth.env 의 SENTRY_AUTH_TOKEN)
       LRM_DISCORD_ENV Discord 환경 파일(기본 ~/.config/lrm-hubs/discord-bot.env 의 DISCORD_BOT_TOKEN·QA_CHANNEL)
       LRM_SENTRY_NOW 현재 시각 epoch 초(시험용)
 종료 코드: 0 성공(off·상한 정지·항목 실패 포함), 1 정책 표·토큰·상태 파일 실패, 2 인자 오류
@@ -50,6 +51,9 @@ STEPS = (ISSUED, POSTED, THREADED, LINKED, QUEUED)
 MSG_MAX, NAME_MAX, ARCHIVE_MIN = 2000, 100, 10080
 TITLE_MAX = 80
 QA_FIX = os.path.join(HERE, "qa_fix.py")
+CLI, TOKEN = "cli", "token"
+# 정책 표에 없을 때의 값. sentry CLI 는 launchd 의 짧은 PATH 에서도 찾도록 절대 경로
+OPTIONAL = {"sentry_transport": CLI, "sentry_cli": "~/.local/bin/sentry"}
 
 
 class SetupError(Exception):
@@ -66,7 +70,11 @@ class Policy:
 
     def load(self) -> "Policy":
         r = self.raw
-        self.api, self.org, self.project = r.text("sentry_api"), r.text("sentry_org"), r.text("sentry_project")
+        self.transport, self.cli = (first(r, k) or d for k, d in OPTIONAL.items())
+        if self.transport not in (CLI, TOKEN):
+            raise qa_policy.PolicyError(f"sentry_transport 값 오류: {self.transport} — {CLI}|{TOKEN}")
+        self.api = r.text("sentry_api") if self.transport == TOKEN else first(r, "sentry_api")
+        self.org, self.project = r.text("sentry_org"), r.text("sentry_project")
         self.limit, self.lines = r.num("sentry_limit"), r.num("stack_lines")
         self.daily_max, self.fix_timeout_min = r.num("daily_max"), r.num("fix_timeout_min")
         self.levels, self.envs = set(r.items("levels")), set(r.items("environments"))  # 비면 거르지 않음
@@ -115,7 +123,7 @@ def run_fix(root: str, policy_path: str, timeout_s: int) -> dict:
 @dataclass
 class Ports:
     """바깥 호출 주입점. 시험은 가짜로 바꿈"""
-    opener: object = None  # Sentry HTTP(urlopen 형식). None 이면 실제 호출
+    opener: object = None  # token 전송의 Sentry HTTP(urlopen 형식). None 이면 실제 호출
     discord: object = qa_discord.Rest  # 토큰 → call(method, path, body)
     gh: object = None  # gh 실행(qa_github 의 run 형식). None 이면 실제 gh
     fix: object = run_fix
@@ -345,11 +353,15 @@ def run(root: str, policy_path: str, auth_path: str, discord_path: str, now: flo
     if pol.mode == OFF:
         return {"mode": OFF, "items": [], "stopped": ""}
     pol.load()
-    token = read_env(auth_path, ("SENTRY_AUTH_TOKEN",))["SENTRY_AUTH_TOKEN"]
-    try:
-        sentry = sentry_api.Sentry(pol.api, pol.org, pol.project, token, pol.limit, opener=ports.opener)
-    except sentry_api.SentryError as err:
-        raise SetupError(f"sentry_api {err}") from None
+    if pol.transport == CLI:
+        transport = sentry_api.Cli(os.path.expanduser(pol.cli))
+    else:
+        token = read_env(auth_path, ("SENTRY_AUTH_TOKEN",))["SENTRY_AUTH_TOKEN"]
+        try:
+            transport = sentry_api.Http(pol.api, token, opener=ports.opener)
+        except sentry_api.SentryError as err:
+            raise SetupError(f"sentry_api {err}") from None
+    sentry = sentry_api.Sentry(transport, pol.org, pol.project, pol.limit)
     if pol.mode == DRY:
         return Round(root, pol, policy_path, now, sentry).run()
     env = read_env(discord_path, ("DISCORD_BOT_TOKEN",))
