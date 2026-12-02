@@ -50,6 +50,18 @@ CREATE_APPROVAL_REASON = ("새 PR 생성은 사용자 승인 뒤에만(사용자
                           "'! ~/orca/board/bin/board-approve {repo} {branch} \"<원문>\"' 한 줄을 직접 치도록 안내(모델은 실행하지 않음)")
 
 
+SELF_MERGE_FILE = os.path.join(HERE, "self_merge_repos.tsv")
+
+
+def self_merge(repo):
+    """ready·병합을 승인 없이 허용하는 저장소인지(self_merge_repos.tsv). 읽기 실패는 허용 아님"""
+    try:
+        with open(SELF_MERGE_FILE, encoding="utf-8") as f:
+            return (repo or "").lower() in {l.strip().lower() for l in f if l.strip() and not l.startswith("#")}
+    except OSError:
+        return False
+
+
 class Unknown(Exception):
     """판정 불가 사유. ask 로 돌림"""
 
@@ -238,7 +250,7 @@ def check_create(toks, flags, repo, here):
 
 def check_ready(arg, repo, here):
     r, n = resolve_pr(arg, repo, here)
-    if approved(r, n):
+    if self_merge(r) or approved(r, n):
         return None
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
@@ -311,6 +323,10 @@ def check_segment(toks, here, depth=0):
     if pos[:1] == ["api"]:
         return api_checks(rest, here)
     if pos[:2] == ["pr", "merge"]:
+        m = PR_URL.match(pos[2]) if len(pos) > 2 else None  # URL 인자면 그 저장소가 대상
+        target = m.group(1) if m else (repo or os.environ.get("GH_REPO", "") or (origin_repo(here) if here else ""))
+        if self_merge(target):
+            return None
         return "deny", MERGE_REASON
     if pos[:2] in (["pr", "create"], ["pr", "new"]):
         return check_create(rest, flags, repo, here)

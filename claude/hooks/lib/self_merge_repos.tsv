@@ -1,0 +1,3 @@
+# 세션이 사용자 승인 없이 ready 전환·병합까지 해도 되는 저장소(사용자 12-01 "claude-config 는 main 에 바로 병합해도 됨").
+# 개인 설정 저장소만. 회사·게임 저장소는 넣지 않음. 한 줄 = owner/repo
+cocodding0723/claude-config

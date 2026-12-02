@@ -395,8 +395,15 @@ msg=$(printf '%s' "$(jq -cn --arg c 'gh pr create --draft -R Org/RepoA --head wi
 case "$msg" in *"계획서에 이 PR 을 추가한 뒤 컨펌"*) ok "plan: PR 거부 메시지에 계획서 추가 조치";; *) ko "plan: PR 거부 메시지" "$msg";; esac
 exp "plan: 계획 승인은 ready 를 허용하지 않음" $PD 'gh pr ready 30 -R Org/RepoA' "$PR" deny
 exp "plan: 계획 승인은 gh api draft 해제를 허용하지 않음" $PD 'gh api -X PATCH repos/Org/RepoA/pulls/30 -F draft=false' "$PR" deny
-jq -e '.permissions.deny | index("Bash(gh pr merge:*)")' "$HERE/../../claude/settings.base.json" >/dev/null \
-  && ! grep -q 'merge' "$H/lib/plan_approval.py" && ok "plan: gh pr merge 는 권한 deny 고정·계획 승인 모듈이 병합을 다루지 않음" || ko "plan: 병합 고정" "settings deny 또는 plan_approval.py 확인"
+! grep -q 'merge' "$H/lib/plan_approval.py" && ok "plan: 계획 승인 모듈이 병합을 다루지 않음" || ko "plan: 병합 고정" "plan_approval.py 확인"
+# 승인 없이 병합하는 저장소 목록(사용자 12-01): 목록 저장소만 ready·병합 통과, 나머지는 그대로 거부
+SM="$H/lib/self_merge_repos.tsv"; SMB=$(cat "$SM"); printf 'Org/RepoSelf\n' > "$SM"
+SR="$SB/selfrepo"; mk "$SR" feat/s; git -C "$SR" remote add origin git@github.com:Org/RepoSelf.git
+exp "self-merge: 목록 저장소 gh pr merge 통과" $PD 'gh pr merge 5 --merge' "$SR"
+exp "self-merge: 목록 저장소 ready 통과" $PD 'gh pr ready 5' "$SR"
+exp "self-merge: 목록 저장소 폴더에서도 다른 저장소 URL 병합은 거부" $PD 'gh pr merge https://github.com/Org/RepoA/pull/5' "$SR" deny
+exp "self-merge: 목록 밖 저장소 병합은 거부" $PD 'gh pr merge 5 --merge' "$PR" deny
+printf '%s\n' "$SMB" > "$SM"
 jexp "plan: 계획에 적힌 요약은 Jira 발급 통과(공백 정리)" '{"tool_name":"mcp__atlassian__createJiraIssue","tool_input":{"summary":" 계획  티켓 하나"}}'
 jexp "plan: 계획에 없는 요약도 Jira 발급 통과(11-17)" '{"tool_name":"mcp__atlassian__createJiraIssue","tool_input":{"summary":"계획 밖 티켓"}}'
 jexp "plan: 계획에 적힌 이슈 상태 전환 통과" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-77","transition":{"id":"41"}}}'

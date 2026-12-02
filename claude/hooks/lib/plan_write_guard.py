@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import main_role  # noqa: E402
 
 DIR = "plan-approvals"
-LEDGERS = ("slack-inbox.jsonl", "user-approvals.jsonl")
+LEDGERS = ("slack-inbox.jsonl", "user-approvals.jsonl", "self_merge_repos.tsv")  # 마지막: 승인 없이 병합할 저장소 목록(사용자만 고침)
 APPROVE_CMD = "board-approve"
 FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 FRAGMENTS = re.compile(r"plan[-_]?appr|slack[-_]?inbox|user[-_]?approv|board[-_]?approve|projects/[^\s/]+/[^\s/]*\.jsonl", re.I)
