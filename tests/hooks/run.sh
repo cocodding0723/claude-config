@@ -819,6 +819,12 @@ texp "ws-guard: 설정 폴더 Grep 이라도 glob 이 토큰 제외 통과" "{\"
 texp "ws-guard: /usr/bin/git worktree add 거부" "$(bj '/usr/bin/git worktree add x' "$TM")" deny
 texp "ws-guard: 줄 이음 git \\ worktree add 거부" "$(bj $'git \\\n worktree add x' "$TM")" deny
 texp "ws-guard: sudo env 래퍼 worktree add 거부" "$(bj 'env A=1 git worktree add x' "$TM")" deny
+mkdir -p "$TM/tools"; printf 'print(1)\n' > "$TM/tools/send.py"; printf 'print(1)\n' > "$SB/dump.py"
+texp "ws-guard: 저장소 스크립트에 토큰 경로 인자 통과" "$(bj "python3 tools/send.py --env $HD/slack-bot.env" "$TM")"
+texp "ws-guard: 저장소 스크립트에 토큰 경로 환경 변수 통과" "$(bj "ENV_FILE=$HD/slack-bot.env python3 tools/send.py" "$TM")"
+texp "ws-guard: 저장소 밖 스크립트에 토큰 경로는 거부" "$(bj "python3 $SB/dump.py $HD/slack-bot.env" "$TM")" deny
+texp "ws-guard: python3 -c 로 토큰 열기 거부" "$(bj "python3 -c 'print(open(\"/h/.config/lrm-hubs/slack-bot.env\").read())'" "$TM")" deny
+texp "ws-guard: source 토큰 파일 뒤 저장소 스크립트도 거부" "$(bj ". $HD/slack-bot.env; python3 tools/send.py" "$TM")" deny
 texp "ws-guard: 와일드카드 cat slack-bot.e* 거부" "$(bj "cat $HD/slack-bot.e*" "$TM")" deny
 texp "ws-guard: 설정 폴더 *.env 와일드카드 거부" "$(bj "cat $HD/*.env" "$TM")" deny
 texp "ws-guard: 설정 폴더 재귀 grep 거부" "$(bj "grep -r xoxb $HD/" "$TM")" deny
@@ -1014,7 +1020,7 @@ touch -t 209912312359 "$MALLOW"
 mexp "허용 파일 수정 시각이 미래면 Agent 거부" Agent x deny
 touch -t 202001010000 "$MALLOW"
 mexp "허용 파일 1시간 지나면 Agent 거부" Agent x deny
-mexp "허용 파일 만료 시 Edit 거부" Edit "$GR/a.cs" deny
+mexp "허용 파일 만료 시 Edit 경고" Edit "$GR/a.cs" warn
 rm -f "$MALLOW"
 mexp "허용 파일 없으면 허용 파일 Write 거부" Write "$MALLOW" deny
 

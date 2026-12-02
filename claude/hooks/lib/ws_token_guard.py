@@ -232,17 +232,45 @@ def skips_token(cmd, args):
     return any(fnmatch.fnmatch(TOKEN_NAME, g) for g in excl) or (bool(incl) and not any(fnmatch.fnmatch(TOKEN_NAME, g) for g in incl))
 
 
+def repo_script(seg, i, cwd):
+    """인터프리터·셸이 저장소(cwd 의 git 최상위) 또는 설치 도구 폴더 안 스크립트 파일을 실행하는 단계인지.
+    -c·-e 인라인 코드, 표준 입력(-), 저장소 밖 임시 스크립트는 아님(토큰을 출력하는 코드를 새로 쓸 수 있음)"""
+    prog = base(seg[i])
+    if prog not in INTERPRETERS and prog not in main_send_guard.SHELLS:
+        return False
+    args = seg[i + 1:]
+    k = 0
+    while k < len(args) and args[k].startswith("-"):
+        if args[k] in ("-c", "-e", "-E", "--eval", "-", "-m", "-i"):
+            return False
+        k += 1
+    if k >= len(args) or TOKEN_RE.search(args[k]):
+        return False
+    path = os.path.realpath(os.path.join(cwd, expand(args[k])))
+    if not os.path.isfile(path):
+        return False
+    roots = [hub_dir(), os.path.realpath(os.path.expanduser("~/.claude")), os.path.realpath(os.path.expanduser("~/orca/board"))]
+    if cwd and os.path.isdir(cwd):
+        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=5)
+        if r.returncode == 0 and r.stdout.strip():
+            roots.append(os.path.realpath(r.stdout.strip()))
+    return any(path == r or path.startswith(r + os.sep) for r in roots)
+
+
 def judge_bash(ev, cmd):
     clean = drop_heredocs(cmd)
     segs = main_send_guard.segments(clean)
     worker = None
     interp = False
+    cwd = ev.get("cwd") or ""
     for seg in segs:
         i = head(seg)
         if i >= len(seg):
             continue
         if is_worktree_add(seg, i):
             return REASON_WORKTREE
+        if repo_script(seg, i, cwd) and clean == cmd:
+            continue  # 저장소·설치 도구 스크립트에 토큰 경로를 넘기는 실행은 통과. 스크립트가 값을 쓰고 세션엔 출력 안 함
         if reads_token(seg, i):
             return REASON_TOKEN
         interp = interp or base(seg[i]) in INTERPRETERS or base(seg[i]) in main_send_guard.SHELLS
