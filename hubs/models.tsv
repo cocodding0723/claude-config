@@ -1,8 +1,12 @@
-# 단계별 모델 표. 값은 여기 한 곳에만 둠(읽기: scripts/model_for.sh <단계>)
-# 단계<TAB>모델 순서(쉼표. 앞이 기본, 한도 usage_limit 걸리면 다음으로)<TAB>쓰는 곳
-plan	claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5	계획·설계·기획 대조
-review	claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5	검수·리뷰·적대적 판정
-doc	claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5	문서·회의록(스크럼)·PR 본문
-build	claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5	구현·테스트 수정 반복(워커)
-coord	claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5	기능 코디네이터 대기·배정·보고(11-24 승인 유지)
-ops	claude-haiku-5-5,claude-sonnet-5-5	상태 확인·재시작·로그 정리·예약 작업 실패 확인
+# 역할별 모델·생각 수준(effort) 표. 값은 여기 한 곳에만 둠(읽기: scripts/model_for.sh <역할>, 전체 보기 --list)
+# 역할<TAB>모델 순서(쉼표. 앞이 기본, 한도 usage_limit 걸리면 다음으로)<TAB>effort<TAB>올림(대상 역할:조건, 없으면 -)<TAB>쓰는 곳
+# 올림 조건(쉼표, 하나라도 맞으면 대상 역할 값을 씀): size=<크기> 카드 크기 · fails=<n> 같은 카드 실패·검수 반려 n회 이상 · reason 코디네이터가 사유를 적음
+# 근거: 사용자 결정 12-02. 판단·조율은 Opus medium, 구현은 Sonnet high 에서 조건부 Opus, 독립 리뷰는 구현과 다른 모델(Opus), 반복 실행·감시는 낮은 단계
+coord	claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5	medium	-	코디네이터(기능·일반·문서 허브): 판단·조율·배정·보고
+plan	claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5	high	-	계획·설계·기획 대조
+build	claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5	high	build-up:size=large,fails=2,reason	구현·테스트 수정 반복(작업자)
+build-up	claude-opus-5-5,claude-sonnet-5-5	high	-	구현 올림: 큰 기능(여러 계층·구조 변경)·Sonnet 2회 실패·반려·코디네이터 사유
+review	claude-opus-5-5,claude-fable-5-1,claude-sonnet-5-5	high	-	독립 리뷰·검수·적대적 판정. 작성자 계열은 --author 로 건너뜀
+qa	claude-sonnet-5-5,claude-haiku-5-5	low	-	QA 캡처·녹화·스모크 실행
+doc	claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5	medium	-	문서·보고서·회의록(스크럼)·PR 본문
+ops	claude-haiku-5-5,claude-sonnet-5-5	low	-	감시·대기·상태 확인·재시작·로그 정리·예약 작업
