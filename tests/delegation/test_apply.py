@@ -75,6 +75,20 @@ class ApplyTest(test_delegation.DelegationTest):
         self.assertIn("자율주행으로 자동 진행(2번 GIF", text)
         self.assertIn("board-delegate --revoke feat-x autopilot", text)
 
+    def test_autopilot_board_gates(self):
+        import board_delegation
+        import board_flow
+        epic = {"id": "c1", "labels": ["feature:x"]}
+        plan = board_flow.approval(self.hub, epic)
+        self.assertFalse(plan("D-PLANC1"))
+        self.assertFalse(board_delegation.autopilot(["feat-x"], "D-UNDRC1", "이해", self.hub))
+        self.grant("feat-x", "autopilot", "7d", "자율주행")
+        self.assertTrue(plan("D-PLANC1"))
+        self.assertTrue(board_delegation.autopilot(["feat-x"], "D-UNDRC1", "이해", self.hub))
+        self.assertFalse(board_delegation.autopilot(["feat-x"], "D-REVWC1", "검수", self.hub))  # 최종 검수는 범위 밖
+        self.assertFalse(board_delegation.autopilot(["feat-y"], "D-PLANC2", "계획", self.hub))
+        self.assertIn("자율주행으로 자동 진행", __import__("decide_tier").digest_text(__import__("decide_tier").pending_rows(self.hub, 0)))
+
     def test_review_gate_uses_delegation(self):
         import board_delegation
         self.assertFalse(board_delegation.delegated("review", ["feat-x"], "D-REVW1", "검수", "", self.hub))
