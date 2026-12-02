@@ -7,6 +7,7 @@
 - 무엇이 생겼나: PR 이 병합·닫힘이거나 커밋이 전부 서버에 올라가 있고, 미커밋이 없고, 2일 넘게 안 쓴 워크스페이스를 스크립트가 찾아 지운다. 지우기 전에 테스트 결과물은 `~/orca/archive/` 로 복사해 둔다.
 - 왜: 오래된 워크스페이스가 디스크 수십 GB 를 차지하고, 사람이 정리를 잊는다(11-10 조사에서 96개 중 10개가 바로 정리 대상이었다).
 - 사용자가 할 일: `--dry-run --no-slack`으로 삭제 후보를 확인한다. 설치된 정리기는 30분마다 `--apply`로 돈다(10절).
+- 2026-12-02 변경: **정리의 주 경로는 PR 병합 즉시 정리다.** gh-watch 가 PR 병합을 감지하면 `pr_merged_cleanup.sh` 가 그 PR 에 속한 작업 공간(통합 브랜치·카드·기능 허브)을 보관 뒤 지우고 카드·기능을 닫는다(「PR 병합 즉시 정리」). 30분 주기는 놓친 곳을 줍는 안전망이다.
 - 2026-11-19 추가: PR 이 전부 병합된 워크스페이스는 창이 붙어 있어도 정리한다. 30분 넘게 안 쓴 곳을 이번 회차에 표시하고, 다음 회차에 창을 닫은 뒤 보관·삭제한다(2절 "병합된 PR 에 창이 붙은 곳").
 - 2026-11-17 추가: PR 이 병합·닫힌 워크스페이스는 2일을 기다리지 않고 다음 회차에 정리한다. 미커밋이 있어도 전부 `~/orca/archive/<폴더>-<날짜시각>/` 에 보관·대조한 뒤 지운다(2절 "PR 닫힘 즉시 정리").
 - 2026-11-21 정정: 마무리 목록의 허브는 종료 반영 유예 뒤 활동이 없고 창·하위가 없으면 보관·삭제한다(「마무리된 허브 정리」). 미리보기는 화면 출력만 하며 로그·잠금·Slack을 쓰지 않는다.
@@ -256,6 +257,41 @@ bash ~/.config/lrm-hubs/release_ws.sh --dispatch <id> [--dry-run] [--json]
 - `create_worker_ws.sh`: 만들기 전에 부모 허브의 하위 수를 센다. 상한(`LRM_HUB_MAX_CHILDREN`, 기본 10) 이상이면 `ws_gc.sh --parent <허브> --apply` 를 1회 돌리고, 그래도 상한 이상이면 stderr 경고와 `hub_report.py add --kind block` 기록을 남긴다. 정리에는 제한 시간(`LRM_HUB_GC_TIMEOUT`, 기본 60초)이 있어, 넘기면 정리기 프로세스 그룹에 TERM 을 보내고 유예(`LRM_HUB_GC_GRACE`, 기본 5초) 뒤에도 남으면 그룹 전체를 KILL 한 뒤 생성을 계속한다. TERM 을 무시하는 자식도 남기지 않는다. 정리 실패·시간 초과도 생성을 막지 않는다.
 
 시험: `bash tests/ws_gc/run.sh`, `bash tests/release_ws/run.sh`, `bash tests/create_worker_ws/run.sh`.
+
+## PR 병합 즉시 정리(2026-12-02)
+
+사용자 신고(12-02): "병합 완료됐는데 정리가 안 된다. 30분마다 정리하는 거 너무 별로." 원인은 둘이었다.
+
+1. 카드 브랜치는 GitHub PR 없이 `board-merge` 로 통합 브랜치에 들어간다. 그래서 "브랜치 PR 이 전부 MERGED" 조건이 영영 안 맞고 2일 규칙으로 떨어졌다.
+2. Unity 가 만드는 gitignore 파일(hotreload 솔루션 `*.csproj` 70여 개, `.vscode/`, `UserSettings/` 등)을 "미확인"으로 세어 미커밋으로 보존했다. dry-run 의 dirty 27곳 대부분이 이것이었다.
+
+### 흐름
+
+```text
+ GitHub PR 병합 ─▶ gh-watch(60초 폴링) pr_merged 이벤트 ─▶ pr_merged_cleanup.sh <owner/repo#n> --apply (분리 실행)
+                                                             │ 처리 기록·PR 별 잠금으로 같은 PR 1회(Orca bot 경로와 겹쳐도)
+                                                             ├ 1 git fetch origin
+                                                             ├ 2 하위 카드 중 branch: 가 병합 커밋에 포함된 것만 bd close
+                                                             ├ 3 feature_close.sh --slug <기능> --yes (작업자 반납·허브 창 닫기·마무리 보고·epic 닫기·허브 마무리 목록)
+                                                             ├ 4 이 PR 이 들여온 커밋에 HEAD 가 있는 작업 공간 + 기능 허브 → ws_gc.sh --path <곳> --merged-ref <병합 커밋> --apply
+                                                             └ 5 처리 기록(~/.config/lrm-hubs/pr_merged_cleanup.tsv)·Slack progress 한 줄
+ launchd 30분 ws_gc.sh --apply  ─▶ 안전망: 놓친 곳(gh-watch 꺼짐·정리 실패)을 기존 규칙 + 아래 조상 판정으로 정리
+```
+
+- "이 PR 이 들여온 커밋": 병합 커밋의 조상이면서 병합 전 기준 브랜치(첫 부모)의 조상은 아닌 커밋. 첫 부모 제외가 없으면 dev 에서 막 갈라진 모든 작업 공간이 대상이 된다(실측 #1494 에서 허브 20여 곳).
+- 다른 기능 허브(`coord-*`)는 대상이 아니다. 기능 허브는 PR 브랜치를 `branch:` label 로 가진 기능 카드의 `feature:<slug>` 로 찾는다.
+- 사용자 확인이 필요한 단계는 없다. feature_close 점검 결과(남은 카드·미병합 브랜치)는 단계 메시지와 Slack 요약에 남는다.
+- 끄기: `~/.config/lrm-hubs/gh-watch.env` 에 `GH_WATCH_MERGED_CLEANUP=0`. 수동 실행: `pr_merged_cleanup.sh <owner/repo#n>`(기본 미리보기), `--apply`, 다시 하려면 `--force`.
+
+### ws_gc 판정 변경
+
+| 변경 | 내용 | 보호 장치 |
+|---|---|---|
+| PR 없는 병합(조상 판정) | 브랜치 PR 이 0개여도 HEAD 가 `WS_GC_MERGED_REFS`(기본 `origin/dev origin/main origin/master`) 또는 `--merged-ref` 커밋의 조상이면 PR 닫힘 정리와 같게 보관 뒤 삭제. 로그 표기 `PR 병합포함(<ref>)` | HEAD 가 원격에 있어야 함(미push 0). 브랜치 reflog 첫 기록과 HEAD 가 달라야 함(막 만든 빈 브랜치 제외, reflog 없으면 보존) |
+| `--merged-ref <커밋>` | 병합 즉시 경로 전용. 활동 유예(10분)·창 수거 대기(30분 유휴·표시 뒤 25분)를 생략하고, 창만 붙은 곳은 창을 닫고 정리 | 일하는 워커가 붙은 곳은 그대로 `live`. 서브모듈 변경·Unity 열림·보관 상한은 기존대로 보존 |
+| Unity 생성물 = 캐시 | `ProjectSettings/ProjectVersion.txt` 가 있는 곳에서 `Library/ Temp/ Logs/ UserSettings/ obj/ .vscode/ .claude/` 와 루트 `*.csproj *.sln *.slnx` 는 폴더째 캐시(보관 없이 삭제). 목록은 `CFG_UNITY_CACHE_RE` 한 곳 | 그 밖 gitignore 파일(예: `Assets/Editor/Auth/GoogleEditorAuthSettings.asset`)은 지금처럼 미확인 → 병합 정리 때 보관 뒤 삭제 |
+
+판단 근거: 카드의 통합 브랜치 이름 규칙(`origin/sprint-…/…` 상위 브랜치)으로 병합을 보지 않았다. 통합 브랜치에 들어갔어도 dev 에 병합되기 전이면 기능이 끝나지 않았고, 통합 브랜치가 dev 에 들어가면 `origin/dev` 조상 판정으로 잡힌다. `board-merge` 직후 정리는 하지 않는다(카드 정리는 PR 병합 시점에 한꺼번에).
 
 ## 마무리된 허브 정리(2026-11-21)
 
