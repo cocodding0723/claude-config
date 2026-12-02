@@ -7,30 +7,37 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import board_beat as bb  # noqa: E402
 import board_flow as bf  # noqa: E402
 import board_scope as bs  # noqa: E402
+import board_sched as sched  # noqa: E402
+import board_release as brel  # noqa: E402
+
+EXIT_WAIT = 17
 
 EPILOG = """\
 file: 표기는 ~/·상대·./·끝 / 가 섞여도 같은 경로로 맞춘 뒤 '/' 경계로 비교함(file:src/a 는 src/ab 와 안 겹침).
 겹침은 (저장소, 저장소 안 경로) 로 비교함. 저장소는 origin 주소 → 공통 git 폴더 순으로 알아내므로
 작업자마다 repo: 가 다른 작업 공간(worktree·clone)이어도 같은 저장소의 같은 파일이면 겹침.
 상대 경로는 --repo(기본: 카드 label repo:<경로>) 기준이고, 둘 다 없으면 거부(종료 2).
-겹친 카드가 STALE_HOURS(기본 2)시간 넘게 갱신(heartbeat 포함)이 없으면 '해제 후보' 경고를 함께 냄. 자동 해제는 하지 않음.
+겹친 카드가 STALE_HOURS(기본 2)시간 넘게 갱신(heartbeat 포함)이 없으면 '해제 후보' 경고를 함께 냄.
+카드 범위에 공용 파일(board/schedule.tsv 의 shared)이나 폴더 통째 범위가 있으면 경고(집기는 함).
+겹친 카드가 release_hours(board/schedule.tsv) 넘게 갱신이 없고 작업 터미널도 없으면 자동 해제(열림·담당 비움·사건 기록) 뒤 집음.
 
 카드 설명에 '## 지시(사용자 원문 + 뒤 지시)' 칸(또는 '사용자 … 원문: …' 줄)이 비어 있으면 새로 집지 않음.
 새 흐름 기능(기능 카드 label flow:v1)의 구현 카드는 크기(size:small|normal|large)를 정한 뒤, 큼이면 계획 승인 뒤에만 집음(종료 15). 보통은 12-01 부터 승인 없이 집음.
 계획 승인 = 그 기능의 계획 승인 카드에 사용자가 Slack 에서 승인으로 답한 것. 규칙은 lib/board_flow.py 한 곳.
 
 종료 코드: 0 집음 · 2 사용법·file: label 없음·지시 칸 비어 있음 · 3 파일 겹침 · 4 환경(bd 실패) · 13 이미 다른 작업자가 집음 · 14 검수 대기 상한
-          15 계획 승인 전(또는 크기 미정)
+          15 계획 승인 전(또는 크기 미정) · 17 --wait 로 대기 의존을 걸음(집지 않음)
+겹쳐서 거부할 때 '다음 집을 카드 후보'(막힘 없고 진행 중 카드와 안 겹치는 열린 카드, 같은 기능 먼저)를 함께 냄.
 예:
   board-claim lrm-12 ui-worker
   board-claim lrm-12 ui-worker --repo ~/orca/LoveRevolutionMaker
-환경: BOARD_DIR(기본 ~/orca/board) STALE_HOURS(2)
+  board-claim lrm-12 ui-worker --wait        겹치면 대기 의존을 걸고 17
+환경: BOARD_DIR(기본 ~/orca/board) STALE_HOURS(2) BOARD_ORCA(orca 실행 파일, 시험용)
 """
 
 
@@ -56,15 +63,7 @@ def die(msg, code):
     sys.exit(code)
 
 
-def age_hours(card):
-    """마지막 갱신 뒤 경과 시간. heartbeat 는 updated_at 을 안 바꾸므로 둘 중 늦은 쪽(없으면 0)"""
-    ts = []
-    for key in ("heartbeat_at", "updated_at", "started_at", "created_at"):
-        try:
-            ts.append(datetime.fromisoformat(card[key].replace("Z", "+00:00")))
-        except (KeyError, AttributeError, ValueError):
-            pass
-    return (datetime.now(timezone.utc) - max(ts)).total_seconds() / 3600 if ts else 0.0
+age_hours = brel.age_hours
 
 
 def feature_epic(card):
@@ -84,12 +83,28 @@ def feature_epic(card):
     return None
 
 
+def next_cards(card, epic, busy, repo):
+    """겹칠 때 대신 집을 후보: 막힘 없는 열린 카드 중 진행 중 카드 범위와 안 겹치는 것. 같은 기능 카드가 앞"""
+    taken = [loc for o in busy for loc in sched.scope(o, repo)]
+    out = []
+    for c in bd_json("list", "--ready", "--limit", "0"):
+        if c.get("id") == card.get("id") or c.get("issue_type") == "epic" or c.get("status") != "open":
+            continue
+        locs = sched.scope(c, repo)
+        if locs and not sched.clash(locs, taken):
+            out.append(c)
+    home = (epic or {}).get("id")
+    out.sort(key=lambda c: (c.get("parent") != home, c.get("created_at") or ""))
+    return out[:sched.NEXT_MAX]
+
+
 def main():
     ap = argparse.ArgumentParser(prog="board-claim", description="작업판 카드 집기(파일 겹침 검사 포함).",
                                  epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("card", help="카드 id")
     ap.add_argument("actor", help="작업자 이름(BD_ACTOR)")
     ap.add_argument("--repo", default="", help="file: 상대 경로의 기준 저장소")
+    ap.add_argument("--wait", action="store_true", help="겹치면 거부 대신 겹친 카드 뒤로 가는 의존을 걸고 종료 17")
     try:
         a = ap.parse_args()
     except SystemExit as e:
@@ -129,19 +144,32 @@ def main():
         if broad:
             die(f"거부: {a.card} 의 file:{broad[0]} 은 저장소 전체 범위(검사가 무의미). 조치: 고칠 폴더·파일로 좁혀 bd label 수정", 2)
 
-        for other in bd_json("list", "--status", "in_progress", "--limit", "0"):
-            if other.get("id") == a.card:
+        for w in sched.scope_warnings(card, repo):
+            print(f"경고: {a.card} {w}", file=sys.stderr)
+        busy = [o for o in bd_json("list", "--status", "in_progress", "--limit", "0") if o.get("id") != a.card]
+        for other in busy:
+            hit = sched.clash(mine, sched.scope(other, repo))
+            if not hit:
                 continue
-            orepo = os.path.expanduser(bs.label(other, "repo") or repo)
-            for op in (bs.locate(p, orepo) for p in bs.labels(other, "file")):
-                hit = next((p for p in mine if bs.loc_overlap(p, op)), None)
-                if hit:
-                    msg = (f"거부: {a.card} 의 {bs.loc_text(hit)} 가 진행 중 카드 {other['id']} 의 {bs.loc_text(op)} 와 겹침. "
-                           f"조치: {other['id']} 끝난 뒤 다시 집거나 파일을 나눔")
-                    h = age_hours(other)
-                    if h > stale:
-                        msg += f"\n경고: {other['id']} 는 {h:.1f}시간 갱신 없음 — 해제 후보. 담당({other.get('assignee') or '?'}) 확인 뒤 bd update {other['id']} --status open"
-                    die(msg, 3)
+            free, why = brel.verdict(other)
+            if free and brel.release(other, a.actor, why, "board-claim"):
+                print(f"경고: 겹친 {other['id']} 자동 해제 — {why}", file=sys.stderr)
+                continue
+            if a.wait:
+                r = bd("dep", "add", a.card, other["id"], actor=a.actor)
+                if r.returncode != 0:
+                    die(f"실패: 대기 의존 bd dep add {a.card} {other['id']}: {r.stderr.strip()[:200]}. 조치: 같은 명령을 다시 실행", 4)
+                die(f"대기: {a.card} 가 {other['id']} 뒤로 감(겹침 {bs.loc_text(hit[0])} ↔ {bs.loc_text(hit[1])}). "
+                    f"{other['id']} 가 닫히면 bd ready 에 다시 나옴", EXIT_WAIT)
+            msg = (f"거부: {a.card} 의 {bs.loc_text(hit[0])} 가 진행 중 카드 {other['id']} 의 {bs.loc_text(hit[1])} 와 겹침. "
+                   f"조치: {other['id']} 끝난 뒤 다시 집거나(--wait 면 대기 의존을 검) 파일을 나눔")
+            h = age_hours(other)
+            if h > stale:
+                msg += f"\n경고: {other['id']} 는 {h:.1f}시간 갱신 없음 — 해제 후보. 담당({other.get('assignee') or '?'}) 확인 뒤 bd update {other['id']} --status open"
+            nxt = next_cards(card, epic, busy, repo)
+            if nxt:
+                msg += "\n다음 집을 카드 후보(진행 중 카드와 안 겹침): " + ", ".join(f"{c['id']}({c.get('title', '')[:20]})" for c in nxt)
+            die(msg, 3)
 
         r = bd("update", a.card, "--claim", "--json", actor=a.actor)
         if r.returncode != 0:

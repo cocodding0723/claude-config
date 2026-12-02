@@ -129,5 +129,21 @@ expect "설계 이상 진행 중 기능은 답이 없어져도 이동 허용" 0 
 [ "$(cards)" = 2 ] && ok "면제 때 카드 추가 없음" || ko "면제 재발행" "$(cards)"
 unset LRM_HUB_REPORT
 
+# 구현 동시 상한: 같은 프로젝트의 구현 단계 기능이 상한이면 거부(18) + 끝낼 후보, 사용자 원문이면 넘김. 다른 프로젝트는 따로 셈
+printf 'build_limit\t1\nbuild_limit:big\t9\n' > "$SB/sched.tsv"; export BOARD_SCHEDULE="$SB/sched.tsv"
+D=$'- 목표: 가\n- 확인 방법: 나'
+c1=$(bd create 상한1 -t epic --labels "project:cap,size:small" -d "$D" --json | jq -r .id)
+c2=$(bd create 상한2 -t epic --labels "project:cap,size:small" -d "$D" --json | jq -r .id)
+c3=$(bd create 상한3 -t epic --labels "project:big,size:small" -d "$D" --json | jq -r .id)
+expect "상한 안이면 구현으로" 0 "$BIN" "$c1" build co
+expect "상한이면 구현 진입 거부(18)" 18 "$BIN" "$c2" build co
+grep -q "끝낼 후보" "$SB/out" && grep -q "$c1" "$SB/out" && ok "거부 안내에 끝낼 후보" || ko "끝낼 후보" "$(cat "$SB/out")"
+expect "프로젝트별 상한 덮어쓰기" 0 "$BIN" "$c3" build co
+expect "사용자 원문이면 상한을 넘김" 0 "$BIN" "$c2" build co --user-said "이건 급하니 같이 가자"
+labels "$c2" | grep -q 'cap:over' && bd comments "$c2" --json | jq -r '.[].text' | grep -q '구현 상한 초과 승인: 1/1 (사용자 원문: 이건 급하니 같이 가자)' && ok "넘긴 표시·근거가 카드에 남음" || ko "넘긴 기록" "$(labels "$c2")"
+expect "검증에서 구현으로 되돌아가기는 세지 않음" 0 "$BIN" "$c1" verify co
+expect "되돌아가기" 0 "$BIN" "$c1" build co
+unset BOARD_SCHEDULE
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
