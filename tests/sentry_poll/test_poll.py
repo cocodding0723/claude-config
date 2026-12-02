@@ -291,6 +291,18 @@ class OnFlow(Base):
         self.assertEqual(len(self.gh.creates()), 1)
         self.assertEqual(self.queue()[0]["key"], "AA-42")
 
+    def test_title_max_comes_from_policy(self):
+        self.set_policy(title_max="20")
+        self.go(NOW + 300)
+        (args, _), = self.gh.creates()
+        self.assertEqual(len(args[args.index("--title") + 1]), 20)
+        self.assertEqual(len(self.state()["on"]["4"]["title"]), 20)
+
+    def test_missing_title_max_is_policy_error(self):
+        self.set_policy(title_max=None)
+        with self.assertRaises(sentry_poll.qa_policy.PolicyError):
+            self.go(NOW + 300)
+
     def test_only_issue_and_board_commands_reach_gh(self):
         self.go(NOW + 300)
         self.assertEqual({a[1] for a, _ in self.gh.calls}, {"issue", "project"})

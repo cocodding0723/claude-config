@@ -12,6 +12,7 @@ environments	development	환경
 channel	C-SENTRY	알림 채널
 daily_max	3	하루 발급 상한
 fix_timeout_min	1	qa_fix 1회차 제한 시간
+title_max	80	제목 길이
 github_repo	org/game	저장소
 github_key_prefix	AA	키 접두사
 github_label	bug	label

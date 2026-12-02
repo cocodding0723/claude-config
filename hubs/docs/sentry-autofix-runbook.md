@@ -31,6 +31,7 @@
 | Sentry 읽기 방식 | 정책 표 `sentry_transport` | `cli`(기본): sentry CLI 자체 로그인을 쓴다. 실행기는 토큰 파일을 열지 않는다. `token`: `~/.config/lrm-hubs/sentry-auth.env` 의 `SENTRY_AUTH_TOKEN` 을 쓴다. 이때 토큰은 `event:read` 권한의 사용자 토큰(`sntryu_`)이어야 한다. 조직 토큰(`sntrys_`)은 CI 권한뿐이라 읽기가 403 이다(2026-12-02 실측) |
 | sentry CLI 경로 | 정책 표 `sentry_cli`(기본 `~/.local/bin/sentry`) | launchd 는 PATH 가 짧아 절대 경로로 둔다 |
 | Discord 봇 토큰 | `~/.config/lrm-hubs/discord-bot.env` 의 `DISCORD_BOT_TOKEN` | QA 봇과 같은 봇·같은 파일. 새 봇을 만들지 않는다 |
+| 제목 길이 | 정책 표 `title_max` | GitHub 이슈 제목과 Discord 글의 Sentry 제목·환경·버전 글자 상한 |
 | 알림 채널 | 정책 표 `channel`, 없으면 같은 파일의 `QA_CHANNEL` | Sentry 전용 채널을 만들면 정책 표 칸만 바꾼다 |
 | 정책 표 | `~/.config/lrm-hubs/sentry/sentry-autofix.tsv` | 예시 `hubs/sentry-autofix.example.tsv`. 다른 위치면 `LRM_SENTRY_POLICY` |
 | 실행기 모드 | 정책 표 `mode` | off·dry·on. 값이 이상하면 off |

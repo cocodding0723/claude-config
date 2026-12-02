@@ -9,7 +9,7 @@
 중복 차단: Sentry 이슈 ID 별 진행 단계를 상태 파일에 남기고, 발급 전 GitHub 본문 표식(sentry-issue:<ID>)을 검색함(상태 파일 유실 대비).
 중간 실패는 그 단계에서 멈추고 다음 실행이 남은 단계만 이음(발급을 되풀이하지 않음).
 수준(levels)·환경(environments)이 안 맞으면 filtered 로 기록만 함. 하루 상한(daily_max)은 새 발급(dry 는 would_send)만 셈.
-정책 값(전송·조직·프로젝트·수준·환경·채널·상한·저장소·label)은 정책 표 한 곳.
+정책 값(전송·조직·프로젝트·수준·환경·채널·상한·제목 길이·저장소·label)은 정책 표 한 곳.
 Sentry 읽기 전송은 정책 표 sentry_transport: cli(기본, 인증된 sentry CLI. 토큰 파일을 열지 않음) | token(환경 파일의 토큰). 토큰은 출력·기록하지 않음.
 push·PR 생성은 하지 않음. qa_fix 가 여는 수정 작업의 승인 조건은 정책 표 문구(goal_tpl·out_tpl)가 정함.
 
@@ -49,7 +49,6 @@ ISSUED, POSTED, THREADED, LINKED, QUEUED = "issued", "posted", "threaded", "link
 STEPS = (ISSUED, POSTED, THREADED, LINKED, QUEUED)
 # Discord API 한도: 글 2000자, 스레드 이름 100자, 자동 보관 분(60·1440·4320·10080 중 하나)
 MSG_MAX, NAME_MAX, ARCHIVE_MIN = 2000, 100, 10080
-TITLE_MAX = 80
 QA_FIX = os.path.join(HERE, "qa_fix.py")
 CLI, TOKEN = "cli", "token"
 # 정책 표에 없을 때의 값. sentry CLI 는 launchd 의 짧은 PATH 에서도 찾도록 절대 경로
@@ -76,7 +75,7 @@ class Policy:
         self.api = r.text("sentry_api") if self.transport == TOKEN else first(r, "sentry_api")
         self.org, self.project = r.text("sentry_org"), r.text("sentry_project")
         self.limit, self.lines = r.num("sentry_limit"), r.num("stack_lines")
-        self.daily_max, self.fix_timeout_min = r.num("daily_max"), r.num("fix_timeout_min")
+        self.daily_max, self.fix_timeout_min, self.title_max = r.num("daily_max"), r.num("fix_timeout_min"), r.num("title_max")
         self.levels, self.envs = set(r.items("levels")), set(r.items("environments"))  # 비면 거르지 않음
         self.channel = first(r, "channel")
         self.github = {"repo": r.text("github_repo"), "key_prefix": r.text("github_key_prefix"), "labels": r.items("github_label"),
@@ -139,15 +138,15 @@ def fenced(lines: list) -> list:
     return ["```text", *[str(ln).replace("`", "'") for ln in lines], "```"]
 
 
-def body(issue: sentry_api.Issue, event: sentry_api.Event) -> str:
-    """github-issue 상세 양식. 빈 칸은 '미확인'. 표식 줄은 상태 파일 유실 때 중복 검색에 씀"""
+def body(issue: sentry_api.Issue, event: sentry_api.Event, short_max: int) -> str:
+    """github-issue 상세 양식. 빈 칸은 '미확인'. 표식 줄은 상태 파일 유실 때 중복 검색에 씀. short_max: 환경·버전 글자 상한"""
     return "\n".join([
         "## 요약", f"- Sentry {issue.short_id} {plain(issue.title, MSG_MAX)}", "",
         "## 현상", f"- 수준: {issue.level or '미확인'} · 발생 위치: {plain(issue.culprit, MSG_MAX) or '미확인'}", *fenced([event.error or "오류 메시지 미확인"]), "",
         "## 재현", "미확인 — Sentry 가 자동 수집한 오류다. 재현 절차는 원인 조사로 찾는다", "",
         "## 기대/실제", "- 기대: 오류 없이 동작한다", "- 실제: 위 오류가 난다", "",
         "## 영향", f"- 발생 {issue.count or '미확인'}회 · 사용자 {issue.users}명", "",
-        "## 환경", f"- 환경: {plain(event.environment, TITLE_MAX) or '미확인'} · 버전: {plain(event.release, TITLE_MAX) or '미확인'}", "",
+        "## 환경", f"- 환경: {plain(event.environment, short_max) or '미확인'} · 버전: {plain(event.release, short_max) or '미확인'}", "",
         "## 근거", f"- Sentry: {issue.permalink or '미확인'}", f"- 스택 위쪽 {len(event.frames)}줄", *fenced(event.frames or ["스택 없음"]), "",
         "## 추정 원인", "미확인", "",
         "## 관련", f"- {MARKER}:{issue.id}", "",
@@ -261,7 +260,7 @@ class Round:
             if self.mode == DRY:
                 mine[issue.id] = {"stage": WOULD, "day": self.day}
                 self.save()
-                self.write(WOULD, issue.id, title=f"[Sentry] {issue.short_id} {plain(issue.title, TITLE_MAX)}"[:TITLE_MAX],
+                self.write(WOULD, issue.id, title=self.title(issue),
                            labels=self.pol.github["labels"], channel=self.pol.channel or "QA_CHANNEL")
             else:
                 self.issue(issue, event, mine)
@@ -285,17 +284,21 @@ class Round:
         """발급 실패는 기록하지 않아 다음 회차가 새 이슈로 다시 시도함(표식 검색이 이중 발급을 막음)"""
         marker = f"{MARKER}:{issue.id}"
         try:
-            key = self.find(marker) or self.tracker.create(f"[Sentry] {issue.short_id} {plain(issue.title, TITLE_MAX)}"[:TITLE_MAX],
-                                                           body(issue, event), issue.level)
+            key = self.find(marker) or self.tracker.create(self.title(issue), body(issue, event, self.pol.title_max), issue.level)
             link = self.tracker.link(key)
         except qa_core.TrackerError as err:
             self.write("failed", issue.id, stage=ISSUED, reason=str(err))
             return
+        tmax = self.pol.title_max
         rec = mine[issue.id] = {"stage": ISSUED, "day": self.day, "key": key, "link": link, "short": issue.short_id,
-                                "title": plain(issue.title, TITLE_MAX), "level": issue.level, "release": plain(event.release, TITLE_MAX)}
+                                "title": plain(issue.title, tmax), "level": issue.level, "release": plain(event.release, tmax)}
         self.save()
         self.write(ISSUED, issue.id, key)
         self.advance(issue.id, rec)
+
+    def title(self, issue: sentry_api.Issue) -> str:
+        """GitHub 이슈 제목(정책 표 title_max 로 자름)"""
+        return f"[Sentry] {issue.short_id} {plain(issue.title, self.pol.title_max)}"[:self.pol.title_max]
 
     def find(self, marker: str) -> str:
         """GitHub 본문 표식으로 이미 발급된 이슈 키. 없으면 ''"""
