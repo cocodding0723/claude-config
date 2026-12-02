@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # 작업판 결정 카드 → Slack 번호 카드 보내기 시험. 가짜 slack_notify(인자만 기록)와 mktemp -d 임시 작업판만 씀. 실제 Slack·봇 없음.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)

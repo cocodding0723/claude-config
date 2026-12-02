@@ -1,0 +1,8 @@
+# 단계별 모델 표. 값은 여기 한 곳에만 둠(읽기: scripts/model_for.sh <단계>)
+# 단계<TAB>모델 순서(쉼표. 앞이 기본, 한도 usage_limit 걸리면 다음으로)<TAB>쓰는 곳
+plan	claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5	계획·설계·기획 대조
+review	claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5	검수·리뷰·적대적 판정
+doc	claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5	문서·회의록(스크럼)·PR 본문
+build	claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5	구현·테스트 수정 반복(워커)
+coord	claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5	기능 코디네이터 대기·배정·보고(11-24 승인 유지)
+ops	claude-haiku-5-5,claude-sonnet-5-5	상태 확인·재시작·로그 정리·예약 작업 실패 확인

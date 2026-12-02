@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # claude/hooks 시험: git-guard(회귀·sprint 접두·merge 받아오기), search-guard, ai-trace-guard. 임시 저장소만 씀.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)

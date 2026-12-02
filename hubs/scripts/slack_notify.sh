@@ -5,6 +5,8 @@
 # --kind 를 주면 메시지 양식 A(hubs/docs/slack-format.md)를 검사하고, 종류별 색 띠(attachment)에 본문을 담아 보냄.
 # --kind 없는 기존 호출은 검사·출력·페이로드 모두 불변. 파일 첨부 호출은 Slack API 한계로 색 띠 없음.
 set -eu
+. "$(dirname "$0")/lib/slack_off.sh"
+lrm_slack_on || { echo "ok skipped=slack-off"; exit 0; }  # Slack 발송 차단(lib/slack_off.sh)
 . "$(dirname "$0")/lib/py.sh"  # PY = 3.10 이상 python3 (launchd 짧은 PATH 의 3.9 방지)
 # 설정: 파일 메시지 ts 조회(files.info). 파일 공유는 비동기라 바로 안 나올 수 있어 짧게 재시도. 환경 변수는 시험용 재정의
 FILE_TS_TRIES="${LRM_FILE_TS_TRIES:-5}" FILE_TS_WAIT="${LRM_FILE_TS_WAIT:-1}"

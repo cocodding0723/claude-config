@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # stall_watch.py·card_actions.py(notify) 검증. orca·slack_notify.sh 는 가짜(fake_orca.py)이며 실제 Orca·Slack·터미널은 쓰지 않음.
 # 임시 폴더(mktemp -d) 안에서만 읽고 쓰며 종료 시 정리함. SW_SCRIPTS=<폴더> 로 변이 검증 가능.
 set -uo pipefail

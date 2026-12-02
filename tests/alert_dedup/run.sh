@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # 자동 알림 하루 1회 판정(alert_dedup.py)과 slack_notify.sh 연결 시험.
 # 가짜 curl(PATH 앞)·로컬 주소(SLACK_API_BASE=127.0.0.1)·임시 HOME 만 씀. 실제 Slack·토큰·라이브 파일은 건드리지 않음.
 # 시각은 LRM_ALERT_NOW(epoch 초)로 고정해 날짜 바뀜을 흉내 냄.
