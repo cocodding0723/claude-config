@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # slack_notify.sh 양식 A 검사·--kind 검증. 가짜 curl(PATH 앞)과 로컬 주소(SLACK_API_BASE=127.0.0.1)만 쓰며 실제 Slack·토큰·네트워크는 쓰지 않음.
 # 임시 폴더(mktemp -d)에서만 읽고 쓰며 종료 시 정리함. NOTIFY_SH=<경로> 로 변형 사본을 시험할 수 있음(변이 확인용).
 set -uo pipefail

@@ -1,0 +1,80 @@
+# launchd → Orca 이전 목록표
+
+자체 Slack 봇과 launchd 예약 작업 17개를 Orca 봇·자동화로 옮기기 위한 목록과 묶음 제안이다. 작성일 2026-12-02.
+
+## 쉬운 말 3줄 요약
+
+- 무엇: 맥의 예약 작업 17개를 하나씩 Orca 자동화로 옮기거나 폐기한다. Slack 으로 보내는 기능은 전부 끈다.
+- 왜: 보고·알림·결정을 Orca 봇 항목과 채팅 한 곳에서 받기 위해서다(12-02 사용자 결정).
+- 할 일: 아래 묶음마다 작업자를 따로 연다. 공통 기반(묶음 0)은 이 브랜치에서 끝냈다.
+
+## 1. 공통 기반 (묶음 0, 이 PR)
+
+| 무엇 | 파일 | 상태 |
+|---|---|---|
+| 단계별 모델 표 + 한도 대체 순서 | `hubs/models.tsv`, `hubs/scripts/model_for.sh` | 완료 |
+| 박힌 모델 값 → 표 | `feature_open.sh`, `restart_hub.sh`, `roles/role-{automa,prfix,datasrc,config}.txt` | 완료 |
+| Slack 발송 차단 스위치(기본 꺼짐, `LRM_SLACK=on` 또는 `slack-on` 파일로 다시 켬) | `scripts/lib/slack_off.sh`, `slack_notify.sh`, `slack_pending.sh`, `progress_digest.py`, `slack_list_create.py` | 완료 |
+| Orca 항목 보고 헬퍼(hub_report → orca bot item) | 미착수 — 묶음 0b 로 분리 | 남음 |
+
+Slack API 를 직접 부르는 파일은 위 5개(+수신 `slack_poll.sh`)뿐이라 스위치 하나로 모든 발송이 멈춘다. `hub_report.py` 는 outbox 에 쌓기만 하고, 전송기 `report_sender.py` 는 `slack_poll.sh` 안에서만 돌므로 slackpoll 을 내리면 전송도 멈춘다.
+
+모델 표 판단: 기능 코디네이터(`coord`)는 11-24 승인대로 Sonnet 을 유지했다. 사용자 표의 "계획·검수 = Opus" 로 바꿀지는 남은 판단이다.
+
+## 2. 작업 목록
+
+Orca 자동화 실행 방식은 두 가지다.
+
+- 셸 사전 검사(precheck): 스크립트를 precheck 로 돌리고 끝에 `exit 1` 로 에이전트 실행을 건너뛴다. 에이전트 비용이 없다. 시간 제한 600초, 1분 단위 cron.
+- 에이전트 실행: haiku(ops) 가 스크립트를 돌리고 결과를 봇 채팅 최종 메시지로 남긴다. 보고가 필요한 작업에 쓴다.
+
+| # | 작업 | 하는 일 | 주기 | 옮길 곳 / 폐기 | 의존 | 위험 | 상태 |
+|---|---|---|---|---|---|---|---|
+| 1 | slacksocket | Slack 소켓 수신 → slack_poll 실행 | 상시 | 폐기(Slack 대화는 Orca 통합 봇이 받음) | cinotify 의 bot_alive 가 이 로그를 봄 | 내리면 bot_alive 가 끊김 경고 → cinotify 에서 bot_alive 제거 필요 | 남음 |
+| 2 | slackpoll | Slack 응답 수집 + report_sender 전송 | 2분 | 폐기 | report_sender·main_inbox | Slack 결정 답 수집이 멈춤(의도) | 남음 |
+| 3 | cinotify | PR CI 결론 Slack DM + AI 리뷰 지적 전달 | 5분 | 이벤트: PR 봇 `github.ci_finished`/`ci_failed` | Orca GitHub 앱 연결(12-03 대기) | 연결 전엔 이벤트가 안 옴 → 확인 전 유지 | 남음 |
+| 4 | ghwatch | GitHub PR·CI 폴링 상주 | 상시(적응 주기) | 이벤트 자동화로 대체, 남는 요약 파일은 precheck `gh_watch.py once` 2분 | panel·doc_browser 가 요약 파일을 읽음 | 요약 파일 소비자 확인 필요 | 남음 |
+| 5 | featurequeue | 선행 PR 병합 시 다음 기능 열기 | 10분 | 이벤트: 통합 봇 `github.pr_merged` | feature_open.sh(묶음 0 수정) | GitHub 앱 연결 전 유지 | 남음 |
+| 6 | docbrowser | 로컬 문서 서버 127.0.0.1 | 상시 | 유지(launchd KeepAlive 가 맞음, 자동화로 못 옮김) | — | — | 유지 |
+| 7 | panelcollect | 옆 패널 칸 수집 | 60초 | precheck 1분 cron | ghwatch 요약 | 1분 주기 실행 기록이 많이 쌓임 | 남음 |
+| 8 | reportderived | 보고 첨부 PDF·미리보기 Slack 업로드 | 30초 | 폐기(Slack 업로드 전용) | report_sender | — | 남음 |
+| 9 | boardsweep | 작업판 주기 정리 | 30분 | precheck `*/30` | 작업판 bd | 낮음 | 남음 |
+| 10 | boardgc | 작업판 DB gc(백업 뒤) | 매일 04:30 | precheck(백그라운드 실행, 600초 제한) | 작업판 bd 잠금 | 길게 돌면 제한 초과 → nohup | 남음 |
+| 11 | sessiongc | 끝난 워커 창 정리 | 30분 | precheck `*/30` | Orca orchestration | 낮음 | 남음 |
+| 12 | wsgc | 끝난 워크스페이스 정리 | 30분 | precheck `*/30` + 통합 봇 pr_merged 행(이미 있음) | 통합 봇 「PR 봇 병합 정리」 | 낮음 | 남음 |
+| 13 | workremind | 남은 작업 Slack 리마인드 | 30분 | 에이전트 실행(haiku) 평일 2회로 줄여 봇 채팅 보고 | 작업판 | 주기 축소 판단 | 남음 |
+| 14 | nightinbox | 밤사이 확인 요청 묶어 보고 | 매일 07:10 | 에이전트 실행(haiku) → 봇 항목 needs-you | 묶음 0b 헬퍼 | 낮음 | 남음 |
+| 15 | hookstats | 훅 거부 주간 집계 | 월 09:30 | 에이전트 실행(haiku) 주간 | — | 낮음 | 남음 |
+| 16 | reviewbatch | 모아 받기 검수 18:00 | 매일 18:00 | 에이전트 실행(haiku) | 작업판 board-done, hub_report | 낮음 | 남음 |
+| 17 | scrum | 평일 10:00 회의록 본인 칸 초안·컨플 기록 | 평일 10:00 | 에이전트 실행(scrum_run.sh, 초안 모델 = doc 단계) | scrum_post.py 날짜 잠금 | 10시 실행 끊김 금지 → Orca·launchd 같이 돌린 뒤(날짜 잠금이 중복 막음) 12-03 10시 확인 후 내림 | 남음 |
+
+## 3. 묶음 제안 (묶음끼리 파일 겹침 없음)
+
+| 묶음 | 항목 | 건드리는 파일 |
+|---|---|---|
+| 0 공통 기반 | 모델 표·Slack 차단 | 1절 파일(완료) |
+| 0b 항목 보고 헬퍼 | hub_report → orca bot item | `hub_report.py`, 새 `orca_item.py` |
+| A Slack 수신 폐기 | 1·2·8 + cinotify 의 bot_alive 제거 | `launchd/ai.lrm.{slacksocket,slackpoll,reportderived,cinotify}.plist`, `bot_alive.py` |
+| B GitHub 이벤트화 | 3·4·5 | `ci_watch.py`, `gh_watch.py`, `feature_queue.py`, `bot_automations.tsv` 의 PR·통합 봇 이벤트 행 |
+| C 정리 작업 precheck | 7·9·10·11·12 | `board_sweep.sh`, `board_gc.sh`, `session_gc.py`, `ws_gc.sh`, `panel_collect.sh` 와 각 plist |
+| D 보고 작업 에이전트화 | 13·14·15·16 | `work_remind.sh`, `night_inbox_report.py`, `hook_stats.py`, `review_batch_run.sh` |
+| E 스크럼 (마지막) | 17 | `scrum_run.sh`, `scrum_post.py`(Slack DM 제거, 모델 = `model_for.sh doc --all`) |
+
+`bot_automations.tsv` 는 B·C·D·E 가 함께 쓰므로 각 묶음이 자기 행만 추가하고, 병합 충돌은 행 단위라 쉽게 푼다. 또는 묶음별 표 파일로 나눈다.
+
+## 4. 역할별 봇 제안
+
+- 통합 봇: 정리·보고 작업(C·D·E)
+- PR 봇: GitHub 이벤트(B)
+- 새 봇 후보 "운영 정리"(C 만 따로, haiku): 통합 봇 채팅에 1분 주기 실행 기록이 섞이는 걸 막는다. 사용자가 카드로 만들 때만.
+
+## 5. 되돌리기
+
+- launchd: `~/Library/LaunchAgents/disabled-20261202/` 의 plist 를 원래 자리로 옮기고 `launchctl bootstrap gui/$(id -u) <plist>`.
+- Slack 발송: `touch ~/.config/lrm-hubs/slack-on` 또는 `LRM_SLACK=on`.
+- 모델: `hubs/models.tsv` 한 줄 수정.
+
+## 6. 확인된 사실
+
+- Orca precheck 는 실행된다(`skipped_precheck` 기록 확인). 시간 제한 최대 600초.
+- precheck 는 사용자 계정·zsh·전체 PATH 로, 봇 폴더(`~/.orca/bots/<봇>`)에서 돈다. 뒤로 돌린 작업(`&`)은 precheck 가 끝난 뒤에도 살아남는다(시험 자동화로 확인 뒤 삭제). 600초를 넘는 작업은 `nohup … &` 로 돌린다.

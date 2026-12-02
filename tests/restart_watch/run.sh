@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # restart_watch.py·card_actions.py·slack_socket.py 연동 검증. orca·ps·slack_notify.sh·resume_all.sh 는 모두 가짜이며
 # 실제 Orca·Slack·허브 기동은 쓰지 않음. 임시 폴더(mktemp -d) 안에서만 읽고 쓰며 종료 시 정리함.
 # RW_SCRIPTS=<폴더> 를 주면 그 폴더의 스크립트로 시험함(변이 검증용).

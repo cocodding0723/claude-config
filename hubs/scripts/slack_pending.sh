@@ -8,6 +8,8 @@
 # 게시 채널: 표의 decide 종류 채널. 표를 못 읽으면 DM 으로 되돌리지 않고 원인을 출력한 뒤 종료 코드 2
 # 한계: 수정 전 원문은 conversations.history 로 얻으며 text 가 없는 메시지(파일 첨부 등)는 null 로 기록
 set -eu
+. "$(dirname "$0")/lib/slack_off.sh"
+lrm_slack_on || { echo "ok skipped=slack-off"; exit 0; }  # Slack 발송 차단(lib/slack_off.sh)
 . "$(dirname "$0")/lib/py.sh"  # PY = 3.10 이상 python3 (launchd 짧은 PATH 의 3.9 방지)
 export SSL_CERT_FILE="${SSL_CERT_FILE:-/etc/ssl/cert.pem}"
 DIR="${LRM_HUB_DIR:-$HOME/.config/lrm-hubs}"

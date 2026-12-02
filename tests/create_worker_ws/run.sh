@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # create_worker_ws.sh 의 허브당 하위 상한 시험. 임시 저장소·가짜 orca·ws_gc·hub_report 만 씀(실제 작업 공간·Slack 무관).
 set -uo pipefail
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # launchd·훅이 짧은 PATH 에서 시스템 python3(3.9)로 돌아 import 가 깨지는 사고(결정 답 동기화 중단)의 회귀 시험.
 # ① 헬퍼 lib/py.sh 가 3.9 를 건너뛰고 3.10 이상을 고르는지 ② 셸 스크립트에 맨 python3 호출이 없는지
 # ③ plist·셸이 부르는 .py 가 고른 인터프리터로 import 되는지 ④ 3.9 로 잘못 떠도 진입점이 원인·조치를 내는지

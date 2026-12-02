@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # slack-format-guard.sh 시험. 훅 입력 JSON 만 만들어 넘기며 전송·네트워크·HOME 은 건드리지 않음.
 # GUARD_SH=<경로> 로 변형 사본을 시험할 수 있음.
 set -uo pipefail

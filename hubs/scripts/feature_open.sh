@@ -13,7 +13,7 @@ CFG_CREATE_HUB="${LRM_CREATE_HUB:-$HERE/../../skills/orca-hub-create/scripts/cre
 CFG_ROLE_TMPL="${LRM_FEATURE_ROLE:-$HERE/../roles/role-feature.txt}"
 CFG_ROLE_OUT="${LRM_ROLES_DIR:-$HOME/.config/lrm-hubs/roles}"   # restart_hub.sh 가 role-<이름>.txt 로 읽는 곳
 # 기능 코디네이터는 대기·배정·보고가 대부분이라 Sonnet·medium(11-24 사용자 승인, 토큰 절약 규칙 11-06). 설계·결정은 Opus 작업자
-CFG_MODEL="${LRM_FEATURE_MODEL:-claude-sonnet-5-5}"
+CFG_MODEL="${LRM_FEATURE_MODEL:-$("$HERE/model_for.sh" coord)}"   # 단계별 모델 표 hubs/models.tsv
 CFG_EFFORT="${LRM_FEATURE_EFFORT:-medium}"
 CFG_SPRINT_FILE="${LRM_SPRINT_FILE:-$HOME/.config/lrm-hubs/sprint-start}"   # 이 스프린트의 시작일 한 줄(YYYYMMDD). 스프린트가 바뀔 때 한 번 고침
 CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 Slack 스레드 시작 보고를 예약하는 CLI

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
 # panel_collect.sh 시험. 가짜 orca·gh(PATH 앞이 아니라 PANEL_ORCA·PANEL_GH 로 지정)와 임시 작업 폴더(mktemp -d)만 씀.
 # 실제 orca·gh·Slack·네트워크는 쓰지 않음. COLLECT_DIR=<폴더> 로 변형 사본을 시험할 수 있음(변이 확인용, tests/panel/mutate.sh).
 set -uo pipefail
