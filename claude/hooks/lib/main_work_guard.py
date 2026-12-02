@@ -2,7 +2,8 @@
 """메인 직접 작업 차단(PreToolUse 훅). stdin: hook JSON. 출력: 거부·확인이면 hook JSON 한 줄, 통과면 빈 출력.
 메인 세션(main_role.is_main)은 질문·조회·작은 일 창구. 기능 구현은 사용자가 직접 만든 코디네이터 허브 몫(11-18).
 대상 세션은 메인뿐. 허브·작업자·그 밖 세션은 즉시 통과.
-- 거부: 쓰기 도구를 가진 하위 에이전트(Agent·Task), 게임 저장소 Write·Edit, 게임 저장소를 고치는 Bash(리다이렉트·rm·mv·sed -i·git 쓰기·빌드), orca worker-start
+- 경고(통과): 게임 저장소 Write·Edit
+- 거부: 쓰기 도구를 가진 하위 에이전트(Agent·Task), 게임 저장소를 고치는 Bash(리다이렉트·rm·mv·sed -i·git 쓰기·빌드), orca worker-start
 - 통과: 읽기 도구, 읽기 전용 하위 에이전트(READ_AGENTS), 읽기·현황 명령, bd·board-ask·board-answer, 게임 저장소 밖 쓰기(메모리·문서·승인 기록)
 - 확인(ask): 허용·거부 표에 없는 Bash, 쓰기 대상을 못 푸는 명령($VAR·$( )). 오탐이 가장 큰 비용이라 판단 불가는 거부하지 않음
 - 임시 허용: 사용자가 만든 허용 파일(ALLOW_FILE)이 TTL 안이면 전부 통과. 모델이 그 파일을 쓰려 하면 상시 거부
@@ -78,6 +79,9 @@ SUBST_RE = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
 
 
 def decide(kind, reason):
+    if kind == "warn":
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "경고: " + reason}}, ensure_ascii=False))
+        return
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": kind, "permissionDecisionReason": reason}}, ensure_ascii=False))
 
 
@@ -309,8 +313,9 @@ def judge_file(ev):
         return None
     if path == allow_path():
         return "deny", REASON_ALLOW
+    # 거부 대신 경고: 메인의 작은 수정까지 막혀 7일 31건 반복 거부. Bash 쓰기·빌드·git 쓰기 거부는 유지
     if not allow_active() and in_game(path):
-        return "deny", REASON_FILE.format(p=raw)
+        return "warn", REASON_FILE.format(p=raw)
     return None
 
 

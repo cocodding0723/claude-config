@@ -922,7 +922,7 @@ GR="$SB/mg-game"; mkdir -p "$GR/Assets" "$SB/mg-other"; MALLOW="$SB/mg-home/main
 # mrun <도구> <입력값(명령·경로)> [ORCA_ROLE] → pass|ask|deny
 mrun() { local key=command out; case "$1" in Write|Edit|MultiEdit) key=file_path ;; NotebookEdit) key=notebook_path ;; Agent|Task) key=subagent_type ;; esac
   out=$(printf '%s' "$(jq -cn --arg t "$1" --arg k "$key" --arg v "$2" --arg d "${MCWD:-$SB/mg-other}" '{tool_name:$t,tool_input:{($k):$v},cwd:$d}')" | HOME="$SB/home" ORCA_ROLE="${3:-main}" LRM_GAME_ROOTS="$GR" LRM_MAIN_ALLOW="$MALLOW" python3 -I "$MG" 2>/dev/null)
-  [ -z "$out" ] && echo pass || printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision'; }
+  [ -z "$out" ] && echo pass || printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision // (if .additionalContext then "warn" else null end)'; }
 mexp() { local got; got=$(mrun "$2" "$3" "${5:-main}"); [ "$got" = "${4:-pass}" ] && ok "main-work: $1" || ko "main-work: $1" "기대 ${4:-pass}, 실제 $got"; }
 mexp "Agent 거부" Agent x deny
 mexp "Task 거부" Task x deny
@@ -936,9 +936,10 @@ mexp "claude-code-guide 하위 에이전트 통과" Task claude-code-guide
 mexp "작업자 세션 Agent 통과" Agent x pass worker
 mexp "코디네이터 세션 Agent 통과" Agent x pass coordinator
 mexp "작업자 세션 게임 저장소 Edit 통과" Edit "$GR/Assets/a.cs" pass worker
-mexp "게임 저장소 Edit 거부" Edit "$GR/Assets/a.cs" deny
-mexp "게임 저장소 Write 거부" Write "$GR/new.cs" deny
-mexp "게임 저장소 .. 우회 거부" Write "$SB/mg-other/../mg-game/x.cs" deny
+mexp "게임 저장소 Edit 경고만" Edit "$GR/Assets/a.cs" warn
+mexp "게임 저장소 Write 경고만" Write "$GR/new.cs" warn
+mexp "게임 저장소 .. 경로도 경고" Write "$SB/mg-other/../mg-game/x.cs" warn
+mexp "허용 파일 Write 는 거부 유지" Write "$MALLOW" deny
 mexp "게임 저장소 밖 Write 통과(메모리·문서)" Write "$SB/mg-other/memo.md" pass
 mexp "작업판 문서 Edit 통과" Edit "$HOME/orca/board/x.md" pass
 mexp "bd list 통과" Bash "bd list --status open"
