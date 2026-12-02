@@ -61,5 +61,15 @@ bash "$US" status | grep -q 't:user \[user\]' && ok "status 에 대기 등급 �
 wait "$h" "$n" "$u"
 [ "$(tr '\n' ' ' < "$SB/log2")" = "user night " ] && ok "높은 등급이 먼저 자리 받음" || ko "등급 순서" "$(cat "$SB/log2")"
 
+
+# 강제 종료가 남긴 장면 백업: 슬롯을 받을 때 에디터가 안 떠 있는 프로젝트 것만 정리
+FU="$SB/fake/Unity.app/Contents/MacOS"; mkdir -p "$FU" "$SB/ws/live/Temp/__Backupscenes" "$SB/ws/dead/Temp/__Backupscenes"
+printf '#!/bin/bash\nsleep 30\n' > "$FU/Unity"; chmod +x "$FU/Unity"
+"$FU/Unity" -projectPath "$SB/ws/live" & up=$!
+n=$(LRM_UNITY_BACKUP_GLOBS="$SB/ws/*/Temp/__Backupscenes" bash "$US" acquire t:bk 2>"$SB/bk.err" | tail -1); bash "$US" release "$n" >/dev/null
+kill "$up" 2>/dev/null
+[ ! -d "$SB/ws/dead/Temp/__Backupscenes" ] && grep -q "$SB/ws/dead" "$SB/bk.err" && ok "에디터 없는 프로젝트의 남은 장면 백업은 슬롯 받을 때 정리" || ko "백업 정리" "$(cat "$SB/bk.err")"
+[ -d "$SB/ws/live/Temp/__Backupscenes" ] && ok "떠 있는 에디터의 장면 백업은 둠" || ko "실행 중 백업 보존"
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
