@@ -659,6 +659,33 @@ FAKE_RM_CHECK_DIRTY=1 gc --only uc_auth --apply
 D=$(ls -d "$ARC"/uc_auth-* 2>/dev/null | head -1)
 chk "[UC] 병합된 곳: Assets 아래 gitignore 설정은 보관, Unity 생성물은 보관 안 함" '[ ! -e "$W/uc_auth" ] && [ -f "$D/files/Assets/Editor/Auth/GoogleEditorAuthSettings.asset" ] && [ ! -e "$D/files/Library" ] && [ ! -e "$D/files/.vscode" ] && [ ! -e "$D/files/UserSettings" ] && [ ! -e "$D/files/Game.csproj" ]' "$(pdlog uc_auth) $(ls -A "$D/files" 2>/dev/null | tr '\n' ' ')"
 
+# ---- AM. PR 없는 카드 브랜치: 통합 브랜치를 거쳐 dev 에 들어감(조상 판정, 12-02) ----
+export WS_GC_MERGED_REFS="origin/am-dev"
+mkpd am_card feat/am_card 40; dirty_all am_card
+mkpd am_term feat/am_term 40; term am_term
+mkpd am_work feat/am_work 40; term am_work; printf 'd_am\tactive\tterm_am_work\t%s\n' "$W/am_work" >> "$FAKE/workers.tsv"
+mkpd am_new feat/am_new 40     # 병합 뒤 push 안 한 커밋
+for n in am_card am_term am_work am_new; do git -C "$W/$n" push -q origin "HEAD:refs/heads/am-dev-$n" 2>/dev/null; done
+AMS="$SB/amseed"; git clone -q "$O/repoA.git" "$AMS" 2>/dev/null; git -C "$AMS" checkout -q -b am-dev origin/main
+for n in am_card am_term am_work am_new; do git -C "$AMS" merge -q --no-ff -s ours -m "merge $n" "origin/am-dev-$n"; done
+git -C "$AMS" push -q origin am-dev 2>/dev/null
+echo n > "$W/am_new/n.txt"; git -C "$W/am_new" add -A; oldc am_new after
+clone am_empty; git -C "$W/am_empty" checkout -q -b feat/am_empty origin/am-dev 2>/dev/null; reg am_empty refs/heads/feat/am_empty $((NOW_MS - 40 * 60000))  # 막 만든 빈 브랜치
+for n in am_card am_term am_work am_new am_empty; do git -C "$W/$n" fetch -q origin; done
+regen_live
+gc --only am_
+chk "[AM] PR 없이 dev 에 들어간 카드 브랜치: 미커밋 있어도 즉시 정리 후보" 'has "CANDIDATE repoA/am_card pr_done PR 병합포함(origin/am-dev)"' "$(pdlog am_card)"
+chk "[AM] 병합 뒤 push 안 한 커밋은 보존" '! has "repoA/am_new pr_done"' "$(pdlog am_new)"
+chk "[AM] 만든 뒤 커밋 없는 빈 브랜치는 병합으로 안 침" '! has "repoA/am_empty pr_done"' "$(pdlog am_empty)"
+chk "[AM] 창이 붙은 곳은 주기 정리에서는 표시만" 'has "SKIP live_marked repoA/am_term"' "$(pdlog am_term)"
+M=$(git -C "$AMS" rev-parse am-dev)
+FAKE_RM_CHECK_DIRTY=1 WS_GC_MERGED_REFS=" " gc --only am_ --apply --merged-ref "$M"
+chk "[AM] --merged-ref: 창만 붙은 곳은 기다리지 않고 창을 닫은 뒤 정리" '[ ! -e "$W/am_term" ] && grep -q "^terminal close --worktree path:$W/am_term " "$FAKE/orca.calls" && has "TERM_CLOSE repoA/am_term — PR 병합 즉시 정리"' "$(pdlog am_term)"
+chk "[AM] --merged-ref: 미커밋 보관 뒤 삭제" '[ ! -e "$W/am_card" ] && [ -f "$(ls -d "$ARC"/am_card-* | head -1)/files/src/Foo.cs" ]' "$(pdlog am_card)"
+chk "[AM] --merged-ref: 일하는 워커가 붙은 곳은 그대로" '[ -e "$W/am_work" ] && has "SKIP live repoA/am_work"' "$(pdlog am_work)"
+chk "[AM] --merged-ref: 미push·빈 브랜치는 병합 정리로 안 침(기존 규칙)" '! has "repoA/am_new pr_done" && ! has "repoA/am_empty pr_done"' "$(pdlog am_new; pdlog am_empty)"
+unset WS_GC_MERGED_REFS
+
 # ---- PL. Orca 밖 수동 작업 공간(git worktree) ------------------------------------------------
 mkdir -p "$SB/plain"
 plwt() { # 이름 [merge] [recent]
