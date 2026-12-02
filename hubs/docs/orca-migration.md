@@ -55,7 +55,7 @@ Orca 자동화 실행 방식은 두 가지다.
 | 0 공통 기반 | 모델 표·Slack 차단 | 1절 파일(완료) |
 | 0b 항목 보고 헬퍼 | hub_report → orca bot item | `hub_report.py`, 새 `orca_item.py` |
 | A Slack 수신 폐기 | 1·2·8 + cinotify 의 bot_alive 제거 | `launchd/ai.lrm.{slacksocket,slackpoll,reportderived,cinotify}.plist`, `bot_alive.py` |
-| B GitHub 이벤트화 | 3·4·5 | `ci_watch.py`, `gh_watch.py`, `feature_queue.py`, `bot_automations.tsv` 의 PR·통합 봇 이벤트 행 |
+| B GitHub 이벤트화 | 3·4·5 | `bot_automations.d/b-github.tsv`, 7절(준비만, GitHub 연결 대기) |
 | C 정리 작업 precheck | 7·9·10·11·12 | `board_sweep.sh`, `board_gc.sh`, `session_gc.py`, `ws_gc.sh`, `panel_collect.sh` 와 각 plist |
 | D 보고 작업 에이전트화 | 13·14·15·16 | `work_remind.sh`, `night_inbox_report.py`, `hook_stats.py`, `review_batch_run.sh` |
 | E 스크럼 (마지막) | 17 | `scrum_run.sh`, `scrum_post.py`(Slack DM 제거, 모델 = `model_for.sh doc --all`) |
@@ -78,3 +78,29 @@ Orca 자동화 실행 방식은 두 가지다.
 
 - Orca precheck 는 실행된다(`skipped_precheck` 기록 확인). 시간 제한 최대 600초.
 - precheck 는 사용자 계정·zsh·전체 PATH 로, 봇 폴더(`~/.orca/bots/<봇>`)에서 돈다. 뒤로 돌린 작업(`&`)은 precheck 가 끝난 뒤에도 살아남는다(시험 자동화로 확인 뒤 삭제). 600초를 넘는 작업은 `nohup … &` 로 돌린다.
+
+## 7. 묶음 B 켜기 (GitHub 이벤트화, 12-02 준비만)
+
+현재 상태: 통합 봇·PR 봇 모두 GitHub 연결이 없다(`orca automations trigger-options --bot 통합` 확인). Orca GitHub 앱이 Basakansoft 조직 승인 대기라 이벤트 자동화를 만들 수 없어 launchd 3개(cinotify·ghwatch·featurequeue)는 그대로 둔다. Slack 발송은 묶음 0 스위치로 이미 꺼져 있다.
+
+봇 선택: GitHub 이벤트는 PR 봇이 맡는다(봇 설명이 이 저장소 PR·CI 담당). 통합 봇에 GitHub 을 붙이지 않고 새 봇도 만들지 않는다.
+
+정의: `hubs/bot_automations.d/b-github.tsv`
+
+| 자동화 | 이벤트 | 대신하는 launchd |
+|---|---|---|
+| PR 봇 CI 결론 처리 | `github.ci_finished` → `ci_watch.py` 1회 | ai.lrm.cinotify(5분) |
+| PR 봇 병합 뒤 기능 열기 | `github.pr_merged` → `feature_queue.py --once` | ai.lrm.featurequeue(10분) |
+
+ghwatch: 이벤트가 오면 폴링은 필요 없지만 panel·doc_browser 가 요약 파일을 읽는다. 두 이벤트 자동화가 하루 돌아 본 뒤, 통합 봇에 precheck 자동화(`*/2 * * * *`, precheck `python3 ~/.config/lrm-hubs/gh_watch.py once; exit 1`)를 만들고 내린다.
+
+켜는 순서:
+
+1. `orca bot connectors --bot PR --offer github` 로 연결 카드를 받아 연결한다.
+2. `orca automations trigger-options --bot PR` 에 `github.ci_finished`·`github.pr_merged` 가 보이는지 확인한다.
+3. `hubs/scripts/bot_automations.sh --apply --bot PR --table hubs/bot_automations.d/b-github.tsv`
+4. 각 자동화를 `orca automations run --id <id>` 로 1회 돌려 결과 줄을 확인한다. 실제 이벤트 1건(CI 종료·병합)으로 한 번 더 확인한다.
+5. 확인된 것만 내린다: `launchctl bootout gui/$(id -u)/ai.lrm.cinotify` 뒤 plist 를 `~/Library/LaunchAgents/disabled-20261202/` 로 옮긴다(featurequeue 같음). 묶음 A 의 bot_alive 제거가 먼저 끝나야 cinotify 를 내린다.
+6. ghwatch 는 위 precheck 자동화 1회 실행 확인 뒤 같은 방법으로 내린다.
+
+되돌리기: `orca automations delete --id <id>`(또는 `--disabled`), launchd 는 5절과 같다.
