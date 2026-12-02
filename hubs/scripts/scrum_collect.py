@@ -44,6 +44,7 @@ MEDIA_DAYS = 2  # 오늘·어제
 TICKET_PROJECT = os.environ.get("LRM_SCRUM_TICKET_PROJECT", "LRM")
 TICKET_RE = re.compile(r"(?<![A-Za-z])%s[-_]?(\d+)" % re.escape(TICKET_PROJECT), re.I)
 MEDIA_MAX_FILES = 5  # 초안 스레드에 올릴 첨부 개수 상한(허브 보고 --file 상한과 같음)
+MEDIA_POOL_MAX = 12  # 후보 상한. Slack 스레드는 MEDIA_MAX_FILES 개, 회의록은 주제마다 골라 씀
 MEDIA_WALK_DEPTH = 3
 MEDIA_WALK_MAX = 20000  # 폴더 순회 파일 수 상한(큰 정리 폴더에서 오래 걸리지 않게)
 CHECK_FAIL = ("FAILURE", "TIMED_OUT", "ERROR", "ACTION_REQUIRED", "STARTUP_FAILURE")
@@ -226,12 +227,19 @@ def media_kind(path):
     return next((k for k, exts in MEDIA_EXTS.items() if ext in exts), "")
 
 
-def media_tickets(path):
-    """파일·바로 위 폴더 이름에 적힌 티켓 번호. 파일 이름에 있으면 그것만(폴더는 여러 티켓을 담을 수 있음)"""
+def tickets_in(text):
+    return sorted({"%s-%s" % (TICKET_PROJECT, n) for n in TICKET_RE.findall(text or "")})
+
+
+def media_tickets(path, report=None):
+    """파일·바로 위 폴더 이름에 적힌 티켓 번호. 파일 이름에 있으면 그것만(폴더는 여러 티켓을 담을 수 있음).
+    이름에 없으면 그 파일을 올린 허브 보고의 작업 번호(task)·보고 첫 줄의 티켓"""
     p = Path(path)
     for text in (p.name, p.parent.name):
-        if found := TICKET_RE.findall(text):
-            return sorted({"%s-%s" % (TICKET_PROJECT, n) for n in found})
+        if found := tickets_in(text):
+            return found
+    if report:
+        return tickets_in(str(report.get("task") or "")) or tickets_in(str(report.get("text") or "").split("\n")[0])
     return []
 
 
@@ -243,7 +251,7 @@ def report_media(cutoff):
         staged = r.get("staged") if isinstance(r.get("staged"), dict) else {}
         for f in r["files"]:
             if isinstance(f, str) and media_kind(f):
-                yield (f if os.path.isfile(f) else staged.get(f, f)), SOURCE_REPORT
+                yield (f if os.path.isfile(f) else staged.get(f, f)), SOURCE_REPORT, r
 
 
 def folder_media(cutoff):
@@ -260,17 +268,17 @@ def folder_media(cutoff):
             full = os.path.join(base, n)
             try:
                 if media_kind(n) and os.stat(full).st_mtime >= cutoff:
-                    yield full, SOURCE_FOLDER
+                    yield full, SOURCE_FOLDER, None
             except OSError:
                 continue
 
 
 def collect_attachments(date):
-    """{files: [{path,name,size,kind,source}], skipped: [{name,why}]}. 최신순 MEDIA_MAX_FILES 개.
+    """{files: [{path,name,size,kind,source}], skipped: [{name,why}]}. 최신순 MEDIA_POOL_MAX 개.
     비밀 파일·크기 초과·없는 파일은 hub_report.file_problem 규칙으로 걸러 skipped 에 사유만 남김(경로·내용은 안 담음)"""
     cutoff = dt.datetime.combine(date - dt.timedelta(days=MEDIA_DAYS - 1), dt.time.min).astimezone().timestamp()
     cands, skipped, seen = [], [], set()
-    for path, source in list(report_media(cutoff)) + (list(folder_media(cutoff)) if MEDIA_DIR.is_dir() else []):
+    for path, source, rep in list(report_media(cutoff)) + (list(folder_media(cutoff)) if MEDIA_DIR.is_dir() else []):
         path = os.path.abspath(os.path.expanduser(path))
         real = os.path.realpath(path)
         if real in seen:
@@ -281,7 +289,7 @@ def collect_attachments(date):
             continue
         st = os.stat(path)
         cands.append({"path": path, "name": os.path.basename(path), "size": st.st_size, "kind": media_kind(path),
-                      "tickets": media_tickets(path),
+                      "tickets": media_tickets(path, rep),
                       "source": source, "mtime": st.st_mtime})
     cands.sort(key=lambda c: (c["source"] != SOURCE_REPORT, -c["mtime"]))  # 허브 보고 첨부가 먼저(팀 일과 가까움), 그 안에서 최신순
     uniq, keys = [], set()
@@ -292,9 +300,9 @@ def collect_attachments(date):
     for c in uniq:
         del c["mtime"]
     skipped = skipped[:10]
-    if len(uniq) > MEDIA_MAX_FILES:
-        skipped.append({"name": "", "why": "개수 상한 초과 %d개" % (len(uniq) - MEDIA_MAX_FILES)})
-    return {"files": uniq[:MEDIA_MAX_FILES], "skipped": skipped}
+    if len(uniq) > MEDIA_POOL_MAX:
+        skipped.append({"name": "", "why": "개수 상한 초과 %d개" % (len(uniq) - MEDIA_POOL_MAX)})
+    return {"files": uniq[:MEDIA_POOL_MAX], "skipped": skipped}
 
 
 def collect_handoffs(since):

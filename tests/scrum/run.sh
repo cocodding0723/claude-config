@@ -192,7 +192,7 @@ import json, sys
 a = json.load(open(sys.argv[1]))["attachments"]
 names = [f["name"] for f in a["files"]]
 assert sorted(names[:2]) == ["rep-orig.mp4", "rep-staged.mp4"], names   # 허브 보고가 먼저, 원본 없으면 복사본
-assert len(names) == 5, names                                   # 상한
+assert 5 <= len(names) <= 12, names                             # 후보 상한(MEDIA_POOL_MAX)
 for bad in ("old.png", "shot.png", "secret.env.png", "huge.mp4", "note.txt", "too-deep.png", "rep-old.mp4"):
     assert bad not in names, bad
 assert names.count("dup-a.png") <= 1
@@ -209,6 +209,16 @@ assert c.media_tickets("/a/20261125-LRM-716-요구/b.png") == ["LRM-716"]
 assert c.media_tickets("/a/LRM-1/lrm772-장면.mp4") == ["LRM-772"]
 assert c.media_tickets("/a/x/LRM-712_LRM-715.png") == ["LRM-712", "LRM-715"]
 assert c.media_tickets("/a/x/ALRM-3.png") == [] and c.media_tickets("/a/x/b.png") == []
+assert c.media_tickets("/a/x/b.png", {"task": "LRM-1020", "text": "LRM-1 x"}) == ["LRM-1020"]   # 이름에 없으면 보고 작업 번호
+assert c.media_tickets("/a/x/b.png", {"task": "없음", "text": "자판기 LRM-981 녹화\n배경 LRM-2"}) == ["LRM-981"]  # 그다음 보고 첫 줄
+assert c.media_tickets("/a/LRM-5/b.png", {"task": "LRM-1020"}) == ["LRM-5"]
+PY
+python3 - "$S" <<'PY' && ok "첨부 올리기 응답에서 미디어 id(UUID) 찾기" || ko "미디어 id"
+import os, sys
+sys.path.insert(0, sys.argv[1]); os.environ.setdefault("LRM_SCRUM_NAME", "x"); import scrum_post as p
+u = "0a1b2c3d-0000-4000-8000-00000000abcd"
+assert p.find_media_id({"results": [{"id": "att1", "extensions": {"fileId": u}}]}) == u
+assert p.find_media_id({"id": "att1"}) == ""
 PY
 
 # ---- 이미지·영상 첨부(발송) ----
