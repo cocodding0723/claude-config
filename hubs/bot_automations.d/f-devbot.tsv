@@ -1,0 +1,4 @@
+# 개발봇 자동화(사용자 결정 12-02 A: 기능 허브 보고를 개발봇 항목으로). 형식은 hubs/bot_automations.tsv 에 5칸 단계(models.tsv)·6칸 precheck 를 더한 것
+# 등록: hubs/scripts/bot_automations.sh --apply --bot 개발봇 --table hubs/bot_automations.d/f-devbot.tsv
+# 등록 뒤 values.env 에 FEATURE_BOT=개발봇. 값이 없으면 precheck 가 늘 종료 1(옮길 것 없음)이라 에이전트가 돌지 않음
+기능 보고 옮기기	*/2 * * * *	-	python3 ~/orca/claude-config/hubs/scripts/orca_item.py drain --stream feature 를 한 번 실행하고 출력 한 줄만 남김. 종료 코드 1(멈춤)이면 그 사유를 한 줄로. 다른 작업·외부 전송 금지. 완료 기준: 출력 한 줄	ops	python3 ~/orca/claude-config/hubs/scripts/orca_item.py pending --stream feature
