@@ -1118,5 +1118,17 @@ echo "$out" | jq -e '.hookSpecificOutput.additionalContext | test("출력 29 KB"
 grep -q $'\tbo\t29\tcat big.log' "$SB/bostate/logs/big-output.tsv" 2>/dev/null && ok "big-output: 기록 한 줄" || ko "big-output 기록" "$(cat "$SB/bostate/logs/big-output.tsv" 2>&1)"
 [ -z "$(bo small)" ] && ok "big-output: 작은 출력은 조용히" || ko "big-output 작은 출력" "출력 있음"
 
+# ---- ctx-handoff: 컨텍스트 30만 넘으면 세션당 1회 인계 안내 ----
+CT="$SB/ctx.jsonl"
+ctx_tr() { printf '{"type":"user","message":{"content":"x"}}\n{"type":"assistant","message":{"usage":{"input_tokens":%s,"cache_read_input_tokens":%s,"cache_creation_input_tokens":0}}}\n' "$1" "$2" > "$CT"; }
+ch() { jq -cn --arg s "$1" --arg t "$CT" '{session_id:$s,transcript_path:$t}' | HOME="$SB/home" CLAUDE_HOOKS_STATE="$SB/chstate" bash "$H/ctx-handoff.sh" | jq -r '.hookSpecificOutput.additionalContext // empty'; }
+ctx_tr 1000 200000; [ -z "$(ch c1)" ] && ok "ctx-handoff: 상한 아래 조용히" || ko "ctx-handoff 상한 아래" "출력 있음"
+ctx_tr 5000 310000; out=$(ch c1)
+echo "$out" | grep -q '315k' && echo "$out" | grep -q '인계 문서' && echo "$out" | grep -q 'restart_hub.sh' && ok "ctx-handoff: 넘으면 인계 안내" || ko "ctx-handoff 안내" "$out"
+[ -z "$(ch c1)" ] && ok "ctx-handoff: 세션당 1회" || ko "ctx-handoff 1회" "두 번 나옴"
+[ -n "$(ch c2)" ] && ok "ctx-handoff: 다른 세션은 따로" || ko "ctx-handoff 다른 세션" "출력 없음"
+out=$(jq -cn '{session_id:"c3",transcript_path:"/없는/경로"}' | CLAUDE_HOOKS_STATE="$SB/chstate" bash "$H/ctx-handoff.sh"; echo "rc=$?")
+[ "$out" = "rc=0" ] && ok "ctx-handoff: transcript 없으면 조용히 0" || ko "ctx-handoff 없는 transcript" "$out"
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

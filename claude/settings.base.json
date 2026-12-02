@@ -242,6 +242,11 @@
             "type": "command",
             "command": "~/.claude/hooks/ai-state.sh",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/ctx-handoff.sh",
+            "timeout": 5
           }
         ]
       }
