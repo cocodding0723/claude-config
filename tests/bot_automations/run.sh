@@ -8,7 +8,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cat > "$T/orca" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
-if [ "$1 $2" = "automations list" ]; then echo '{"result":{"automations":[{"name":"Ops 상태 확인"}]}}'; fi
+if [ "$1 $2" = "automations list" ]; then echo '{"result":{"automations":[{"name":"운영 상태 확인"}]}}'; fi
 exit 0
 EOF
 chmod +x "$T/orca"
@@ -18,7 +18,7 @@ out=$(bash "$S" --dry-run) || fail "dry-run 종료 코드"
 [ "$(grep -c '^\[dry-run\]' <<<"$out")" = 6 ] || fail "dry-run 6줄 아님: $out"
 [ ! -e "$T/log" ] || fail "dry-run 이 orca 를 부름"
 out=$(bash "$S" --apply) || fail "apply 종료 코드"
-grep -q "건너뜀(이미 있음) Ops 상태 확인" <<<"$out" || fail "중복 건너뜀 없음: $out"
+grep -q "건너뜀(이미 있음) 운영 상태 확인" <<<"$out" || fail "중복 건너뜀 없음: $out"
 [ "$(grep -c '^automations create' "$T/log")" = 5 ] || fail "등록 5건 아님"
 grep -q -- "--results-to chat" "$T/log" || fail "결과 대화방 한정 없음"
 grep -q -- "--on github.pr_merged" "$T/log" || fail "이벤트 행이 --on 으로 안 감"

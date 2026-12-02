@@ -33,18 +33,18 @@ class BotChatTest(unittest.TestCase):
         rc, chat = bot_chat.send(self.run_orca, "feat-mail", "CI 대기", "범위: PR 1\n완료 기준: 통과", path=self.path)
         self.assertEqual((rc, self.chat_of(0)), (0, "new"))
         self.assertEqual(chat, "c1")
-        self.assertEqual(bot_chat.load(self.path), {"Ops": {"feat-mail": "c1"}})
+        self.assertEqual(bot_chat.load(self.path), {"통합": {"feat-mail": "c1"}})
         bot_chat.send(self.run_orca, "feat-mail", "정리", "범위: 작업 공간", path=self.path)
         self.assertEqual(self.chat_of(1), "c1")
         bot_chat.send(self.run_orca, "feat-other", "정리", "x", path=self.path)
         self.assertEqual(self.chat_of(2), "new")  # 허브가 다르면 따로
 
     def test_closed_chat_falls_back_to_new(self):
-        bot_chat.remember(self.path, "Ops", "feat-mail", "gone")
+        bot_chat.remember(self.path, "통합", "feat-mail", "gone")
         self.assertEqual(bot_chat.resolve(self.run_orca, "feat-mail", path=self.path), "new")
 
     def test_list_failure_uses_record(self):
-        bot_chat.remember(self.path, "Ops", "feat-mail", "c9")
+        bot_chat.remember(self.path, "통합", "feat-mail", "c9")
         self.assertEqual(bot_chat.resolve(lambda a, t: (1, None), "feat-mail", path=self.path), "c9")
 
     def test_send_failure_rc1(self):
