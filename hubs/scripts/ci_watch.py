@@ -163,6 +163,15 @@ def passed_message(pr):
     return "done", f"CI 통과\n\n참고: {ref}"
 
 
+def passed_bundle(prs):
+    """한 회차의 통과 여러 건을 한 글로(12-02: 옛 PR 재실행으로 11분에 통과 14건이 따로 감)"""
+    if len(prs) == 1:
+        return passed_message(prs[0])
+    lines = [f"CI 통과 {len(prs)}건", ""]
+    lines += [f"• PR #{pr['number']} {TICKET.sub('', pr.get('title', '')).strip()}".rstrip() for pr in prs]
+    return "done", "\n".join(lines)
+
+
 def send_main(text, kind):
     """메인 받은 편지함에 알림 한 줄(회차 안 같은 원인 재전송은 편지함이 id 로 거름)"""
     return review.send_main(text, "ci_watch", kind, str(DIR))
@@ -309,6 +318,7 @@ def main():
     review_base = not state.get(REVIEW_INIT)
     adv_base = not state.get(ADV_INIT)  # 처음 켠 실행은 지금 head 들을 본 것으로만 기록(일괄 실행 방지)
     sent = 0
+    passes = []  # (pr, 되돌릴 상태). 회차 끝에 한 글로 보냄
     prs = pr_list()
     for pr in prs:
         n = str(pr["number"])
@@ -361,8 +371,9 @@ def main():
                 c["cause"], c["msg"] = cause(c["link"], c.get("name", ""))
             kind, msg = message(pr, fails)
         else:
-            kind, msg = passed_message(pr)
             state.get(CAUSES, {}).pop(n, None)  # 통과하면 공통 원인 후보에서 뺌
+            passes.append((pr, before))
+            continue
         if dry:
             print(f"--- {kind}\n{msg}")
             continue
@@ -378,6 +389,20 @@ def main():
             sent += out.stdout.strip() != "suppressed"
         else:  # 실패하면 다음 주기에 다시 보내도록 이번 결론을 기록하지 않음
             state[n] = before
+    if passes:
+        kind, msg = passed_bundle([pr for pr, _ in passes])
+        heads = ",".join(f"{pr['number']}@{(pr.get('headRefOid') or '')[:7]}" for pr, _ in passes)
+        if dry:
+            print(f"--- {kind}\n{msg}")
+        else:
+            # 키 = PR·head 커밋. 같은 커밋의 통과는 하루 안에 다시 보내지 않음
+            out = subprocess.run([NOTIFY, "--kind", kind, "--alive", "--tag", "ci-watch", "--from", "ci_watch", "--subject", f"pass-{heads}",
+                                  "--state", "pass", msg], capture_output=True, text=True)
+            if out.returncode == 0:
+                sent += out.stdout.strip() != "suppressed"
+            else:
+                for pr, before in passes:
+                    state[str(pr["number"])] = before
     open_heads = {str(p["number"]): p.get("headRefOid") for p in prs if p.get("state", "OPEN") == "OPEN"}
     review.prune_causes(state.get(CAUSES, {}), open_heads)  # 닫힌 PR·옛 head 의 원인 제거
     state[REVIEW_INIT] = True

@@ -30,6 +30,20 @@ MIN_LEFT_S = 8  # 예산이 이만큼 안 남았으면 시작하지 않음(시�
 DERIVED_TRIES, DERIVED_BACKOFF_S = 5, 120  # 120·240·480·960초 간격. 30분쯤 멈춰도 풀린 뒤 올라감
 KILL_GRACE_S = 2  # 정상 종료 요청 뒤 강제 종료까지. 변환 스크립트가 임시 폴더를 지울 시간
 STATE_NAME = "report-derived.state.json"
+ATTACH_TABLE = "report_attach.tsv"  # 딸린 파일 켜고 끄기 표(작업 폴더). 없으면 전부 켬
+
+
+def enabled(path: str = "") -> tuple:
+    """켠 딸린 파일 접미사. 표 한 줄 = 종류(pdf|preview)<TAB>on|off. 12-02: 문서 1개가 html·pdf·png 3개로 가서 기본은 pdf 끔"""
+    path = path or os.environ.get("LRM_REPORT_ATTACH") or os.path.join(sender.HUB_DIR, ATTACH_TABLE)
+    off = set()
+    with contextlib.suppress(OSError):
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                parts = ln.strip().split("\t")
+                if len(parts) >= 2 and not ln.startswith("#") and parts[1].strip() == "off":
+                    off.add(parts[0].strip())
+    return tuple(sfx for sfx, (attr, _) in sender.DERIVED.items() if attr not in off)
 
 
 class MakeError(Exception):
@@ -109,7 +123,7 @@ def jobs_of(rep: dict, rs: dict, entry: dict) -> list:
         elif not first:
             continue
         if sender.is_html(path) and (digest := sender.content_hash(origin)):
-            jobs += [(path + s + digest, s, origin, digest, name) for s in sender.DERIVED if path + s + digest not in done]
+            jobs += [(path + s + digest, s, origin, digest, name) for s in enabled() if path + s + digest not in done]
     return jobs
 
 
