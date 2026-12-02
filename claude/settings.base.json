@@ -72,8 +72,7 @@
       "Bash(git tag -a backup/*)"
     ],
     "deny": [
-      "Bash(gh pr merge:*)",
-      "Bash(git push * --force*)",
+        "Bash(git push * --force*)",
       "Bash(git push * -f *)",
       "Bash(git push * -f)",
       "Bash(git push --force-with-lease:*)",
