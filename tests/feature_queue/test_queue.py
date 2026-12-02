@@ -190,6 +190,34 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.calls("notify"), [])
         self.assertFalse(os.path.exists(self.p("state", "fq.json")))
 
+    def test_corrupt_state_opens_nothing(self):
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.view(1291, "OPEN")
+        for text in ("{bad", '{"opened": {"one": "x"}}', "[]"):
+            os.makedirs(self.p("state"), exist_ok=True)
+            self.touch(os.path.join("state", "fq.json"), text)
+            self.assertEqual(self.run_once(), 2, text)
+            self.assertIn("결과=bad_state", self.out)
+            self.assertNotIn("Traceback", self.out)
+        self.assertEqual(self.calls("open"), [])
+        hits = [c for c in self.sent("warn") if "--subject queue --state bad_state " in c]
+        self.assertEqual(len(hits), 3)  # 대역에는 하루 1회 판정이 없어 회차마다 1건
+
+    def test_unwritable_state_dir_opens_nothing(self):
+        if os.geteuid() == 0:
+            self.skipTest("root 는 권한 무시")
+        os.makedirs(self.p("state"))
+        self.touch(os.path.join("state", "fq.json.lock"))
+        os.chmod(self.p("state"), 0o555)
+        self.addCleanup(os.chmod, self.p("state"), 0o755)
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.view(1291, "OPEN")
+        for _ in range(2):
+            self.assertEqual(self.run_once(), 1)
+            self.assertIn("결과=state_failed", self.out)
+        self.assertEqual(self.calls("open"), [])
+        self.assertEqual(self.sent("done"), [])
+
     def test_log_line_has_round_and_id(self):
         self.run_once()
         for ln in self.out.splitlines():

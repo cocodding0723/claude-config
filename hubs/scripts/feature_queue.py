@@ -6,13 +6,14 @@
   pr:<번호>    그 PR 이 병합됨, base 가 dev
 연 줄은 상태 파일의 opened 에 id 로 기록하고 다시 열지 않음(대기표는 고치지 않음). 알림 실패는 다음 회차에 알림만 다시 보냄.
 feature_open 실패는 기록하지 않아 다음 회차에 다시 시도. gh 조회 실패는 그 줄만 건너뜀(미충족으로 보지 않음, 로그 결과 gh_error).
-open_failed·gh_error·bad_row 는 Slack 경고(--kind warn --from feature_queue). 같은 줄·결과는 slack_notify 의 하루 1회 판정으로 10분 주기에도 한 번만.
+상태 파일이 손상되면 bad_state 로 아무 줄도 열지 않음. 상태 파일을 못 쓰면 state_failed 로 그 회차의 나머지 줄을 열지 않음(기록 없이 열면 회차마다 다시 엶).
+open_failed·gh_error·bad_row·bad_state·state_failed 는 Slack 경고(--kind warn --from feature_queue). 같은 줄·결과는 slack_notify 의 하루 1회 판정으로 10분 주기에도 한 번만.
 같은 상태 파일을 쓰는 회차가 이미 돌고 있으면 아무것도 하지 않음(파일 잠금).
 
-로그: 줄마다 한 줄 '<시각> 회차=<회차> id=<줄 id> 결과=<결과> <설명>' 을 표준 출력에. 결과 waiting·opened·open_failed·gh_error·notify_failed·done·would_open·bad_row
+로그: 줄마다 한 줄 '<시각> 회차=<회차> id=<줄 id> 결과=<결과> <설명>' 을 표준 출력에. 결과 waiting·opened·open_failed·gh_error·notify_failed·done·would_open·bad_row·bad_state·state_failed
 환경: LRM_FEATURE_QUEUE_TSV 대기표 · LRM_FEATURE_QUEUE_STATE 상태 파일(기본 ~/.config/lrm-hubs/feature-queue.state.json)
       LRM_GH gh 실행 파일 · LRM_FEATURE_OPEN feature_open.sh · LRM_NOTIFY slack_notify.sh · LRM_REPO 조회 저장소
-종료 코드: 0 회차 정상(대기 포함) · 1 gh·feature_open·알림·대기표 줄 중 실패 있음 · 2 인자 오류·대기표 없음 · 3 다른 회차 실행 중
+종료 코드: 0 회차 정상(대기 포함) · 1 gh·feature_open·알림·대기표 줄·상태 파일 쓰기 중 실패 있음 · 2 인자 오류·대기표 없음·상태 파일 손상 · 3 다른 회차 실행 중
 """
 import argparse
 import datetime
@@ -47,6 +48,8 @@ WARN_HINTS = {
     "open_failed": ("선행 조건은 충족됐는데 feature_open.sh 가 실패함", "feature-queue.log 의 종료 줄 확인(Orca 실행·스프린트 시작일 파일·gh 인증)"),
     "gh_error": ("gh 조회 실패로 착수 여부를 판정 못 함", "gh auth status 확인"),
     "bad_row": ("대기표 줄 형식 오류로 이 줄을 건너뜀", "hubs/feature_queue.tsv 의 해당 줄 수정"),
+    "bad_state": ("상태 파일을 읽을 수 없어 모든 줄 착수 중단", "상태 파일 내용 확인 뒤 고치거나 다른 이름으로 옮김(옮기면 연 줄 기록도 사라짐)"),
+    "state_failed": ("상태 파일 쓰기 실패로 이 회차 착수 중단", "상태 폴더 쓰기 권한·디스크 여유 확인"),
 }
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 COND_RE = re.compile(r"^(ticket|pr):(\S+)$")
@@ -55,6 +58,10 @@ EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_LOCKED = 0, 1, 2, 3
 
 
 class GhError(Exception):
+    pass
+
+
+class StateError(Exception):
     pass
 
 
@@ -168,13 +175,18 @@ class Checker:
 # ---------- 상태·잠금 ----------
 
 def load_state(path):
+    """상태 파일 → dict. 손상·형식 오류는 StateError(빈 상태로 보면 연 줄을 다시 엶)"""
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except FileNotFoundError:
         return {"opened": {}}
-    data = data if isinstance(data, dict) else {}
-    data.setdefault("opened", {})
+    except (OSError, ValueError) as err:
+        raise StateError(f"읽기 실패({err})")
+    opened = data.get("opened", {}) if isinstance(data, dict) else None
+    if not isinstance(opened, dict) or not all(isinstance(v, dict) for v in opened.values()):
+        raise StateError("형식 오류 — {\"opened\": {<id>: {at, notified}}} 아님")
+    data["opened"] = opened
     return data
 
 
@@ -244,8 +256,8 @@ def warn(rid, result, detail):
     detail = detail.replace(" / ", " - ")  # 양식 A 가 ' / ' 로 이은 줄을 거부
     text = (f"착수 대기열 경고: {rid} {result}\n\n"
             f"- 무엇: {why}\n- 왜: {detail}\n- 결과: {fix}. 고쳐질 때까지 10분마다 재시도\n\n"
-            f"참고: feature_queue.py · {state_path()}")
-    return send_slack("warn", rid, text, "--state", result)
+            "참고: feature_queue.py")
+    return send_slack("warn", rid if rid != "-" else "queue", text, "--state", result)
 
 
 def run_round(dry_run):
@@ -262,7 +274,11 @@ def run_round(dry_run):
     if not os.path.isfile(tbl):
         log("-", "bad_table", f"대기표 없음: {tbl} — LRM_FEATURE_QUEUE_TSV 확인")
         return EXIT_USAGE
-    lock = take_lock(sp)
+    try:
+        lock = take_lock(sp)
+    except OSError as err:
+        log("-", "state_failed", f"잠금 파일 생성 실패({err}) — 상태 폴더 확인")
+        return EXIT_FAIL
     if lock is None:
         log("-", "locked", "다른 회차 실행 중 — 이번 회차 건너뜀")
         return EXIT_LOCKED
@@ -271,7 +287,22 @@ def run_round(dry_run):
         rc = EXIT_FAIL if bad else EXIT_OK
         for rid, why in bad:
             log(rid, "bad_row", why)
-        state = load_state(sp)
+        try:
+            state = load_state(sp)
+        except StateError as err:
+            log("-", "bad_state", f"{sp} {err} — 열지 않음")
+            return EXIT_USAGE
+
+        def persist(rid):
+            try:
+                save_state(sp, state)
+                return True
+            except OSError as err:
+                log(rid, "state_failed", f"{sp} 쓰기 실패({err}) — 이 회차 나머지 줄 열지 않음")
+                return False
+
+        if not dry_run and not persist("-"):  # 열기 전에 쓰기 가능 확인
+            return EXIT_FAIL
         opened = state["opened"]
         checker = Checker()
         for row in rows:
@@ -285,7 +316,8 @@ def run_round(dry_run):
                 done["notified"] = ok
                 log(rid, "done" if ok else "notify_failed", f"알림 재시도 {why}")
                 rc = rc if ok else EXIT_FAIL
-                save_state(sp, state)
+                if not persist(rid):
+                    return EXIT_FAIL
                 continue
             try:
                 missing = checker.unmet(row["after"])
@@ -305,10 +337,12 @@ def run_round(dry_run):
                 rc = EXIT_FAIL
                 continue
             opened[rid] = {"at": stamp(), "notified": False}
-            save_state(sp, state)  # 알림 전에 기록: 알림 실패로 두 번 여는 일 방지
+            if not persist(rid):  # 알림 전에 기록: 알림 실패로 두 번 여는 일 방지
+                return EXIT_FAIL
             sent, nwhy = notify(row)
             opened[rid]["notified"] = sent
-            save_state(sp, state)
+            if not persist(rid):
+                return EXIT_FAIL
             log(rid, "opened" if sent else "notify_failed", f"feature_open {why} · 알림 {nwhy}")
             rc = rc if sent else EXIT_FAIL
         return rc
