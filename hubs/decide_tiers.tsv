@@ -3,6 +3,9 @@
 # 허용 상한 = 되돌리기 값 상한과 번호 규칙 상한 중 엄한 쪽. --tier 가 상한보다 느슨하면 거부(전송 안 함)
 # reversible<TAB>값<TAB>상한             --reversible 값별 상한. 값이 없으면 block
 # id<TAB>결정 번호 정규식<TAB>상한<TAB>설명   번호 앞부분이 맞으면 적용. 여러 줄이 맞으면 가장 엄한 상한
+# autopilot<TAB>id|reversible<TAB>값<TAB>설명   자율주행(board-delegate autopilot)이 켜진 프로젝트에서 사람 없이 통과하는 범위.
+#   id 줄은 번호 규칙 상한과 무관하게 통과. reversible 줄은 번호 규칙이 block 인 결정(검수·병합·ready·Jira·시트)을 빼고 통과.
+#   --needs-user 카드는 늘 사람에게. 여기 없는 것은 위 상한 그대로
 reversible	쉬움	auto
 reversible	보통	proceed
 reversible	어려움	block
@@ -17,3 +20,7 @@ id	D-REVW	block	검수 통과. 작업판 관문이 사용자 답만 인정
 id	D-UNDR	block	이해 확인. 작업판 관문이 사용자 답만 인정
 id	D-BTCH	block	모아 받기 승인. 작업판 관문이 사용자 답만 인정
 id	D-B	block	작업판 카드 결정(board_slack). 답이 작업판 카드로 가야 함
+autopilot	id	D-PLAN	계획 승인. 작업판 관문(작업자 아님)이 판정
+autopilot	id	D-UNDR	이해 확인. 작업판 관문이 판정
+autopilot	reversible	쉬움	작업 내부 선택. 추천안 자동 기록
+autopilot	reversible	보통	작업 내부 선택. 추천안 자동 기록

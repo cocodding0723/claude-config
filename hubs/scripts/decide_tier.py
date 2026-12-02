@@ -10,6 +10,7 @@
 만료: 상한이 block 이 아닌 카드(되돌리기 쉬움·보통)가 EXPIRE_H 시간 넘게 답이 없으면 추천안으로 확정하고 허브에 알리고 묶음 보고에 실음.
 허용 상한은 hubs/decide_tiers.tsv 한 곳(되돌리기 값·결정 번호 규칙). AI 가 상한보다 느슨한 등급을 고르면 거부함.
 기간 위임(12-01, delegation.py): 사용자가 위임을 켠 시트·Jira 카드는 상한과 무관하게 1번으로 자동 기록하고 묶음 보고에 '위임으로 자동 승인' 줄로 실음.
+자율주행(12-02, delegation.py autopilot): 켜진 프로젝트 카드 중 표의 autopilot 범위는 추천안으로 자동 기록하고 묶음 보고에 '자율주행으로 자동 진행' 줄로 실음.
 auto 답은 사람 승인이 아님: 훅(pr_guard·jira_guard)과 작업판 관문은 source=auto 답을 승인으로 치지 않음.
 
 사용:
@@ -49,6 +50,7 @@ DELEGATED = "delegated"  # delegation.REPORT_KIND 와 같음
 DIGEST_KINDS = (AUTO, EXPIRED, DELEGATED)
 # 결정 카드 길에서 위임을 적용하는 종류. 계획·검수는 작업판 관문(board_delegation)이 직접 봄
 DELEGABLE = (("sheet", re.compile(r"D-[0-9A-Za-z]*SHEET")), ("jira", re.compile(r"D-JST")))
+AUTOPILOT = "autopilot"  # delegation.AUTOPILOT 과 같음. 표 줄 머리이기도 함
 REVOKE_HINT = "! ~/orca/board/bin/board-delegate --revoke <프로젝트> <종류> \"취소\""
 
 
@@ -82,6 +84,38 @@ def load_table(path: str) -> tuple:
                 except re.error:
                     continue
     return rev, ids
+
+
+def load_autopilot(path: str) -> tuple:
+    """자율주행 범위(되돌리기 값 집합, [번호 정규식]). 표가 없으면 빈 범위 → 아무것도 통과 안 함"""
+    rev, ids = set(), []
+    if not path:
+        return rev, ids
+    with open(path, encoding="utf-8") as f:
+        for ln in f:
+            c = ln.rstrip("\r\n").split("\t")
+            if ln.startswith("#") or len(c) < 3 or c[0] != AUTOPILOT:
+                continue
+            if c[1] == "reversible":
+                rev.add(c[2])
+            elif c[1] == "id":
+                try:
+                    ids.append(re.compile(c[2]))
+                except re.error:
+                    continue
+    return rev, ids
+
+
+def autopilot_covers(did: str, reversible: str, needs_user: bool = False, table=None, scope=None) -> bool:
+    """자율주행 중 사람 없이 통과하는 결정인가. 사용자 결정 표시 카드·block 번호 규칙(검수·병합 등)은 제외"""
+    if needs_user:
+        return False
+    path = table_path()
+    rev, rxs = scope if scope is not None else load_autopilot(path)
+    if any(rx.match(did or "") for rx in rxs):
+        return True
+    _, ids = table if table is not None else load_table(path)
+    return reversible in rev and not any(rx.match(did or "") and tier == BLOCK for rx, tier, _ in ids)
 
 
 def strictest(*tiers) -> str:
@@ -149,10 +183,31 @@ def delegated(card: dict, title: str, tag: str, hub_dir: str = "") -> str:
     return f"{AUTO} {did} 1"
 
 
-def gate(tier: str, card: dict, title: str, tag: str, hub_dir: str = "") -> str:
-    """slack_notify.sh 입구. 상한 위반이면 TierError. auto·위임이면 기록하고 'auto 번호 선택', 그 밖은 등급 이름"""
+def autopilot(card: dict, title: str, tag: str, hub_dir: str = "", needs_user: bool = False) -> str:
+    """자율주행이 켜진 허브의 범위 안 카드면 추천안으로 자동 기록하고 '' 아닌 결과"""
     did = str(card.get("decision_id") or "")
-    if out := delegated(card, title, tag, hub_dir):
+    hub = hub_dir or HUB_DIR
+    paths = [hub, os.path.join(HERE, "..")]
+    if not tag or not autopilot_covers(did, str(card.get("reversible") or ""), needs_user, load_table(table_path(paths)),
+                                       load_autopilot(table_path(paths))):
+        return ""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "claude", "hooks", "lib"))
+    try:
+        import delegation
+    except ImportError:
+        return ""
+    rec = delegation.active(AUTOPILOT, [tag], hub=hub)
+    if rec is None:
+        return ""
+    record_auto(card, title, tag, hub_dir)
+    delegation.note(rec, did, title, tag, hub=hub)
+    return f"{AUTO} {did} {card['recommended']}"
+
+
+def gate(tier: str, card: dict, title: str, tag: str, hub_dir: str = "", needs_user: bool = False) -> str:
+    """slack_notify.sh 입구. 상한 위반이면 TierError. auto·위임·자율주행이면 기록하고 'auto 번호 선택', 그 밖은 등급 이름"""
+    did = str(card.get("decision_id") or "")
+    if out := delegated(card, title, tag, hub_dir) or autopilot(card, title, tag, hub_dir, needs_user):
         return out
     if why := check(tier, did, str(card.get("reversible") or ""), load_table(table_path([hub_dir or HUB_DIR, os.path.join(HERE, "..")]))):
         raise TierError(why)
@@ -274,6 +329,11 @@ def pending_rows(hub_dir: str, since: int) -> list:
 def delegated_line(r: dict, at: str) -> str:
     d = r["delegation"]
     until = str(d.get("until", ""))[11:16]
+    revoke = REVOKE_HINT.replace('<프로젝트>', str(d.get('project'))).replace('<종류>', str(d.get('kind')))
+    if d.get("kind") == AUTOPILOT:
+        pick = f"{r['recommended']}번 {r['options'].get(str(r['recommended']), '')}" if isinstance(r.get("options"), dict) and "recommended" in r else "승인"
+        return (f"• {r.get('tag') or '허브 미확인'} · {r.get('title', '')} — 자율주행으로 자동 진행({pick}, "
+                f"{str(d.get('until', ''))[5:10]} {until}까지, {at}). 끄기: {revoke}")
     return (f"• {r.get('tag') or '허브 미확인'} · {r.get('title', '')} — 위임으로 자동 승인({d.get('kind')}, 조건 {d.get('cond')}, "
             f"{until}까지, {at}). 되돌리기: {REVOKE_HINT.replace('<프로젝트>', str(d.get('project'))).replace('<종류>', str(d.get('kind')))} "
             f"로 위임을 끄고 담당 허브에 {r['decision_id']} 취소를 지시")
@@ -282,7 +342,7 @@ def delegated_line(r: dict, at: str) -> str:
 def digest_text(rows: list) -> str:
     lines = [f"자동 진행한 결정 {len(rows)}건",
              "• 배경: 되돌리기 쉬운 결정은 카드 없이 추천안으로 진행하고 하루 2번 모아 알림. 바꿀 줄만 아래 버튼을 누르면 담당 허브에 전달됨",
-             "• 용어: 되돌리기 — 추천안 대신 다른 안으로 바꾸라는 신호. 위임 — 사용자가 기간을 정해 맡긴 승인(board-delegate)"]
+             "• 용어: 되돌리기 — 추천안 대신 다른 안으로 바꾸라는 신호. 위임 — 사용자가 기간을 정해 맡긴 승인(board-delegate). 자율주행 — 사용자가 켠 프로젝트의 중간 결정을 추천안으로 진행"]
     for r in rows:
         at = time.strftime("%m-%d %H:%M", time.localtime(r["at"]))
         if r.get("kind") == DELEGATED:
@@ -345,6 +405,7 @@ def main(argv=None) -> int:
     g.add_argument("--title", required=True)
     g.add_argument("--tag", default="")
     g.add_argument("--hub-dir", default="")
+    g.add_argument("--needs-user", action="store_true", help="사용자 결정 표시. 자율주행 중에도 사람에게 보냄")
     al = sub.add_parser("allowed")
     al.add_argument("--did", required=True)
     al.add_argument("--reversible", default="")
@@ -371,7 +432,7 @@ def main(argv=None) -> int:
             raise TierError("--card-json 형식 오류 — slack_notify.sh 의 카드 필드 JSON")
         if not isinstance(card, dict) or not isinstance(card.get("options"), dict):
             raise TierError("--card-json 에 options 없음 — --options 카드에서만 등급 사용")
-        print(gate(a.tier, card, a.title, a.tag, a.hub_dir))
+        print(gate(a.tier, card, a.title, a.tag, a.hub_dir, a.needs_user))
         return 0
     except TierError as err:
         print(f"거부: {err}", file=sys.stderr)
