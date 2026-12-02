@@ -71,5 +71,15 @@ kill "$up" 2>/dev/null
 [ ! -d "$SB/ws/dead/Temp/__Backupscenes" ] && grep -q "$SB/ws/dead" "$SB/bk.err" && ok "에디터 없는 프로젝트의 남은 장면 백업은 슬롯 받을 때 정리" || ko "백업 정리" "$(cat "$SB/bk.err")"
 [ -d "$SB/ws/live/Temp/__Backupscenes" ] && ok "떠 있는 에디터의 장면 백업은 둠" || ko "실행 중 백업 보존"
 
+# 빈 서브모듈: 슬롯을 받을 때 에디터 없는 Unity 프로젝트의 서브모듈을 받음
+G="$SB/git"; mkdir -p "$G"
+git init -q -b main "$G/sub" && git -C "$G/sub" -c user.name=t -c user.email=t@e.invalid commit -q --allow-empty -m s
+git init -q -b main "$G/proj" && mkdir -p "$G/proj/Assets" && touch "$G/proj/Assets/.keep"
+git -C "$G/proj" -c protocol.file.allow=always submodule add -q "$G/sub" Assets/Sub 2>/dev/null
+git -C "$G/proj" add -A && git -C "$G/proj" -c user.name=t -c user.email=t@e.invalid commit -q -m p
+git -C "$G/proj" -c protocol.file.allow=always clone -q "$G/proj" "$G/ws/empty" 2>/dev/null
+n=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always LRM_UNITY_BACKUP_GLOBS=none LRM_UNITY_PROJECT_GLOBS="$G/ws/*" bash "$US" acquire t:sm 2>"$SB/sm.err" | tail -1); bash "$US" release "$n" >/dev/null
+git -C "$G/ws/empty" submodule status | grep -q '^ ' && grep -q "빈 서브모듈 받음" "$SB/sm.err" && ok "에디터 없는 프로젝트의 빈 서브모듈은 슬롯 받을 때 받음" || ko "서브모듈 받기" "$(cat "$SB/sm.err"; git -C "$G/ws/empty" submodule status)"
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

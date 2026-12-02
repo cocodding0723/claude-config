@@ -16,6 +16,23 @@ mkdir -p "$ROOT/queue"
 
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 
+# 서브모듈을 안 받은 작업 공간에서 에디터를 열면 컴파일 오류(12-02 5곳). 실행 직전, 에디터가 안 떠 있는 Unity 프로젝트의 빈 서브모듈을 받음.
+# 받기가 실패해도 슬롯 배정은 막지 않고 경고만 남김
+init_submodules() {
+  local running p
+  running=$(ps -axo command= 2>/dev/null | grep -F 'Unity.app/Contents/MacOS/Unity' | grep -v -F grep)
+  for p in ${LRM_UNITY_PROJECT_GLOBS:-$HOME/orca/workspaces/*/* $HOME/orca/*}; do
+    [ -d "$p/Assets" ] && [ -f "$p/.gitmodules" ] || continue
+    git -C "$p" submodule status 2>/dev/null | grep -q '^-' || continue
+    printf '%s\n' "$running" | grep -qiE -- "-projectPath[= ]\"?${p//./\\.}(\"| |$)" && continue
+    if git -C "$p" submodule update --init --recursive -q 2>"$ROOT/submodule.err"; then
+      echo "빈 서브모듈 받음: $p" >&2
+    else
+      echo "경고: 서브모듈 받기 실패 $p — $(head -1 "$ROOT/submodule.err"). 조치: git -C '$p' submodule update --init --recursive" >&2
+    fi
+  done
+}
+
 # 강제 종료(kill·kill -9)된 에디터가 남긴 Temp/__Backupscenes 가 있으면 다음 실행 때 "Recovering Scene Backups" 창이 떠 사람 손을 기다림(12-02).
 # 실행 직전, 에디터가 떠 있지 않은 프로젝트의 백업만 지움. 떠 있는 에디터는 실행 중에도 이 폴더에 씀
 clean_backups() {
@@ -64,6 +81,7 @@ case "${1:-}" in
             date '+%F %T' > "$ROOT/slot-$i/since"
             rm -f -- "$ticket"
             clean_backups
+            init_submodules
             echo "$i"; exit 0
           fi
         done
