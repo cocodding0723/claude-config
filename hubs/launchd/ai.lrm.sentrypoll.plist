@@ -12,9 +12,13 @@
     <string>__HOME__/.config/lrm-hubs/sentry_poll.py</string>
     <string>--once</string>
   </array>
-  <!-- gh·feature_open.sh 가 쓰는 명령을 찾도록 Homebrew 경로 포함(launchd 기본 PATH 에는 없음) -->
+  <!-- PATH: gh·feature_open.sh 가 쓰는 명령을 찾도록 Homebrew 경로 포함(launchd 기본 PATH 에는 없음)
+       LRM_QA_CONF: qa_fix 알림기가 읽는 QA 봇 설정. 정책 표 qa_conf 보다 우선 -->
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>LRM_QA_CONF</key><string>__HOME__/.config/lrm-hubs/qa-bot.alladrift.json</string>
+  </dict>
   <!-- 정책 표 poll_sec 과 같은 값으로 둠. 바꾸면 둘 다 바꿈 -->
   <key>StartInterval</key><integer>300</integer>
   <key>RunAtLoad</key><true/>
