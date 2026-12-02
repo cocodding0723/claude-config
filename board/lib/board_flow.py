@@ -1,16 +1,17 @@
 """작업 흐름 규칙(한 곳): 단계 이름, 작업 크기, 계획 승인 판정, 구현 카드 집기 조건.
 board-claim(집기)과 board-stage(단계 옮기기)가 같이 씀. 규칙을 글로만 두면 건너뛰므로 집기 도구가 막음.
 
-흐름: 0 접수 → 1 이해 → 2 설계(계획 승인) → 3 구현 → 4 검증 → 5 검수 → 6 반영.
-크기: 작음은 설계를 건너뛰고(0 → 3) 큼만 계획 승인 뒤에 구현 카드를 집음(12-01, 보통은 승인 없이). 보통은 사용자 검수를 모아 받되 녹화는 요구함. 작음은 다른 모델 검수·녹화 없이 반영으로 가고, 사용자 검수는 반영 뒤 모아 받음(board-done --review-batch).
+흐름: 0 접수 → 1 이해 → 2 설계 → 3 구현 → 4 검증 → 5 검수 → 6 반영.
+크기: 작음은 설계를 건너뜀(0 → 3). 계획 승인은 12-02 사용자 결정으로 모든 크기에서 없음(PLAN_GATE). 계획서는 기록으로만 올리고 바로 구현 카드를 집음.
+보통은 사용자 검수를 모아 받되 녹화는 요구함. 작음은 다른 모델 검수·녹화 없이 반영으로 가고, 사용자 검수는 반영 뒤 모아 받음(board-done --review-batch).
 적용 대상: 기능 카드(epic)에 label flow:v1 이 있는 기능만. 옛 방식으로 떠 있는 기능은 막지 않음.
 
-계획 승인 = 그 기능의 계획 승인 카드(결정 번호 plan_id(기능 카드 id), 1번 선택지가 '승인')에 사용자가 Slack·문서 사이트에서 1번이나 추천대로를 고른 것,
+계획 승인(PLAN_GATE 에 크기를 넣었을 때만 검사) = 그 기능의 계획 승인 카드(결정 번호 plan_id(기능 카드 id), 1번 선택지가 '승인')에 사용자가 Slack·문서 사이트에서 1번이나 추천대로를 고른 것,
 또는 사용자가 그 기능 코디네이터 창에 '승인'·'스킵'으로 시작하는 글을 직접 친 것(세션 기록에서 읽음, board_said).
 터미널에서 남긴 답(decide-answer)은 세지 않음: 코디네이터가 스스로 승인할 수 있게 되기 때문.
 
 건너뛰기(11-19 사용자 결정: 준비만): 사용자가 급한 일에서 이해(1)·계획(2)을 건너뛰게 한 기능은 label skip:understand·skip:plan 을 가짐.
-skip:plan 이 있으면 계획 승인 없이 구현 카드를 집음(작은 일과 같은 길). 검증·검수·병합 승인은 건너뛰지 못함.
+skip:plan 이 있으면 계획서를 쓰지 않고 구현으로 감(작은 일과 같은 길). 검증·검수·병합 승인은 건너뛰지 못함.
 """
 from __future__ import annotations
 import hashlib
@@ -74,7 +75,9 @@ UNDERSTAND_BACKGROUND = "큰 기능이라 설계 전에 요구 이해가 맞는�
 # 작은 기능 빠른 길: 다른 모델 검수·녹화 없이 닫고 반영 단계로 감. 사용자 검수는 반영 뒤 하루치를 한 장으로 모아 받음
 SMALL_SKIP = ("review", "recording")  # 작은 기능이 board-done --epic 에서 요구받지 않는 증거
 NORMAL_SKIP = ("review",)  # 보통 기능: 사용자 검수 카드는 모아 받기로, 화면 녹화는 그대로 요구
-AUTO_PLAN = (SMALL, NORMAL)  # 계획 승인 카드 없이 착수하는 크기(12-01 승인 병목 줄이기). 큰 기능만 사용자 승인
+# 계획 승인 뒤에만 구현에 들어가는 크기. 12-02 사용자 결정으로 비움(사용자 승인은 push·PR·병합만).
+# 집기·단계 도구, 패널 '계획 승인 대기', PR·Jira 훅(feature_plan)이 모두 이 값을 따름
+PLAN_GATE = ()
 BATCH_LABEL, BATCHED_LABEL = "review:batch", "review:batched"  # 모아 받기 대기 / 모아 올림 끝
 BATCH_NOTE = "모아 받기 카드:"   # 모아 올릴 때 기능 카드에 남기는 머리. 결정 번호가 날짜·묶음 지문이라 나중에 다시 계산할 수 없음
 BATCH_HEAD = "D-BTCH"            # 모아 받기 결정 번호 머리글자. 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
@@ -274,6 +277,11 @@ def size_of(epic: "dict | None") -> str:
     """기능 카드의 크기(small|normal|large). 안 정했거나 모르는 값이면 ''"""
     v = next((x[len(SIZE_HEAD):] for x in feature_labels(epic) if x.startswith(SIZE_HEAD)), "")
     return v if v in SIZES else ""
+
+
+def plan_needed(epic: "dict | None") -> bool:
+    """구현 전에 계획 승인을 받아야 하는가. 크기가 PLAN_GATE 에 들고 계획 건너뛰기가 없을 때만"""
+    return size_of(epic) in PLAN_GATE and "plan" not in skips(epic)
 
 
 def size_reason(epic: "dict | None") -> str:
@@ -682,7 +690,7 @@ def claim_block(card: dict, epic: "dict | None", approved) -> str:
     if not size:
         return (f"기능 {epic['id']} 의 크기를 정하지 않음(접수 단계) — 목표·확인 방법을 적고 "
                 f"bd label add {epic['id']} {SIZE_HEAD}{SMALL}|{NORMAL}|{LARGE} 중 하나를 붙인 뒤 다시 집음")
-    if size in AUTO_PLAN or "plan" in skips(epic):
+    if not plan_needed(epic):
         return ""
     did = plan_id(epic["id"])
     if approved(did):

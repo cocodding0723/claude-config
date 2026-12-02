@@ -46,7 +46,7 @@ U=$(bd create "[LRM-2] 취소" -t epic --labels "feature:u,flow:v1,stage:intake"
 "$BIN" "$U" co 급함 --user-said "급함" >/dev/null 2>&1
 expect "아직 지나지 않은 항목은 취소됨" 0 "$BIN" "$U" co 계획 --undo
 [ "$(labels "$U")" = "skip:understand" ] && notes "$U" | grep -q '^건너뛰기 취소: 계획$' && ok "취소한 항목만 떼고 코멘트를 남김" || ko "취소" "$(labels "$U") / $(notes "$U")"
-expect "계획 건너뛰기를 취소하면 다시 계획 승인이 필요(15)" 15 "$STAGE" "$U" build co --size large
+expect "계획 건너뛰기를 취소해도 큰 기능이 구현으로 감(계획 승인 없음, 12-02)" 0 "$STAGE" "$U" build co --size large
 expect "--undo 에 항목이 없으면 거부(2)" 2 "$BIN" "$U" co --undo
 
 # --sync: 코디네이터 창에 친 글을 읽어 적음

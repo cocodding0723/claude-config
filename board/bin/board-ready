@@ -25,10 +25,10 @@ EPILOG = f"""\
 그중 우선순위 높은(숫자 작은) 카드부터 담고, 이미 담은 카드나 작업판 전체 진행 중(in_progress) 카드와
 file: 범위가 겹치면 '기다림'으로 뺌. 겹침 판정은 board-claim 과 같음(lib/board_scope.py).
 file: 표시가 없는 카드는 '표시 필요'로 빼고 붙일 명령을 안내함.
-board-claim 이 거부할 카드(계획 승인 전 등, lib/board_flow.py claim_block)는 '집기 막힘'으로 빼고 이유를 한 줄로 보임.
+board-claim 이 거부할 카드(크기 미정 등, lib/board_flow.py claim_block)는 '집기 막힘'으로 빼고 이유를 한 줄로 보임.
 브랜치 제안: 기능 카드 label branch:<통합 브랜치> 뒤에 -<영문 조각 이름>(역할 글·게임 저장소 Branch Convention).
 작업 공간 기준은 --base 또는 통합 브랜치(branch:), 없으면 {DEFAULT_BASE}. 앞서 병합된 카드를 보려면 통합 브랜치에서 따야 함.
-환경 LRM_HUB_DIR(기본 ~/.config/lrm-hubs): 계획 승인 기록 위치(board-claim 과 같음).
+환경 LRM_HUB_DIR(기본 ~/.config/lrm-hubs): 결정 카드 답 기록 위치(board-claim 과 같음).
 
 종료 코드: 0 정상(빈 묶음 포함) · 2 사용법·카드 없음·epic 아님 · 4 환경(bd 실패)
 예:

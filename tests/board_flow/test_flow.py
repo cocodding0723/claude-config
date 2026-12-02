@@ -1,11 +1,13 @@
 """작업 흐름 규칙(board_flow) 시험. 경우는 표 한 줄씩. 작업판·Slack 을 쓰지 않음(받은 기록은 임시 파일).
-규칙: 새 흐름을 쓰는 기능(label flow:v1)은 크기를 정해야 하고, 보통·큼이면 계획 승인(작업 스레드 버튼 답) 뒤에만 구현 카드를 집음."""
+규칙: 새 흐름을 쓰는 기능(label flow:v1)은 크기를 정해야 하고, 계획 승인은 12-02 부터 어느 크기에도 요구하지 않음.
+PLAN_GATE 에 크기를 넣으면 그 크기는 계획 승인(작업 스레드 버튼 답) 뒤에만 구현 카드를 집음. 그 장치는 GatedTest 가 PLAN_GATE 를 바꿔 시험."""
 import hashlib
 import json
 import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
@@ -27,7 +29,7 @@ def card(**over):
 GATE_CASES = [
     ("보통 크기는 계획 승인 없이 구현", card(), epic(), False, False),
     ("보통 크기, 계획 승인됨", card(), epic(), True, False),
-    ("큰 일, 계획 승인 전", card(), epic("size:large", drop=("size:normal",)), False, True),
+    ("큰 일도 계획 승인 없이 구현(12-02)", card(), epic("size:large", drop=("size:normal",)), False, False),
     ("작은 일은 계획 승인 없이 구현", card(), epic("size:small", drop=("size:normal",)), False, False),
     ("크기를 안 정했으면 접수부터", card(), epic(drop=("size:normal",)), True, True),
     ("옛 방식 기능(flow:v1 없음)은 막지 않음", card(), epic(drop=("flow:v1",)), False, False),
@@ -96,9 +98,9 @@ STAGE_CASES = [
     ("크기를 안 정하고 넘어가기", feature(drop=("size:normal",)), "understand", False, True),
     ("설계까지는 승인 없이", feature(), "design", False, False),
     ("보통 크기는 승인 없이 구현으로", feature(), "build", False, False),
-    ("큰 일, 승인 전 구현으로", feature("size:large", drop=("size:normal",)), "build", False, True),
+    ("큰 일도 승인 없이 구현으로(12-02)", feature("size:large", drop=("size:normal",)), "build", False, False),
     ("보통 크기, 승인 뒤 구현으로", feature(), "build", True, False),
-    ("큰 일, 승인 전 검증으로 건너뛰기", feature("size:large", drop=("size:normal",)), "verify", False, True),
+    ("큰 일도 승인 없이 검증으로", feature("size:large", drop=("size:normal",)), "verify", False, False),
     ("작은 일은 접수에서 바로 구현으로", feature("size:small", drop=("size:normal",)), "build", False, False),
     ("검수 단계는 완료 검사가 옮김(손으로 못 옮김)", feature(), "review", True, True),
     ("반영 단계도 손으로 못 옮김", feature(), "ship", True, True),
@@ -159,8 +161,12 @@ class FlowTest(unittest.TestCase):
                 self.assertEqual(bool(bf.claim_block(c, e, lambda did: approved)), want)
 
     def test_block_message_says_what_to_do_next(self):
-        self.assertIn(PLAN, bf.claim_block(card(), epic("size:large", drop=("size:normal",)), lambda did: False))
         self.assertIn("size:", bf.claim_block(card(), epic(drop=("size:normal",)), lambda did: True))
+
+    def test_no_size_needs_plan_approval_by_default(self):
+        for size in bf.SIZES:
+            with self.subTest(size):
+                self.assertFalse(bf.plan_needed(epic(f"size:{size}", drop=("size:normal",))))
 
     def test_plan_decision_id_is_derived_from_the_feature_card(self):
         for name, cid, want in PLAN_ID_CASES:
@@ -206,6 +212,33 @@ class FlowTest(unittest.TestCase):
         self.assertEqual([s.key for s in bf.STAGES], ["intake", "understand", "design", "build", "verify", "review", "ship"])
         self.assertEqual(bf.stage("review").label, "stage:review")  # 검수 대기 상한이 이 이름을 셈
         self.assertIsNone(bf.stage("없는 단계"))
+
+
+LARGE_EPIC = epic("size:large", drop=("size:normal",))
+# 계획 승인을 되살렸을 때(PLAN_GATE 에 큼). (설명, 기능 카드, 옮기려는 단계, 계획 승인됐나, 막혀야 하나)
+GATED_STAGE_CASES = [
+    ("큰 일, 승인 전 구현으로", feature("size:large", drop=("size:normal",)), "build", False, True),
+    ("큰 일, 승인 전 검증으로 건너뛰기", feature("size:large", drop=("size:normal",)), "verify", False, True),
+    ("큰 일, 승인 뒤 구현으로", feature("size:large", drop=("size:normal",)), "build", True, False),
+    ("큰 일, 설계까지는 승인 없이", feature("size:large", drop=("size:normal",)), "design", False, False),
+    ("관문 밖 크기(보통)는 승인 없이", feature(), "build", False, False),
+]
+
+
+@mock.patch.object(bf, "PLAN_GATE", (bf.LARGE,))
+class GatedTest(unittest.TestCase):
+    def test_gated_size_waits_for_the_plan_card(self):
+        self.assertTrue(bf.plan_needed(LARGE_EPIC))
+        self.assertTrue(bf.claim_block(card(), LARGE_EPIC, lambda did: False))
+        self.assertEqual(bf.claim_block(card(), LARGE_EPIC, lambda did: did == PLAN), "")
+
+    def test_gated_stage_moves(self):
+        for name, e, target, approved, want in GATED_STAGE_CASES:
+            with self.subTest(name):
+                self.assertEqual(bool(bf.stage_block(e, target, lambda did: approved)), want)
+
+    def test_gated_block_message_names_the_plan_card(self):
+        self.assertIn(PLAN, bf.claim_block(card(), LARGE_EPIC, lambda did: False))
 
 
 if __name__ == "__main__":

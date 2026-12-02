@@ -29,16 +29,16 @@ printf '{"decision_id":"%s","ts":"9.1","form_kind":"decide","options":{"1":"승�
 printf '{"type":"button","decision_id":"%s","parent_ts":"9.1","action":"pick","pick":1,"source":"slack"}\n' "$(planid "$E")" > "$LRM_HUB_DIR/slack-inbox.jsonl"
 expect "사용자가 승인하면 구현으로" 0 "$BIN" "$E" 구현 co
 expect "검수 단계는 손으로 못 옮김(2)" 2 "$BIN" "$E" review co
-# 크기를 낮추면 계획 승인을 건너뛰게 되므로 코디네이터 혼자 못 낮춤. 사용자 원문을 함께 줄 때만
+# 크기를 낮추면 사용자 확인(이해 확인·건별 검수·녹화)이 줄어들므로 코디네이터 혼자 못 낮춤. 사용자 원문을 함께 줄 때만
 expect "보통에서 작음으로 낮추기는 사용자 원문 없이 거부(2)" 2 "$BIN" "$E" build co --size small
 grep -q -- '--user-said' "$SB/out" && ok "거부 안내가 낮추는 법을 알려 줌" || ko "낮추기 안내" "$(cat "$SB/out")"
 expect "사용자 원문을 함께 주면 낮춤" 0 "$BIN" "$E" build co --size small --user-said "이건 문구만 바꾸는 거라 작게 가자"
 bd comments "$E" --json | jq -r '.[].text' | grep -q '크기 변경: 보통 → 작음 (사용자 원문: 이건 문구만 바꾸는 거라 작게 가자)' && ok "크기를 낮춘 근거가 코멘트로 남음" || ko "낮춘 근거" "$(bd comments "$E" --json | jq -r '.[].text' | tail -2)"
 expect "작음에서 보통으로 올리기는 그냥 됨" 0 "$BIN" "$E" build co --size normal
 "$BIN" "$E" >"$SB/out" 2>&1; RC=$?
-[ "$RC" = 0 ] && grep -q '3 구현' "$SB/out" && grep -q '보통' "$SB/out" && grep -q '계획 승인: 됨' "$SB/out" && ok "단계만 물으면 지금 단계·크기·계획 승인 여부를 보여 줌" || ko "조회" "rc=$RC $(cat "$SB/out")"
+[ "$RC" = 0 ] && grep -q '3 구현' "$SB/out" && grep -q '보통' "$SB/out" && grep -q '계획 승인: 필요 없음' "$SB/out" && ok "단계만 물으면 지금 단계·크기와 계획 승인이 필요 없음을 보여 줌(12-02)" || ko "조회" "rc=$RC $(cat "$SB/out")"
 "$BIN" "$E" --json >"$SB/out" 2>&1
-[ "$(jq -r '[.stage,.size,(.plan_approved|tostring),.plan_id]|join(",")' "$SB/out")" = "build,normal,true,$(planid "$E")" ] && ok "--json 조회" || ko "json" "$(cat "$SB/out")"
+[ "$(jq -r '[.stage,.size,(.plan_needed|tostring),(.plan_approved|tostring),.plan_id]|join(",")' "$SB/out")" = "build,normal,false,true,$(planid "$E")" ] && ok "--json 조회" || ko "json" "$(cat "$SB/out")"
 RID=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.review_id(sys.argv[2]))' "$LIB" "$E")
 [ "$(jq -r '[.review_id,(.review_passed|tostring)]|join(",")' "$SB/out")" = "$RID,false" ] && ok "조회가 검수 결정 번호와 통과 여부(아직 안 됨)를 보여 줌" || ko "검수 번호 json" "$(cat "$SB/out")"
 printf '{"decision_id":"%s","ts":"7.1","form_kind":"decide","options":{"1":"통과","2":"고칠 점 있음"}}\n' "$RID" >> "$LRM_HUB_DIR/slack-sent.jsonl"
