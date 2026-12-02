@@ -70,7 +70,7 @@ def kick_fix() -> None:
         log(f"수정 실행기 실패 {type(err).__name__}")
 
 
-def forward(d: dict) -> None:
+def forward(d: dict, api=None) -> None:
     """QA 스레드에 사람이 쓴 글을 맡은 코디네이터로 전달. 봇 글은 무시"""
     author = d.get("author") or {}
     if author.get("bot") or not d.get("channel_id"):
@@ -79,7 +79,7 @@ def forward(d: dict) -> None:
     files = [a.get("url", "") for a in d.get("attachments") or [] if a.get("url")]
     try:
         qa_relay.relay(DIR, str(d["channel_id"]), f"{author.get('global_name') or author.get('username', '?')}({author.get('id', '')})",
-                       d.get("content") or "", link, files, log)
+                       d.get("content") or "", link, files, log, str(d.get("id", "")), api)
     except Exception as err:  # 전달 실패가 수신기를 멈추지 않음
         log(f"답글 전달 예외 {type(err).__name__}")
 
@@ -125,7 +125,7 @@ def main() -> int:
         if msg.get("t") == "INTERACTION_CREATE":
             await asyncio.to_thread(dispatch, bot, api, msg.get("d") or {})
         elif msg.get("t") == "MESSAGE_CREATE":
-            await asyncio.to_thread(forward, msg.get("d") or {})
+            await asyncio.to_thread(forward, msg.get("d") or {}, api)
 
     client.run(env["DISCORD_BOT_TOKEN"], log_handler=None)
     return 0
