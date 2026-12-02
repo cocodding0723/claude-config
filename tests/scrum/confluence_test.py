@@ -36,6 +36,11 @@ class FakeMcp:
             self.calls.append((tools, None))
             t = re.search(r'title = \\?"([^"\\]+)', prompt).group(1)
             return True, "읽음\n" + c.RESULT + json.dumps({"spaceId": "S1", "page": self.pages.get(t)}, ensure_ascii=False)
+        if tools == c.ATTACH_TOOLS:
+            pid = re.search(r'"contentId": "(\w+)"', prompt).group(1)
+            self.calls.append((tools, pid))
+            url = getattr(self, "grant_url", "https://basakansoft.atlassian.net/wiki/api/v2/content/%s/attachment-upload" % pid)
+            return True, c.RESULT + json.dumps({"uploadUrl": url, "mediaToken": "tok"})
         args = json.loads(prompt.splitlines()[1])
         self.calls.append((tools, args))
         if tools == c.CREATE_TOOLS:
@@ -158,6 +163,96 @@ class Flow(unittest.TestCase):
     def test_missing_result_line_is_error(self):
         with self.assertRaises(c.ConfluenceError):
             c.write(client(lambda p, t: (True, "모름")), "LRM", DAY, PREV, NAME, DRAFT, "", False)
+
+
+MB = 1024 * 1024
+FILES = [
+    {"path": "/m/a.png", "name": "a.png", "kind": "image", "size": MB, "tickets": ["LRM-1"]},
+    {"path": "/m/b.mp4", "name": "b.mp4", "kind": "video", "size": 10 * MB, "tickets": ["LRM-1"]},
+    {"path": "/m/c.png", "name": "c.png", "kind": "image", "size": MB, "tickets": ["LRM-1"]},
+    {"path": "/m/big.mp4", "name": "big.mp4", "kind": "video", "size": 51 * MB, "tickets": ["LRM-1"]},
+    {"path": "/m/none.png", "name": "none.png", "kind": "image", "size": MB, "tickets": []},
+    {"path": "/m/other.png", "name": "other.png", "kind": "image", "size": MB, "tickets": ["LRM-9"]},
+]
+
+
+class FakeUpload:
+    def __init__(self, fail=()):
+        self.fail, self.sent = fail, []
+
+    def __call__(self, url, token, path):
+        if path in self.fail:
+            raise OSError("거절")
+        self.sent.append((url, path))
+        return "00000000-0000-0000-0000-%012d" % len(self.sent)
+
+
+class Media(unittest.TestCase):
+    def test_place_falls_back_to_sub_line(self):
+        d = DRAFT + "- **그 밖에 반영됨**\n    - 탭 목록화 ([LRM-7](u))\n"
+        f = dict(FILES[0], tickets=["LRM-7"])
+        placed, _ = c.place_media(d, NAME, [f])
+        self.assertEqual(list(placed), [2])
+
+    def test_place_caps_and_reasons(self):
+        placed, left = c.place_media(DRAFT, NAME, FILES)
+        self.assertEqual([f["name"] for f in placed[0]], ["a.png", "b.mp4"])
+        self.assertEqual(dict(left), {"c.png": "주제당 2개 상한", "big.mp4": "크기 상한 초과",
+                                      "none.png": "티켓 없음", "other.png": "맞는 주제 없음"})
+
+    def test_storage_puts_media_under_topic_without_text(self):
+        m = {0: [{"kind": "image", "name": "a.png", "id": "ID1", "collection": "contentId-P"}]}
+        s = c.md_to_storage(DRAFT, NAME, m)
+        self.assertIn('data-id="ID1" data-collection="contentId-P"', s)
+        self.assertLess(s.index("확인"), s.index("ID1"))
+        self.assertLess(s.index("ID1"), s.index("막힌 것"))
+        self.assertEqual(c.plain(s), c.plain(c.md_to_storage(DRAFT, NAME)))  # 자동 기록 판정은 글자만
+
+    def test_update_uploads_then_writes_media(self):
+        cur = page(c.title_of(DAY), page_body())
+        h, up = FakeMcp({cur["title"]: cur}), FakeUpload()
+        act, dig = c.write(client(h), "LRM", DAY, PREV, NAME, DRAFT, "", False, files=FILES, upload=up)
+        self.assertEqual(act, "updated")
+        self.assertEqual([p for _, p in up.sent], ["/m/a.png", "/m/b.mp4"])
+        self.assertEqual(len(h.writes(c.UPDATE_TOOLS)), 1)
+        self.assertEqual(c.media_ids(cur["body"]), {"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"})
+        self.assertIn("정오 작업", cur["body"])
+        # 다음 실행: 자기 기록으로 보고 같으면 그대로(사람 칸으로 오판 안 함)
+        self.assertEqual(c.write(client(h), "LRM", DAY, PREV, NAME, DRAFT, dig, False)[0], "same")
+
+    def test_create_then_adds_media(self):
+        h, up = FakeMcp({}), FakeUpload()
+        act, _ = c.write(client(h), "LRM", DAY, PREV, NAME, DRAFT, "", False, files=FILES, upload=up)
+        self.assertEqual(act, "created")
+        self.assertEqual(len(h.writes(c.CREATE_TOOLS)), 1)
+        self.assertEqual(len(h.writes(c.UPDATE_TOOLS)), 1)
+        self.assertEqual(len(c.media_ids(h.pages[c.title_of(DAY)]["body"])), 2)
+
+    def test_human_filled_uploads_nothing(self):
+        cur = page(c.title_of(DAY), page_body(mine="<ul><li><p>직접 씀</p></li></ul>"))
+        h, up = FakeMcp({cur["title"]: cur}), FakeUpload()
+        self.assertEqual(c.write(client(h), "LRM", DAY, PREV, NAME, DRAFT, "", False, files=FILES, upload=up)[0], "skip_filled")
+        self.assertFalse(up.sent)
+        self.assertFalse(h.writes(c.ATTACH_TOOLS))
+
+    def test_upload_failure_keeps_text(self):
+        cur = page(c.title_of(DAY), page_body())
+        h, logs = FakeMcp({cur["title"]: cur}), []
+        up = FakeUpload(fail=("/m/a.png", "/m/b.mp4"))
+        self.assertEqual(c.write(client(h), "LRM", DAY, PREV, NAME, DRAFT, "", False, logs.append, FILES, up)[0], "updated")
+        self.assertIn("매점 버튼", cur["body"])
+        self.assertFalse(c.media_ids(cur["body"]))
+        self.assertTrue(any("자료 올리기 실패" in m for m in logs))
+
+    def test_grant_for_other_page_rejected(self):
+        cur = page(c.title_of(DAY), page_body())
+        h, up = FakeMcp({cur["title"]: cur}), FakeUpload()
+        h.grant_url = "https://evil.example/upload"
+        c.write(client(h), "LRM", DAY, PREV, NAME, DRAFT, "", False, files=FILES, upload=up)
+        self.assertFalse(up.sent)
+
+    def test_attach_step_allows_only_execute_write(self):
+        self.assertEqual(c.ATTACH_TOOLS, ("mcp__atlassian__executeWrite",))
 
 
 if __name__ == "__main__":

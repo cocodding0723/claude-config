@@ -115,6 +115,8 @@ DENY_TOOLS = ("Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch", "Task",
               "mcp__atlassian__transitionJiraIssue", "mcp__atlassian__addOrEditJiraIssueComment",
               "mcp__atlassian__createConfluenceContent", "mcp__atlassian__updateConfluenceContent",
               "mcp__atlassian__addGraphContext", "mcp__atlassian__executeWrite", "mcp__atlassian__executeDestructive")
+CURL = os.environ.get("LRM_SCRUM_CURL", "curl")
+UPLOAD_TIMEOUT = 300  # 50MB 영상 한 개 기준
 CONFLUENCE_SITE = os.environ.get("LRM_CONFLUENCE_SITE", "basakansoft.atlassian.net")  # MCP cloudId(호스트 이름)
 # 초안 claude 전용 MCP 설정. --strict-mcp-config 와 함께 써서 사용자·프로젝트 MCP 서버를 전부 배제함(인증은 키체인의 같은 서버 이름·URL 항목을 씀)
 ATLASSIAN_MCP = {"mcpServers": {"atlassian": {"type": "http", "url": "https://mcp.atlassian.com/v2/mcp"}}}
@@ -379,6 +381,57 @@ def pick_media(text):
     return [p for p in paths if isinstance(p, str) and collect.media_kind(p) and not collect.hub_report.file_problem(p)][:collect.MEDIA_MAX_FILES]
 
 
+def media_files(text):
+    """수집기 JSON 의 첨부 후보(회의록 자료용). 끔이면 빈 목록"""
+    if not media_enabled():
+        return []
+    try:
+        files = json.loads(text).get("attachments", {}).get("files", [])
+    except (ValueError, AttributeError):
+        return []
+    return [f for f in files if isinstance(f, dict) and isinstance(f.get("path"), str) and not collect.hub_report.file_problem(f["path"])] if isinstance(files, list) else []
+
+
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+
+def find_media_id(obj):
+    """첨부 올리기 응답에서 미디어 파일 id(UUID). fileId·mediaId 키 우선, 없으면 처음 보이는 UUID"""
+    if isinstance(obj, dict):
+        for k in ("fileId", "mediaId", "fileStoreId"):
+            if isinstance(obj.get(k), str) and UUID_RE.match(obj[k]):
+                return obj[k]
+        vals = obj.values()
+    elif isinstance(obj, list):
+        vals = obj
+    else:
+        return obj if isinstance(obj, str) and UUID_RE.match(obj) else ""
+    return next((v for v in map(find_media_id, vals) if v), "")
+
+
+def upload_attachment(url, token, path):
+    """MCP 가 준 단기 권한으로 첨부 한 개를 올리고 미디어 id 반환. 권한 값은 명령 인자·로그에 남기지 않음(헤더 파일 0600)"""
+    fd, hdr = tempfile.mkstemp(prefix="scrum-h-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write("Authorization: Bearer %s\nAccept: application/json\nX-Atlassian-Token: no-check\n" % token)
+        out = subprocess.run([CURL, "-sS", "--max-time", str(UPLOAD_TIMEOUT), "-H", "@" + hdr, "-F", 'file=@"%s"' % path.replace("\\", "\\\\").replace('"', '\\"'), url],
+                             capture_output=True, text=True, timeout=UPLOAD_TIMEOUT + 10)
+    except subprocess.TimeoutExpired as e:
+        raise OSError("올리기 시간 초과") from e
+    finally:
+        os.unlink(hdr)
+    if out.returncode != 0:
+        raise OSError("curl rc=%d %s" % (out.returncode, out.stderr.strip()[:80]))
+    try:
+        mid = find_media_id(json.loads(out.stdout))
+    except ValueError as e:
+        raise ValueError("올리기 응답이 JSON 아님: %s" % out.stdout[:80]) from e
+    if not mid:
+        raise ValueError("올리기 응답에 미디어 id 없음: %s" % out.stdout[:120])
+    return mid
+
+
 def posted_ts(text):
     """slack_notify.sh 가 낸 'ok <ts>' 줄의 메시지 ts. 없으면 빈 문자열"""
     m = re.search(r"^ok (\d{1,12}\.\d{1,9})\s*$", text or "", re.M)
@@ -638,13 +691,14 @@ def run(a, date, state):
     write_draft(draft, path)
     if a.dry_run:
         print(draft, end="")
-        confluence_preview(a, date, draft, state)
+        confluence_preview(a, date, draft, state, media_files(mat.stdout))
         log("dry-run 완료 — 모델 %s, 초안 %s%s" % (model, path, " (Jira·Confluence 못 읽음)" if no_atl else ""))
         return 0
     intent = {"at": int(time.time()), "path": str(path), "model": model}
     state["pending"][date.isoformat()] = intent  # 전송 전에 의도를 남겨 중간에 죽어도 재실행이 중복 게시하지 않게 함
     save_state(state)
     media = [] if a.reply_thread else pick_media(mat.stdout)
+    files = media_files(mat.stdout)
     msg = summary_message(date, since, draft, model, missed, no_atl, lost, len(media), share_dropped)
     if a.reply_thread:
         body = "수정본 %s 초안" % date.strftime("%m-%d") + ("\n• 경고: 팀 공유 사항 %d줄을 뺌(공유 사항 파일 확인)" % share_dropped if share_dropped else "")
@@ -660,16 +714,26 @@ def run(a, date, state):
             save_state(state)
         log("Slack 발송 %s rc=%d %s — 초안 파일 %s 남김" % ("결과 불명" if unknown else "실패", rc, redact(text[:160]), path))
         local_alert("Slack 전송 결과 불명 — DM 확인. 초안: %s" % path if unknown else "Slack 발송 실패. 초안: %s" % path)
-        confluence_write(a, date, draft, state)
+        confluence_write(a, date, draft, state, files)
         return 1
     mark_sent(state, date, model, delivered(intent))
-    confluence_write(a, date, draft, state)
+    confluence_write(a, date, draft, state, files)
     log("발송 완료 — 모델 %s, 초안 %s" % (model, path))
     return 0
 
 
-def confluence_preview(a, date, draft, state):
-    """dry-run: 바꿀 페이지 본문(storage)을 표준 출력에. 쓰지 않음"""
+def media_plan_text(draft, files):
+    """자료 배치 목록(dry-run·로그용). 파일 이름 → 주제"""
+    placed, left = conf.place_media(draft, NAME, files)
+    tops = [t for t, _ in conf.md_items(draft, NAME)]
+    lines = ["  %s (%s, %.1fMB) → %s" % (f["name"], f["kind"], f.get("size", 0) / 1048576, tops[i][:70])
+             for i, fs in sorted(placed.items()) for f in fs]
+    lines += ["  %s — 안 붙임: %s" % (n, why) for n, why in left]
+    return "\n".join(lines) or "  (후보 없음)"
+
+
+def confluence_preview(a, date, draft, state, files=()):
+    """dry-run: 바꿀 페이지 본문(storage)과 자료 배치 목록을 표준 출력에. 쓰지 않음(첨부도 안 올림)"""
     client, why = confluence_client()
     if client is None:
         if why != "off":
@@ -685,9 +749,13 @@ def confluence_preview(a, date, draft, state):
              "skip_filled": "사람이 채운 칸이라 건너뜀(--force 로 덮어씀)"}[act]
     print("\n===== Confluence '%s' — %s =====" % (conf.title_of(date), label))
     print(body)
+    if files:
+        print("\n===== 회의록 자료 배치(주제당 %d개, 이미지 %dMB·영상 %dMB 이하) =====" % (
+            conf.MEDIA_PER_TOPIC, conf.MEDIA_LIMIT["image"] >> 20, conf.MEDIA_LIMIT["video"] >> 20))
+        print(media_plan_text(draft, files))
 
 
-def confluence_write(a, date, draft, state):
+def confluence_write(a, date, draft, state, files=()):
     """회의록 본인 칸 기록. 어떤 실패도 Slack 결과를 바꾸지 않음(로그·로컬 알림만)"""
     client, why = confluence_client()
     if client is None:
@@ -695,9 +763,11 @@ def confluence_write(a, date, draft, state):
             log("Confluence 건너뜀 — %s" % why)
         return
     rec = state.setdefault("confluence", {})
+    if files:
+        log("회의록 자료 배치:\n%s" % media_plan_text(draft, files))
     try:
         act, dig = conf.write(client, confluence_space(), date, collect.prev_workday(date), NAME, draft,
-                              rec.get(date.isoformat(), ""), a.force, log)
+                              rec.get(date.isoformat(), ""), a.force, log, files, upload_attachment if files else None)
     except conf.ConfluenceError as e:
         log("Confluence 기록 실패 — %s" % e)
         local_alert("회의록 칸 기록 실패 — 로그 확인")
