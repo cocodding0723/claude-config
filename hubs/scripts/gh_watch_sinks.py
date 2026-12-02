@@ -10,6 +10,7 @@ import time
 
 BD = os.environ.get("LRM_BD", "bd")
 OSASCRIPT = os.environ.get("LRM_OSASCRIPT", "osascript")
+CLEANUP = os.environ.get("LRM_PR_CLEANUP") or os.path.expanduser("~/.config/lrm-hubs/pr_merged_cleanup.sh")
 BOARD_KINDS = {("pr_opened", "opened"), ("pr_merged", "merged"), ("ci_done", "failure"), ("ci_done", "cancelled")}
 
 
@@ -230,10 +231,28 @@ def notify(events, state, per_hour, log):
         log("notify sent=%d capped=%d fail=%d" % (sent, capped, fail))
 
 
+def merged_cleanup(events, conf, log):
+    """PR 병합마다 작업 공간·카드 정리기를 분리된 프로세스로 띄움(보관·삭제가 분 단위라 감시 회차를 막지 않게).
+    같은 PR 중복 실행은 정리기의 처리 기록·잠금이 막음(Orca bot 경로와 겹쳐도 1회)"""
+    if not conf.get("merged_cleanup", True):
+        return
+    for ev in events:
+        if ev["kind"] != "pr_merged":
+            continue
+        ref = "%s#%s" % (ev["repo"], ev["pr"])
+        try:
+            subprocess.Popen(["/bin/bash", CLEANUP, ref, "--apply", "--quiet"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            log("cleanup started pr=%s" % ref)
+        except OSError:
+            log("cleanup error=no-cmd pr=%s" % ref)
+
+
 def dispatch(events, state, conf, actions_path, log):
     for step in (lambda: to_board(events, state, conf, log),
                  lambda: run_actions(events, actions_path, conf["GH_WATCH_ACTION_TIMEOUT"], log),
-                 lambda: notify(events, state, conf["GH_WATCH_NOTIFY_PER_HOUR"], log)):
+                 lambda: notify(events, state, conf["GH_WATCH_NOTIFY_PER_HOUR"], log),
+                 lambda: merged_cleanup(events, conf, log)):
         try:
             step()
         except Exception as e:  # 처리기 하나의 예기치 않은 오류가 감시 루프를 멈추지 않게
