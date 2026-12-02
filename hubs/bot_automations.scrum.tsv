@@ -1,3 +1,0 @@
-# 묶음 E(스크럼) 봇 예약 실행. 등록: hubs/scripts/bot_automations.sh --apply --table hubs/bot_automations.scrum.tsv
-# 칸은 hubs/bot_automations.tsv 와 같음(이름·주기·시각·할 일). 결과는 통합 봇 대화방에만
-스크럼 초안	weekdays	10:00	~/.config/lrm-hubs/scrum_run.sh 를 인자 없이 1회 실행(최대 20분). 회의록 본인 칸 기록과 날짜 잠금은 스크립트가 함. 표준 출력의 요약(주제·경고·회의록 줄)을 그대로 이 대화방에 남기고, '이미 작성함(날짜 잠금)'·'주말' 로 건너뛰면 그 한 줄만. 종료 코드 1 이면 출력된 실패 안내를 남기고 재실행하지 않음. Slack 전송 금지. 완료 기준: 요약 또는 건너뜀 한 줄
