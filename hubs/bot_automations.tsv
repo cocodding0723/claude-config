@@ -1,0 +1,10 @@
+# Ops 봇 예약 실행 목록(등록은 hubs/scripts/bot_automations.sh). 값은 여기 한 곳에만 둠
+# 이름<TAB>주기(daily|weekdays|weekly|hourly|cron 5칸, 또는 on:<이벤트 조건> = GitHub 이벤트)<TAB>시각 HH:MM(cron·hourly·on: 이면 -)<TAB>할 일(봇 지시, 범위·완료 기준 포함)
+# 이벤트 목록: orca automations trigger-options. on: 행은 Orca GitHub 앱이 설치된 저장소만 동작
+# 결과는 봇 대화방에만 남김(--results-to chat). Slack 전송은 기존 launchd 작업이 맡음
+Ops 아침 브리핑	weekdays	09:20	어제 18시 이후 바뀐 것(병합된 PR·막힌 카드·답 없는 결정)을 작업판(bd)과 gh 로 모아 5줄 이내로 정리. 완료 기준: 항목마다 근거(카드 id·PR 번호). Slack 전송 금지, 이 대화방에만
+Ops 병합 작업 공간 점검	daily	18:30	병합·닫힌 PR 의 작업 공간 중 ws_gc 가 자동 정리하지 못한 것(변경 남음·브랜치 불일치)만 찾아 목록으로. 삭제하지 말고 이유와 권장 조치만. 완료 기준: 항목마다 경로·PR·남은 변경 수
+Ops 상태 확인	weekdays	13:30	허브 터미널과 launchd 작업(ai.lrm.*) 중 마지막 성공이 두 주기 넘게 지난 것만 찾음. 정상이면 '이상 없음' 한 줄. 재시작하지 말고 원인 후보와 조치만
+Ops PR 병합 정리	on:github.pr_merged in=Basakansoft/LoveRevolutionMaker	-	병합된 PR 의 head 브랜치 이름(마지막 조각)으로 ~/.config/lrm-hubs/ws_gc.sh --apply --no-slack --only <조각> 를 1회 실행하고 결과 줄(정리·건너뜀 이유)만 남김. 창이 붙어 건너뛴 곳은 30분 주기 launchd(ai.lrm.wsgc)가 이어 정리하므로 다시 돌리지 않음. 완료 기준: 실행 결과 한 줄
+Ops PR 충돌 넘기기	on:github.pr_conflicted in=Basakansoft/LoveRevolutionMaker	-	충돌난 PR 의 head 브랜치로 담당 허브를 찾아(hubs.tsv·작업 공간 이름) ~/.config/lrm-hubs/bot_chat.py 가 아니라 orca orchestration send --to <허브 코디네이터> --type handoff 로 'PR 번호·충돌 파일' 을 넘김. 직접 고치지 않음. 완료 기준: 넘긴 대상 한 줄
+Ops 리뷰 댓글 넘기기	on:github.review_comment in=Basakansoft/LoveRevolutionMaker	-	리뷰 댓글이 달린 PR 의 담당 허브 코디네이터에게 orca orchestration send --type handoff 로 'PR 번호·댓글 링크·요지 한 줄' 을 넘김. 답글·수정은 하지 않음. 완료 기준: 넘긴 대상 한 줄

@@ -12,10 +12,14 @@
   expired    라벨 expires:<ISO> 가 지난 카드 근거 댓글 + 닫기
   stale      만든 지 stale_hours 넘은 결정 카드에 라벨 stale 추가(닫지 않음)
   duplicate  같은 제목의 열린 카드가 여럿이면 가장 새 것만 두고 나머지에 댓글 + 닫기 후보 라벨
-  orphan     담당(assignee) 없는 진행 중 카드가 orphan_hours 넘게 갱신·댓글이 없으면 open 으로 되돌리고 댓글
-  ws_gone    작업 공간 라벨(ws:·repo:<경로>)이 가리키는 폴더가 사라진 작업 카드: 브랜치(라벨 branch:)의 PR 이 전부 병합이면 닫고,
-             아니면 진행 중에서 내려놓음(open + 담당 비움). 기능 카드(epic)·작업 공간 폴더(ws_root) 밖 경로·ws_gone_hours 안에 활동한 카드는 둠.
+  orphan     진행 중 카드가 orphan_hours(담당이 적혔으면 orphan_assigned_hours) 넘게 갱신·댓글이 없으면 open 으로 되돌리고 댓글.
+             담당 카드는 담당도 비움. 작업 공간이 살아 있는 담당 카드는 둠
+  ws_gone    작업 공간 라벨(ws:·repo:<경로>)이 가리키는 폴더가 사라진 작업 카드: 브랜치(라벨 branch:, 여럿 가능)의 PR 이 전부 병합이거나
+             PR 없는 브랜치가 본 저장소 merged_into 에 들어갔으면 닫고(남은 담당은 비움), 아니면 진행 중에서 내려놓음(open + 담당 비움).
+             기능 카드(epic)·작업 공간 폴더(ws_root) 밖 경로·ws_gone_hours 안에 활동한 카드는 둠.
              작업 공간 폴더 자체가 없으면(디스크 미연결) 아무것도 하지 않음
+  jira_done  최상위 카드 제목의 티켓이 전부 jira_states 이고, 카드가 그 상태 전에 만들어졌으면 닫음. 열린 하위는 jira_child_label 로 남김
+PR 번호·브랜치 조회는 실행당 전체 PR 목록 한 번(pr_list)으로 처리하고, 목록에 없을 때만 따로 물음.
 닫기가 bd 훅·게이트로 막히면 우회(--force)하지 않고 닫기 후보 라벨만 붙임.
 규칙 하나가 실패해도 다른 규칙은 계속함. gh 호출은 실행당 gh_calls_max 까지(넘으면 남은 PR 은 다음 회차).
 동작마다 sweep.log 에 한 줄(시각·모드·규칙·카드·동작·근거, 탭 구분), 회차 끝에 요약 한 줄. --dry-run 은 쓰기 없이 같은 줄을 mode=dry 로 남김.
@@ -49,7 +53,8 @@ REQUIRED = ("rules", "kinds", "kind_prefix", "pr_repo", "pr_label_prefix", "pr_s
             "feature_label_prefix", "feature_merged_stages", "feature_merged_marker", "feature_hub_name",
             "feature_merged_retry_hours", "feature_merged_max_tries", "feature_worktree_limit", "feature_terminal_limit", "feature_hub_reopen_grace_min",
             "merge_note_hours", "merge_note_min_hours", "merge_note_limit", "merge_note_state",
-            "alert_after", "alert_state", "alert_hub")
+            "alert_after", "alert_state", "alert_hub", "orphan_assigned_hours", "pr_list_limit", "pr_list_timeout_sec",
+            "ws_repo_root", "jira_states", "jira_key_pattern", "jira_conf", "jira_env", "jira_batch", "jira_grace_hours", "jira_child_label")
 
 EPILOG = """예:
   board_sweep.sh --dry-run        바뀔 동작만 기록(mode=dry)
@@ -94,10 +99,10 @@ def load_config():
     missing = [k for k in REQUIRED if k not in cfg]
     if missing:
         raise ConfigError(f"규칙 표에 없는 키: {', '.join(missing)}. 조치: hubs/board_sweep.tsv 와 맞춤")
-    for k in ("pr_min_digits", "gh_calls_max", "gh_timeout_sec", "bd_timeout_sec", "feature_merged_max_tries", "feature_worktree_limit", "feature_terminal_limit", "merge_note_limit", "alert_after"):
+    for k in ("pr_min_digits", "gh_calls_max", "gh_timeout_sec", "bd_timeout_sec", "feature_merged_max_tries", "feature_worktree_limit", "feature_terminal_limit", "merge_note_limit", "alert_after", "pr_list_limit", "pr_list_timeout_sec", "jira_batch"):
         if not cfg[k].isdigit():
             raise ConfigError(f"규칙 표 {k} 가 정수가 아님: '{cfg[k]}'")
-    for k in ("stale_hours", "orphan_hours", "ws_gone_hours", "feature_merged_hours", "feature_merged_retry_hours", "feature_hub_reopen_grace_min", "merge_note_hours", "merge_note_min_hours"):
+    for k in ("stale_hours", "orphan_hours", "ws_gone_hours", "feature_merged_hours", "feature_merged_retry_hours", "feature_hub_reopen_grace_min", "merge_note_hours", "merge_note_min_hours", "orphan_assigned_hours", "jira_grace_hours"):
         try:
             float(cfg[k])
         except ValueError:
@@ -151,6 +156,7 @@ class Sweeper:
         self.gh_capped = False
         self.failures = []  # 이번 회차가 제 일을 못 한 원인(연속 실패 알림용)
         self.pr_cache = {}
+        self._pr_list = False  # False 아직 안 물음 · None 실패 · 튜플 결과
         self.handled = set()  # 이번 실행에서 닫았거나 되돌린 카드. 뒤 규칙이 다시 건드리지 않음
         self.counts = {"close": 0, "label": 0, "candidate": 0, "reopen": 0, "blocked": 0, "error": 0}
         self.log_path = os.path.expanduser(cfg["log_path"])
@@ -179,9 +185,40 @@ class Sweeper:
             return 0, "", ""
         return self.bd(*args)
 
+    def pr_list(self):
+        """저장소 PR 목록 한 번 조회 → (번호별 행, 브랜치별 행 목록, 목록이 잘렸는지) | None(실패·상한).
+        카드마다 gh 를 부르면 매 회차 gh_calls_max 에 걸려 뒤쪽 카드가 영영 확인되지 않았음(12-02)"""
+        if self._pr_list is not False:
+            return self._pr_list
+        self._pr_list = None
+        if self.gh_calls >= int(self.cfg["gh_calls_max"]):
+            return None
+        self.gh_calls += 1
+        limit = int(self.cfg["pr_list_limit"])
+        rc, out, err = self.run([self.gh_bin, "pr", "list", "--repo", self.cfg["pr_repo"], "--state", "all", "--limit", str(limit),
+                                 "--json", "number,state,headRefName,mergedAt,closedAt"], int(self.cfg["pr_list_timeout_sec"]))
+        try:
+            rows = json.loads(out) if rc == 0 else None
+        except json.JSONDecodeError:
+            rows = None
+        if not isinstance(rows, list) or not all(isinstance(r, dict) and str(r.get("number", "")).isdigit() for r in rows):
+            self.log("pr_list", "-", "gh-error", (err or out).strip().replace("\n", " ")[:160] or f"종료 {rc} — 카드별 조회로 대신함")
+            return None
+        by_number, by_branch = {}, {}
+        for r in rows:
+            by_number[int(r["number"])] = r
+            by_branch.setdefault(r.get("headRefName") or "", []).append(r)
+        self._pr_list = (by_number, by_branch, len(rows) >= limit)
+        return self._pr_list
+
     def pr_state(self, number):
         """(state, 끝난 시각) | None(상한 도달·조회 실패). 실행 안에서는 같은 번호를 다시 묻지 않음"""
         if number in self.pr_cache:
+            return self.pr_cache[number]
+        listed = self.pr_list()
+        if listed and number in listed[0]:
+            row = listed[0][number]
+            self.pr_cache[number] = (row.get("state"), parse_time(row.get("mergedAt") or row.get("closedAt") or ""))
             return self.pr_cache[number]
         if self.gh_calls >= int(self.cfg["gh_calls_max"]):
             if not self.gh_capped:
@@ -503,13 +540,27 @@ class Sweeper:
         times = [t for t in times if t]
         return max(times) if times else None
 
+    def live_workspace(self, card):
+        root = os.path.normpath(os.path.expanduser(self.cfg["ws_root"]))
+        prefixes = as_list(self.cfg["ws_label_prefix"])
+        paths = [os.path.normpath(os.path.expanduser(lab[len(p):])) for lab in card.get("labels") or [] for p in prefixes if lab.startswith(p)]
+        return any(p.startswith(root + os.sep) and os.path.exists(p) for p in paths)
+
     def rule_orphan(self, cards):
         limit = dt.timedelta(hours=float(self.cfg["orphan_hours"]))
+        assigned_limit = dt.timedelta(hours=float(self.cfg["orphan_assigned_hours"]))
         for card in cards:
-            if card["id"] in self.handled or card.get("status") != "in_progress" or card.get("assignee"):
+            if card["id"] in self.handled or card.get("status") != "in_progress":
                 continue
             last = self.last_activity(card)
-            if last is None or self.now - last <= limit:
+            if last is None or self.now - last <= (assigned_limit if card.get("assignee") else limit):
+                continue
+            if card.get("assignee"):
+                if self.live_workspace(card):
+                    continue  # 작업 공간이 살아 있으면 세션이 쉬는 중일 수 있음. 사라지면 ws_gone 이 처리
+                # 세션이 끝나도 담당 이름은 남음. 담당을 비워야 다른 세션이 집을 수 있음
+                self.put_down("orphan", card, f"담당 {card['assignee']}·{self.cfg['orphan_assigned_hours']}시간 넘게 갱신·댓글 없음"
+                                              f"(마지막 {last.isoformat(timespec='minutes')}) → 할 일로 내려놓고 담당 비움")
                 continue
             reason = f"담당 없음·{self.cfg['orphan_hours']}시간 넘게 갱신·댓글 없음(마지막 {last.isoformat(timespec='minutes')}) → open"
             rc, _, err = self.bd_write("update", card["id"], "--status", "open")
@@ -526,6 +577,10 @@ class Sweeper:
         """브랜치를 head 로 가진 PR 의 [(번호, 상태)] | None(상한 도달·조회 실패). 실행 안에서는 같은 브랜치를 다시 묻지 않음"""
         key = "head:" + branch
         if key in self.pr_cache:
+            return self.pr_cache[key]
+        listed = self.pr_list()
+        if listed and (branch in listed[1] or not listed[2]):
+            self.pr_cache[key] = [(int(r["number"]), r.get("state")) for r in listed[1].get(branch, [])]
             return self.pr_cache[key]
         if self.gh_calls >= int(self.cfg["gh_calls_max"]):
             return None  # 다음 회차에 다시 봄. 닫지 않을 뿐 내려놓기는 그대로 함
@@ -558,6 +613,27 @@ class Sweeper:
         self.count("reopen")
         self.log(rule, cid, "reopen", reason)
 
+    def local_merged(self, ws_path, branch, since):
+        """작업 공간이 속한 본 저장소(ws_repo_root/<ws_root 아래 첫 폴더>)에서 브랜치가 merged_into 에 들어갔으면 그 이름. 브랜치가 지워졌으면 None.
+        카드를 만든 뒤 커밋이 없는 브랜치는 기준 브랜치의 조상이라 병합처럼 보임. 손대지 않은 할 일이 닫히지 않게 제외"""
+        root = os.path.normpath(os.path.expanduser(self.cfg["ws_root"]))
+        project = os.path.relpath(ws_path, root).split(os.sep)[0]
+        repo = os.path.join(os.path.expanduser(self.cfg["ws_repo_root"]), project)
+        if not os.path.isdir(repo) or since is None:
+            return None
+        rc, out, _ = self.run(["git", "-C", repo, "log", "-1", "--format=%ct", f"refs/heads/{branch}"], int(self.cfg["gh_timeout_sec"]))
+        try:
+            if rc != 0 or dt.datetime.fromtimestamp(int(out.strip()), dt.timezone.utc) <= since:
+                return None
+        except (ValueError, OverflowError, OSError):
+            return None
+        for ref in as_list(self.cfg["merged_into"]):
+            for full in (f"refs/heads/{ref}", f"refs/remotes/origin/{ref}"):
+                rc, _, _ = self.run(["git", "-C", repo, "merge-base", "--is-ancestor", f"refs/heads/{branch}", full], int(self.cfg["gh_timeout_sec"]))
+                if rc == 0:
+                    return full.split("/", 2)[2]
+        return None
+
     def rule_ws_gone(self, cards):
         root = os.path.normpath(os.path.expanduser(self.cfg["ws_root"]))
         if not os.path.isdir(root):
@@ -578,15 +654,127 @@ class Sweeper:
                 continue
             name = os.path.basename(paths[0])
             working = card.get("status") == "in_progress"
-            branch = next((lab[len(bp):] for lab in labels if lab.startswith(bp) and lab[len(bp):]), "")
-            prs = self.branch_prs(branch) if branch else []
-            if prs and all(state == "MERGED" for _, state in prs):
-                self.close("ws_gone", card, f"작업 공간 {name} 없음·PR {', '.join(f'#{n}' for n, _ in prs)} 병합")
+            branches = [lab[len(bp):] for lab in labels if lab.startswith(bp) and lab[len(bp):]]
+            prs, proofs = [], []
+            for branch in branches:
+                found = self.branch_prs(branch)
+                if found is None:
+                    prs = None
+                    break
+                prs += found
+                if not found:
+                    # pr_repo 밖 저장소(claude-config)·PR 없이 합친 브랜치. 본 저장소에서 병합 여부 확인
+                    target = self.local_merged(paths[0], branch, parse_time(card.get("created_at")))
+                    if target:
+                        proofs.append(f"{branch} → {target} 병합")
+            if prs is not None and (prs or proofs) and all(state == "MERGED" for _, state in prs):
+                proofs = [f"PR {', '.join(f'#{n}' for n, _ in prs)} 병합"] * bool(prs) + proofs
+                if card.get("assignee") and not self.dry:
+                    # 작업 공간이 없어 이어 할 세션이 없음. 담당이 남으면 bd 가 다른 이의 닫기를 거부함(12-02 닫기 막힘 11건)
+                    self.bd_write("update", card["id"], "--assignee", "")
+                    if self.cfg["candidate_label"] in labels:
+                        self.bd_write("label", "remove", card["id"], self.cfg["candidate_label"])
+                        card = dict(card, labels=[lab for lab in labels if lab != self.cfg["candidate_label"]])
+                self.close("ws_gone", card, f"작업 공간 {name} 없음·{', '.join(proofs)}")
                 if working and card["id"] not in self.handled and not self.dry:
                     # 닫기가 게이트에 막힘: 닫기 후보 라벨은 close 가 붙였고, 진행 중 목록에서는 뺌
                     self.put_down("ws_gone", card, f"작업 공간 {name} 없음(닫기는 게이트에 막혀 닫기 후보로 둠)")
             elif working:
                 self.put_down("ws_gone", card, f"작업 공간 {name} 없음 → 할 일로 내려놓음(이어서 하려면 다시 집음)")
+
+    def jira_client(self):
+        """Jira 조회 객체 | None(설정·인증 없음). 인증 파일에서 JIRA_ 값만 읽고 출력·기록하지 않음"""
+        import qa_jira
+        try:
+            with open(os.path.expanduser(self.cfg["jira_conf"]), encoding="utf-8") as f:
+                conf = json.load(f).get("jira") or {}
+            env = {}
+            with open(os.path.expanduser(self.cfg["jira_env"]), encoding="utf-8") as f:
+                for line in f:
+                    key, _, value = line.strip().partition("=")
+                    key = key.removeprefix("export ").strip()
+                    if key.startswith("JIRA_"):
+                        env[key] = value.strip().strip('"').strip("'")
+        except (OSError, ValueError, AttributeError):
+            return None
+        client = qa_jira.Jira(conf, env.get("JIRA_EMAIL", ""), env.get("JIRA_TOKEN", ""))
+        return client if client.ready else None
+
+    def jira_entered(self, issue):
+        """(상태 이름, 그 상태로 들어간 시각). 변경 이력에 없으면 이슈 생성 시각"""
+        fields = issue.get("fields") or {}
+        status = (fields.get("status") or {}).get("name") or ""
+        when = parse_time(fields.get("created"))
+        for history in (issue.get("changelog") or {}).get("histories") or []:
+            for item in history.get("items") or []:
+                if item.get("field") == "status" and item.get("toString") == status:
+                    t = parse_time(history.get("created"))
+                    if t and (when is None or t > when):
+                        when = t
+        return status, when
+
+    def rule_jira_done(self, cards):
+        """티켓이 완료·확인 대기면 최상위 카드를 닫음. 티켓이 그 상태가 된 뒤에 만든 카드(QA 지적 수정 등 새 일)는 둠"""
+        pat = re.compile(self.cfg["jira_key_pattern"])
+        targets = {}
+        for card in cards:
+            if card["id"] in self.handled or "." in card["id"]:
+                continue
+            keys = set(pat.findall(card.get("title") or ""))
+            if keys:
+                targets[card["id"]] = (card, keys)
+        if not targets:
+            return
+        client = getattr(self, "jira", None) or self.jira_client()
+        if client is None:
+            self.log("jira_done", "-", "skip", "Jira 설정·인증 없음 — 규칙을 건너뜀")
+            return
+        keys = sorted({k for _, ks in targets.values() for k in ks})
+        issues, size = {}, int(self.cfg["jira_batch"])
+        for i in range(0, len(keys), size):
+            chunk = keys[i:i + size]
+            try:
+                found = client.search(f"key in ({','.join(chunk)})", "status,created", "changelog", len(chunk))
+            except Exception as e:  # 인증·네트워크 실패. 다음 회차에 다시 봄
+                self.count("error")
+                self.failures.append("Jira 조회 실패")
+                self.log("jira_done", "-", "jira-error", f"{type(e).__name__}: {e}"[:160])
+                return
+            issues.update({x.get("key"): self.jira_entered(x) for x in found})
+        done = set(as_list(self.cfg["jira_states"]))
+        grace = dt.timedelta(hours=float(self.cfg["jira_grace_hours"]))
+        label = self.cfg["jira_child_label"]
+        for cid, (card, ks) in targets.items():
+            states = [issues.get(k) for k in ks]
+            if any(s is None or s[0] not in done or s[1] is None for s in states):
+                continue
+            entered = max(s[1] for s in states)
+            created = parse_time(card.get("created_at"))
+            if created is None or created >= entered:
+                continue
+            last = self.last_activity(card)
+            if last is None or self.now - last <= grace:
+                continue
+            reason = ", ".join(f"{k} Jira {issues[k][0]}({issues[k][1].isoformat(timespec='minutes')})" for k in sorted(ks))
+            children = [c for c in self.all_cards if c["id"].startswith(cid + ".") and c.get("status") != "closed"]
+            if not children:
+                self.close("jira_done", card, reason)
+                continue
+            for child in children:
+                if label not in (child.get("labels") or []):
+                    self.bd_write("label", "add", child["id"], label)
+            # 하위가 열려 있으면 bd 가 상위 닫기를 거부함. 하위는 라벨로 남기고 상위만 닫음(12-02 사용자 승인 방식)
+            reason += f" · 남은 하위 {len(children)}개는 {label} 라벨로 둠"
+            rc, _, err = self.comment(cid, f"{self._COMMENT_PREFIX} {reason}")
+            if rc == 0:
+                rc, out, err = self.bd_write("close", cid, "--force", "--reason", reason)
+            if rc == 0:
+                self.handled.add(cid)
+                self.count("close")
+                self.log("jira_done", cid, "close", reason)
+            else:
+                self.count("error")
+                self.log("jira_done", cid, "close-failed", (err or "").strip()[:160])
 
     def feature_pr_call(self, cmd, **kwargs):
         if cmd[0] == self.gh_bin:
@@ -778,7 +966,7 @@ class Sweeper:
             self.log("feature_merged", card["id"], "feature-close", f"{slug}: {reason}")
 
     RULES = {"merge_note": rule_merge_note, "ws_gone": rule_ws_gone, "pr_done": rule_pr_done, "slack_answered": rule_slack_answered, "expired": rule_expired, "stale": rule_stale,
-             "duplicate": rule_duplicate, "orphan": rule_orphan, "feature_merged": rule_feature_merged}
+             "duplicate": rule_duplicate, "orphan": rule_orphan, "jira_done": rule_jira_done, "feature_merged": rule_feature_merged}
 
     def sweep(self):
         cards = self.cards()

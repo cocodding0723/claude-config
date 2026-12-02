@@ -7,4 +7,6 @@ export BOARD_INCIDENTS="${TMPDIR:-/tmp}/report-sender-incidents.$$.jsonl"   # �
 trap 'rm -f "$BOARD_INCIDENTS"' EXIT
 # PDF 단계는 실제 Chrome 을 띄우므로 시험에서는 끔(없는 스크립트 = 생략). PDF 를 보는 시험은 Conf(pdf=가짜 스크립트)로 켬
 export LRM_REPORT_PDF="${LRM_REPORT_PDF:-$HERE/no-pdf-in-tests.sh}"
+export LRM_REPORT_BATCH=""  # 설치된 진행 묶음 표 무시(묶음은 test_batch 가 Conf 로 켬)
+export LRM_REPORT_ATTACH="$HERE/no-attach-table.tsv"  # 설치된 딸린 파일 표 무시(없는 표 = 전부 켬)
 cd "$HERE" && python3 -m unittest discover -v -s . -p 'test_*.py' "$@"

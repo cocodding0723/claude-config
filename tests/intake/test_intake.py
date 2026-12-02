@@ -281,10 +281,10 @@ class ProcessTest(Base):
         self.assertTrue(os.path.exists(os.path.join(self.d, "feedback-ledger.tsv")))
 
     def test_copy_install_imports_sibling_ledger(self):
-        """복사 설치본: 설치 폴더에는 intake.py·ledger.py·main_inbox.py·main_terminal.py·slack_push.py 만 있어도 -I 로 import 되어야 함(links.tsv 등록 누락 방지)"""
+        """복사 설치본: 설치 폴더에는 intake.py·bot_chat.py·ledger.py·main_inbox.py·main_terminal.py·slack_push.py 만 있어도 -I 로 import 되어야 함(links.tsv 등록 누락 방지)"""
         inst = os.path.join(self.d, "installed")
         os.mkdir(inst)
-        for n in ("intake.py", "ledger.py", "main_inbox.py", "main_terminal.py", "slack_push.py"):
+        for n in ("intake.py", "bot_chat.py", "ledger.py", "main_inbox.py", "main_terminal.py", "slack_push.py"):
             shutil.copy(os.path.join(SCRIPTS, n), os.path.join(inst, n))
         self.put(msg("a", 1), msg("ui: b", 2))
         r = subprocess.run([sys.executable, "-I", os.path.join(inst, "intake.py"), "--once", "--json"], cwd=self.d, env=self.env(), capture_output=True, text=True)
@@ -393,11 +393,26 @@ class DeliverTest(Base):
         self.run_intake()
         dv = intake.deliver(self.conf, NOW, run=lambda a, t: (calls.append(a), (0, {}))[1])
         self.assertEqual(dv["sent"], ["C0001"])
-        args, = calls
+        args, = [a for a in calls if a[0] == "orchestration"]
         self.assertEqual(args[:5], ["orchestration", "send", "--to", "bot:Ops", "--chat"])
         self.assertIn("우편함 기능 만들어줘", args[args.index("--body") + 1])
         self.assertIn("bot:Ops 에 하달", self.row()["note"])
         self.assertEqual(intake.deliver(self.conf, NOW, run=lambda a, t: (calls.append(a), (0, {}))[1])["sent"], [], "다시 보내지 않음")
+
+    def test_bot_route_reuses_intake_chat(self):
+        self.bot_table()
+        calls = []
+        chats = {"result": {"chats": [{"id": "c-old", "title": "[허브 접수] [접수 #C0000]", "lastActivityAt": 1}]}}
+
+        def run(a, t):
+            calls.append(a)
+            return (0, chats) if a[:2] == ["bot", "chats"] else (0, {})
+        self.put(msg("운영: 우편함 정리", 1))
+        self.run_intake()
+        self.assertEqual(intake.deliver(self.conf, NOW, run=run)["sent"], ["C0001"])
+        send, = [a for a in calls if a[0] == "orchestration"]
+        self.assertEqual(send[send.index("--chat") + 1], "c-old")
+        self.assertTrue(send[send.index("--subject") + 1].startswith("[허브 접수]"))
 
     def test_bot_send_failure_goes_to_main(self):
         self.bot_table()

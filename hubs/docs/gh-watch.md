@@ -115,6 +115,14 @@ GitHub 의 새 PR·병합·내 PR CI 결과를 폴링으로 받아 이벤트 파
 ]}
 ```
 
+## 6-1. PR 병합 즉시 정리(2026-12-02, 기본 켜짐)
+
+`pr_merged` 이벤트마다 `~/.config/lrm-hubs/pr_merged_cleanup.sh <저장소>#<번호> --apply --quiet` 를 분리된 프로세스로 띄운다(보관·삭제가 분 단위라 감시 회차를 막지 않게). 그 PR 의 작업 공간·카드·기능 허브를 정리한다. 절차는 `ws-gc.md` 「PR 병합 즉시 정리」.
+
+- 같은 PR 은 정리기의 처리 기록·PR 별 잠금으로 1회만 돈다. Orca bot `github.pr_merged` 경로를 켜도 같은 정리기를 부르면 중복되지 않는다.
+- 끄기: `gh-watch.env` 에 `GH_WATCH_MERGED_CLEANUP=0`. 위치 바꾸기: 환경 변수 `LRM_PR_CLEANUP`.
+- 로그: `gh-watch.log` 의 `cleanup started pr=…`, 결과는 정리기의 Slack progress 한 줄과 `~/orca/archive/ws_gc.log`.
+
 ## 7. 데스크톱 알림
 
 - 내 PR CI 실패, 내가 병합하지 않은 병합만. 같은 이벤트는 1회.

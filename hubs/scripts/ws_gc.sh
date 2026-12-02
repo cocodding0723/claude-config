@@ -36,6 +36,9 @@ CFG_CACHE_RE='^(Library|Temp|obj|Logs|UserSettings|\.vs|\.idea|node_modules)/$|(
 # 캐시 폴더 안에서 "지워도 되는 것" 목록(도구가 다시 만드는 하위 경로). 캐시 폴더 안의 파일은 이 목록에 든 것만 버리고,
 # 목록 밖은 확장자와 상관없이 전부 미확인으로 보존함(.kt·.mp4 같은 목록에 없는 파일도 보존)
 CFG_CACHE_GENERATED_RE='^(Library/(PackageManager|PackageCache|Artifacts|Bee|ScriptAssemblies|ShaderCache|StateCache|BuildCache|PlayerDataCache|APIUpdater|Search|SourceAssetDB|BuildProfiles|BurstCache)/|android/\.gradle/|android/app/build/|android/app/\.cxx/|android/build/|build/|ios/Flutter/ephemeral/|ios/Pods/|ios/\.symlinks/|android/local\.properties$|ios/Flutter/(Generated\.xcconfig|flutter_export_environment\.sh|Flutter\.podspec)$|(.*/)?node_modules/|(.*/)?__pycache__/|(.*/)?\.dart_tool/|Temp/|Logs/|\.vs/|obj/(Debug|Release)/)|^Library/([^/.]+|[^/]+\.(asset|json|meta|txt|log))$|^obj/(project\.assets\.json|[^/]+\.nuget\.[^/]+)$'
+# Unity 프로젝트(ProjectSettings/ProjectVersion.txt 있음)에서만: 에디터·IDE 가 다시 만드는 gitignore 폴더·솔루션 파일은 폴더째 캐시(보관 없이 삭제).
+# 12-02 실측: hotreload 솔루션 csproj 73개·.vscode·UserSettings 가 "미확인"으로 세져 병합된 곳 27곳이 dirty 로 남음. Assets 아래 gitignore 설정 파일(인증 설정 등)은 여기 없으므로 계속 보관
+CFG_UNITY_CACHE_RE='^(Library|Temp|Logs|UserSettings|obj|\.vscode|\.claude)/|^[^/]+\.(csproj|sln|slnx)$'
 CFG_INBOX="${WS_GC_INBOX:-$HOME/.config/lrm-hubs/hub-inbox}"  # 허브별 보관 색인(<허브 slug>.tsv). 허브 폴더 coord-<slug>-hub 에서 slug 를 뗌
 CFG_KEEP_CODE_LOG_MAX=5                                  # 보존 근거로 로그·JSON 에 남길 경로 수
 CFG_RM_DIRTY_RE='modified or untracked|contain(s|ing) submodules|uncommitted|dirty'  # orca rm 거부 문구 중 미커밋 변경 계열만 force 허용(잠금·사용 중 등은 제외)
@@ -55,6 +58,8 @@ CFG_MERGED_LIVE_IDLE_MIN="${WS_GC_MERGED_LIVE_IDLE_MIN:-30}"  # 창이 붙은 �
 CFG_MARK_MIN="${WS_GC_MARK_MIN:-25}"                       # 수거 방식: 표시한 뒤 이 분이 지난 회차에 치움(주기 30분이면 한 회차 뒤)
 CFG_MARKS="${WS_GC_MARKS:-$CFG_ARCHIVE/ws_gc.marks}"       # 표시 기록(경로<TAB>표시 시각). 표시 뒤 활동이 생기면 지움
 CFG_MERGE_BASES="${WS_GC_MERGE_BASES:-main origin/main master origin/master}"  # PR 없이 로컬 병합했는지 볼 기준 브랜치(앞에서부터)
+# PR 없는 카드 브랜치(board-merge 로 통합 브랜치에 병합 → 통합 브랜치 PR 로 dev 에 들어감)의 병합 판정 기준 원격 ref. HEAD 가 이 중 하나의 조상이면 병합됨
+CFG_MERGED_REFS="${WS_GC_MERGED_REFS:-origin/dev origin/main origin/master}"
 # Orca 밖 수동 작업 공간(git worktree)이 모이는 폴더. 바로 아래 폴더만 봄. 로컬 병합·미커밋 0·창 없음일 때만 git worktree remove(--force 안 씀)
 CFG_PLAIN_ROOTS="${WS_GC_PLAIN_ROOTS:-$HOME/orca/claude-config-wt}"
 CFG_PLAIN_IDLE_MIN="${WS_GC_PLAIN_IDLE_MIN:-60}"          # 마지막 커밋·파일 변경 후 이 분이 지나야 대상
@@ -62,7 +67,7 @@ CFG_PLAIN_IDLE_MIN="${WS_GC_PLAIN_IDLE_MIN:-60}"          # 마지막 커밋·�
 
 usage() {
   cat <<'EOF'
-사용: ws_gc.sh [--dry-run | --apply] [--days N] [--only 부분경로 | --path 경로 | --parent 허브경로] [--assume-idle id] [--no-slack] [--quiet] [--json]
+사용: ws_gc.sh [--dry-run | --apply] [--days N] [--only 부분경로 | --path 경로 | --parent 허브경로] [--assume-idle id] [--merged-ref 커밋] [--no-slack] [--quiet] [--json]
               [--root 폴더] [--archive-dir 폴더] [--log 파일]
 쓰임이 끝난 Orca 워크스페이스(<root>/<저장소>/<폴더>)를 찾아 지움. 기본은 --dry-run 이라 아무것도 지우지 않음.
 
@@ -84,6 +89,8 @@ PR 닫힘 즉시 정리(위 2·3 대신): 로컬 브랜치가 남고, 그 브랜
   <archive>/<폴더>-<YYYYMMDD-HHMM>/ 에 tracked.patch(git diff HEAD, 스테이징 포함)·staged.patch·status.txt·meta.txt·list.txt,
   files/ 아래 미추적·캐시 아닌 gitignore 파일(경로 유지). 파일 수·바이트·내용 대조가 맞아야 지우고(--force), 보관 뒤 바뀌면 안 지움.
   서브모듈 안 변경·Unity 가 연 곳(Temp/UnityLockfile)·WS_GC_PR_DONE_MAX_MB(기본 2048) 초과는 건너뜀. 브랜치는 유지
+PR 없는 병합(조상 판정): 브랜치 PR 이 0개여도 HEAD 가 WS_GC_MERGED_REFS(기본 origin/dev·origin/main·origin/master) 또는 --merged-ref 커밋의 조상이고,
+  HEAD 가 원격에 있고(미push 커밋 0), 브랜치가 만들어진 뒤 커밋이 있으면(reflog 첫 기록과 HEAD 가 다름: 막 만든 빈 브랜치 제외) 위 PR 닫힘 정리와 같게 보관 뒤 삭제
 병합된 PR 에 창이 붙은 곳(수거 방식): 일하는 워커 없이 창만 붙어 있고, PR 이 전부 MERGED 이고, 마지막 활동이 WS_GC_MERGED_LIVE_IDLE_MIN(기본 30)분 넘게 전이면
   이번 회차에 표시만 하고(SKIP live_marked), 표시한 지 WS_GC_MARK_MIN(기본 25)분이 지난 회차에 창을 닫은 뒤(orca terminal close) 위 PR 닫힘 정리와 같이 보관·삭제.
   표시 뒤 활동이 생기면 표시를 지움. 창 닫기가 실패하면 지우지 않음(term_close_fail). WS_GC_MERGED_LIVE=0 이면 창이 붙은 곳은 항상 건너뜀
@@ -104,6 +111,8 @@ PR 닫힘 즉시 정리(위 2·3 대신): 로컬 브랜치가 남고, 그 브랜
   --path 경로      이 경로와 정확히 같은 곳만 평가(release_ws.sh 용)
   --parent 허브경로 이 허브의 하위 작업 공간만 평가(create_worker_ws.sh 의 상한 정리용)
   --assume-idle id 이 dispatch 의 워커·터미널은 쉬는 중으로 침(release 전 시험 점검용)
+  --merged-ref 커밋 방금 병합된 PR 의 병합 커밋(pr_merged_cleanup.sh 용). 이 커밋의 조상인 곳은 병합으로 보고, 활동 유예(10분)와
+                   창 수거 대기(표시 뒤 25분)를 생략함. 일하는 워커가 붙은 곳은 그대로 보존, 창만 붙은 곳은 창을 닫고 정리
   --no-slack       Slack 요약 생략
   --quiet          화면 출력 생략(로그 파일에만 기록. launchd 용)
   --json           화면에는 요약 JSON 만 출력(상세는 stderr·로그)
@@ -121,7 +130,7 @@ EOF
 die() { echo "$1" >&2; exit "${2:-2}"; }
 
 ORIG_ARGS=("$@")
-APPLY=0 DAYS="$CFG_MIN_IDLE_DAYS" ONLY="" ONLYPATH="" PARENT="" ASSUME_IDLE="" SLACK=1 QUIET=0 JSON=0
+APPLY=0 DAYS="$CFG_MIN_IDLE_DAYS" MERGED_REF="" ONLY="" ONLYPATH="" PARENT="" ASSUME_IDLE="" SLACK=1 QUIET=0 JSON=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
@@ -131,6 +140,7 @@ while [ $# -gt 0 ]; do
     --only) [ $# -ge 2 ] || die "--only 값 필요 — 경로에 든 글자"; ONLY="$2"; shift 2 ;;
     --path) [ $# -ge 2 ] || die "--path 값 필요 — 작업 공간 절대 경로"; ONLYPATH="$2"; shift 2 ;;
     --parent) [ $# -ge 2 ] || die "--parent 값 필요 — 허브 폴더 절대 경로"; PARENT="$2"; shift 2 ;;
+    --merged-ref) [ $# -ge 2 ] || die "--merged-ref 값 필요 — 병합 커밋 sha"; MERGED_REF="$2"; shift 2 ;;
     --assume-idle) [ $# -ge 2 ] || die "--assume-idle 값 필요 — 워커 dispatch id"; ASSUME_IDLE="$2"; shift 2 ;;
     --root) [ $# -ge 2 ] || die "--root 값 필요 — 폴더 경로"; CFG_ROOT="$2"; shift 2 ;;
     --archive-dir) [ $# -ge 2 ] || die "--archive-dir 값 필요 — 폴더 경로"; CFG_ARCHIVE="$2"; CFG_LOG="${WS_GC_LOG:-$2/ws_gc.log}"; CFG_MARKS="${WS_GC_MARKS:-$2/ws_gc.marks}"; shift 2 ;;
@@ -336,6 +346,7 @@ classify_changes() {
   : > "$TMP/noise.txt"; : > "$TMP/licenses.txt"; : > "$TMP/outputs.txt"; : > "$TMP/keep.txt"
   N_REAL=0 N_NOISE=0 N_LIC=0 N_OUT=0 N_TRACKED=0 N_UNVERIFIED=0 MAIN_FOR=""
   export NZ="$CFG_NOISE_RE" LZ="$CFG_LICENSE_RE" GZ="$CFG_REGEN_RE" CGZ="$CFG_CACHE_GENERATED_RE" DZ="$CFG_OUTPUT_DIRS_RE" RZ="$CFG_OUTPUT_ROOT_RE" SZ="$CFG_SOURCE_DIR_RE" CZ="$CFG_CACHE_RE"
+  if [ -f "$p/ProjectSettings/ProjectVersion.txt" ]; then CGZ="$CGZ|$CFG_UNITY_CACHE_RE"; CZ="$CZ|$CFG_UNITY_CACHE_RE"; fi
   if ! { git -C "$p" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=all 2>/dev/null | tr '\0' '\n' | awk -v MODE_=tracked "$CLASSIFY_AWK" \
       && ignored_entries "$p" | awk -v MODE_=ignored "$CLASSIFY_AWK"; } > "$TMP/chg.tsv"; then
     N_REAL=1; return 1
@@ -416,8 +427,23 @@ local_merged() {
   for b in $CFG_MERGE_BASES; do
     git -C "$p" rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 || continue
     if git -C "$p" log --merges --format='%P' "$head..$b" 2>/dev/null | awk '{ for (i = 2; i <= NF; i++) print $i }' | grep -Fxq -- "$head"; then
-      LOCAL_MERGED_INTO="$b"; return 0
+      LOCAL_MERGED_INTO="$b" MERGE_KIND=로컬병합; return 0
     fi
+  done
+  return 1
+}
+# PR 없는 병합 판정 → 0 이면 LOCAL_MERGED_INTO. HEAD 가 원격에 있고, 브랜치가 만들어진 뒤 커밋이 있고, 기준 ref 의 조상일 때만.
+# 생성 기록(reflog)이 없으면 막 만든 빈 브랜치와 구분할 수 없어 1(보존)
+ancestor_merged() {
+  local p="$1" br="$2" head made r
+  head=$(git -C "$p" rev-parse -q --verify HEAD 2>/dev/null) || return 1
+  [ "$(git -C "$p" rev-list --count HEAD --not --remotes 2>/dev/null || echo 1)" = 0 ] || return 1
+  made=$(git -C "$p" reflog show --format=%H "refs/heads/$br" -- 2>/dev/null | tail -1)
+  [ -n "$made" ] && [ "$made" != "$head" ] || return 1
+  MERGE_KIND=병합포함
+  for r in $MERGED_REF $CFG_MERGED_REFS; do
+    git -C "$p" rev-parse -q --verify "$r^{commit}" >/dev/null 2>&1 || continue
+    git -C "$p" merge-base --is-ancestor "$head" "$r" 2>/dev/null && { LOCAL_MERGED_INTO="$r"; return 0; }
   done
   return 1
 }
@@ -472,7 +498,8 @@ mark_clear() {
 # 표시와 치우기 사이에 사용자가 창을 다시 쓰면(유휴 조건이 깨짐) 표시를 지움. 0 치워도 됨(CLOSE_TERMS=1) · 1 건너뜀(REASON·DETAIL)
 sweep_ready() {
   local p="$1" idle="$2" at waited
-  if ! echo "$prs" | jq -e 'all(.[]; .state == "MERGED")' >/dev/null 2>&1 || [ "$idle" -lt "$CFG_MERGED_LIVE_IDLE_MIN" ]; then mark_clear "$p"; REASON=live; return 1; fi
+  if ! echo "$prs" | jq -e 'all(.[]; .state == "MERGED")' >/dev/null 2>&1 || { [ -z "$MERGED_REF" ] && [ "$idle" -lt "$CFG_MERGED_LIVE_IDLE_MIN" ]; }; then mark_clear "$p"; REASON=live; return 1; fi
+  if [ -n "$MERGED_REF" ]; then CLOSE_TERMS=1; return 0; fi  # PR 병합 즉시 정리: 일하는 워커가 없는 창만 붙은 곳이라 기다리지 않음
   at=$(mark_at "$p")
   if [ -z "$at" ]; then
     mark_set "$p"; REASON=live_marked; DETAIL="PR $PR_LABEL 병합·${idle}분 활동 없음 → 표시함, 다음 회차에 창을 닫고 정리"; return 1
@@ -502,6 +529,8 @@ evaluate() {
   [ -e "$p/.git" ] || { REASON=missing; return 1; }
   case "$PWD/" in "$p"/*) REASON=current; return 1 ;; esac
   [ "$kids" -gt 0 ] && { REASON=children; DETAIL="하위 $kids"; return 1; }
+  # .claude/ 는 캐시로 지우므로 그 안 에이전트 작업 공간(git worktree)이 있으면 보존
+  [ -n "$(ls -A "$p/.claude/worktrees" 2>/dev/null)" ] && { REASON=children; DETAIL=".claude/worktrees 에 에이전트 작업 공간"; return 1; }
   if grep -Fxq -- "$p" "$TMP/live"; then
     # 창만 붙은 곳(일하는 워커 없음)은 아래에서 PR 이 전부 병합인지 더 봄. 그 밖은 사용 중
     if [ "$CFG_MERGED_LIVE" = 1 ] && ! grep -Fxq -- "$p" "$TMP/live_workers"; then LIVE_TERM=1; else mark_clear "$p"; REASON=live; return 1; fi
@@ -522,16 +551,17 @@ evaluate() {
   age=$(( (NOW - last) / 86400 ))
   # 브랜치가 로컬에 남는 곳(이름 있는 브랜치)은 공간을 지워도 커밋을 잃지 않음 → 미병합·최근 활동이어도 후보(유예 CFG_FRESH_GRACE_MIN 분만 둠)
   keep_br=0; [ -n "$br" ] && git -C "$p" show-ref --verify --quiet "refs/heads/$br" && keep_br=1
+  local grace="$CFG_PR_DONE_GRACE_MIN"; [ -z "$MERGED_REF" ] || grace=0  # PR 병합 즉시 정리는 활동 유예 없음
   # PR 이 병합·닫힌 곳은 활동 일수·미커밋을 기다리지 않음(보관 뒤 삭제). 조회 실패·PR 없음·PR 뒤 새 커밋이면 아래 기존 규칙
   if [ "$keep_br" = 1 ] && pr_lookup "$p" "$br"; then
     PRS_OK=1
-    if pr_done_check "$p" && [ $(( (NOW - last) / 60 )) -ge "$CFG_PR_DONE_GRACE_MIN" ]; then
+    if pr_done_check "$p" && [ $(( (NOW - last) / 60 )) -ge "$grace" ]; then
       if [ "$LIVE_TERM" = 1 ]; then sweep_ready "$p" $(( (NOW - last) / 60 )) || return 1; fi
       PR_DONE=1; evaluate_pr_done "$p" "$br"; return $?
     fi
-    # PR 없이 로컬에서 main 에 병합한 브랜치도 PR 병합과 같게 처리. PR 이 하나라도 있으면 위 PR 규칙만 따름
-    if echo "$prs" | jq -e 'length == 0' >/dev/null 2>&1 && local_merged "$p" && [ $(( (NOW - last) / 60 )) -ge "$CFG_PR_DONE_GRACE_MIN" ]; then
-      PR_LABEL="로컬병합($LOCAL_MERGED_INTO)"
+    # PR 없이 병합된 브랜치(로컬 main 병합, 또는 통합 브랜치를 거쳐 dev 에 들어간 카드 브랜치)도 PR 병합과 같게 처리. PR 이 하나라도 있으면 위 PR 규칙만 따름
+    if echo "$prs" | jq -e 'length == 0' >/dev/null 2>&1 && { local_merged "$p" || ancestor_merged "$p" "$br"; } && [ $(( (NOW - last) / 60 )) -ge "$grace" ]; then
+      PR_LABEL="$MERGE_KIND($LOCAL_MERGED_INTO)"
       if [ "$LIVE_TERM" = 1 ]; then sweep_ready "$p" $(( (NOW - last) / 60 )) || return 1; fi
       PR_DONE=1; evaluate_pr_done "$p" "$br"; return $?
     fi
@@ -728,7 +758,7 @@ adopt_orphans() {
 N_CAND=0 N_CAND_OUT=0 N_DEL=0 N_DEL_OUT=0 N_FAIL=0 FREED_KB=0 CAND_KB=0 N_PRDONE=0 N_HUBCLOSED=0
 # 작업 공간별 결과 한 줄(--json 의 items). 판정: skip·candidate·deleted·failed
 item() { jq -nc --arg n "$name" --arg p "$p" --arg v "$1" --arg r "$2" --arg d "$3" '{name:$n,path:$p,verdict:$v,reason:$r,detail:$d}' >> "$TMP/items.jsonl"; }
-log "START root=$CFG_ROOT days=$DAYS only=${ONLY:--} path=${ONLYPATH:--} parent=${PARENT:--}"
+log "START root=$CFG_ROOT days=$DAYS only=${ONLY:--} path=${ONLYPATH:--} parent=${PARENT:--} merged_ref=${MERGED_REF:--}"
 
 # 등록되지 않은 폴더(Orca 밖)는 건드리지 않고 사유만 셈. 한 곳·한 허브만 보는 호출에서는 생략
 [ -n "$ONLYPATH$PARENT" ] || for d in "$CFG_ROOT"/*/*/; do
@@ -790,7 +820,7 @@ process_pr_done() {
   if [ "$CLOSE_TERMS" = 1 ]; then
     # 창을 먼저 닫음: 열려 있으면 보관 뒤에 파일이 바뀔 수 있고 orca 가 삭제를 거부함
     if orca terminal close --worktree "path:$p" --all --json >/dev/null 2>&1; then
-      log "TERM_CLOSE $name — PR 병합·표시 뒤 한 회차 지남, 붙어 있던 창을 닫음"
+      log "TERM_CLOSE $name — $([ -n "$MERGED_REF" ] && echo "PR 병합 즉시 정리(일하는 워커 없음)" || echo "PR 병합·표시 뒤 한 회차 지남"), 붙어 있던 창을 닫음"
     else
       echo term_close_fail >> "$TMP/skips"; N_FAIL=$((N_FAIL + 1)); log "SKIP term_close_fail $name — 창 닫기 실패, 삭제 안 함(orca terminal close 확인)"
       echo "$name" >> "$TMP/failed.txt"; item failed term_close_fail "창 닫기 실패"; return 0

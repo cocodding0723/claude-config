@@ -43,6 +43,7 @@ class Env:
         self.env = dict(os.environ, LRM_HUB_DIR=self.hub, FAKE_DIR=self.fake,
                         LRM_GH=os.path.join(HERE, "fake_gh.py"), PANEL_GH_REPOS=REPO,
                         LRM_OSASCRIPT=os.path.join(HERE, "fake_osascript.sh"), LRM_BD=os.path.join(HERE, "fake_bd.py"),
+                        LRM_PR_CLEANUP=os.path.join(HERE, "fake_cleanup.sh"),
                         BOARD_DIR=os.path.join(self.d, "board"))
         self.env.update({k: str(v) for k, v in extra.items()})
         self.prs, self.runs, self.details, self.jobs = {}, {}, {}, {}
@@ -177,6 +178,13 @@ ok(set(mg) == {3, 4} and mg[3]["by"] == "boss" and mg[3]["by_me"] is False and m
    "병합: 병합자 포함, 내가 병합한 것 구분", mg)
 st = e.state()
 ok(st["recent_merges"][0]["number"] in (3, 4) and len(st["recent_merges"]) == 3, "요약: 최근 병합 갱신", st["recent_merges"])
+calls_f = os.path.join(e.fake, "cleanup.calls")
+for _ in range(50):  # 정리기는 분리된 프로세스라 끝나길 잠깐 기다림
+    if os.path.exists(calls_f) and len(open(calls_f).read().splitlines()) >= 2:
+        break
+    time.sleep(0.1)
+cl = sorted(open(calls_f).read().splitlines()) if os.path.exists(calls_f) else []
+ok(cl == ["%s#3 --apply --quiet" % REPO, "%s#4 --apply --quiet" % REPO], "병합마다 작업 공간·카드 정리기 실행", cl)
 
 # ---- CI 진행 중 → 간격 단축 → 실패·성공·취소 ----
 n0 = len(e.events())
