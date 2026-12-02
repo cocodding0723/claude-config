@@ -36,7 +36,7 @@ description: Orca에서 중앙 코디네이터가 Codex·Claude 작업을 배정
 ## 중앙 보고와 HUD
 
 - 착수 때 목표·기능 단위·담당·모델·완료 조건을 알린다. 차단·범위 변경·반복 실패는 즉시 보고한다.
-- 상태 확인은 `~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>]` 1회로 한다. 바뀐 섹션만 수 KB JSON 으로, 없으면 `unchanged` 한 줄. `orchestration check`·`bd show/comments`·`board-stage`·`gh pr view` 를 따로 반복하지 않는다. 대기는 짧은 폴링 반복 대신 Monitor 나 간격을 늘린 sleep(5분 이상)으로 한다. 매 호출이 누적 대화를 다시 읽어 호출 수가 곧 비용이다(12-02 측정: 허브 세션 Bash 250~1,035회).
+- 상태 확인은 `~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>]` 1회로 한다. 바뀐 섹션만 수 KB JSON 으로, 없으면 `unchanged` 한 줄. `orchestration check`·`bd show/comments`·`board-stage`·`gh pr view` 를 따로 반복하지 않는다. 대기는 `~/.config/lrm-hubs/hub_wait.sh <같은 digest 인자>` 1회를 Bash `run_in_background` 나 Monitor 로 건다. 작업자 메시지·카드·사용자 답(main_inbox)·PR/CI 변화가 생기거나 30분이 지나면 끝나며 바뀐 요약만 낸다. 대기 중 check·sleep·digest 를 턴으로 반복하지 않는다. 매 호출이 누적 대화를 다시 읽어 호출 수가 곧 비용이다(12-02 측정: 허브 턴 28.7%가 판단 없는 폴링, 비용 11.4%).
 - 보고는 `완료/진행/차단 → 근거·마지막 관찰 시각 → 다음 행동` 순이다. Task 수를 기능 진척률로 오인하지 않는다. 테스트 성공, 화면 확인, QA 수용, 커밋을 구분한다.
 - 되돌리기 쉽고 추천이 분명한 결정은 `--reversible 쉬움 --tier auto` 로 올린다(`hub_report.py add`·`slack_notify.sh` 공통). 카드 없이 추천안으로 바로 진행하고, 사용자는 하루 2번 묶음 보고에서 되돌린다. 되돌리기 답이 오면 그 안으로 바꾼다. 되돌리기 보통이면 `--tier proceed`: 카드는 가지만 추천안으로 먼저 진행하고, 30분 안에 다른 답이 오면 되돌린다. 되돌리기 쉬움·보통 카드는 24시간 무응답이면 추천안으로 확정된다. 상한은 `hubs/decide_tiers.tsv`, 승인·병합·Jira·시트 번호는 항상 답을 기다린다.
 - HUD는 읽기 전용이다. 상태를 표시할 뿐 배정·승인·메시지 소비·완료 판정을 대신하지 않는다. 오류/오래된 관찰은 확인 불가로 보이며 워커 사망으로 해석하지 않는다.
@@ -62,6 +62,18 @@ python3 <skill-root>/scripts/hud.py --run <run_id> --worktree <path> --watch
 사용자가 HUD를 요청한 오케스트레이션에서는 시작 때 프로젝트 화면을 함께 연다. 설치된 `orca terminal create --help`로 옵션을 확인한 뒤 명령을 `--command`로 전달한다. HUD 터미널은 사용자가 보는 읽기 전용 화면이며 supervised 워커가 아니다. 다른 사용자의 HUD를 임의 종료하지 않는다. 이 요청에서 만든 HUD는 상태 확인 후 같은 터미널에서 재시작할 수 있다. 단일 Run 화면에 새 Run이 자동 반영된다고 설명하지 않는다. 한 번 출력은 `--watch`를 생략한다. 기본 화면은 터미널 크기에 맞춰 조회 시각·작업 수·현재 작업을 표시한다. Task 종료는 기능 수용이나 QA 통과가 아니다. 현재 Dispatch의 모델과 워커 관찰 나이를 표시하며, 60초를 넘긴 관찰은 오래됨으로 구분한다. 긴 항목·생략한 작업은 더보기로 표시한다. 전체 기술 증거는 `--details`로 조회한다. 색상은 TTY에서 자동 적용하며 `NO_COLOR`가 비어 있지 않으면 끈다. `--color auto|always|never`로 색상을 지정하며 `always`는 `NO_COLOR`보다 우선한다. 단일 Run `hud.py --details --worktree <path>`의 Stage 파일 목록·최근 커밋은 index/커밋 메타데이터만 조회하고 optional locks를 끈다. 기본 화면과 프로젝트 화면은 Git을 조회하지 않는다. 미추적·unstaged 파일 검사, 파일 내용·비밀 파일·전체 대화 기록 조회는 하지 않는다.
 
 Codex 기본 상태줄은 설치된 `codex-hud` 스킬로 설정한다. Claude 전용 TSX mod를 Codex에 복사하지 않는다. 상세 파일 탐색·변경 비교는 Orca의 기존 파일·diff 화면을 사용한다. 편집 단위 Replay Theater와 Git 커밋 이력은 다르다.
+
+## 인계 (컨텍스트 30만)
+
+`ctx-handoff` 훅이 세션 컨텍스트 약 30만 토큰에서 1회 안내한다(차단 아님). 진행 중 기능 단위는 끝까지 하고, 그다음 인계 문서를 쓰고 새 세션으로 넘긴다. 30만을 넘으면 호출마다 다시 읽는 양이 커져 새 세션이 더 싸다(12-02 측정: 추가 약 15% 절감).
+
+인계 문서: 허브 폴더 `handoff/<YYYYMMDD-HHMM>.md`, 아래 네 칸만, 각 칸 짧게.
+1. 목표: 이 허브·기능의 완료 조건, 지금 단계(카드 id·PR 번호).
+2. 결정과 이유: 이번 세션에 정한 것과 근거(decisions.tsv 줄 번호면 충분).
+3. 남은 일: 다음 행동 순서, 기다리는 신호(작업자·사용자 답·CI).
+4. 확인 방법: 새 세션이 첫 턴에 돌릴 명령(`hub_digest.py <인자>`, 시험 명령)과 기대 결과.
+
+재시작: 코디네이터는 `~/.config/lrm-hubs/restart_hub.sh <옛 터미널> <허브 폴더명> <role>`(새 세션 준비 확인 뒤 옛 세션 정리). 새 세션 첫 지시에 인계 문서 경로를 준다. 작업자는 카드 댓글에 인계 문서를 남기고 `release_ws.sh --dispatch <id>` 로 반납한 뒤 같은 카드를 새 작업자에게 배정한다.
 
 ## 검증
 
