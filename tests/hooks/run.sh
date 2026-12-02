@@ -49,10 +49,27 @@ export BOARD_DIR="$SB/gg-board"; mkdir -p "$BOARD_DIR"; (cd "$BOARD_DIR" && git 
 exp "git-guard: 열린 기능 epic 통합 브랜치 받기는 허용(충돌 해결)" $GG 'git merge feature/mail' "$R" allow
 exp "git-guard: 닫힌 epic 브랜치는 확인" $GG 'git merge feature/done' "$R" ask
 exp "git-guard: epic 브랜치라도 --squash 는 확인" $GG 'git merge --squash feature/mail' "$R" ask
+# 12-02 세션 기록에서 확인에 걸린 실제 명령 형태(작업 브랜치로 dev·main·통합 브랜치 받아오기)
+(cd "$BOARD_DIR" && bd create s -t epic --labels branch:sprint-20261123/feat-LRM-999-ingame-minigame --json >/dev/null 2>&1)
+exp "git-guard: 로컬 통합 브랜치(sprint-…/feat-…) 받기 허용" $GG 'git merge sprint-20261123/feat-LRM-999-ingame-minigame' "$R" allow
+exp "git-guard: origin/ 통합 브랜치 --ff-only 허용" $GG 'git merge --ff-only origin/sprint-20261123/feat-LRM-999-ingame-minigame' "$R" allow
+exp "git-guard: 로컬 dev 받기 허용" $GG 'git merge dev' "$R" allow
+exp "git-guard: -m 메시지·--no-ff 받기 허용" $GG 'git merge --no-ff -m "dev 반영" origin/dev' "$R" allow
+exp "git-guard: fetch dev 뒤 FETCH_HEAD 허용" $GG "git -C $R fetch origin dev && git -C $R merge --no-edit FETCH_HEAD" "$SB" allow
+exp "git-guard: fetch 통합 브랜치 뒤 FETCH_HEAD 허용" $GG "git -C $R fetch -q origin sprint-20261123/feat-LRM-999-ingame-minigame; git -C $R merge --no-edit FETCH_HEAD" "$SB" allow
+exp "git-guard: fetch 없는 FETCH_HEAD 는 확인" $GG 'git merge FETCH_HEAD' "$R" ask
+exp "git-guard: 다른 브랜치 fetch 뒤 FETCH_HEAD 는 확인" $GG 'git fetch origin feat/other && git merge FETCH_HEAD' "$R" ask
+exp "git-guard: 읽기 명령과 묶은 받기 허용(wc)" $GG 'git status --short | wc -l; git fetch -q origin dev; git merge origin/dev' "$R" allow
+exp "git-guard: 읽기 명령과 묶은 받기 허용(stash list·tail)" $GG "cd $R && git status -sb | head -3; git stash list | head -3; git merge --no-edit origin/dev 2>&1 | tail -3; git log --oneline -3" "$SB" allow
+exp "git-guard: 출력 grep·cut 연결 허용" $GG 'git merge origin/main 2>&1 | grep -i conflict | cut -c1-80' "$R" allow
+exp "git-guard: -C merge --abort 허용" $GG "git -C $R merge --abort" "$SB" allow
+exp "git-guard: merge --continue 허용" $GG 'git merge --continue' "$R" allow
+exp "git-guard: stash pop 섞이면 확인" $GG 'git stash pop; git merge origin/dev' "$R" ask
+exp "git-guard: 로컬 dev 와 다른 브랜치 섞이면 확인" $GG 'git merge dev feat/other' "$R" ask
 mk "$SB/integ" main; git -C "$SB/integ" checkout -q -b feature/mail
 exp "git-guard: 통합 브랜치로 카드 브랜치 직접 병합 차단" $GG 'git merge --no-ff feat/card-1' "$SB/integ" deny
 exp "git-guard: 통합 브랜치 -C 경로 병합도 차단" $GG "git -C $SB/integ merge feat/card-1" "$SB" deny
-exp "git-guard: 통합 브랜치 merge --abort 는 차단 아님(기존 확인)" $GG 'git merge --abort' "$SB/integ" ask
+exp "git-guard: 통합 브랜치 merge --abort 허용" $GG 'git merge --abort' "$SB/integ" allow
 exp "git-guard: board-merge 실행은 통과" $GG "board-merge lrm-1 w --repo $SB/integ" "$SB/integ"
 git -C "$SB/integ" checkout -q -b feature/done
 exp "git-guard: 닫힌 epic 브랜치는 기존대로 확인" $GG 'git merge feat/card-1' "$SB/integ" ask
@@ -78,11 +95,13 @@ exp "git-guard: 백틱 안의 merge 는 확인" $GG 'echo `git merge origin/dev`
 exp "git-guard: 병합 뒤 다른 쓰기 명령이 붙으면 확인" $GG 'cd "$W" && git merge origin/dev && git commit -m x' "$SB" ask
 exp "git-guard: 병합과 같은 줄의 강제 push 는 차단 유지" $GG 'cd "$W" && git merge origin/dev && git push --force origin x' "$SB" deny
 exp "git-guard: 병합과 같은 줄의 reset --hard 는 차단 유지" $GG 'git merge origin/dev; git reset --hard' "$R" deny
-exp "git-guard: 병합 --abort 는 기존대로 확인(허용 아님)" $GG 'cd "$W" && git merge --abort' "$SB" ask
+exp "git-guard: 병합 --abort 허용(외부 변수)" $GG 'cd "$W" && git merge --abort' "$SB" allow
 exp "git-guard: 리터럴 경로가 공유 브랜치면 허용 안 함(--no-ff 규칙 적용)" $GG "cd $SB/sh && git merge origin/dev" "$SB" deny
 git -C "$R" checkout -q main
 exp "git-guard: 공유 브랜치로 merge origin/dev 는 허용 안 함(확인)" $GG 'git merge origin/dev' "$R" ask
 exp "git-guard: 공유 브랜치 --no-ff 병합도 확인" $GG 'git merge --no-ff feat/work' "$R" ask
+exp "git-guard: 공유 브랜치로 로컬 dev 받기는 확인 유지" $GG 'git merge --ff-only dev' "$R" ask
+exp "git-guard: 공유 브랜치에서 fetch 뒤 FETCH_HEAD 확인 유지" $GG 'git fetch origin dev && git merge FETCH_HEAD' "$R" ask
 git -C "$R" config merge.ff true
 exp "git-guard: 공유 브랜치 merge.ff 미설정이면 차단" $GG 'git merge feat/work' "$R" deny
 git -C "$R" config merge.ff false

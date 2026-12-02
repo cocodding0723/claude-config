@@ -24,7 +24,7 @@ SHARED_RE='^(main|master|live|dev|develop|release/.+)$'          # 공유 브랜
 EXTRA_PREFIX_RE=$(git -C "${cwd:-.}" config --get hooks.branchPrefixes 2>/dev/null | tr ',' ' ' | tr -s ' ' '\n' | sed 's/[][\.*^$(){}+?|]/\\&/g' | sed '/^$/d' | sed 's/$/[^[:space:]]+/' | paste -sd'|' -)
 PREFIX_RE="^((feat|feature|fix|hotfix|release)/[^[:space:]]+|sprint-[0-9]{8}/[^[:space:]]+${EXTRA_PREFIX_RE:+|$EXTRA_PREFIX_RE})\$"
 WORK_RE="^((feat|feature|fix|hotfix|chore|docs)/[^[:space:]]+|sprint-[0-9]{8}/[^[:space:]]+${EXTRA_PREFIX_RE:+|$EXTRA_PREFIX_RE})\$"   # 작업 브랜치(병합 받아오기 허용 대상)
-SYNC_RE='^(origin|upstream)/(main|master|dev|develop)$'      # 받아오기 전용 병합 대상(원격 추적 브랜치)
+SYNC_RE='^((origin|upstream)/)?(main|master|dev|develop)$'      # 받아오기 전용 병합 대상(로컬·원격 추적 기준 브랜치)
 
 deny() { jq -cn --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
 ask()  { jq -cn --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$r}}'; exit 0; }
@@ -100,24 +100,27 @@ if printf '%s' "$cmd" | grep -Eq "${G}(commit)[^|;&]*--amend"; then
   br=$(shared_target commit) && deny "공유 브랜치 '$br'에서 commit --amend 차단됨. 공유 브랜치 히스토리는 바꾸지 않습니다. 새 커밋으로 수정하세요."
 fi
 
-# ---- merge: 작업 브랜치로 origin/dev·origin/main 받아오기는 확인 없이 허용, 그 밖의 병합은 확인 ----
+# ---- merge: 작업 브랜치로 dev·main·열린 기능 통합 브랜치 받아오기는 확인 없이 허용, 그 밖의 병합은 확인 ----
+# 사용자 12-02: 작업 브랜치에 dev·main 을 받아오는 병합은 막지 않음. 대상은 로컬 이름·origin/·같은 명령에서 fetch 한 FETCH_HEAD
+# merge --abort·--continue·--quit 은 새 이력을 만들지 않아 브랜치와 무관하게 허용
 # 공유 브랜치로의 병합 규칙(--no-ff)은 아래에서 그대로 차단. 모든 병합 확인은 이 훅이 맡음(settings 의 git merge ask 규칙 대체)
 # 해석은 lib/merge_scope.py(따옴표·리디렉션·cd·-C·'W=리터럴' 변수). $( )·백틱·괄호가 든 명령, 병합 외 쓰기 조각이 섞인 명령은 허용 판정 안 함
 MERGE_DIR=""
-MERGE_FLAG_RE='^(--(no-)?(edit|ff|commit|stat|log|autostash|quiet|verbose)|--ff-only|-q|-v)$'   # 전략 옵션(-s·-X)·--squash 등은 확인 유지
+MERGE_FLAG_RE='^(--(no-)?(edit|ff|commit|stat|log|autostash|quiet|verbose)|--ff-only|-m|-q|-v)$'   # 전략 옵션(-s·-X)·--squash 등은 확인 유지
 if printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])git[[:space:]]([^|;&]*[[:space:]])?merge([[:space:]]|$)' && ! printf '%s' "$cmd" | grep -Eq '[`(]|\$\('; then
   scope=$(printf '%s' "$raw_cmd" | python3 -I "$GUARD_DIR/lib/merge_scope.py" "$cwd" 2>/dev/null)
   if [ "$(printf '%s' "$scope" | jq -r '.ok // false' 2>/dev/null)" = true ] && [ "$(printf '%s' "$scope" | jq -r '.pieces | length' 2>/dev/null)" -ge 1 ] 2>/dev/null; then
-    allow=1; why=""
+    allow=1; why=""; why_ctl=""
     while IFS= read -r piece; do
       d=$(printf '%s' "$piece" | jq -r '.dir // empty')
+      if printf '%s' "$piece" | jq -e '.control' >/dev/null 2>&1; then why_ctl=1; continue; fi
       [ -z "$MERGE_DIR" ] && MERGE_DIR=$d
       if ! printf '%s' "$piece" | jq -e --arg re "$MERGE_FLAG_RE" '(.flags | all(test($re))) and (.targets | length > 0) and (.targets | all(test("'"$SYNC_RE"'")))' >/dev/null 2>&1; then
-        # 작업판의 열린 기능 epic 통합 브랜치(label branch:)를 작업 브랜치로 받는 것도 허용: board-merge 종료 7(충돌) 해결 경로
+        # 작업판의 열린 기능 epic 통합 브랜치(label branch:)를 작업 브랜치로 받는 것도 허용(로컬 이름·origin/ 둘 다): board-merge 종료 7(충돌) 해결 경로
         [ -n "${EPIC_BRANCHES+x}" ] || EPIC_BRANCHES=$(cd "${BOARD_DIR:-$HOME/orca/board}" 2>/dev/null && bd list --type epic --limit 0 --json 2>/dev/null \
           | jq -c '[.[] | select(.status != "closed") | (.labels // [])[] | select(startswith("branch:")) | .[7:]]' 2>/dev/null)
         printf '%s' "$piece" | jq -e --arg re "$MERGE_FLAG_RE" --argjson eb "${EPIC_BRANCHES:-[]}" \
-          '(.flags | all(test($re))) and (.targets | length > 0) and (.targets | all(. as $t | $eb | index($t)))' >/dev/null 2>&1 || { allow=0; break; }
+          '(.flags | all(test($re))) and (.targets | length > 0) and (.targets | all(sub("^(origin|upstream)/"; "") as $t | $eb | index($t)))' >/dev/null 2>&1 || { allow=0; break; }
         why_epic=1
       fi
       if [ -n "$d" ]; then
@@ -125,12 +128,14 @@ if printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])git[[:space:]]([^|;&]*[[:s
         { printf '%s' "$pb" | grep -Eq "$WORK_RE" && ! is_shared "$pb"; } || { allow=0; break; }
         why="작업 브랜치 '$pb'"
       else
-        # 작업 디렉터리를 모르는 외부 변수 경로: 대상이 origin/dev·origin/main 뿐인 로컬 병합이라 허용(dev/main 으로의 push 는 다른 규칙이 막음)
+        # 작업 디렉터리를 모르는 외부 변수 경로: 대상이 기준 브랜치·열린 통합 브랜치뿐인 로컬 병합이라 허용(dev/main 으로의 push 는 다른 규칙이 막음)
         why="작업 브랜치(경로는 외부 변수)"
       fi
     done < <(printf '%s' "$scope" | jq -c '.pieces[]')
     if [ "$allow" = 1 ]; then
-      jq -cn --arg r "$why 로 ${why_epic:+기능 통합 브랜치·}원격 기준 브랜치 받아오기: 확인 없이 허용" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:$r}}'; exit 0
+      r="${why:+$why 로 ${why_epic:+기능 통합 브랜치·}기준 브랜치 받아오기}"
+      [ -n "$why_ctl" ] && r="${r:+$r, }병합 취소·계속"
+      jq -cn --arg r "$r: 확인 없이 허용" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:$r}}'; exit 0
     fi
   fi
 fi
@@ -168,7 +173,7 @@ if [ -n "$newbr" ] && ! printf '%s' "$newbr" | grep -Eq "$PREFIX_RE|$SHARED_RE";
 fi
 
 # ---- ask 승격 ----
-printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])git[[:space:]]([^|;&]*[[:space:]])?merge([[:space:]]|$)' && ask "git merge 확인 필요 (작업 브랜치로 origin/dev·origin/main·열린 기능 epic 통합 브랜치 받아오기만 확인 없이 허용됩니다)."
+printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])git[[:space:]]([^|;&]*[[:space:]])?merge([[:space:]]|$)' && ask "git merge 확인 필요 (작업 브랜치로 dev·main·열린 기능 epic 통합 브랜치 받아오기와 merge --abort·--continue 만 확인 없이 허용됩니다)."
 printf '%s' "$cmd" | grep -Eq -- '--force-with-lease' && ask "force-with-lease push — 원격 히스토리가 바뀝니다. 확인 필요."
 printf '%s' "$cmd" | grep -Eq "${G}(commit)[^|;&]*(--no-verify|[[:space:]]-[aeqsv]*n[aeqsvm]*([[:space:]]|$))" && ask "--no-verify는 pre-commit 훅을 건너뜁니다. 확인 필요."
 printf '%s' "$cmd" | grep -Eq "${G}(pull)\b" && ! printf '%s' "$cmd" | grep -Eq "${G}(pull)[^|;&]*--rebase" \
