@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """허브 진행 보고 기록 CLI. 허브가 메인 세션을 거치지 않고 보고를 outbox 에 한 줄 남김.
 
-outbox 는 '통합' 봇 자동화가 orca_item.py drain 으로 Orca 봇 항목(댓글·needs-you 결정)에 옮김. LRM_REPORT_SINK=slack 이면 예전처럼 report_sender.py 가 Slack 에 올림.
+outbox 는 '통합' 봇 자동화가 orca_item.py drain 으로 Orca 봇 항목(댓글·needs-you 결정)에 옮김(values.env FEATURE_BOT 이 있으면 feat-* 허브 보고는 그 봇이). LRM_REPORT_SINK=slack 이면 예전처럼 report_sender.py 가 Slack 에 올림.
 outbox: 한 줄 = 보고 1건(JSON). 쓰기는 flock 아래 추가 전용이라 허브 여러 개가 동시에 기록해도 줄이 섞이지 않음.
 같은 내용(허브·작업·종류·본문·증거·결정 필드)은 id 가 같아 두 번째부터 무시함. 비밀 값(hub_status 와 같은 패턴)이 있으면 거부.
 
