@@ -233,6 +233,11 @@
             "type": "command",
             "command": "~/.claude/hooks/big-output.sh",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/merge-cleanup.sh",
+            "timeout": 5
           }
         ]
       },
