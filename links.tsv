@@ -325,3 +325,6 @@ hubs/scripts/night_inbox_report.py	.config/lrm-hubs/night_inbox_report.py	link
 hubs/launchd/ai.lrm.nightinbox.plist	Library/LaunchAgents/ai.lrm.nightinbox.plist	copy
 hubs/launchd/ai.lrm.boardgc.plist	Library/LaunchAgents/ai.lrm.boardgc.plist	copy
 knowledge	.claude/knowledge	link
+board/bin/board-delegate	orca/board/bin/board-delegate	link
+board/bin/board-verify	orca/board/bin/board-verify	link
+board/lib/board_delegation.py	orca/board/lib/board_delegation.py	link
