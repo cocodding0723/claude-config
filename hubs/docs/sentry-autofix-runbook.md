@@ -20,6 +20,11 @@
 | 상한 | 하루 3건·동시 수정 허브 2건(정책 표 `daily_max`·`hubs_open_max`). QA 봇 몫과 따로 센다 |
 | 두 스위치 | 실행기 모드는 정책 표 `mode`, 수정 시작 모드는 `~/.config/lrm-hubs/sentry/qa-fix.mode`. 둘 다 off·dry·on 이고 기본은 off |
 
+실행 조건(이 브랜치만으로는 수정 시작이 동작하지 않는다):
+
+- `feature_open.sh` 가 GitHub 티켓(`#번호`)을 받아야 한다(main 커밋 1338994). 이 브랜치의 `hubs/scripts/feature_open.sh` 는 정책 표 `project` `-`·`ticket_tpl` `#{num}` 조합을 `티켓 형식 오류` 로 거부한다.
+- `qa_relay.py`(`qa_fix.py` 가 import)·`qa_thread_post.py`(코디네이터가 스레드에 결과를 남김)는 QA 봇 브랜치가 설치한다. 이 브랜치에서는 링크하지 않는다.
+
 범위 밖: push·PR·병합 자동 실행, Sentry 자체 AI 수정·Sentry 내장 Discord 알림, Sentry 스레드에 사람이 쓴 답글을 코디네이터로 전달하기(QA 스레드만 전달됨).
 
 ## 1. 설정 값과 위치
@@ -108,6 +113,8 @@
 | `stopped: 하루 상한 도달` | 오늘 3건을 발급함 | 내일 이어서 처리된다. 바꾸려면 `daily_max` |
 | `fix` 의 `stopped: 동시 허브 상한 도달` | 수정 허브 2개가 열려 있음 | 끝난 허브를 4번 `--close` 로 돌려받는다 |
 | 큐에는 있는데 코디네이터가 안 열림 | 수정 시작 모드 off·dry, 또는 `repo` 경로 오류 | `qa-fix.mode`, 정책 표 `repo`, `sentry/qa/fix-log.jsonl` 의 `failed` 사유 |
+| `fix-log.jsonl` 의 `failed` 가 인자 오류 | `feature_open.sh` 가 `#번호` 티켓을 받지 못함 | 0절 실행 조건 첫째 줄(main 1338994 포함 여부) |
+| `fix` 의 `reason: 종료 1` | `qa_fix.py` 가 import 하는 `qa_relay.py` 가 없음 | 0절 실행 조건 둘째 줄. QA 봇 브랜치를 설치한다 |
 | `fix` 의 `notify: 알림 없이 진행 — 설정 읽기 실패 …` | `qa_conf`·`LRM_QA_CONF` 경로에 파일이 없거나 `sentry/discord-bot.env` 링크가 없음 | 경로를 맞추고 2절 4번 링크를 만든다. 수정 시작은 알림 없이 계속된다 |
 | `fix` 의 `notify: 알림 없이 진행 — DISCORD_BOT_TOKEN 없음` | `sentry/discord-bot.env` 가 다른 파일을 가리킴 | 링크 대상이 `~/.config/lrm-hubs/discord-bot.env` 인지 본다 |
 | 스레드 알림 앞에 `<@>` | `qa_notify.py` 가 제보자 없는 큐 줄(Sentry)에도 멘션 자리를 넣음 | 동작 영향 없음. QA 봇 쪽(`qa_notify.py`) 수정 대상 |
