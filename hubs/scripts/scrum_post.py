@@ -3,7 +3,8 @@
 흐름: 평일·날짜 잠금 확인 → scrum_collect.py 재료 수집 → claude -p 를 모델 순서대로 시도(양식 검증 통과분 채택)
       → 초안 파일 저장 → slack_notify.sh --kind doc 1회(초안 파일 첨부). 모델이 전부 실패하면 --kind warn 1건.
       오늘·어제 만든 이미지·영상이 있으면(최대 5개) 요약 글 1건을 먼저 올리고 초안 파일과 첨부를 그 스레드에 답글로 올림.
-초안 작성 claude 는 Confluence·Jira 읽기만. 발송 뒤 코드가 회의록 페이지의 본인 칸만 씀(scrum_confluence.py, SCRUM_CONFLUENCE=on 일 때).
+초안 작성 claude 는 Confluence·Jira 읽기만. 발송 뒤 회의록 페이지의 본인 칸만 씀(scrum_confluence.py, SCRUM_CONFLUENCE=on 일 때).
+  쓰기도 같은 Atlassian MCP 로, 생성·수정 단계에서만 그 도구 하나를 허용
   사람이 이미 채운 칸은 덮어쓰지 않고 Slack 만 보냄(--force 로만 덮어씀). Confluence 실패는 Slack 발송에 영향 없음.
 사용: scrum_post.py [--dry-run] [--date YYYY-MM-DD] [--force] [--out 파일]
   --dry-run  Slack·상태 파일 없이 초안을 파일(<draft-dir>/<날짜>.dry.md)과 표준 출력에 냄. Confluence 를 켰으면 바꿀 페이지 본문도 출력(쓰지 않음)
@@ -70,18 +71,27 @@ def media_enabled():
 
 
 def confluence_client():
-    """(클라이언트, 끔·설정 누락 사유). SCRUM_CONFLUENCE=on 일 때만. 토큰은 LRM_CONFLUENCE_TOKEN > 키체인(서비스 CONFLUENCE_KEYCHAIN, 계정 CONFLUENCE_EMAIL)"""
+    """(클라이언트, 끔 사유). SCRUM_CONFLUENCE=on 일 때만. 초안 claude 와 같은 Atlassian MCP 로 접근(토큰 없음)"""
     if load_setting("SCRUM_CONFLUENCE", "LRM_SCRUM_CONFLUENCE").lower() not in ("on", "1", "true", "yes"):
         return None, "off"
-    email = load_setting("CONFLUENCE_EMAIL", "LRM_CONFLUENCE_EMAIL")
-    if not email:
-        return None, "CONFLUENCE_EMAIL 없음 — scrum.env 에 설정"
-    token = os.environ.get("LRM_CONFLUENCE_TOKEN") or conf.keychain_token(
-        load_setting("CONFLUENCE_KEYCHAIN", "LRM_CONFLUENCE_KEYCHAIN") or "lrm-confluence", email)
-    if not token:
-        return None, "API 토큰 없음 — 키체인에 security add-generic-password -s lrm-confluence -a <이메일> -w 로 등록"
-    base = load_setting("CONFLUENCE_URL", "LRM_CONFLUENCE_URL") or "https://basakansoft.atlassian.net"
-    return conf.Client(base, email, token), ""
+    return conf.Client(CONFLUENCE_SITE, run_mcp), ""
+
+
+def run_mcp(prompt, tools):
+    """Confluence 단계 하나를 claude -p 로. 허용 도구는 그 단계 것만, 나머지 쓰기·실행 도구는 명시 거부"""
+    deny = [t for t in DENY_TOOLS if t not in tools]
+    cmd = [CLAUDE, "-p", "--model", MODELS[0] if MODELS else "claude-opus-5-5", "--output-format", "text", "--tools", "",
+           "--setting-sources", "", "--strict-mcp-config", "--mcp-config", MCP_CONFIG,
+           "--permission-mode", "dontAsk", "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(deny)]
+    try:
+        out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=CLAUDE_TIMEOUT,
+                             cwd=tempfile.gettempdir(), env=claude_env.claude_env())
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return False, e.__class__.__name__
+    if out.returncode != 0:
+        log("Confluence claude 오류 원문(로컬 로그만): %s" % redact((out.stderr or out.stdout)[-160:].replace("\n", " ")))
+        return False, "exit_%d" % out.returncode
+    return True, out.stdout
 
 
 def confluence_space():
@@ -105,6 +115,7 @@ DENY_TOOLS = ("Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch", "Task",
               "mcp__atlassian__transitionJiraIssue", "mcp__atlassian__addOrEditJiraIssueComment",
               "mcp__atlassian__createConfluenceContent", "mcp__atlassian__updateConfluenceContent",
               "mcp__atlassian__addGraphContext", "mcp__atlassian__executeWrite", "mcp__atlassian__executeDestructive")
+CONFLUENCE_SITE = os.environ.get("LRM_CONFLUENCE_SITE", "basakansoft.atlassian.net")  # MCP cloudId(호스트 이름)
 # 초안 claude 전용 MCP 설정. --strict-mcp-config 와 함께 써서 사용자·프로젝트 MCP 서버를 전부 배제함(인증은 키체인의 같은 서버 이름·URL 항목을 씀)
 ATLASSIAN_MCP = {"mcpServers": {"atlassian": {"type": "http", "url": "https://mcp.atlassian.com/v2/mcp"}}}
 MCP_CONFIG = os.environ.get("LRM_SCRUM_MCP_CONFIG") or json.dumps(ATLASSIAN_MCP)  # JSON 문자열 또는 파일 경로(시험에서 가짜 MCP 로 교체)
