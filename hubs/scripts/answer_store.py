@@ -23,9 +23,11 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import card_actions as actions  # noqa: E402
 
 SLACK, DOCSITE, TERMINAL = "slack", "docsite", "terminal"
+SUPERSEDED = "superseded"  # 같은 번호로 다시 올린 뒤 카드에서 답함. 앞 카드는 답 기록이 없어도 닫힌 것으로 봄
 AUTO = "auto"  # 결정 등급 auto: 사람 답이 아니라 추천안 자동 진행(decide_tier.py). 승인 근거로 쓰지 않음(is_human)
 SOURCE_NAME = {SLACK: "Slack", DOCSITE: "문서 사이트", TERMINAL: "터미널", AUTO: "자동 진행"}
-LATE_TEXT = {SLACK: "이미 Slack 에서 답함", DOCSITE: "이미 문서 사이트에서 답함", TERMINAL: "이미 터미널에서 답함", AUTO: "이미 추천안으로 자동 진행함"}  # 늦은 쪽에 보여 주는 사유
+LATE_TEXT = {SLACK: "이미 Slack 에서 답함", DOCSITE: "이미 문서 사이트에서 답함", TERMINAL: "이미 터미널에서 답함", AUTO: "이미 추천안으로 자동 진행함",
+             SUPERSEDED: "다시 올린 카드에서 답함"}  # 늦은 쪽에 보여 주는 사유
 # 글로 쓴 답이 질문인지 판정하는 규칙(한 곳). 끝이 물음표, 또는 끝말이 아래 어미. 끝의 공백·마침표·느낌표·물결은 무시. 질문은 답이 아니라 카드를 열어 둠
 QUESTION_RE = re.compile(r"[?？]\s*$|(?:뭐야|뭔데|어떻게|왜|인가|나요|까)[\s.!~]*$")
 ANSWER_KINDS = ("pick", "approve")  # 이 동작의 반응·글은 답. 보류(hold)는 카드가 열려 있어 답이 아님
@@ -35,6 +37,13 @@ APPROVE_NAME = "pr-approve.jsonl"  # PR 병합 승인 기록(종류 pr-approve)
 APPROVE_KIND = "pr-approve"
 PENDING_TTL_S = max(300, actions.BLOCK_WINDOW_S + 120)  # 이 시간이 지나도 전달 결과가 없으면 전달 전에 종료된 것으로 봄. 막힘 재시도 중(BLOCK_WINDOW_S)에는 넘지 않게
 LABEL_MAX = 80  # inbox option_text 길이 상한(Slack 버튼 때와 같음)
+
+
+def _ts_num(ts: str) -> float:
+    try:
+        return float(ts)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def is_human(rec: dict) -> bool:
@@ -167,6 +176,14 @@ class AnswerStore:
                         out.append({**s, "by": self.judge(inbox, done, s["decision_id"], s["ts"])[0]})
         except OSError:
             return []
+        # 답 없이 다시 올린 결정: 뒤 카드에 답하면 앞 카드가 '답 대기'로 계속 남았음(12-02 D-PRcb67a078). 답한 카드보다 뒤에 올린 카드는 새 질문이라 둠
+        answered = {}
+        for c in out:
+            if c["by"]:
+                answered[c["decision_id"]] = max(answered.get(c["decision_id"], ""), c["ts"], key=_ts_num)
+        for c in out:
+            if not c["by"] and c["decision_id"] in answered and _ts_num(c["ts"]) < _ts_num(answered[c["decision_id"]]):
+                c["by"] = SUPERSEDED
         return out
 
     def closed_by_did(self) -> dict:
