@@ -18,6 +18,7 @@ claude/hooks/ai-state.sh	.claude/hooks/ai-state.sh	link
 claude/hooks/post-edit.sh	.claude/hooks/post-edit.sh	link
 claude/hooks/big-output.sh	.claude/hooks/big-output.sh	link
 claude/hooks/ctx-handoff.sh	.claude/hooks/ctx-handoff.sh	link
+claude/hooks/keep-going.sh	.claude/hooks/keep-going.sh	link
 claude/hooks/night-ask.sh	.claude/hooks/night-ask.sh	link
 claude/hooks/usage-limit.sh	.claude/hooks/usage-limit.sh	link
 claude/bin/switch-account	.local/bin/switch-account	link

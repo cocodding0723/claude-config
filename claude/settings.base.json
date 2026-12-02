@@ -72,7 +72,7 @@
       "Bash(git tag -a backup/*)"
     ],
     "deny": [
-        "Bash(git push * --force*)",
+      "Bash(git push * --force*)",
       "Bash(git push * -f *)",
       "Bash(git push * -f)",
       "Bash(git push --force-with-lease:*)",
@@ -270,6 +270,11 @@
     "Stop": [
       {
         "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/keep-going.sh",
+            "timeout": 5
+          },
           {
             "type": "command",
             "command": "~/.claude/hooks/scoped-test.sh",
