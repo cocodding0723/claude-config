@@ -1,0 +1,5 @@
+# 묶음 B(GitHub 이벤트화) 자동화 정의. 형식은 hubs/bot_automations.tsv 와 같음
+# 등록: hubs/scripts/bot_automations.sh --apply --bot PR --table hubs/bot_automations.d/b-github.tsv
+# PR 봇에 GitHub 연결이 생긴 뒤에만 등록(절차: hubs/docs/orca-migration.md 「묶음 B 켜기」)
+PR 봇 CI 결론 처리	on:github.ci_finished in=Basakansoft/LoveRevolutionMaker	-	~/.config/lrm-hubs/ci_watch.py 를 1회 실행해 CI 결론 기록·실패 전달·AI 리뷰 지적 전달을 처리하고 결과 줄만 남김. 코드는 고치지 않음. 완료 기준: 처리한 PR 번호·결론 한 줄(없으면 '변화 없음')
+PR 봇 병합 뒤 기능 열기	on:github.pr_merged in=Basakansoft/LoveRevolutionMaker	-	~/.config/lrm-hubs/feature_queue.py --once 를 1회 실행해 선행 PR 이 병합된 대기열 줄을 염. 실패 줄은 이 대화방에 원인과 함께 남김. 완료 기준: 연 기능·건너뛴 줄 한 줄씩
