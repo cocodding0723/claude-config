@@ -23,6 +23,7 @@
 실행 조건(이 브랜치만으로는 수정 시작이 동작하지 않는다):
 
 - `feature_open.sh` 가 GitHub 티켓(`#번호`)을 받아야 한다(main 커밋 1338994). 이 브랜치의 `hubs/scripts/feature_open.sh` 는 정책 표 `project` `-`·`ticket_tpl` `#{num}` 조합을 `티켓 형식 오류` 로 거부한다.
+- QA 봇 브랜치(`feat/qa-bot-generic`)와 main 은 `hubs/scripts/feature_open.sh` 가 충돌한다(`git merge-tree main feat/qa-bot-generic`, 2026-12-02 확인). 충돌은 1338994 의 `#번호` 티켓 수용을 남기는 쪽으로 푼다(QA 봇 담당과 합의). 정책 표 `project` `-`·`ticket_tpl` `#{num}`·`repo` 는 그대로 둔다.
 - `qa_relay.py`(`qa_fix.py` 가 import)·`qa_thread_post.py`(코디네이터가 스레드에 결과를 남김)는 QA 봇 브랜치가 설치한다. 이 브랜치에서는 링크하지 않는다.
 
 범위 밖: push·PR·병합 자동 실행, Sentry 자체 AI 수정·Sentry 내장 Discord 알림, Sentry 스레드에 사람이 쓴 답글을 코디네이터로 전달하기(QA 스레드만 전달됨).
@@ -117,7 +118,7 @@
 | `fix` 의 `reason: 종료 1` | `qa_fix.py` 가 import 하는 `qa_relay.py` 가 없음 | 0절 실행 조건 둘째 줄. QA 봇 브랜치를 설치한다 |
 | `fix` 의 `notify: 알림 없이 진행 — 설정 읽기 실패 …` | `qa_conf`·`LRM_QA_CONF` 경로에 파일이 없거나 `sentry/discord-bot.env` 링크가 없음 | 경로를 맞추고 2절 4번 링크를 만든다. 수정 시작은 알림 없이 계속된다 |
 | `fix` 의 `notify: 알림 없이 진행 — DISCORD_BOT_TOKEN 없음` | `sentry/discord-bot.env` 가 다른 파일을 가리킴 | 링크 대상이 `~/.config/lrm-hubs/discord-bot.env` 인지 본다 |
-| 스레드 알림 앞에 `<@>` | `qa_notify.py` 가 제보자 없는 큐 줄(Sentry)에도 멘션 자리를 넣음 | 동작 영향 없음. QA 봇 쪽(`qa_notify.py`) 수정 대상 |
+| 스레드 알림 앞에 `<@>` | 제보자 없는 큐 줄(Sentry)에 멘션 자리를 넣던 옛 `qa_notify.py` | QA 봇 브랜치 최신은 제보자가 비면 멘션을 뺀다(2026-12-02). 라이브 링크가 옛 판을 가리키는지 본다 |
 | `상태 파일 해석 실패` | `poll/state.json` 손상 | 파일을 옆으로 옮기면 다음 실행이 기준점부터 다시 잡는다. 진행 중이던 이슈의 남은 단계는 사람이 마무리한다(이미 발급된 이슈는 표식 검색으로 다시 만들지 않음) |
 
 ## 6. 시험
