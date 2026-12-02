@@ -529,6 +529,8 @@ evaluate() {
   [ -e "$p/.git" ] || { REASON=missing; return 1; }
   case "$PWD/" in "$p"/*) REASON=current; return 1 ;; esac
   [ "$kids" -gt 0 ] && { REASON=children; DETAIL="하위 $kids"; return 1; }
+  # .claude/ 는 캐시로 지우므로 그 안 에이전트 작업 공간(git worktree)이 있으면 보존
+  [ -n "$(ls -A "$p/.claude/worktrees" 2>/dev/null)" ] && { REASON=children; DETAIL=".claude/worktrees 에 에이전트 작업 공간"; return 1; }
   if grep -Fxq -- "$p" "$TMP/live"; then
     # 창만 붙은 곳(일하는 워커 없음)은 아래에서 PR 이 전부 병합인지 더 봄. 그 밖은 사용 중
     if [ "$CFG_MERGED_LIVE" = 1 ] && ! grep -Fxq -- "$p" "$TMP/live_workers"; then LIVE_TERM=1; else mark_clear "$p"; REASON=live; return 1; fi
