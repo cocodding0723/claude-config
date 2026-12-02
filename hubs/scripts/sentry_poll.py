@@ -4,12 +4,12 @@
 1회 실행(--once). 주기 실행은 launchd 가 맡음. 모드는 정책 표의 mode: off | dry | on. 값이 없거나 이상하면 off.
   off  아무것도 안 함(Sentry 도 읽지 않음).
   dry  Sentry 만 읽고 '보냈다면'(would_send)을 기록. GitHub·Discord·큐·qa_fix 는 건드리지 않음. dry 기록은 on 을 막지 않음.
-  on   발급 → 알림 → 큐 → qa_fix.py(LRM_HUB_DIR=작업 폴더, LRM_QA_FIX_POLICY=같은 정책 표). qa_fix 의 모드는 작업 폴더의 qa-fix.mode.
+  on   발급 → 알림 → 큐 → qa_fix.py(LRM_HUB_DIR=작업 폴더, LRM_QA_FIX_POLICY=같은 정책 표, LRM_QA_CONF=알림 설정). qa_fix 의 모드는 작업 폴더의 qa-fix.mode.
 첫 실행은 지금 있는 이슈를 기준점으로만 기록하고 끝냄. 이후 처음 본 이슈라도 기준점 전에 생긴 것은 기준점으로 기록만 함.
 중복 차단: Sentry 이슈 ID 별 진행 단계를 상태 파일에 남기고, 발급 전 GitHub 본문 표식(sentry-issue:<ID>)을 검색함(상태 파일 유실 대비).
 중간 실패는 그 단계에서 멈추고 다음 실행이 남은 단계만 이음(발급을 되풀이하지 않음).
 수준(levels)·환경(environments)이 안 맞으면 filtered 로 기록만 함. 하루 상한(daily_max)은 새 발급(dry 는 would_send)만 셈.
-정책 값(전송·조직·프로젝트·수준·환경·채널·상한·제목 길이·저장소·label)은 정책 표 한 곳.
+정책 값(전송·조직·프로젝트·수준·환경·채널·상한·제목 길이·저장소·label·알림 설정)은 정책 표 한 곳.
 Discord 글·스레드 이름에 넣는 Sentry 값은 멘션·링크·마크다운·URL 자동 임베드를 무력화함.
 Sentry 읽기 전송은 정책 표 sentry_transport: cli(기본, 인증된 sentry CLI. 토큰 파일을 열지 않음) | token(환경 파일의 토큰). 토큰은 출력·기록하지 않음.
 push·PR 생성은 하지 않음. qa_fix 가 여는 수정 작업의 승인 조건은 정책 표 문구(goal_tpl·out_tpl)가 정함.
@@ -17,6 +17,7 @@ push·PR 생성은 하지 않음. qa_fix 가 여는 수정 작업의 승인 조�
 환경: LRM_SENTRY_DIR 작업 폴더(기본 ~/.config/lrm-hubs/sentry) · LRM_SENTRY_POLICY 정책 표(기본 작업 폴더의 sentry-autofix.tsv)
       LRM_SENTRY_AUTH Sentry 토큰 파일(token 전송만. 기본 ~/.config/lrm-hubs/sentry-auth.env 의 SENTRY_AUTH_TOKEN)
       LRM_DISCORD_ENV Discord 환경 파일(기본 ~/.config/lrm-hubs/discord-bot.env 의 DISCORD_BOT_TOKEN·QA_CHANNEL)
+      LRM_QA_CONF qa_fix 알림기가 읽는 QA 봇 설정(정책 표 qa_conf 보다 우선)
       LRM_SENTRY_NOW 현재 시각 epoch 초(시험용)
 종료 코드: 0 성공(off·상한 정지·항목 실패 포함), 1 정책 표·토큰·상태 파일 실패, 2 인자 오류
 """
@@ -54,6 +55,8 @@ MSG_MAX, NAME_MAX, ARCHIVE_MIN = 2000, 100, 10080
 # Discord 마크다운 기호(굵게·기울임·밑줄·취소선·가림·인용·코드·제목·탈출 문자)와 URL 의 '//' 앞
 MD_RE, URL_RE = re.compile(r"([\\*_~|>`#])"), re.compile(r"(?i)\b([a-z][a-z0-9+.-]*):(?=//)")
 QA_FIX = os.path.join(HERE, "qa_fix.py")
+# qa_fix.make_notifier 가 알림 실패 사유 종류(값 없음)를 이 머리로 stderr 에 씀
+NOTIFY_HEAD = "qa_fix: "
 CLI, TOKEN = "cli", "token"
 # 정책 표에 없을 때의 값. sentry CLI 는 launchd 의 짧은 PATH 에서도 찾도록 절대 경로
 OPTIONAL = {"sentry_transport": CLI, "sentry_cli": "~/.local/bin/sentry"}
@@ -81,7 +84,7 @@ class Policy:
         self.limit, self.lines = r.num("sentry_limit"), r.num("stack_lines")
         self.daily_max, self.fix_timeout_min, self.title_max = r.num("daily_max"), r.num("fix_timeout_min"), r.num("title_max")
         self.levels, self.envs = set(r.items("levels")), set(r.items("environments"))  # 비면 거르지 않음
-        self.channel = first(r, "channel")
+        self.channel, self.qa_conf = first(r, "channel"), first(r, "qa_conf")
         self.github = {"repo": r.text("github_repo"), "key_prefix": r.text("github_key_prefix"), "labels": r.items("github_label"),
                        "project": first(r, "github_project"), "owner": first(r, "github_owner")}
         return self
@@ -105,22 +108,27 @@ class Chat:
                                  {"name": name[:NAME_MAX], "auto_archive_duration": ARCHIVE_MIN})["id"])
 
 
-def run_fix(root: str, policy_path: str, timeout_s: int) -> dict:
-    """qa_fix.py 1회차를 이 작업 폴더·정책 표로 실행. 결과는 qa_fix 의 JSON 요약(실패는 종류만)"""
+def run_fix(root: str, policy_path: str, timeout_s: int, conf: str = "") -> dict:
+    """qa_fix.py 1회차를 이 작업 폴더·정책 표로 실행. 결과는 qa_fix 의 JSON 요약(실패는 종류만)
+    conf: 정책 표 qa_conf. 환경에 LRM_QA_CONF 가 있으면 그쪽이 우선. 없으면 알림기가 작업 폴더 qa-bot.json 을 찾다 실패함
+    결과의 notify: stderr 의 알림 실패 사유 종류. 그 밖의 stderr 는 경로가 섞일 수 있어 버림"""
     env = {k: v for k, v in os.environ.items() if k != "LRM_QA_FIX_MODE"}  # QA 봇 모드 파일이 섞이지 않게
     env.update(LRM_HUB_DIR=root, LRM_QA_FIX_POLICY=policy_path)
+    if conf and not env.get("LRM_QA_CONF"):
+        env["LRM_QA_CONF"] = os.path.expanduser(conf)
     try:
         res = subprocess.run([sys.executable, "-I", QA_FIX], capture_output=True, text=True, timeout=timeout_s, env=env)
     except (OSError, subprocess.TimeoutExpired) as err:
         return {"error": type(err).__name__}
+    notify = list(dict.fromkeys(ln[len(NOTIFY_HEAD):] for ln in res.stderr.splitlines() if ln.startswith(NOTIFY_HEAD)))
     for ln in reversed(res.stdout.strip().splitlines()):
         try:
             d = json.loads(ln)
         except ValueError:
             continue
         if isinstance(d, dict):
-            return d
-    return {"error": f"종료 {res.returncode}"}
+            return {**d, "notify": notify} if notify else d
+    return {"error": f"종료 {res.returncode}", **({"notify": notify} if notify else {})}
 
 
 @dataclass
@@ -199,9 +207,10 @@ class Round:
             first = "baseline_at" not in self.st
             self.loop()
             if self.mode == ON and self.fix and not first:  # 첫 실행은 기준점 기록만
-                res = self.fix(self.root, self.policy_path, self.pol.fix_timeout_min * 60)
+                res = self.fix(self.root, self.policy_path, self.pol.fix_timeout_min * 60, self.pol.qa_conf)
                 self.out["fix"] = res
-                self.write("fix", reason=res.get("error") or res.get("stopped") or "", count=len(res.get("items") or []))
+                self.write("fix", reason=res.get("error") or res.get("stopped") or "", count=len(res.get("items") or []),
+                           **({"notify": res["notify"]} if res.get("notify") else {}))
         return self.out
 
     # ---- 상태·기록 ----
@@ -229,7 +238,7 @@ class Round:
         row = {"event": event, "sentry": sid, "key": key, "mode": self.mode, "day": self.day, "at": int(self.now), **kw}
         with open(os.path.join(self.dir, LOG), "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        self.out["items"].append({k: v for k, v in row.items() if k in ("event", "sentry", "key", "stage", "reason", "count") and v != ""})
+        self.out["items"].append({k: v for k, v in row.items() if k in ("event", "sentry", "key", "stage", "reason", "count", "notify") and v != ""})
 
     # ---- 회차 ----
 

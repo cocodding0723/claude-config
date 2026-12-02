@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""sentry_poll.py 시험: 모드(off·dry·on)·첫 실행 기준점·같은 이슈 중복 0건·표식 검색·수준·환경 거름·하루 상한·중간 실패 재개·토큰 비노출·push·PR 호출 없음.
-가짜 Sentry(HTTP)·Discord(REST)·gh 만 씀. qa_fix 는 실제 스크립트를 dry 로 한 번 돌려 큐 형식을 확인함."""
+"""sentry_poll.py 시험: 모드(off·dry·on)·첫 실행 기준점·같은 이슈 중복 0건·표식 검색·수준·환경 거름·하루 상한·중간 실패 재개·토큰 비노출·push·PR 호출 없음
+·Discord 마크다운·URL 무력화·제목 길이 정책·qa_fix 에 알림 설정(LRM_QA_CONF) 전달.
+가짜 Sentry(HTTP)·Discord(REST)·gh·qa_fix 를 씀. qa_fix 는 실제 스크립트를 dry 로도 한 번 돌려 큐 형식을 확인함."""
 import contextlib
 import datetime
 import io
@@ -22,6 +23,7 @@ import sentry_poll  # noqa: E402
 
 POLICY = os.path.join(HERE, "policy.tsv")
 FAKE_CLI = os.path.join(HERE, "fake_sentry")
+FAKE_FIX = os.path.join(HERE, "fake_qa_fix.py")
 NOW = datetime.datetime(2026, 12, 2, 12, 0).timestamp()
 DAY = 86400
 SENTRY_TOKEN, DISCORD_TOKEN = "sntrys_SECRET_SENTRY_123", "DISCORD_SECRET_456"
@@ -144,8 +146,8 @@ class Base(unittest.TestCase):
         out += [f"{k}\t{v}\t시험" for k, v in over.items() if v is not None and k not in have]
         self.write(self.policy, "\n".join(out) + "\n")
 
-    def fake_fix(self, root, policy, timeout_s):
-        self.fixes.append((root, policy, timeout_s))
+    def fake_fix(self, root, policy, timeout_s, conf):
+        self.fixes.append((root, policy, timeout_s, conf))
         return {"mode": "on", "items": [], "stopped": ""}
 
     def ports(self, fix=None):
@@ -224,7 +226,7 @@ class OnFlow(Base):
         row, = self.queue()
         self.assertEqual({k: row[k] for k in ("key", "chat", "channel", "source", "sentry")},
                          {"key": "AA-42", "chat": "discord", "channel": "m2", "source": "sentry", "sentry": "4"})
-        self.assertEqual(self.fixes, [(self.root, self.policy, 60)])
+        self.assertEqual(self.fixes, [(self.root, self.policy, 60, "/nonexistent/qa-bot.json")])
         self.assertEqual(set(self.dc.tokens), {DISCORD_TOKEN})
 
     def test_second_run_same_issue_makes_zero_issue_notice_queue(self):
@@ -336,6 +338,57 @@ class OnFlow(Base):
         self.assertEqual(args[args.index("--ticket") + 1], "#42")
         self.assertIn("스레드 m2", args[args.index("--goal") + 1])
         self.assertNotIn("--skip", args)
+
+
+class FixNotify(Base):
+    """run_fix 가 qa_fix 알림기에 쓸 QA 봇 설정(LRM_QA_CONF)을 넘기고, stderr 중 알림 실패 사유 종류만 기록하는지(가짜 qa_fix)"""
+
+    def setUp(self):
+        super().setUp()
+        self.baseline()
+        self.sentry.issues.insert(0, issue(4))
+        self.seen, self.conf = os.path.join(self.tmp, "fake-qa-fix.json"), os.path.join(self.tmp, "qa-bot.json")
+        for p in (mock.patch.dict(os.environ, {"FAKE_QA_FIX_OUT": self.seen, "HOME": self.tmp}), mock.patch.object(sentry_poll, "QA_FIX", FAKE_FIX)):
+            p.start()
+            self.addCleanup(p.stop)
+        os.environ.pop("LRM_QA_CONF", None)  # patch.dict 가 끝날 때 되돌림
+
+    def got(self):
+        with open(self.seen, encoding="utf-8") as f:
+            return json.load(f)
+
+    def run_fix(self):
+        return self.go(NOW + 300, fix=sentry_poll.run_fix)
+
+    def test_policy_qa_conf_reaches_qa_fix(self):
+        self.write(self.conf, "{}")
+        self.set_policy(qa_conf=self.conf)
+        out = self.run_fix()
+        self.assertEqual(self.got(), {"LRM_HUB_DIR": self.root, "LRM_QA_FIX_POLICY": self.policy, "LRM_QA_CONF": self.conf, "LRM_QA_FIX_MODE": None})
+        self.assertEqual(out["items"][-1], {"event": "fix", "count": 0})
+
+    def test_policy_qa_conf_home_is_expanded(self):
+        self.set_policy(qa_conf="~/qa-bot.json")
+        self.run_fix()
+        self.assertEqual(self.got()["LRM_QA_CONF"], self.conf)
+
+    def test_env_qa_conf_wins_over_policy(self):
+        other = os.path.join(self.tmp, "other.json")
+        self.set_policy(qa_conf=self.conf)
+        with mock.patch.dict(os.environ, {"LRM_QA_CONF": other}):
+            self.run_fix()
+        self.assertEqual(self.got()["LRM_QA_CONF"], other)
+
+    def test_notify_failure_kind_is_logged_without_other_stderr(self):
+        self.set_policy(qa_conf=None)
+        out = self.run_fix()
+        self.assertIsNone(self.got()["LRM_QA_CONF"])
+        kinds = ["알림 없이 진행 — 설정 읽기 실패 FileNotFoundError"]
+        self.assertEqual(out["items"][-1], {"event": "fix", "count": 0, "notify": kinds})
+        with open(os.path.join(self.root, "poll", "log.jsonl"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(json.loads(text.splitlines()[-1])["notify"], kinds)
+        self.assertNotIn("secret-path", text + json.dumps(out))
 
 
 class CliTransport(Base):

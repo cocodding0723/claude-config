@@ -9,7 +9,7 @@
 1. `sentry_poll.py` 가 sentry CLI(`sentry api`)로 Sentry 조직 이슈 API 의 미해결 이슈를 읽는다(처음 본 순, 쓰기 호출 없음).
 2. 처음 본 이슈만 GitHub 이슈로 발급한다(label `bug`·`sentry`, 본문 끝에 `sentry-issue:<Sentry 이슈 ID>` 표식).
 3. Discord 채널에 알림 글을 쓰고 스레드를 열어 이슈 링크를 단다.
-4. Sentry 전용 수정 큐(`~/.config/lrm-hubs/sentry/qa/fix-queue.jsonl`)에 한 줄 넣고 `qa_fix.py` 를 전용 폴더·정책 표로 한 번 돌린다.
+4. Sentry 전용 수정 큐(`~/.config/lrm-hubs/sentry/qa/fix-queue.jsonl`)에 한 줄 넣고 `qa_fix.py` 를 전용 폴더·정책 표·QA 봇 설정(`LRM_QA_CONF`)으로 한 번 돌린다. `qa_fix.py` 는 수정 담당 배정·실패를 같은 스레드에 알린다.
 5. `qa_fix.py` 가 기능 코디네이터(`feature_open.sh`)를 게임 저장소에 연다. 코디네이터는 정책 표 `goal_tpl` 대로 원인을 고치고 `qa_thread_post.py <스레드> "<본문>"` 로 같은 스레드에 결과를 남긴다.
 
 | 개념 | 뜻 |
@@ -30,7 +30,8 @@
 |---|---|---|
 | Sentry 읽기 방식 | 정책 표 `sentry_transport` | `cli`(기본): sentry CLI 자체 로그인을 쓴다. 실행기는 토큰 파일을 열지 않는다. `token`: `~/.config/lrm-hubs/sentry-auth.env` 의 `SENTRY_AUTH_TOKEN` 을 쓴다. 이때 토큰은 `event:read` 권한의 사용자 토큰(`sntryu_`)이어야 한다. 조직 토큰(`sntrys_`)은 CI 권한뿐이라 읽기가 403 이다(2026-12-02 실측) |
 | sentry CLI 경로 | 정책 표 `sentry_cli`(기본 `~/.local/bin/sentry`) | launchd 는 PATH 가 짧아 절대 경로로 둔다 |
-| Discord 봇 토큰 | `~/.config/lrm-hubs/discord-bot.env` 의 `DISCORD_BOT_TOKEN` | QA 봇과 같은 봇·같은 파일. 새 봇을 만들지 않는다 |
+| Discord 봇 토큰 | `~/.config/lrm-hubs/discord-bot.env` 의 `DISCORD_BOT_TOKEN` | QA 봇과 같은 봇·같은 파일. 새 봇을 만들지 않는다. 수정 알림기는 작업 폴더의 같은 이름 파일을 읽으므로 `sentry/` 에 링크한다(2절 4번) |
+| 수정 알림 설정 | 정책 표 `qa_conf`(기본 `~/.config/lrm-hubs/qa-bot.alladrift.json`). 환경 `LRM_QA_CONF` 가 있으면 그쪽이 우선(plist 가 넣음) | `qa_fix.py` 의 알림기가 읽는 QA 봇 설정(`chat` discord·GitHub 트래커). 없으면 알림 없이 수정만 시작하고 회차 기록 `fix` 의 `notify` 에 사유가 남는다 |
 | 제목 길이 | 정책 표 `title_max` | GitHub 이슈 제목과 Discord 글의 Sentry 제목·환경·버전 글자 상한 |
 | 알림 채널 | 정책 표 `channel`, 없으면 같은 파일의 `QA_CHANNEL` | Sentry 전용 채널을 만들면 정책 표 칸만 바꾼다 |
 | 정책 표 | `~/.config/lrm-hubs/sentry/sentry-autofix.tsv` | 예시 `hubs/sentry-autofix.example.tsv`. 다른 위치면 `LRM_SENTRY_POLICY` |
@@ -49,7 +50,7 @@
 1. **sentry CLI 인증 확인.** `~/.local/bin/sentry auth status`. 만료됐으면 `~/.local/bin/sentry auth refresh`, 그래도 안 되면 `~/.local/bin/sentry auth login`.
 2. **label.** `gh label create sentry -R vittgenorg/alladrift --description "Sentry 자동 발급"`. `bug` 는 기본 label 이 있으면 그대로 쓴다.
 3. **파일 연결.** 저장소 루트에서 `./install.sh`. `sentry_poll.py`·`sentry_api.py`·정책 예시·이 런북이 `~/.config/lrm-hubs` 에 링크되고 plist 가 `~/.config/lrm-hubs/ai.lrm.sentrypoll.plist` 로 복사된다(`LaunchAgents` 밖이라 자동으로 켜지지 않음). 라이브 파일이 저장소와 다르면 `./install.sh --dry-run --allow-live-diff` 로 먼저 목록을 본다.
-4. **정책 표.** `mkdir -p ~/.config/lrm-hubs/sentry && cp ~/.config/lrm-hubs/sentry-autofix.example.tsv ~/.config/lrm-hubs/sentry/sentry-autofix.tsv`. 환경을 거르려면 `environments` 줄의 `#` 을 지우고 값을 맞춘다.
+4. **정책 표·알림 설정.** `mkdir -p ~/.config/lrm-hubs/sentry && cp ~/.config/lrm-hubs/sentry-autofix.example.tsv ~/.config/lrm-hubs/sentry/sentry-autofix.tsv`. 환경을 거르려면 `environments` 줄의 `#` 을 지우고 값을 맞춘다. 수정 알림기가 Discord 토큰을 찾도록 `ln -s ../discord-bot.env ~/.config/lrm-hubs/sentry/discord-bot.env`(토큰 파일은 하나로 둔다). 이미 쓰던 정책 표는 예시와 비교해 새 키(`title_max`·`qa_conf`)를 넣는다.
 
 **off → dry:**
 
@@ -107,11 +108,14 @@
 | `stopped: 하루 상한 도달` | 오늘 3건을 발급함 | 내일 이어서 처리된다. 바꾸려면 `daily_max` |
 | `fix` 의 `stopped: 동시 허브 상한 도달` | 수정 허브 2개가 열려 있음 | 끝난 허브를 4번 `--close` 로 돌려받는다 |
 | 큐에는 있는데 코디네이터가 안 열림 | 수정 시작 모드 off·dry, 또는 `repo` 경로 오류 | `qa-fix.mode`, 정책 표 `repo`, `sentry/qa/fix-log.jsonl` 의 `failed` 사유 |
+| `fix` 의 `notify: 알림 없이 진행 — 설정 읽기 실패 …` | `qa_conf`·`LRM_QA_CONF` 경로에 파일이 없거나 `sentry/discord-bot.env` 링크가 없음 | 경로를 맞추고 2절 4번 링크를 만든다. 수정 시작은 알림 없이 계속된다 |
+| `fix` 의 `notify: 알림 없이 진행 — DISCORD_BOT_TOKEN 없음` | `sentry/discord-bot.env` 가 다른 파일을 가리킴 | 링크 대상이 `~/.config/lrm-hubs/discord-bot.env` 인지 본다 |
+| 스레드 알림 앞에 `<@>` | `qa_notify.py` 가 제보자 없는 큐 줄(Sentry)에도 멘션 자리를 넣음 | 동작 영향 없음. QA 봇 쪽(`qa_notify.py`) 수정 대상 |
 | `상태 파일 해석 실패` | `poll/state.json` 손상 | 파일을 옆으로 옮기면 다음 실행이 기준점부터 다시 잡는다. 진행 중이던 이슈의 남은 단계는 사람이 마무리한다(이미 발급된 이슈는 표식 검색으로 다시 만들지 않음) |
 
 ## 6. 시험
 
-`bash tests/sentry_poll/run.sh` — 가짜 Sentry(HTTP·CLI 실행 파일)·Discord·gh 로 도는 단위 시험(기준점·같은 이슈 0건·표식 검색·수준·환경 거름·하루 상한·부분 실패 재개·dry·토큰 비노출·push·PR 호출 없음, 실제 `qa_fix.py` dry 회차 포함). 실제 연동은 위 2~3절 순서로 확인한다. 2026-12-02 실측: 예시 정책 표를 `mode=dry` 로 둔 cli 방식 첫 실행이 기준점 3건(시험 오류 ALLADRIFT-1~3)을 기록하고, 두 번째 실행은 0건이었다.
+`bash tests/sentry_poll/run.sh` — 가짜 Sentry(HTTP·CLI 실행 파일)·Discord·gh·`qa_fix.py` 로 도는 단위 시험(기준점·같은 이슈 0건·표식 검색·수준·환경 거름·하루 상한·부분 실패 재개·dry·토큰 비노출·push·PR 호출 없음·Discord 마크다운·URL 무력화·`title_max`·`LRM_QA_CONF` 전달과 알림 실패 사유 기록, 실제 `qa_fix.py` dry 회차 포함). 실제 연동은 위 2~3절 순서로 확인한다. 2026-12-02 실측: 예시 정책 표를 `mode=dry` 로 둔 cli 방식 첫 실행이 기준점 3건(시험 오류 ALLADRIFT-1~3)을 기록하고, 두 번째 실행은 0건이었다.
 
 ## 참고
 

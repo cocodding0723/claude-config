@@ -18,6 +18,7 @@ daily_max	3	하루 상한(건). sentry_poll 은 새 발급 수, qa_fix 는 수�
 poll_sec	300	읽기 주기(초). hubs/launchd/ai.lrm.sentrypoll.plist 의 StartInterval 과 같게 둠
 fix_timeout_min	30	sentry_poll 이 부르는 qa_fix.py 1회차 제한 시간(분)
 title_max	80	GitHub 이슈 제목·Discord 글에 싣는 Sentry 제목·환경·버전 글자 상한
+qa_conf	~/.config/lrm-hubs/qa-bot.alladrift.json	qa_fix 알림기(수정 담당 배정·실패 알림)가 읽는 QA 봇 설정(chat=discord·GitHub). sentry_poll 이 LRM_QA_CONF 로 넘김. 환경에 LRM_QA_CONF 가 있으면 그쪽이 우선(plist)
 github_repo	vittgenorg/alladrift	이슈를 발급할 GitHub 저장소
 github_key_prefix	AA	티켓 키 접두사(AA-<번호>). QA 봇 설정(qa-bot.alladrift.example.json)과 같게
 github_label	bug	발급 label. 저장소에 미리 있어야 함
