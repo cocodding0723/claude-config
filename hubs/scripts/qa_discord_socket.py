@@ -16,13 +16,14 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import qa_discord  # noqa: E402
 import qa_choice  # noqa: E402
+import qa_deploy_bot  # noqa: E402
 import qa_media  # noqa: E402
 import qa_relay  # noqa: E402
 
 DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
 COMMANDS = [{"name": "qa", "type": 1, "description": "QA 버그 제보 양식 열기(이미지·영상 첨부 가능)", "options": [
     {"type": 3, "name": "심각도", "description": "기본 보통", "required": False,
-     "choices": [{"name": s, "value": s} for s in qa_discord.SEVERITIES]}]}]
+     "choices": [{"name": s, "value": s} for s in qa_discord.SEVERITIES]}]}] + qa_deploy_bot.COMMAND_DEFS
 
 
 def log(msg: str) -> None:
@@ -47,7 +48,10 @@ def dispatch(bot, api, it: dict) -> None:
         choose(api, it)
         return
     try:
-        reply, after = bot.handle(it)
+        if qa_deploy_bot.is_deploy(it):
+            reply, after = qa_deploy_bot.handle(it, load_env(os.path.join(DIR, "discord-bot.env")), api, log)
+        else:
+            reply, after = bot.handle(it)
     except Exception as err:  # 수신기는 어떤 입력에도 죽지 않음
         log(f"QA 처리 예외 {type(err).__name__}")
         return
