@@ -55,6 +55,17 @@ class TerminalAnswerTest(unittest.TestCase):
     def ans(self, source, did="D-0001", ts="1.1"):
         return self.st.Answer(did, ts, "C1", "시험 결정", "승인", source, {"action": "custom", "text": "승인"})
 
+    def test_resent_card_answer_closes_earlier_copy_only(self):
+        self.card(ts="100.1")
+        self.card(ts="200.1")
+        self.card(ts="300.1")
+        self.write("slack-inbox.jsonl", [{"type": "button", "kind": "decide", "decision_id": "D-0001", "parent_ts": "200.1",
+                                          "action": "pick", "pick": 1, "option_text": "1. A 안", "received_at": 201}])
+        by = {c["ts"]: c["by"] for c in self.store.cards("D-0001")}
+        self.assertEqual(by["100.1"], self.st.SUPERSEDED)
+        self.assertEqual(by["200.1"], self.st.SLACK)
+        self.assertEqual(by["300.1"], "")  # 답 뒤에 다시 물은 새 질문은 열어 둠
+
     def test_record_writes_same_shape_with_terminal_source_and_closes(self):
         self.assertEqual(self.store.record(self.ans(self.st.TERMINAL), now=100), "")
         rec = json.loads(self.lines("slack-inbox.jsonl")[0])
