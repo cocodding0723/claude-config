@@ -28,6 +28,7 @@ REASON_CUT = re.compile(r"\s+—\s+|[(:\n]")  # 사유의 첫 구절까지만(�
 REASON_MAX = 40
 CODE_RE = re.compile(r"\[([a-z0-9-]+)\] ")  # deny_hint.py 의 사유 코드
 DEFAULT_DIRS = ("~/.claude/projects", "~/Library/Application Support/orca/claude-profiles")
+BIG_BYTES = 20480  # big-output.sh 와 같은 기준
 REPORT_HUB, REPORT_TASK, REPORT_KIND = "main", "없음", "info"
 HUB_REPORT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py")
 
@@ -75,15 +76,15 @@ def result_text(block: dict) -> str:
 
 
 def scan(path: str, since: float) -> tuple:
-    """(도구 호출 수, [(사유, 도구, 원문 앞부분)]). 줄 시각이 since 전이면 건너뜀(시각 없는 줄은 셈)"""
-    calls, denies = 0, []
+    """(도구 호출 수, [(사유, 도구, 원문 앞부분)], 20KB 넘는 결과 수). 줄 시각이 since 전이면 건너뜀(시각 없는 줄은 셈)"""
+    calls, denies, big = 0, [], 0
     try:
         f = open(path, encoding="utf-8", errors="replace")
     except OSError:
-        return 0, []
+        return 0, [], 0
     with f:
         for ln in f:
-            if '"tool_use"' not in ln and "hook" not in ln:
+            if '"tool_use"' not in ln and "hook" not in ln and len(ln) <= BIG_BYTES:
                 continue
             try:
                 d = json.loads(ln)
@@ -97,11 +98,13 @@ def scan(path: str, since: float) -> tuple:
                     continue
                 if b.get("type") == "tool_use":
                     calls += 1
-                elif b.get("type") == "tool_result" and b.get("is_error"):
-                    m = DENY_RE.match(result_text(b).strip())
+                elif b.get("type") == "tool_result":
+                    text = result_text(b)
+                    big += len(text.encode()) > BIG_BYTES
+                    m = DENY_RE.match(text.strip()) if b.get("is_error") else None
                     if m:
                         denies.append((reason_key(m.group(2)), m.group(1), " ".join(m.group(2).split())[:160]))
-    return calls, denies
+    return calls, denies, big
 
 
 def recent(stamp, since: float) -> bool:
@@ -119,11 +122,12 @@ def collect(days: int) -> dict:
     dirs = [d for d in transcript_dirs() if os.path.isdir(d)]
     if not dirs:
         raise OSError("세션 기록 폴더 없음 — LRM_TRANSCRIPT_DIRS 또는 ~/.claude/projects 확인")
-    calls, by, sessions = 0, {}, 0
+    calls, by, sessions, big = 0, {}, 0, 0
     files = transcripts(dirs, since)
     for p in files:
-        c, denies = scan(p, since)
+        c, denies, b = scan(p, since)
         calls += c
+        big += b
         sessions += bool(denies)
         for key, tool, sample in denies:
             row = by.setdefault(key, {"reason": key, "coded": bool(CODE_RE.match(sample)), "count": 0, "tools": set(), "sample": sample})
@@ -132,7 +136,7 @@ def collect(days: int) -> dict:
     reasons = sorted(({**r, "tools": sorted(r["tools"])} for r in by.values()), key=lambda r: (-r["count"], r["reason"]))
     total = sum(r["count"] for r in reasons)
     return {"days": days, "files": len(files), "calls": calls, "denies": total, "sessions_with_deny": sessions,
-            "rate_pct": round(100 * total / calls, 2) if calls else 0.0, "reasons": reasons}
+            "rate_pct": round(100 * total / calls, 2) if calls else 0.0, "big_outputs": big, "reasons": reasons}
 
 
 def text_report(res: dict, top: int) -> str:
@@ -141,6 +145,7 @@ def text_report(res: dict, top: int) -> str:
         lines.append(f"  {r['count']:>4}  {r['reason']}  [{'·'.join(r['tools'])}]")
     if len(res["reasons"]) > top:
         lines.append(f"  … 사유 {len(res['reasons']) - top}개 더(--top 으로 늘림)")
+    lines.append(f"20KB 넘는 도구 결과: {res['big_outputs']}번(주간 비교용, 줄이기 안내는 big-output.sh 훅)")
     lines.append("확인 창(ask)과 훅 실행 시간은 세션 기록에 없어 세지 않음")
     return "\n".join(lines)
 
@@ -150,7 +155,7 @@ def slack_text(res: dict) -> str:
     first = res["reasons"][0] if res["reasons"] else None
     most = f"{first['reason']} {first['count']}번" if first else "없음"
     return (f"훅 거부 주간 집계: 최근 {res['days']}일 도구 호출 {res['calls']}번 중 {res['denies']}번 거부({res['rate_pct']}%)\n"
-            f"- 가장 많은 사유: {most}\n- 볼 것: `hook_stats.py --days {res['days']}` 의 사유별 목록에서 막은 사고가 없는 훅을 좁힘")
+            f"- 가장 많은 사유: {most}, 20KB 넘는 도구 결과 {res['big_outputs']}번\n- 볼 것: `hook_stats.py --days {res['days']}` 의 사유별 목록에서 막은 사고가 없는 훅을 좁힘")
 
 
 def report(res: dict, dry: bool) -> int:
