@@ -4,6 +4,7 @@ claude/CLAUDE.md	.claude/CLAUDE.md	link
 claude/keybindings.json	.claude/keybindings.json	link
 claude/settings.base.json	.claude/settings.json	merge
 claude/meat-proxy/WORKFLOW.md	.claude/meat-proxy/WORKFLOW.md	link
+claude/hooks/deny-hint.sh	.claude/hooks/deny-hint.sh	link
 claude/hooks/git-guard.sh	.claude/hooks/git-guard.sh	link
 claude/hooks/search-guard.sh	.claude/hooks/search-guard.sh	link
 claude/hooks/ai-trace-guard.sh	.claude/hooks/ai-trace-guard.sh	link
