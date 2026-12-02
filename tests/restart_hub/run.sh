@@ -107,6 +107,10 @@ OUT=$(python3 "$HD" clean --path "$HUB" --keep term_new --dry-run 2>&1); RC=$?
 chk "clean --dry-run: 대상 출력·닫기 0·보관 0" '[ "$RC" = 0 ] && [ -z "$(closed)" ] && printf "%s" "$OUT" | grep -c "dry-run" | grep -q 2 && [ ! -d "$SB/inbox" ]'
 OUT=$(bash "$RH" --dry-run term_old1 coord-x-hub x 2>&1); RC=$?
 chk "restart_hub.sh --dry-run: 기동·닫기 호출 0" '[ "$RC" = 0 ] && ! grep -qE "^(agent launch|terminal close)" "$SB/orca.log"'
+COORD=$(bash "$HERE/../../hubs/scripts/model_for.sh" coord --args)
+chk "restart_hub.sh: 모델·effort 는 역할표 coord 줄" 'printf "%s" "$OUT" | grep -qF -- "$COORD --surface"' "$COORD / $OUT"
+OUT=$(LRM_HUB_EFFORT=low bash "$RH" --dry-run term_old1 coord-x-hub x 2>&1)
+chk "restart_hub.sh: LRM_HUB_EFFORT 가 표보다 우선" 'printf "%s" "$OUT" | grep -q -- "--effort low --surface"' "$OUT"
 
 # 9) list: 중복 허브만, 워커 제외
 OUT=$(python3 "$HD" list 2>&1)

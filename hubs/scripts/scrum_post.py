@@ -80,7 +80,7 @@ def confluence_client():
 def run_mcp(prompt, tools):
     """Confluence 단계 하나를 claude -p 로. 허용 도구는 그 단계 것만, 나머지 쓰기·실행 도구는 명시 거부"""
     deny = [t for t in DENY_TOOLS if t not in tools]
-    cmd = [CLAUDE, "-p", "--model", MODELS[0] if MODELS else "claude-opus-5-5", "--output-format", "text", "--tools", "",
+    cmd = [CLAUDE, "-p", "--model", MODELS[0] if MODELS else "claude-opus-5-5", *EFFORT_ARGS, "--output-format", "text", "--tools", "",
            "--setting-sources", "", "--strict-mcp-config", "--mcp-config", MCP_CONFIG,
            "--permission-mode", "dontAsk", "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(deny)]
     try:
@@ -101,16 +101,18 @@ def confluence_space():
 NAME = load_name()
 
 
-def doc_models():
-    """초안 모델 순서. 표는 hubs/models.tsv 의 doc 단계(model_for.sh) 한 곳"""
+def doc_role(*args):
+    """초안 모델 순서·effort. 표는 hubs/models.tsv 의 doc 역할(model_for.sh) 한 곳. 못 읽으면 빈 값"""
     try:
-        out = subprocess.run([str(HERE / "model_for.sh"), "doc", "--all"], capture_output=True, text=True, timeout=10)
+        out = subprocess.run([str(HERE / "model_for.sh"), "doc", *args], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return out.stdout.strip() if out.returncode == 0 else ""
 
 
-MODELS = [m for m in (os.environ.get("LRM_SCRUM_MODELS") or doc_models() or "claude-opus-5-5").split(",") if m]
+MODELS = [m for m in (os.environ.get("LRM_SCRUM_MODELS") or doc_role("--all") or "claude-opus-5-5").split(",") if m]
+EFFORT = os.environ.get("LRM_SCRUM_EFFORT") or doc_role("--effort")
+EFFORT_ARGS = ["--effort", EFFORT] if EFFORT else []
 CLAUDE = claude_env.find_claude()
 OSA = os.environ.get("LRM_SCRUM_OSA", "osascript")
 COLLECT = os.environ.get("LRM_SCRUM_COLLECT", str(HERE / "scrum_collect.py"))
@@ -271,7 +273,7 @@ def validate(raw):
 def ask_claude(model, prompt):
     """(출력, 사유). 실패면 출력 None"""
     # --setting-sources "" : 사용자·프로젝트 settings 의 permissions.allow·훅을 물려받지 않게 함(dontAsk 가 allow 목록의 쓰기 MCP 도구를 실행한 사례)
-    cmd = [CLAUDE, "-p", "--model", model, "--output-format", "text", "--tools", "",
+    cmd = [CLAUDE, "-p", "--model", model, *EFFORT_ARGS, "--output-format", "text", "--tools", "",
            "--setting-sources", "", "--strict-mcp-config", "--mcp-config", MCP_CONFIG,
            "--permission-mode", "dontAsk", "--allowedTools", ",".join(READ_TOOLS),
            "--disallowedTools", ",".join(DENY_TOOLS)]
