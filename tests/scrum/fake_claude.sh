@@ -3,8 +3,19 @@
 # 호출 인자는 FAKE_DIR/claude.args 에 인자당 한 줄로 기록(빈 인자는 '<빈값>')
 for a in "$@"; do printf '%s\n' "${a:-<빈값>}" >> "${FAKE_DIR:?}/claude.args"; done; echo "---" >> "$FAKE_DIR/claude.args"
 echo "${CLAUDE_CONFIG_DIR:-<없음>}" >> "$FAKE_DIR/claude.config"
-m=""; while [ $# -gt 0 ]; do [ "$1" = --model ] && m="$2"; shift; done
-cat > "${FAKE_DIR:?}/claude.stdin"  # 받은 프롬프트(재료 포함)를 시험이 검사
+m=""; allow=""; while [ $# -gt 0 ]; do [ "$1" = --model ] && m="$2"; [ "$1" = --allowedTools ] && allow="$2"; shift; done
+stdin=$(cat)
+# 회의록 단계(프롬프트에 결과 줄 표시): FAKE_CONF=fail 이면 실행 실패, 아니면 페이지 없음·쓰기 성공. 단계별 허용 도구는 conf.log 에 기록
+if [[ "$stdin" == *"@@result@@"* ]]; then
+  echo "$allow" >> "$FAKE_DIR/conf.log"
+  [ "${FAKE_CONF:-}" = fail ] && { echo "mcp down" >&2; exit 1; }
+  case "$allow" in
+    *searchConfluence*) echo '@@result@@{"spaceId": "S1", "page": null}' ;;
+    *) echo '@@result@@{"status": "ok"}' ;;
+  esac
+  exit 0
+fi
+printf '%s' "$stdin" > "${FAKE_DIR:?}/claude.stdin"  # 받은 프롬프트(재료 포함)를 시험이 검사
 echo "$m" >> "${FAKE_DIR:?}/claude.log"
 N="${FAKE_NAME:?}"
 case "$(cat "$FAKE_DIR/plan-$m" 2>/dev/null || echo ok)" in

@@ -380,9 +380,13 @@ PY
 
 # ---- Confluence 칸 기록 ----
 python3 "$HERE/confluence_test.py" > "$D/conf.out" 2>&1 && ok "Confluence 단위 시험(생성·교체·건너뜀·충돌)" || ko "Confluence 단위" "$(tail -3 "$D/conf.out")"
-reset; LRM_SCRUM_CONFLUENCE=on LRM_CONFLUENCE_EMAIL= post --date $WK --dry-run
-grep -q "Confluence 미리보기 생략: CONFLUENCE_EMAIL 없음" "$D/out" && ok "dry-run: 설정 누락이면 미리보기 생략 사유 출력" || ko "dry-run 설정 누락"
-reset; LRM_SCRUM_CONFLUENCE=on LRM_CONFLUENCE_EMAIL=e LRM_CONFLUENCE_TOKEN=t LRM_CONFLUENCE_URL=http://127.0.0.1:9 post --date $WK; rc=$?
+reset; rm -f "$D/conf.log"; LRM_SCRUM_CONFLUENCE=on LRM_SCRUM_NAME=강찬형 FAKE_NAME=강찬형 post --date $WK --dry-run
+grep -q "===== Confluence '2026-11-12 스크럼 회의' — 새 페이지 생성 =====" "$D/out" && grep -q "<h1>강찬형</h1><ul><li><p><strong>주제 A</strong>" "$D/out" \
+  && ! grep -q create "$D/conf.log" && ok "dry-run: 바꿀 본문만 출력, 쓰기 도구 단계 없음" || ko "dry-run 미리보기" "$(tail -3 "$D/out")"
+reset; rm -f "$D/conf.log"; LRM_SCRUM_CONFLUENCE=on LRM_SCRUM_NAME=강찬형 FAKE_NAME=강찬형 post --date $WK; rc=$?
+[ $rc = 0 ] && grep -qx "mcp__atlassian__createConfluenceContent" "$D/conf.log" && ! grep -q "update" "$D/conf.log" && grep -q "새 페이지 생성" "$D/err" \
+  && ok "쓰기 단계는 생성 도구 하나만 허용" || ko "생성 단계 도구" "$(cat "$D/conf.log")"
+reset; LRM_SCRUM_CONFLUENCE=on LRM_SCRUM_NAME=강찬형 FAKE_NAME=강찬형 FAKE_CONF=fail post --date $WK; rc=$?
 [ $rc = 0 ] && [ "$(sent)" = 1 ] && grep -q "Confluence 기록 실패" "$D/err" && ok "Confluence 실패해도 Slack 발송·종료 코드 그대로" || ko "Confluence 실패 격리" "rc=$rc $(sent)"
 echo "---- PASS $PASS / FAIL $FAIL"
 [ "$FAIL" = 0 ]
