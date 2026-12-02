@@ -67,13 +67,15 @@ def load_conf() -> dict:
 
 
 class Reporter:
-    """스레드 진행 보고. 실패해도 배포는 계속(로그에만 남김)"""
+    """스레드 진행 보고. 줄마다 시작부터 걸린 시간(분)을 붙임. 보고 실패해도 배포는 계속(로그에만 남김)"""
 
     def __init__(self, thread: str) -> None:
+        self.start = time.time()
         env = load_env(os.path.join(DIR, "discord-bot.env"))
         self.api, self.thread = qa_discord.Rest(env.get("DISCORD_BOT_TOKEN", "")), thread
 
     def say(self, text: str) -> None:
+        text = f"[{(time.time() - self.start) / 60:.0f}분] {text}"
         print(text, flush=True)
         if not self.thread:
             return
@@ -266,7 +268,7 @@ def run(branch: str, thread: str, preview: bool) -> int:
         say(f"main+{branch} 병합·버전 커밋 {commit[:9]} 을 임시 브랜치 {temp} 에 올림(Windows 원격 빌드용, main 은 아직 그대로)")
         make_room(c, say)
         out = os.path.join(c["out_root"], f"v{version}-{commit[:9]}-{time.strftime('%m%d%H%M')}")
-        say(f"빌드 시작(Mac 로컬 + Windows 원격 {c.get('remote', '?')}, 최대 {BUILD_TIMEOUT_S // 3600}시간)")
+        say(f"Windows 빌드 시작(원격 {c.get('remote', '?')}) · Mac 빌드 시작(로컬), 최대 {BUILD_TIMEOUT_S // 3600}시간")
         try:
             folders = build_all(c, out, say)
         finally:
@@ -286,10 +288,10 @@ def run(branch: str, thread: str, preview: bool) -> int:
             "Steamworks 브랜치 반영(기본·베타)은 자동으로 하지 않음 — Steamworks App Admin 에서 이 BuildID 를 직접 반영")
         return 0
     except Fail as err:
-        say(f"{mode} 실패: {err}\nmain 병합·버전·태그는 올리지 않음")
+        say(f"{mode} 실패: {err}\n되돌린 것: main 병합·버전 커밋은 push 하지 않음(임시 브랜치 {temp or '없음'} 삭제), 태그 없음")
         return EXIT_FAIL
     except subprocess.TimeoutExpired:
-        say(f"{mode} 실패: 제한 시간 초과. main 병합·버전·태그는 올리지 않음")
+        say(f"{mode} 실패: 제한 시간 초과\n되돌린 것: main 병합·버전 커밋은 push 하지 않음(임시 브랜치 {temp or '없음'} 삭제), 태그 없음")
         return EXIT_FAIL
     finally:
         if temp:
