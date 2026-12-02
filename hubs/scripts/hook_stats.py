@@ -3,6 +3,7 @@
 
 왜: 훅이 일을 얼마나 막는지 숫자 없이는 풀 훅과 둘 훅을 가릴 수 없음. 거부는 많은데 막은 사고가 없는 사유를 주 1회 보고 좁힘(사용자 11-20).
 세는 것: 도구 결과가 오류이고 본문이 'PreToolUse:<도구> hook error:' 로 시작하는 줄(훅 거부가 모델에게 돌아간 꼴). 사유는 첫 구절로 묶음.
+묶는 키: 사유 코드(예: [find-wide]). 코드 없는 거부는 첫 구절.
 세지 않는 것: 확인 창(ask)을 띄운 경우·훅 실행 시간. 세션 기록에 남지 않아 여기서는 알 수 없음.
 읽기 전용: 세션 기록·장부를 고치지 않음. --report 일 때만 hub_report.py 로 보고 1건을 outbox 에 추가(전송은 report_sender).
 
@@ -25,6 +26,7 @@ import time
 DENY_RE = re.compile(r"PreToolUse:(\w+) hook (?:blocking )?error[^:]*:\s*(.+)", re.S)
 REASON_CUT = re.compile(r"\s+—\s+|[(:\n]")  # 사유의 첫 구절까지만(뒤는 경로·번호처럼 건마다 다른 값)
 REASON_MAX = 40
+CODE_RE = re.compile(r"\[([a-z0-9-]+)\] ")  # deny_hint.py 의 사유 코드
 DEFAULT_DIRS = ("~/.claude/projects", "~/Library/Application Support/orca/claude-profiles")
 REPORT_HUB, REPORT_TASK, REPORT_KIND = "main", "없음", "info"
 HUB_REPORT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py")
@@ -57,6 +59,10 @@ def transcripts(dirs: list, since: float) -> list:
 
 
 def reason_key(text: str) -> str:
+    """사유 코드([코드], deny-hint.sh 가 붙임)가 있으면 코드로, 없으면 첫 구절로 묶음"""
+    m = CODE_RE.match(text.strip())
+    if m:
+        return m.group(1)
     head = REASON_CUT.split(text.strip(), 1)[0].strip()
     return re.sub(r"\d+", "N", head)[:REASON_MAX] or "(사유 없음)"
 
@@ -120,7 +126,7 @@ def collect(days: int) -> dict:
         calls += c
         sessions += bool(denies)
         for key, tool, sample in denies:
-            row = by.setdefault(key, {"reason": key, "count": 0, "tools": set(), "sample": sample})
+            row = by.setdefault(key, {"reason": key, "coded": bool(CODE_RE.match(sample)), "count": 0, "tools": set(), "sample": sample})
             row["count"] += 1
             row["tools"].add(tool)
     reasons = sorted(({**r, "tools": sorted(r["tools"])} for r in by.values()), key=lambda r: (-r["count"], r["reason"]))

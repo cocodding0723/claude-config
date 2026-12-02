@@ -23,18 +23,21 @@ IN=2026-11-19T00:00:00Z; OUT=2026-10-01T00:00:00Z   # NOW(2026-11-20 무렵) 기
   jq -cn --arg ts $IN '{type:"user",timestamp:$ts,message:{content:[{type:"tool_result",is_error:true,content:"보통 오류: PreToolUse:Bash hook error: 중간에 나온 글"}]}}'
   echo '{깨진 줄'
 } > "$SB/p1/a/s1.jsonl"
-{ use $IN; deny $IN mcp__x__y "Jira 상태 변경는 사용자 승인 뒤에만(사용자 11-16) — 결정 카드 D-JSTLRM1"; } > "$SB/p2/b/s2.jsonl"
+{ use $IN; deny $IN Bash "[find-wide] find 의 검색 대상 '~' 은 루트·홈 전체입니다 — 대신: rg"
+  deny $IN Bash "[find-wide] 같은 거부 2회째 — 대신: rg"
+  deny $IN mcp__x__y "Jira 상태 변경는 사용자 승인 뒤에만(사용자 11-16) — 결정 카드 D-JSTLRM1"; } > "$SB/p2/b/s2.jsonl"
 touch -t 202611190000 "$SB/p1/a/s1.jsonl" "$SB/p2/b/s2.jsonl"
 { use $IN; deny $IN Bash "오래된 파일의 거부"; } > "$SB/p2/b/old.jsonl"; touch -t 202609010000 "$SB/p2/b/old.jsonl"
 
 J=$(python3 "$HS" --days 7 --json)
 chk "기간 안 도구 호출만 셈" '[ "$(jq .calls <<<"$J")" = 4 ]' "$(jq .calls <<<"$J")"
-chk "훅 거부만 셈(성공 출력·보통 오류·기간 밖·오래된 파일 제외)" '[ "$(jq .denies <<<"$J")" = 4 ]' "$(jq -c .reasons <<<"$J")"
+chk "훅 거부만 셈(성공 출력·보통 오류·기간 밖·오래된 파일 제외)" '[ "$(jq .denies <<<"$J")" = 6 ]' "$(jq -c .reasons <<<"$J")"
 chk "같은 사유는 번호가 달라도 한 묶음, 많은 순" '[ "$(jq -r ".reasons[0] | \"\(.reason)|\(.count)\"" <<<"$J")" = "Jira 상태 변경는 사용자 승인 뒤에만|3" ]' "$(jq -c '.reasons[0]' <<<"$J")"
+chk "사유 코드가 있으면 코드로 묶음(첫 안내·반복 안내 함께)" '[ "$(jq -c "[.reasons[] | select(.reason == \"find-wide\") | .count, .coded]" <<<"$J")" = "[2,true]" ]' "$(jq -c .reasons <<<"$J")"
 chk "사유별 도구 이름 모음" '[ "$(jq -c ".reasons[0].tools" <<<"$J")" = "[\"Bash\",\"mcp__x__y\"]" ]'
-chk "거부 있는 세션 수·비율" '[ "$(jq -c "[.sessions_with_deny,.rate_pct]" <<<"$J")" = "[2,100.0]" ]' "$(jq -c '[.sessions_with_deny,.rate_pct]' <<<"$J")"
+chk "거부 있는 세션 수·비율" '[ "$(jq -c "[.sessions_with_deny,.rate_pct]" <<<"$J")" = "[2,150.0]" ]' "$(jq -c '[.sessions_with_deny,.rate_pct]' <<<"$J")"
 T=$(python3 "$HS" --days 7 --top 1)
-chk "글 출력: 요약 줄과 나머지 사유 안내" 'grep -q "거부 4번" <<<"$T" && grep -q "사유 1개 더" <<<"$T"' "$T"
+chk "글 출력: 요약 줄과 나머지 사유 안내" 'grep -q "거부 6번" <<<"$T" && grep -q "사유 2개 더" <<<"$T"' "$T"
 chk "글 출력: 세지 않는 것 안내" 'grep -q "확인 창(ask)" <<<"$T"'
 
 printf '#!/usr/bin/env python3\nimport sys,os\nopen(os.environ["CALLS"],"a").write("\\x1f".join(sys.argv[1:])+"\\n")\nsys.exit(int(os.environ.get("REPORT_RC","0")))\n' > "$SB/fake_report.py"

@@ -49,6 +49,13 @@ export BOARD_DIR="$SB/gg-board"; mkdir -p "$BOARD_DIR"; (cd "$BOARD_DIR" && git 
 exp "git-guard: 열린 기능 epic 통합 브랜치 받기는 허용(충돌 해결)" $GG 'git merge feature/mail' "$R" allow
 exp "git-guard: 닫힌 epic 브랜치는 확인" $GG 'git merge feature/done' "$R" ask
 exp "git-guard: epic 브랜치라도 --squash 는 확인" $GG 'git merge --squash feature/mail' "$R" ask
+mk "$SB/integ" main; git -C "$SB/integ" checkout -q -b feature/mail
+exp "git-guard: 통합 브랜치로 카드 브랜치 직접 병합 차단" $GG 'git merge --no-ff feat/card-1' "$SB/integ" deny
+exp "git-guard: 통합 브랜치 -C 경로 병합도 차단" $GG "git -C $SB/integ merge feat/card-1" "$SB" deny
+exp "git-guard: 통합 브랜치 merge --abort 는 차단 아님(기존 확인)" $GG 'git merge --abort' "$SB/integ" ask
+exp "git-guard: board-merge 실행은 통과" $GG "board-merge lrm-1 w --repo $SB/integ" "$SB/integ"
+git -C "$SB/integ" checkout -q -b feature/done
+exp "git-guard: 닫힌 epic 브랜치는 기존대로 확인" $GG 'git merge feat/card-1' "$SB/integ" ask
 unset BOARD_DIR
 git -C "$R" checkout -q -b sprint-20261113/b
 exp "git-guard: sprint 브랜치에서 merge origin/dev 허용" $GG 'git merge origin/dev' "$R" allow
