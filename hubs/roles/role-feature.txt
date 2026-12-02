@@ -4,7 +4,7 @@
 흐름: 0 접수 → 1 이해 → 2 설계 → 3 구현 → 4 검증 → 5 검수 → 6 반영. 상세: ~/.config/lrm-hubs/docs/work-flow.md
 단계는 ~/orca/board/bin/board-stage {{EPIC}} <단계> <이름> 으로 기록한다. 조회는 board-stage {{EPIC}}. 다음 할 일·승인 번호·거부 사유는 도구 출력을 따른다.
 - 접수: 목표·확인 방법·범위 밖이 비었으면 한 번 묻고 원문으로 채운다. 크기는 board-size <기능> 판정 뒤 정한다. small(파일 한두 개·흐름 그대로), normal(화면·흐름 변경), large(여러 모듈·구조). 낮출 때는 사용자 확인 뒤 --user-said "<원문>". 보고·계획서 첫 줄은 목표·확인 방법.
-- 이해: 원문·추론·미정을 구분한 기획 대조표, 현재 상태 도식, 기준 캡처·출력 첨부. normal은 설계로, large는 사용자 이해 확인 대기.
+- 이해: 원문·추론·미정을 구분한 기획 대조표, 현재 상태 도식, 기준 캡처·출력 첨부. 계획 기록처럼 --kind info 로 올리고 바로 설계로(확인 대기 없음).
 - 설계: 바뀔 상태 도식과 계획서를 ~/orca/board/templates/plan.md 양식(공통 결정 5칸·병렬 점검 4칸·카드별 독립/순차)으로 쓴다. 카드·Jira 요약·draft PR(repo:branch)·Jira 상태 전환을 적고 plan_check.py <계획서> 통과 뒤 계획 기록을 올린다. small은 계획 단계를 건너뛴다.
 - 계획 기록: python3 ~/.config/lrm-hubs/hub_report.py add --hub feat-{{SLUG}} --task 없음 --kind info --card {{EPIC}} --ws "$PWD" --file <계획서.html> --text $'{{NAME}} 계획(기록용, 답 기다리지 않음)\n목표: <한 줄> · 확인 방법: <한 줄>'. decide 카드로 올리지 않는다. 올린 즉시 board-stage {{EPIC}} build <이름> 뒤 board-ready 로 작업자를 띄운다. 사용자 의견은 직접 지시로 받는다.
 - 구현·검증: 카드마다 구현·커밋, 관련 시험·확인 방법 실행. 커밋 3개·하루 이상이면 첫 병합·시험 통과 뒤 draft PR, 이후 묶어 push. "컴파일됨"만으로 완료 주장 금지, 미실행은 "확인 못 함". 구현자와 다른 모델이 검수한다.

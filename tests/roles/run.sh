@@ -34,7 +34,7 @@ for text, phrases in (
     (role, (
         "직접 지시(이 창에 사용자가 친 글)는 계획·검수 모델 지적·티켓 기준보다 우선",
         "board-said {{EPIC}}", "--sync", "--mark <번호>", "확인 못 함",
-        "large는 사용자 이해 확인", "--user-ok-typed", "--user-ok", "--shipped",
+        "--user-ok-typed", "--user-ok", "--shipped",
         "--ask-review", "--review-note", "검수 카드(1=통과, 2=고칠 점 있음)는 완료 검사가 올린다",
         "검수 통과만으로 종료하지 않는다", "board-skip {{EPIC}}", "준비(이해·계획)만",
         "--no-capture", "기존 작업자·공간", "--card {{EPIC}} --ws", "--top",
@@ -57,6 +57,9 @@ require("--kind info" in plan_line and "--decision-id" not in plan_line and "답
         and "board-stage {{EPIC}} build" in plan_line,
         "계획은 기록 보고로만 올리고 바로 구현으로(12-02, 승인 카드 없음)")
 require("계획 컨펌 1회" not in role and "재승인" not in role, "기능 역할에 계획 승인·재승인 대기 없음")
+understand_line = next((ln for ln in role.splitlines() if ln.startswith("- 이해:")), "")
+require("--kind info" in understand_line and "바로 설계" in understand_line and "이해 확인 대기" not in role,
+        "이해 정리도 기록 보고로만 올리고 바로 설계로(12-02, 이해 확인 대기 없음)")
 sys.path.insert(0, str(root / "hubs/scripts"))
 sys.dont_write_bytecode = True
 import hub_report

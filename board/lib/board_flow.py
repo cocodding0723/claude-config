@@ -3,6 +3,7 @@ board-claim(집기)과 board-stage(단계 옮기기)가 같이 씀. 규칙을 �
 
 흐름: 0 접수 → 1 이해 → 2 설계 → 3 구현 → 4 검증 → 5 검수 → 6 반영.
 크기: 작음은 설계를 건너뜀(0 → 3). 계획 승인은 12-02 사용자 결정으로 모든 크기에서 없음(PLAN_GATE). 계획서는 기록으로만 올리고 바로 구현 카드를 집음.
+큰 기능의 이해 확인도 같은 결정으로 없음(UNDERSTAND_GATE). 이해 정리는 기록으로만 올리고 바로 설계로 감.
 보통은 사용자 검수를 모아 받되 녹화는 요구함. 작음은 다른 모델 검수·녹화 없이 반영으로 가고, 사용자 검수는 반영 뒤 모아 받음(board-done --review-batch).
 적용 대상: 기능 카드(epic)에 label flow:v1 이 있는 기능만. 옛 방식으로 떠 있는 기능은 막지 않음.
 
@@ -62,7 +63,9 @@ DONE_KIND = "done"
 DONE_TAIL = " 완료"
 REVIEW_TERMS = "없음"
 REVIEW_NOTE_HEAD = "확인할 것"
-# 이해 확인(큰 기능): 설계 이상으로 옮기기 전 사용자가 이해 확인 카드 1번을 눌러야 함. Slack 답만 인정(계획서 결정)
+# 이해 확인(UNDERSTAND_GATE 에 든 크기만): 설계 이상으로 옮기기 전 사용자가 이해 확인 카드 1번을 눌러야 함. Slack 답만 인정(계획서 결정)
+# 12-02 사용자 결정으로 비움(사용자 승인은 push·PR·병합만). 되살리면 board-stage 가 카드를 올리고 종료 16 으로 막음
+UNDERSTAND_GATE = ()
 UNDERSTAND_HEAD = "D-UNDR"       # 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
 CONFIRM_WORD = "확인"            # 이해 확인 카드의 1번 선택지는 이 말로 시작
 UNDERSTAND_FROM = "design"       # 이 단계 이상으로 옮길 때 검사. build 직행 우회 차단. 이미 이 단계 이상인 기능은 면제(진행 중 이동·되돌리기)
@@ -327,17 +330,22 @@ def understood(hub_dir: str, did: str) -> bool:
     return first_option_picked(hub_dir, did, CONFIRM_WORD)
 
 
+def understand_needed(epic: "dict | None") -> bool:
+    """설계 전에 사용자 이해 확인을 받아야 하는가. 크기가 UNDERSTAND_GATE 에 들고 이해 건너뛰기가 없을 때만"""
+    return size_of(epic) in UNDERSTAND_GATE and "understand" not in skips(epic)
+
+
 def understand_block(epic: "dict | None", target: str, hub_dir: str) -> str:
-    """큰 기능을 이 단계로 옮기기 전 이해 확인이 빠진 이유(원인 — 조치). 문제없으면 ''"""
+    """이 단계로 옮기기 전 이해 확인이 빠진 이유(원인 — 조치). 문제없으면 ''"""
     st, now, gate = stage(target), current(epic), order(stage(UNDERSTAND_FROM))
-    if (st is None or FLOW_LABEL not in feature_labels(epic) or size_of(epic) != LARGE
-            or order(st) < gate or (now is not None and order(now) >= gate) or "understand" in skips(epic)):
+    if (st is None or FLOW_LABEL not in feature_labels(epic) or not understand_needed(epic)
+            or order(st) < gate or (now is not None and order(now) >= gate)):
         return ""
     did = understand_id(str(epic.get("id") or ""))
     if understood(hub_dir, did) or board_delegation.autopilot([feature_hub(epic), feature_name(epic)], did,
                                                               f"이해 확인: {feature_name(epic) or epic['id']}", hub_dir):
         return ""
-    return (f"큰 기능 {epic['id']} 의 이해 확인 결정 카드 {did} 에 사용자의 1번('{CONFIRM_WORD}') 답이 Slack 기록에 없음 — "
+    return (f"{SIZES[size_of(epic)]} 기능 {epic['id']} 의 이해 확인 결정 카드 {did} 에 사용자의 1번('{CONFIRM_WORD}') 답이 Slack 기록에 없음 — "
             f"카드에 사용자가 1번을 누른 뒤 다시 실행. 급한 일이면 사용자가 이해를 건너뛰게 함(board-skip)")
 
 

@@ -29,7 +29,7 @@ printf '{"decision_id":"%s","ts":"9.1","form_kind":"decide","options":{"1":"승�
 printf '{"type":"button","decision_id":"%s","parent_ts":"9.1","action":"pick","pick":1,"source":"slack"}\n' "$(planid "$E")" > "$LRM_HUB_DIR/slack-inbox.jsonl"
 expect "사용자가 승인하면 구현으로" 0 "$BIN" "$E" 구현 co
 expect "검수 단계는 손으로 못 옮김(2)" 2 "$BIN" "$E" review co
-# 크기를 낮추면 사용자 확인(이해 확인·건별 검수·녹화)이 줄어들므로 코디네이터 혼자 못 낮춤. 사용자 원문을 함께 줄 때만
+# 크기를 낮추면 사용자 확인(건별 검수·녹화)이 줄어들므로 코디네이터 혼자 못 낮춤. 사용자 원문을 함께 줄 때만
 expect "보통에서 작음으로 낮추기는 사용자 원문 없이 거부(2)" 2 "$BIN" "$E" build co --size small
 grep -q -- '--user-said' "$SB/out" && ok "거부 안내가 낮추는 법을 알려 줌" || ko "낮추기 안내" "$(cat "$SB/out")"
 expect "사용자 원문을 함께 주면 낮춤" 0 "$BIN" "$E" build co --size small --user-said "이건 문구만 바꾸는 거라 작게 가자"
@@ -97,7 +97,8 @@ printf 'verify\t"승인" 답 확인\nverify\t"미완료 안내\n' > "$SB/tool/st
 expect "안내 표 따옴표 조회 성공(0)" 0 "$COPY" "$S"
 grep -qx -- '- "승인" 답 확인' "$SB/out" && grep -qx -- '- "미완료 안내' "$SB/out" && ok "닫힌·열린 따옴표 원문 보존" || ko "따옴표" "$(cat "$SB/out")"
 
-# 큰 기능 이해 확인: 답 없으면 16 + 카드 1장(가짜 보고 도구는 실제처럼 같은 본문 중복 무시), 다시 쳐도 1장, 2번 답 뒤 새 차수 1장, 1번 답 뒤 통과
+# 큰 기능도 이해 확인 없이 설계로(12-02): 카드를 올리지 않음. 가짜 보고 도구로 올린 카드가 없는지 봄
+# 관문 장치(카드 1장·차수·1번 답만 인정)는 tests/board_flow/test_understand.py 가 UNDERSTAND_GATE 를 바꿔 봄
 printf '%s\n' 'import json, os, sys, time' 'a = sys.argv[1:]' \
   'rec = {"decision_id": a[a.index("--decision-id") + 1], "kind": "decide", "text": a[a.index("--text") + 1], "at": time.time()}' \
   'p = os.path.join(os.environ["LRM_HUB_DIR"], "hub-reports.jsonl")' \
@@ -107,26 +108,14 @@ printf '%s\n' 'import json, os, sys, time' 'a = sys.argv[1:]' \
 export LRM_HUB_REPORT="$SB/fake-report"
 L=$(bd create "[LRM-3] 큰 기능" -t epic --labels "feature:big,flow:v1" -d $'- 목표: 큰 것\n- 확인 방법: 시험\n- 기능 코디네이터 허브: /w/coord-feat-big-hub' --json | jq -r .id)
 UND=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.understand_id(sys.argv[2]))' "$LIB" "$L")
-cards() { grep -c "\"$UND\"" "$LRM_HUB_DIR/hub-reports.jsonl" 2>/dev/null || echo 0; }
+cards() { cat "$LRM_HUB_DIR/hub-reports.jsonl" 2>/dev/null | grep -c "\"$UND\""; }
 expect "큰 기능도 이해로는 그냥 넘어감" 0 "$BIN" "$L" understand co --size large
-expect "이해 확인 답 없으면 설계로 못 넘어감(16)" 16 "$BIN" "$L" design co
-grep -q "$UND" "$SB/out" && [ "$(cards)" = 1 ] && ok "이해 확인 카드 기록 1건" || ko "카드 1건" "$(cards) $(cat "$SB/out")"
-expect "다시 실행해도 16" 16 "$BIN" "$L" design co
-[ "$(cards)" = 1 ] && ok "재실행해도 카드 기록 1건" || ko "재발행" "$(cards)"
-expect "구현 직행도 16" 16 "$BIN" "$L" build co
-printf '{"decision_id":"%s","ts":"7.1","form_kind":"decide","at":%s,"options":{"1":"확인 => 설계","2":"다시 설명"}}\n' "$UND" "$(( $(date +%s) + 1 ))" >> "$LRM_HUB_DIR/slack-sent.jsonl"
-printf '{"type":"button","decision_id":"%s","parent_ts":"7.1","action":"pick","pick":2,"source":"slack"}\n' "$UND" >> "$LRM_HUB_DIR/slack-inbox.jsonl"
-expect "2번 답 뒤 다시 실행하면 16" 16 "$BIN" "$L" design co
-[ "$(cards)" = 2 ] && grep -q "2번째 이해 확인 요청" "$LRM_HUB_DIR/hub-reports.jsonl" && grep -q "이해 확인 카드를 올림" "$SB/out" && ok "2번 답 뒤 새 차수 카드 1건" || ko "재발행" "$(cards) $(cat "$SB/out")"
-printf '{"decision_id":"%s","ts":"8.1","form_kind":"decide","at":%s,"options":{"1":"확인 => 설계","2":"다시 설명"}}\n' "$UND" "$(date +%s)" >> "$LRM_HUB_DIR/slack-sent.jsonl"
-printf '{"type":"button","decision_id":"%s","parent_ts":"8.1","action":"pick","pick":1,"source":"slack"}\n' "$UND" >> "$LRM_HUB_DIR/slack-inbox.jsonl"
-expect "1번 답 뒤 설계로 넘어감" 0 "$BIN" "$L" design co
-[ "$(cards)" = 2 ] && ok "통과 때 카드 추가 없음" || ko "통과 재발행" "$(cards)"
+expect "큰 기능도 이해 확인 답 없이 설계로(12-02)" 0 "$BIN" "$L" design co
+[ "$(cards)" = 0 ] && ! grep -q "이해 확인" "$SB/out" && ok "이해 확인 카드를 올리지 않고 대기 안내도 없음" || ko "카드 0건" "$(cards) $(cat "$SB/out")"
+"$BIN" "$L" > "$SB/out" 2>&1
+grep -q "이해 확인: 필요 없음" "$SB/out" && ok "조회에 이해 확인 필요 없음" || ko "조회 글" "$(cat "$SB/out")"
 "$BIN" "$L" --json > "$SB/out" 2>&1
-jq -e --arg u "$UND" '.understand_id == $u and .understand_confirmed == true' "$SB/out" >/dev/null && ok "조회 JSON 에 이해 확인 번호·답" || ko "조회 JSON" "$(cat "$SB/out")"
-printf '{"decision_id":"%s","ts":"9.1","form_kind":"decide","at":%s,"options":{"1":"확인 => 설계","2":"다시 설명"}}\n' "$UND" "$(( $(date +%s) + 2 ))" >> "$LRM_HUB_DIR/slack-sent.jsonl"
-expect "설계 이상 진행 중 기능은 답이 없어져도 이동 허용" 0 "$BIN" "$L" design co
-[ "$(cards)" = 2 ] && ok "면제 때 카드 추가 없음" || ko "면제 재발행" "$(cards)"
+jq -e --arg u "$UND" '.understand_id == $u and .understand_needed == false' "$SB/out" >/dev/null && ok "조회 JSON 에 이해 확인 번호·필요 없음" || ko "조회 JSON" "$(cat "$SB/out")"
 unset LRM_HUB_REPORT
 
 # 구현 동시 상한: 같은 프로젝트의 구현 단계 기능이 상한이면 거부(18) + 끝낼 후보, 사용자 원문이면 넘김. 다른 프로젝트는 따로 셈

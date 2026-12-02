@@ -20,8 +20,9 @@ EPILOG = """\
   이름은 영문·한글·번호 모두 받음. 5·6 은 손으로 옮기지 않음(완료 검사 board-done --epic 과 사용자 검수 답이 옮김).
 새 흐름 기능(label flow:v1)의 조건:
   접수를 떠나려면 기능 카드 설명에 '- 목표: …' 와 '- 확인 방법: …' 줄이 있고 크기(--size)가 정해져 있어야 함.
-  큰 기능이 설계 이상으로 가려면 이해 확인 카드(D-UNDR…)에 사용자가 Slack 에서 1번 '확인'을 눌렀거나 이해를 건너뛰게 했어야 함.
-    답이 없으면 거부하고, 답을 기다리는 카드가 없을 때만 이해 확인 카드를 한 장 올림(다시 실행해도 1장).
+  설계로 가는 데 이해 확인은 필요 없음(12-02 사용자 결정). 이해 정리는 기록으로만 올리고 바로 설계로 옮김.
+    되살리려면 lib/board_flow.py UNDERSTAND_GATE 에 크기를 넣음. 그 크기는 이해 확인 카드(D-UNDR…)에 사용자가 Slack 에서 1번 '확인'을 누르거나
+    이해를 건너뛰게 한 뒤에만 설계 이상으로 감. 답이 없으면 거부하고, 답을 기다리는 카드가 없을 때만 카드를 한 장 올림(다시 실행해도 1장).
   구현·검증으로 가는 데 계획 승인은 필요 없음(12-02 사용자 결정). 계획서는 기록으로만 올리고 바로 구현으로 옮김.
     계획 승인을 되살리려면 lib/board_flow.py PLAN_GATE 에 크기를 넣음. 그 크기는 승인 답·창의 '승인'·'스킵'·계획 건너뛰기(board-skip) 뒤에만 구현으로 감.
   되돌아가기(예: 검증 → 구현, 구현 → 설계)는 같은 조건으로 언제나 됨.
@@ -32,9 +33,9 @@ EPILOG = """\
   상한은 남은 메모리·부하·Unity 자리로 매번 계산(lib/board_caps.py, 기준값 schedule.tsv build_*). 막힌 기능·하루 넘게 갱신 없는 기능은 0, 진행 중 하위 카드가 없는 기능은 0.5 로 셈.
   고정: BOARD_BUILD_LIMIT=N 또는 schedule.tsv build_limit 줄. 지금 값: python3 lib/board_caps.py status --project <키>
   사용자 승인은 --user-said "<원문>" 로 넘김(label cap:over + 코멘트). 검증에서 구현으로 되돌아가기는 세지 않음.
-종료 코드: 0 옮김(또는 조회) · 2 사용법·카드 없음·기능 카드 아님·접수 칸이나 크기 없음·손으로 못 옮기는 단계 · 4 환경(bd 실패) · 15 계획 승인 전(PLAN_GATE 에 든 크기만, 지금은 없음) · 16 이해 확인 전(큰 기능) · 18 구현 동시 상한
+종료 코드: 0 옮김(또는 조회) · 2 사용법·카드 없음·기능 카드 아님·접수 칸이나 크기 없음·손으로 못 옮기는 단계 · 4 환경(bd 실패) · 15 계획 승인 전(PLAN_GATE 에 든 크기만, 지금은 없음) · 16 이해 확인 전(UNDERSTAND_GATE 에 든 크기만, 지금은 없음) · 18 구현 동시 상한
 예:
-  board-stage lrm-spn                         지금 단계·크기·이해 확인·검수 통과 여부
+  board-stage lrm-spn                         지금 단계·크기·검수 통과 여부
   board-stage lrm-spn understand feat-mail --size normal --note "기획 대조 시작"
   board-stage lrm-spn build feat-mail
 환경: BOARD_DIR(기본 ~/orca/board) LRM_HUB_DIR(기본 ~/.config/lrm-hubs, 결정 카드 답을 읽는 곳)"""
@@ -141,7 +142,7 @@ def main():
         st, size = bf.current(epic), bf.size_of(epic)
         out = {"card": epic["id"], "stage": st.key if st else "", "size": size, "flow": bf.FLOW_LABEL in bf.labels(epic),
                "plan_id": did, "plan_needed": bf.plan_needed(epic), "plan_approved": approved(did), "review_id": rid, "review_passed": bf.review_passed(hub, rid),
-               "understand_id": uid, "understand_confirmed": bf.understood(hub, uid),
+               "understand_id": uid, "understand_needed": bf.understand_needed(epic), "understand_confirmed": bf.understood(hub, uid),
                "intake_gaps": bf.intake_gaps(epic.get("description") or ""),
                "skips": list(bf.skips(epic))}
         if a.json:
@@ -149,8 +150,9 @@ def main():
         else:
             where = f"{bf.order(st)} {st.name}" if st else "정해지지 않음"
             plan = f"{'됨' if out['plan_approved'] else '안 됨'} ({did})" if out["plan_needed"] else "필요 없음(계획서는 기록으로만 올림)"
-            print(f"단계: {where}\n크기: {bf.SIZES.get(size, '정해지지 않음')}\n계획 승인: {plan}\n"
-                  f"이해 확인: {'됨' if out['understand_confirmed'] else '안 됨'} ({uid}, 큰 기능만 검사)\n"
+            und = (f"{'됨' if out['understand_confirmed'] else '안 됨'} ({uid})" if out["understand_needed"]
+                   else "필요 없음(이해 정리는 기록으로만 올림)")
+            print(f"단계: {where}\n크기: {bf.SIZES.get(size, '정해지지 않음')}\n계획 승인: {plan}\n이해 확인: {und}\n"
                   f"검수 통과: {'됨' if out['review_passed'] else '안 됨'} ({rid}, 1번 선택지 '{bf.PASS_WORD}')")
             if out["intake_gaps"]:
                 print(f"비어 있는 접수 칸: {', '.join(out['intake_gaps'])}")
@@ -166,12 +168,12 @@ def main():
     if bf.stage("review").label in bf.labels(epic):
         die(f"거부: {a.card} 는 사용자 검수 대기 중. 조치: 수정 요청은 수정 카드로 처리하고, 검수가 끝나면 board-done --epic {a.card} <이름> --user-ok \"<원문>\"", 2)
 
-    # 크기를 낮추면 사용자 확인이 줄어듦(큼만 이해 확인·건별 검수, 작음은 설계·녹화·다른 모델 검수 생략). 코디네이터 혼자 낮추지 못하게 사용자 원문을 요구하고 카드에 남김
+    # 크기를 낮추면 사용자 확인이 줄어듦(큼만 건별 검수, 작음은 설계·녹화·다른 모델 검수 생략). 코디네이터 혼자 낮추지 못하게 사용자 원문을 요구하고 카드에 남김
     was = bf.size_of(epic)
     lowered = bool(a.size and was and SIZE_ORDER.index(a.size) < SIZE_ORDER.index(was))
     if lowered and not a.user_said.strip():
         die(f"거부: 크기를 {bf.SIZES[was]}에서 {bf.SIZES[a.size]}로 낮추려면 사용자 확인이 필요. "
-            f"조치: 사용자에게 확인받고 --user-said \"<사용자 원문>\" 을 함께 줌(작을수록 이해 확인·건별 검수·녹화를 건너뛰기 때문)", 2)
+            f"조치: 사용자에게 확인받고 --user-said \"<사용자 원문>\" 을 함께 줌(작을수록 건별 검수·녹화를 건너뛰기 때문)", 2)
 
     planned = dict(epic)
     if a.size:  # 크기를 이번에 정하는 경우: 그 크기로 판정한 뒤 통과하면 카드에 적음
