@@ -452,8 +452,6 @@ next_steps() {
       if [ "$p" = 600 ]; then log "  [확인] ~/$f 있음(권한 600)"; else log "  [권한] ~/$f 권한 $p: chmod 600 ~/$f"; fi
     fi
   done
-  log "  Slack 폴러 켜기(꺼져 있을 때만): launchctl bootstrap gui/\$(id -u) ~/Library/LaunchAgents/ai.lrm.slackpoll.plist"
-  log "  Socket Mode 수신기는 파일만 설치하고 켜지 않음. 켜는 법: hubs/docs/install-orca-main.md 의 'Socket Mode 켜기'"
   log "  의존성 점검: ./install.sh --doctor"
 }
 
