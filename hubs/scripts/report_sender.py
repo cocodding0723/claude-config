@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import alert_dedup  # noqa: E402
 import ask_open  # noqa: E402
 import board_cards  # noqa: E402
 import feature_board  # noqa: E402
@@ -130,6 +131,7 @@ class Conf:
     channels: str = ""  # 채널 표 경로. 옛 DM 주제를 채널로 옮길 때 씀
     tell: "Callable[[str, str], str] | None" = None  # (허브, 한 줄) → card_actions 전송 상태
     cards: dict = field(default_factory=dict)  # 한 Conf(회차) 안의 카드 조회 캐시
+    batch: str = ""  # 진행 알림 묶음 주기 표(report_batch.tsv). 빈 값 = 묶지 않음(시험 기본). main 이 batch_table() 로 채움
 
     def __post_init__(self) -> None:
         env = os.environ.get
@@ -212,7 +214,7 @@ class StateCorrupt(Exception):
     """상태 파일이 있는데 못 읽음(손상·권한). 빈 상태로 보면 이미 올린 보고를 다시 올리므로 전송을 멈춤"""
 
 
-STATE_KEYS = ("topics", "reports", "warned", "bad", "card_warn", "boards", "origins")  # origins: 출처 줄을 이미 올린 스레드 ts
+STATE_KEYS = ("topics", "reports", "warned", "bad", "card_warn", "boards", "origins", "batches")  # batches: 허브별 직전 진행 묶음 줄 지문  # origins: 출처 줄을 이미 올린 스레드 ts
 REQUIRED_KEYS = STATE_KEYS[:3]  # bad·card_warn 은 뒤에 생긴 키라 옛 상태 파일에는 없을 수 있음
 
 
@@ -255,13 +257,14 @@ def report_state_ok(v) -> bool:
         return False
     if "line_ts" in v and not (v["line_ts"] == "" or is_ts(v["line_ts"])):
         return False
-    return not sent or ("body_ts" in v and "line_ts" in v)
+    return not sent or v.get("batched") is True or ("body_ts" in v and "line_ts" in v)
 
 
 def check_consistency(st: dict, reports: list) -> None:
     """상태와 outbox 의 교차 검증: 전송됨인 주제 보고는 그 주제의 ts 가 상태에 있어야 함(없으면 상태가 잘렸거나 손으로 고쳐진 것)"""
     for r in reports:
-        if st["reports"].get(r["id"], {}).get("sent") and r["kind"] != "decide" and not r.get("thread") and topic_key(r) not in st["topics"]:
+        rs = st["reports"].get(r["id"], {})
+        if rs.get("sent") and not rs.get("batched") and r["kind"] != "decide" and not r.get("thread") and topic_key(r) not in st["topics"]:
             raise StateCorrupt(f"전송됨 보고 {r['id']} 의 주제 스레드 기록 없음")
 
 
@@ -1206,6 +1209,111 @@ def deliver(conf: Conf, rep: dict, st: dict, deadline: float, defer_files: bool 
     return {"topic_ts": topic.get("ts", ""), "body_ts": rs["body_ts"], "line_ts": rs["line_ts"]}
 
 
+BATCH_TABLE = "report_batch.tsv"
+BATCH_DEFAULT = "*"
+BATCH_SEEN_MAX = 50  # 허브별로 기억하는 직전 묶음 줄 지문 수
+
+
+def batch_table() -> str:
+    """묶음 주기 표 경로. 환경 LRM_REPORT_BATCH(빈 값 = 끔) > 작업 폴더(links.tsv 가 복사). 없으면 빈 값(묶지 않음)"""
+    env = os.environ.get("LRM_REPORT_BATCH")
+    if env is not None:
+        return env
+    p = os.path.join(HUB_DIR, BATCH_TABLE)
+    return p if os.path.isfile(p) else ""
+
+
+def batch_windows(path: str) -> dict:
+    """{허브: 주기(초)}. 읽기 실패·잘못된 줄은 무시(묶지 않는 쪽 = 알림을 잃지 않음)"""
+    out = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                parts = ln.rstrip("\n").split("\t")
+                if ln.startswith("#") or len(parts) < 2:
+                    continue
+                with contextlib.suppress(ValueError):
+                    out[parts[0].strip()] = max(0.0, float(parts[1])) * 60
+    except OSError:
+        pass
+    return out
+
+
+def batch_window(hub: str, windows: dict) -> float:
+    return windows.get(hub, windows.get(BATCH_DEFAULT, 0))
+
+
+def batchable(rep: dict, windows: dict) -> bool:
+    """묶어 보낼 진행 알림인가. 질문 답(thread)·강조(broadcast)·첨부·작업 공간 개설(ws)은 바로 보냄"""
+    if rep["kind"] != "info" or rep.get("thread") or rep.get("broadcast") or rep.get("files") or rep.get("ws"):
+        return False
+    return batch_window(rep["hub"], windows) > 0
+
+
+def batch_key(rep: dict) -> str:
+    """중복 판정 지문: 작업 + 정규화 본문(이모지·시각 제외, alert_dedup 와 같은 규칙)"""
+    norm = alert_dedup.norm_title(" ".join(rep["text"].split()))
+    return hashlib.sha1(f"{rep['task']}|{norm}".encode()).hexdigest()[:12]
+
+
+def batch_text(hub: str, reps: list, minutes: int) -> str:
+    """묶음 한 글. 같은 지문은 1줄 ×N"""
+    rows, count = {}, {}
+    for r in reps:
+        k = batch_key(r)
+        count[k] = count.get(k, 0) + 1
+        rows.setdefault(k, r)
+    lines = []
+    for k, r in rows.items():
+        task = "" if r["task"] == hub_report.NO_TASK else f"[{r['task']}] "
+        lines.append(f"{task}{clip(r['text'].splitlines()[0], 120)}" + (f" ×{count[k]}" if count[k] > 1 else ""))
+    return "\n".join([f"진행 묶음 · {hub} · {len(reps)}건(최근 {minutes}분)", ""] + hub_report.bullet_items(lines))
+
+
+def send_batches(conf: Conf, todo: list, st: dict, out: dict, dry: bool, deadline: float) -> list:
+    """묶을 진행 알림을 todo 에서 빼고, 허브별 가장 오래된 알림이 주기를 넘기면 한 글로 보냄. 남은 todo 반환.
+    직전 묶음과 같은 줄은 빼고 보내며, 전부 중복이면 글 없이 전송됨 처리"""
+    windows = batch_windows(conf.batch) if conf.batch else {}
+    if not windows:
+        return todo
+    groups, rest = {}, []
+    for r in todo:
+        (groups.setdefault(r["hub"], []) if batchable(r, windows) else rest).append(r)
+    seen_all = st.setdefault("batches", {})
+    now = time.time()
+    for hub, reps in groups.items():
+        win = batch_window(hub, windows)
+        oldest = min(r.get("at", now) for r in reps)
+        if now - oldest < win:
+            out["lines"].append(f"묶음 대기 {hub} {len(reps)}건 · {int((win - (now - oldest)) // 60)}분 뒤")
+            continue
+        seen = seen_all.get(hub, [])
+        fresh = [r for r in reps if batch_key(r) not in seen]
+        if dry:
+            out["lines"].append(f"묶음 예정 {hub} {len(fresh)}건(중복 {len(reps) - len(fresh)})")
+            continue
+        ts = ""
+        if fresh:
+            try:
+                ts = run_notify(conf, ["--tag", hub, "--kind", "progress", batch_text(hub, fresh, int(win // 60))], deadline)
+            except NotifyError as err:
+                out["failed"] += 1
+                line = f"묶음 실패 {hub} {len(fresh)}건: {err}"
+                out["lines"].append(line)
+                log(conf, line)
+                continue
+        for r in reps:
+            st["reports"][r["id"]] = {**st["reports"].get(r["id"], {}), "task": r["task"], "batched": True, "batch_ts": ts,
+                                      "line_ts": "", "sent": int(now)}
+        seen_all[hub] = ([batch_key(r) for r in fresh] + seen)[:BATCH_SEEN_MAX]
+        save_state(conf.state, st)
+        out["sent"] += len(reps)
+        line = f"묶음 전송 {hub} {len(fresh)}건(중복 {len(reps) - len(fresh)}) → {ts or '글 없음'}"
+        out["lines"].append(line)
+        log(conf, line)
+    return rest
+
+
 def warn_unattached(conf: Conf, rep: dict) -> None:
     """본문에 로컬 경로만 있고 첨부가 없는 보고를 로그로 경고(접수 시점 경고와 같은 판정). 본문 첫 전송 때 1번"""
     if found := hub_report.unattached_paths(rep["text"], rep["files"]):
@@ -1479,6 +1587,7 @@ def _round(conf: Conf, out: dict, dry: bool, deadline: float, boards=False) -> d
         gc_staged(conf)
     todo = [r for r in reports if not st["reports"].get(r["id"], {}).get("sent") and r["id"] not in st["bad"]]
     out["pending"] = len(todo)
+    todo = send_batches(conf, todo, st, out, dry, deadline)
     if not todo:
         if not dry:
             retry_attach(conf, st, deadline)
@@ -1584,7 +1693,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        res = run(Conf(), args.dry_run, boards=True)
+        res = run(Conf(batch=batch_table()), args.dry_run, boards=True)
     except hub_report.ReportError as err:
         sys.stderr.write(f"오류: {err}\n")
         return err.code

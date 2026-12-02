@@ -228,6 +228,7 @@ hubs/scripts/report_sender.py	.config/lrm-hubs/report_sender.py	copy
 hubs/scripts/merge_batch.py	.config/lrm-hubs/merge_batch.py	copy
 hubs/scripts/decide_tier.py	.config/lrm-hubs/decide_tier.py	copy
 hubs/decide_tiers.tsv	.config/lrm-hubs/decide_tiers.tsv	copy
+hubs/report_batch.tsv	.config/lrm-hubs/report_batch.tsv	copy
 hubs/scripts/report_derived.py	.config/lrm-hubs/report_derived.py	copy
 hubs/launchd/ai.lrm.reportderived.plist	Library/LaunchAgents/ai.lrm.reportderived.plist	copy
 hubs/scripts/feature_board.py	.config/lrm-hubs/feature_board.py	link
