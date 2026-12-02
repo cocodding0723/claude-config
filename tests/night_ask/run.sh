@@ -20,6 +20,14 @@ run 23 ask; chk "켜짐·창 시작 시각: deny 로 바꾸고 결재함 기록"
 run 6 ask;  chk "자정 넘긴 창 안(06시)도 바꿈" '[ "$(dec)" = deny ]'
 run 7 ask;  chk "창 끝 시각(07시)은 미포함" '[ "$(dec)" = ask ]'
 chk "결재함 한 줄에 사유·세션·명령" 'jq -e "select(.reason==\"r-ask\" and .session==\"s1\" and (.input|test(\"git merge\")))" "$LRM_NIGHT_INBOX" >/dev/null'
+mk_ask() { printf '#!/bin/bash\ncat >/dev/null\njq -cn --arg r %q %s\n' "$2" "'{hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"ask\",permissionDecisionReason:\$r}}'" > "$SB/$1.sh"; chmod +x "$SB/$1.sh"; }
+mk_ask soft "새 브랜치 이름 'wip/x' 이 규칙에 맞지 않습니다"
+mk_ask unk "메인 직접 작업 차단 훅이 판단하지 못한 명령(foo-bar x) — 괜찮으면 승인"
+mk_ask unkmerge "메인 직접 작업 차단 훅이 판단하지 못한 명령(git merge x) — 괜찮으면 승인"
+run 2 soft; chk "밤 가벼운 확인(브랜치 이름): 경고만 남기고 통과" '[ "$(dec)" = none ] && printf "%s" "$OUT" | jq -e ".hookSpecificOutput.additionalContext" >/dev/null'
+run 2 unk;  chk "밤 판단 불가 명령: 경고만 남기고 통과" '[ "$(dec)" = none ]'
+run 2 unkmerge; chk "밤 판단 불가라도 병합 명령이면 deny 유지" '[ "$(dec)" = deny ]'
+chk "경고로 낮춘 것도 결재함 기록" '[ "$(wc -l < "$LRM_NIGHT_INBOX" | tr -d " ")" -ge 4 ]'
 run 2 deny; chk "deny 는 그대로(사유 보존)" '[ "$(dec)" = deny ] && printf "%s" "$OUT" | grep -q r-deny'
 run 2 pass; chk "통과는 출력 없음·종료 0" '[ -z "$OUT" ] && [ "$RC" = 0 ]'
 run 2 exit2; chk "종료 코드 2(차단)는 유지" '[ "$RC" = 2 ]'

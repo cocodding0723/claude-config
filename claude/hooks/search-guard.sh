@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# PreToolUse(Bash): 루트(/)·홈 전체를 대상으로 하는 find·bfs·fd·grep -r 차단. 저장소·작업 공간 등 하위 폴더 지정은 허용.
-# 근거: 홈·루트 전수 검색은 수 분 걸리고 디스크 I/O 를 몰아 다른 작업(Unity·Orca)을 멈춘다.
-# stdin: hook JSON. stdout: deny JSON (또는 없음 = 의견 없음). 파싱 실패 시 통과(검사 못 하면 막지 않음).
+# PreToolUse(Bash): 루트(/)·/Users 전체 대상 find·bfs·fd·grep -r 차단, 홈 전체 대상은 경고만 남기고 통과. 하위 폴더 지정은 허용.
+# 근거: 루트 전수 검색은 시스템·외장 볼륨까지 훑어 수십 분 걸림. 홈 전체는 수 분 수준이고 7일 거부 98건으로 작업을 반복해 끊어서 경고로 낮춤.
+# stdin: hook JSON. stdout: deny 또는 additionalContext JSON (없음 = 의견 없음). 파싱 실패 시 통과(검사 못 하면 막지 않음).
 input=$(cat)
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null)
 cwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null)
@@ -24,20 +24,22 @@ FIND_FLAGS = {"-H", "-L", "-P", "-E", "-X", "-x", "-s", "-d"}   # find·bfs 앞�
 
 
 def broad(path):
-    """루트·홈 전체(또는 그 바로 아래 전체 글롭)를 가리키는 경로인지."""
+    """루트·/Users 전체면 'root', 홈 전체면 'home', 아니면 빈 값(바로 아래 전체 글롭 포함)."""
     p = path
     if p == "~" or p.startswith("~/"):
         p = home + p[1:]
     p = p.replace("${HOME}", home).replace("$HOME", home)
     if "$" in p or "`" in p:
-        return False   # 값을 알 수 없는 변수는 판정 안 함
+        return ""   # 값을 알 수 없는 변수는 판정 안 함
     if not os.path.isabs(p):
         p = os.path.join(cwd, p)
     for glob in ("/*", "/.*"):
         if p.endswith(glob):
             p = p[: -len(glob)] or "/"
     p = os.path.normpath(p)
-    return p == "/" or p == "/Users" or (home != "" and p == home)
+    if p in ("/", "/Users"):
+        return "root"
+    return "home" if p == home else ""
 
 
 def segments(tokens):
@@ -127,6 +129,7 @@ try:
 except ValueError:
     sys.exit(0)
 
+warn = ""
 for seg in segments(tokens):
     name, args = command_word(seg)
     if name in {"find", "bfs"}:
@@ -143,12 +146,24 @@ for seg in segments(tokens):
     if not targets:
         targets = ["."]   # 경로 생략 = 현재 폴더
     for t in targets:
-        if broad(t):
-            print("%s 의 검색 대상 '%s' 은 루트·홈 전체입니다" % (label, t))
+        kind = broad(t)
+        if kind == "root":
+            print("root\t%s 의 검색 대상 '%s' 은 루트 전체" % (label, t))
             sys.exit(0)
+        if kind == "home" and not warn:
+            warn = "%s 의 검색 대상 '%s' 은 홈 전체" % (label, t)
+if warn:
+    print("home\t" + warn)
 PY
-reason=$(HOME_DIR="${HOME:-}" CMD="$cmd" CWD="$cwd" python3 -I -c "$PYSRC")
-[ -n "$reason" ] || exit 0
-jq -cn --arg r "$reason. 수 분 걸리고 디스크를 몰아쓰니 저장소·작업 공간 폴더를 지정하세요(예: find ~/orca/workspaces/<저장소> …). 파일 이름만 찾으면 mdfind, 저장소 안이면 git ls-files·git grep 사용." \
-  '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+out=$(HOME_DIR="${HOME:-}" CMD="$cmd" CWD="$cwd" python3 -I -c "$PYSRC")
+[ -n "$out" ] || exit 0
+kind=${out%%$'\t'*}; reason=${out#*$'\t'}
+hint="저장소·작업 공간 폴더 지정 권장(예: find ~/orca/workspaces/<저장소> …). 파일 이름만 찾으면 mdfind, 저장소 안이면 git ls-files·git grep."
+if [ "$kind" = root ]; then
+  jq -cn --arg r "$reason. 시스템·외장 볼륨까지 훑어 수십 분 걸림. $hint" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+else
+  jq -cn --arg r "경고: $reason. 수 분 걸리고 디스크를 몰아씀. $hint" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$r}}'
+fi
 exit 0
