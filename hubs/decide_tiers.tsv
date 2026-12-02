@@ -1,4 +1,5 @@
 # 결정 등급 상한 표(판정은 hubs/scripts/decide_tier.py). 칸은 탭으로 나눔. 값은 여기 한 곳에만 둠
+# cowork<TAB>present|away<TAB>등급<TAB>설명   같이 일하기: 자율주행 범위 결정을 자리 상태별 등급으로. away = 야간 창(night-ask on)·board-delegate away
 # 등급: auto(카드 없이 추천안 진행, 묶음 보고) < proceed(추천안 먼저 진행, 카드는 보냄) < block(답을 기다림)
 # 허용 상한 = 되돌리기 값 상한과 번호 규칙 상한 중 엄한 쪽. --tier 가 상한보다 느슨하면 거부(전송 안 함)
 # reversible<TAB>값<TAB>상한             --reversible 값별 상한. 값이 없으면 block
@@ -24,3 +25,5 @@ autopilot	id	D-PLAN	계획 승인. 작업판 관문(작업자 아님)이 판정
 autopilot	id	D-UNDR	이해 확인. 작업판 관문이 판정
 autopilot	reversible	쉬움	작업 내부 선택. 추천안 자동 기록
 autopilot	reversible	보통	작업 내부 선택. 추천안 자동 기록
+cowork	present	proceed	사용자가 자리에 있음. 카드를 보내고 추천안으로 먼저 진행(30분 안 다른 답 = 되돌림, 멈춤 버튼 = 답 기다림)
+cowork	away	auto	야간 창·자리 비움. 카드 없이 추천안 진행, 묶음 보고

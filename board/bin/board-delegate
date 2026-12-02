@@ -8,18 +8,20 @@ import os
 import re
 import sys
 
-KINDS = ("sheet", "review", "plan", "jira", "autopilot")  # delegation.KINDS 와 같음. 병합은 위임 불가
+KINDS = ("sheet", "review", "plan", "jira", "autopilot", "away")  # delegation.KINDS 와 같음. 병합은 위임 불가
 CONDS = ("checks", "any")
 MAX_H = 24
 SPAN_H = {"autopilot": 24 * 7}  # delegation.SPAN 과 같음
-ONLY_COND = {"autopilot": "any"}  # delegation.ONLY_COND 와 같음
+ONLY_COND = {"autopilot": "any", "away": "any"}  # delegation.ONLY_COND 와 같음
 EPILOG = """\
 사용(Claude Code 프롬프트에서):
   ! ~/orca/board/bin/board-delegate LRM review 18:00 "오늘 18시까지 LRM 검수는 검사 통과면 자동 승인"
   ! ~/orca/board/bin/board-delegate --cond any LRM jira 18시 "오늘 18시까지 지라 상태 변경은 알아서"
   ! ~/orca/board/bin/board-delegate feat-mail autopilot 7d "우편함 기능은 최종 검수 전까지 자율주행"
   ! ~/orca/board/bin/board-delegate --revoke LRM review "검수 위임 취소"
-종류: sheet(시트 반영) · review(검수 D-REVW) · plan(계획 승인 D-PLAN) · jira(Jira 상태 변경 D-JST) · autopilot(자율주행). 병합은 위임 불가.
+종류: sheet(시트 반영) · review(검수 D-REVW) · plan(계획 승인 D-PLAN) · jira(Jira 상태 변경 D-JST) · autopilot(자율주행) · away(자리 비움). 병합은 위임 불가.
+away(자리 비움): 자율주행 중 자리에 있으면 결정 카드를 보내며 먼저 진행(같이 일하기). away 를 켜면 카드 없이 진행하고 묶음 보고만.
+  켜기 ! ~/orca/board/bin/board-delegate '*' away 18시 "자리 비움" · 끄기 --revoke '*' away "복귀". 야간 창은 따로 켜지 않아도 away 로 봄.
 autopilot: 계획 승인·이해 확인·되돌리기 쉬움/보통 결정을 사람 없이 통과(범위는 hubs/decide_tiers.tsv autopilot 줄).
   최종 검수·병합·ready·Jira·시트·되돌리기 어려움·--needs-user 카드는 그대로 사람에게 감. 조건은 any 만, 만료 최대 7일.
 프로젝트: 작업판 기능 허브 이름(feat-…)·기능 이름, Jira 키 머리(LRM), 결정 카드 허브 태그. * 는 모든 프로젝트.

@@ -136,6 +136,17 @@ class SettleTest(AutoTest.__base__):
         self.store.record(answer_store.Answer("D-P2", "1001.2", "C1", "t", "2", answer_store.SLACK, {"action": "pick", "pick": 2}))
         self.assertEqual(self.settle(1001 + 31 * 60), [])
 
+    def test_hold_stops_proceed_and_expiry(self):
+        """멈춤 버튼을 누른 proceed 카드는 30분·24시간이 지나도 확정하지 않음(사람 답을 기다림)"""
+        with mock.patch.object(dt.time, "time", return_value=1000):
+            dt.gate("proceed", card("D-H1", "보통"), "t", "ui", self.dir)
+        self.sent("D-H1", 1001, "1001.3")
+        dt.hold(self.dir, "D-H1", "1001.3")
+        self.assertTrue(dt.held("D-H1", self.dir))
+        self.assertFalse(dt.held("D-H2", self.dir))
+        self.assertEqual(self.settle(1001 + 31 * 60), [])
+        self.assertEqual(self.settle(1001 + 25 * 3600), [])
+
     def test_proceed_rejected_for_easy_cap_block(self):
         with self.assertRaises(dt.TierError):
             dt.gate("proceed", card("D-P3", "어려움"), "t", "ui", self.dir)

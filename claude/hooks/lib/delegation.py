@@ -26,13 +26,14 @@ LEDGER = "delegations.jsonl"
 DIR = "delegations"
 CMD = "board-delegate"
 # 종류 → 결정 번호 머리. 병합(D-MRG·D-PR)은 일부러 없음
-KINDS = {"sheet": "D-SHEET", "review": "D-REVW", "plan": "D-PLAN", "jira": "D-JST", "autopilot": "decide_tiers.tsv autopilot 줄"}
+KINDS = {"sheet": "D-SHEET", "review": "D-REVW", "plan": "D-PLAN", "jira": "D-JST", "autopilot": "decide_tiers.tsv autopilot 줄",
+         "away": "자리 비움. 승인 아님, 자율주행 결정을 카드 없이 진행(decide_tiers.tsv cowork 줄)"}
 CONDS = ("checks", "any")
 AUTOPILOT = "autopilot"
 MAX_SPAN = datetime.timedelta(hours=24)
 # 자율주행은 기능 하나(보통 며칠)를 맡기는 설정이라 24시간이면 매일 다시 켜야 함. 범위가 중간 관문뿐이라 상한만 늘림
 SPAN = {AUTOPILOT: datetime.timedelta(days=7)}
-ONLY_COND = {AUTOPILOT: "any"}
+ONLY_COND = {AUTOPILOT: "any", "away": "any"}
 SLACK_WORD = "위임"
 REPORT_LOG = "decide-tier.jsonl"  # decide_tier 묶음 보고 원본
 REPORT_KIND = "delegated"

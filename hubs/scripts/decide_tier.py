@@ -11,6 +11,8 @@
 허용 상한은 hubs/decide_tiers.tsv 한 곳(되돌리기 값·결정 번호 규칙). AI 가 상한보다 느슨한 등급을 고르면 거부함.
 기간 위임(12-01, delegation.py): 사용자가 위임을 켠 시트·Jira 카드는 상한과 무관하게 1번으로 자동 기록하고 묶음 보고에 '위임으로 자동 승인' 줄로 실음.
 자율주행(12-02, delegation.py autopilot): 켜진 프로젝트 카드 중 표의 autopilot 범위는 추천안으로 자동 기록하고 묶음 보고에 '자율주행으로 자동 진행' 줄로 실음.
+같이 일하기(12-02): 자율주행 범위 결정의 등급을 사용자 자리 여부로 고름(표 cowork 줄). 자리에 있으면 proceed(카드 + 먼저 진행 + 멈춤 버튼),
+  야간 창(night-ask.sh)·자리 비움(board-delegate away)이면 auto. 멈춤(hold)을 누른 결정은 block: settle 이 확정하지 않고 작업판 관문도 통과 안 함.
 auto 답은 사람 승인이 아님: 훅(pr_guard·jira_guard)과 작업판 관문은 source=auto 답을 승인으로 치지 않음.
 
 사용:
@@ -51,7 +53,10 @@ DIGEST_KINDS = (AUTO, EXPIRED, DELEGATED)
 # 결정 카드 길에서 위임을 적용하는 종류. 계획·검수는 작업판 관문(board_delegation)이 직접 봄
 DELEGABLE = (("sheet", re.compile(r"D-[0-9A-Za-z]*SHEET")), ("jira", re.compile(r"D-JST")))
 AUTOPILOT = "autopilot"  # delegation.AUTOPILOT 과 같음. 표 줄 머리이기도 함
-REVOKE_HINT = "! ~/orca/board/bin/board-delegate --revoke <프로젝트> <종류> \"취소\""
+COWORK, PRESENT, AWAY = "cowork", "present", "away"  # 표 줄 머리·자리 상태. away 는 delegation 종류 이름이기도 함
+HOLD = "hold"  # 멈춤 버튼 기록 종류·버튼 값
+NIGHT_ASK = os.environ.get("LRM_NIGHT_ASK_SH") or os.path.join(HERE, "..", "..", "claude", "hooks", "night-ask.sh")
+REVOKE_HINT ="! ~/orca/board/bin/board-delegate --revoke <프로젝트> <종류> \"취소\""
 
 
 class TierError(Exception):
@@ -116,6 +121,55 @@ def autopilot_covers(did: str, reversible: str, needs_user: bool = False, table=
         return True
     _, ids = table if table is not None else load_table(path)
     return reversible in rev and not any(rx.match(did or "") and tier == BLOCK for rx, tier, _ in ids)
+
+
+def load_cowork(path: str) -> dict:
+    """자리 상태 → 자율주행 범위 결정의 등급. 줄이 없으면 auto(같이 일하기 이전 동작)"""
+    out = {PRESENT: AUTO, AWAY: AUTO}
+    if not path:
+        return out
+    with open(path, encoding="utf-8") as f:
+        for ln in f:
+            c = ln.rstrip("\r\n").split("\t")
+            if not ln.startswith("#") and len(c) >= 3 and c[0] == COWORK and c[1] in out and c[2] in TIERS:
+                out[c[1]] = c[2]
+    return out
+
+
+def night() -> bool:
+    """야간 모드 창 안인가(night-ask.sh 판정 재사용). 도구가 없거나 실패하면 낮으로 봄(사람에게 카드가 가는 쪽)"""
+    try:
+        p = subprocess.run(["bash", NIGHT_ASK, "--status"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "now_active=yes" in p.stdout
+
+
+def presence(tag: str, hub: str) -> str:
+    """사용자 자리 상태. 자리 비움 표시는 사용자 '!' 명령으로만 생김(delegation 원장 보호)"""
+    if night():
+        return AWAY
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "claude", "hooks", "lib"))
+    try:
+        import delegation
+    except ImportError:
+        return PRESENT
+    return AWAY if delegation.active(AWAY, [tag], hub=hub) is not None else PRESENT
+
+
+def cowork_tier(tag: str, hub: str = "") -> str:
+    """자율주행 범위 결정을 지금 어떤 등급으로 처리할지. 판정은 여기 한 곳(결정 카드 길·작업판 관문 공용)"""
+    hub = hub or HUB_DIR
+    return load_cowork(table_path([hub, os.path.join(HERE, "..")]))[presence(tag, hub)]
+
+
+def hold(hub_dir: str, did: str, ts: str, now: float | None = None) -> None:
+    """멈춤 버튼 기록. 이 결정은 사람 답을 기다림(block)"""
+    append(os.path.join(hub_dir or HUB_DIR, LOG_NAME), {"at": int(time.time() if now is None else now), "kind": HOLD, "decision_id": did, "ts": ts})
+
+
+def held(did: str, hub_dir: str = "") -> bool:
+    return any(r.get("kind") == HOLD and r.get("decision_id") == did for r in read_jsonl(os.path.join(hub_dir or HUB_DIR, LOG_NAME)))
 
 
 def strictest(*tiers) -> str:
@@ -199,6 +253,12 @@ def autopilot(card: dict, title: str, tag: str, hub_dir: str = "", needs_user: b
     rec = delegation.active(AUTOPILOT, [tag], hub=hub)
     if rec is None:
         return ""
+    mode = cowork_tier(tag, hub)
+    if mode == BLOCK:
+        return ""
+    if mode == PROCEED:  # 같이 일하기: 카드를 보내고 추천안으로 먼저 진행. 자율주행 범위라 상한 검사는 건너뜀
+        append(os.path.join(hub, LOG_NAME), {"at": int(time.time()), "kind": PROCEED, "decision_id": did})
+        return PROCEED
     record_auto(card, title, tag, hub_dir)
     delegation.note(rec, did, title, tag, hub=hub)
     return f"{AUTO} {did} {card['recommended']}"
@@ -252,6 +312,8 @@ def settle(hub_dir: str = "", now: float | None = None, dry: bool = False, deliv
             continue
         age = now - c["at"]
         proceed = any(r["decision_id"] == c["decision_id"] and r["at"] - 60 <= c["at"] <= r["at"] + 600 for r in asked)
+        if proceed and held(c["decision_id"], hub_dir):  # 멈춤: 사람 답을 기다림. 만료도 안 함
+            continue
         if proceed and age >= PROCEED_MIN * 60:
             if dry or close_auto(store, c, now):
                 done.append((PROCEED, c["decision_id"]))
