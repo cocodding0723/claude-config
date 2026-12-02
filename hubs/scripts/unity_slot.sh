@@ -16,6 +16,19 @@ mkdir -p "$ROOT/queue"
 
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 
+# 강제 종료(kill·kill -9)된 에디터가 남긴 Temp/__Backupscenes 가 있으면 다음 실행 때 "Recovering Scene Backups" 창이 떠 사람 손을 기다림(12-02).
+# 실행 직전, 에디터가 떠 있지 않은 프로젝트의 백업만 지움. 떠 있는 에디터는 실행 중에도 이 폴더에 씀
+clean_backups() {
+  local running d proj
+  running=$(ps -axo command= 2>/dev/null | grep -F 'Unity.app/Contents/MacOS/Unity' | grep -v -F grep)
+  for d in ${LRM_UNITY_BACKUP_GLOBS:-$HOME/orca/workspaces/*/*/Temp/__Backupscenes $HOME/orca/*/Temp/__Backupscenes}; do
+    [ -d "$d" ] || continue
+    proj=${d%/Temp/__Backupscenes}
+    printf '%s\n' "$running" | grep -qiE -- "-projectPath[= ]\"?${proj//./\\.}(\"| |$)" && continue
+    rm -rf -- "${d:?}" && echo "남은 장면 백업 정리: $proj" >&2
+  done
+}
+
 reap() {
   for d in "$ROOT"/slot-*; do
     [ -d "$d" ] || continue
@@ -50,6 +63,7 @@ case "${1:-}" in
             echo "$name" > "$ROOT/slot-$i/name"
             date '+%F %T' > "$ROOT/slot-$i/since"
             rm -f -- "$ticket"
+            clean_backups
             echo "$i"; exit 0
           fi
         done
