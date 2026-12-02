@@ -415,4 +415,13 @@ assert "`Game.Tests / EditMode: 1 / 2`" in t, t
 assert not [g for g in b.text_gaps(t,skip_first=True) if g[2]=="reject"], t
 assert w.cause_text("리뷰어 오류(재실행 대상)")=="리뷰어 오류(재실행 대상)" and "못 찾음" in w.cause_text("")' "$S" && ok "원인 줄의 ' / ' 는 코드 표시로 감싸 줄 검사 통과, 우리 문구는 그대로" || ko "원인 줄 줄 검사"
 
+# ---- 한 회차 통과 여러 건은 한 글(12-02: 11분에 통과 14건) ----
+rm -f "$D/ci-watch.state.json" "$D/sent.log" "$D/ci-watch.txt"
+echo '[{"number":801,"title":"a","headRefOid":"aaa"},{"number":802,"title":"b","headRefOid":"bbb"},{"number":803,"title":"c","headRefOid":"ccc"}]' > "$D/prs.json"
+for n in 801 802 803; do printf '[{"name":"Run Unity validation / Unity validation","workflow":"PR Test Pipeline","bucket":"pending","link":""}]' > "$D/checks-$n.json"; done
+run
+for n in 801 802 803; do printf '[{"name":"Run Unity validation / Unity validation","workflow":"PR Test Pipeline","bucket":"pass","link":""}]' > "$D/checks-$n.json"; done
+run; [ "$(sent)" = 1 ] && grep -q "CI 통과 3건" "$D/sent.log" && grep -q "pass-801@aaa,802@bbb,803@ccc" "$D/sent.log" && ok "통과 3건 → 한 글, 키는 PR·head" || ko "통과 묶음" "$(sent)"
+run; [ "$(sent)" = 1 ] && ok "같은 head 통과 재전송 없음" || ko "통과 묶음 중복" "$(sent)"
+
 echo "통과 $PASS / 실패 $FAIL"; [ "$FAIL" = 0 ]
