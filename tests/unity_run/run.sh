@@ -7,13 +7,17 @@ PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/cc-unity-run.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
-export LRM_UNITY_SLOT_DIR="$SB/slots" LRM_LOADAVG_CMD='echo 1' LRM_UNITY_SLOT_SH="$US"
+export LRM_UNITY_SLOT_DIR="$SB/slots" LRM_LOADAVG_CMD='echo 1' LRM_UNITY_SLOT_SH="$US" LRM_UNITY_METRICS="$SB/metrics.jsonl" LRM_RSS_POLL=1
 unset LRM_UNITY_SLOTS
 export BOARD_DIR="$SB/board"; mkdir -p "$BOARD_DIR/bin"; ln -s "$HERE/../../board/bin/board-incident" "$BOARD_DIR/bin/board-incident"
 
 bash "$UR" --name t:rc -- sh -c 'exit 7' 2>/dev/null; rc=$?
 [ "$rc" = 7 ] && ok "명령 종료 코드 그대로 전달" || ko "종료 코드" "$rc"
 [ -z "$(ls -d "$SB"/slots/slot-* 2>/dev/null)" ] && ok "끝나면 슬롯 반납" || ko "반납" "$(ls "$SB/slots")"
+
+LRM_SYSINFO_JSON='{"avail_mb":30000,"swapouts":5,"load":2.0,"cores":18}' bash "$UR" --name t:m -- sleep 1.5 2>/dev/null
+m=$(tail -1 "$SB/metrics.jsonl" 2>/dev/null)
+python3 -c 'import json,sys; r=json.loads(sys.argv[1]); assert r["name"]=="t:m" and r["rc"]==0 and r["run_s"]>=1 and r["avail_mb_start"]==30000 and r["swapouts_delta"]==0 and "wait_s" in r and r["peak_rss_mb"]>=0' "$m" 2>/dev/null && ok "실행마다 대기·실행 시간·RSS·남은 메모리·스왑 증가 기록" || ko "실측 기록" "$m"
 
 bash "$UR" --name t:x 2>/dev/null; [ $? = 2 ] && ok "명령 없으면 종료 2" || ko "명령 없음"
 bash "$UR" --bogus -- true 2>/dev/null; [ $? = 2 ] && ok "모르는 인자는 종료 2" || ko "모르는 인자"
@@ -29,14 +33,29 @@ grep -q '계속 기다림' "$SB/err" && ok "--keep-waiting 은 대기 초과에�
 cores=$(sysctl -n hw.ncpu); want=$(awk -v c="$cores" 'BEGIN{printf "%.1f", c*3}')
 LRM_LOADAVG_CMD="echo $want" LRM_LOAD_POLL=1 bash "$UR" --name t:edge --load-timeout 1 -- true 2>/dev/null && ok "기본 기준 = 코어×3($want) 이하면 실행" || ko "기본 기준" "$want"
 LRM_LOADAVG_CMD="echo $(awk -v w="$want" 'BEGIN{print w+0.5}')" LRM_LOAD_POLL=1 bash "$UR" --name t:edge2 --load-timeout 1 -- true 2>/dev/null; [ $? = 3 ] && ok "코어×3 초과면 대기" || ko "기준 초과"
-st=$(bash "$US" status); case "$st" in *"slot-1 비어 있음"*) [[ "$st" == *"slot-2 비어 있음"* && "$st" != *slot-3* ]] && ok "기본 슬롯 수 2개" || ko "기본 슬롯 수" "$st";; *) ko "기본 슬롯 수" "$st";; esac
+# 동적: (남은 33GB - 예비 8GB) ÷ 기본 추정 12GB = 2 / 넉넉해도 상한 4 / 부하 > 코어면 늘리지 않음(하한 1)
+dyn() { LRM_SYSINFO_JSON="$1" bash "$US" status | sed -n 's/^허용: \([0-9?]*\)개.*/\1/p'; }
+r=$(LRM_UNITY_METRICS="$SB/none.jsonl" dyn '{"avail_mb":33000,"swapouts":0,"load":2,"cores":18}'); [ "$r" = 2 ] && ok "동적 자리 = (남은 메모리-예비)÷추정치" || ko "동적 자리 계산" "$r"
+r=$(LRM_UNITY_METRICS="$SB/none.jsonl" dyn '{"avail_mb":900000,"swapouts":0,"load":2,"cores":18}'); [ "$r" = 4 ] && ok "동적 자리 상한 4" || ko "상한" "$r"
+r=$(dyn '{"avail_mb":900000,"swapouts":0,"load":30,"cores":18}'); [ "$r" = 1 ] && ok "부하 > 코어면 새 자리 없음(하한 1)" || ko "부하 압박" "$r"
+r=$(LRM_UNITY_SLOTS=3 dyn '{"avail_mb":1,"swapouts":0,"load":99,"cores":18}'); [ "$r" = 3 ] && ok "LRM_UNITY_SLOTS 고정값 우선" || ko "고정값" "$r"
+export LRM_UNITY_SLOTS=2
 
 # 동시 2개: 셋을 함께 띄우면 둘은 겹치고 셋째는 하나가 끝난 뒤 시작해야 함
 run_one() { bash "$UR" --name "t:$1" -- sh -c "echo start $1 \$(date +%s) >> '$SB/log'; sleep 2; echo end $1 \$(date +%s) >> '$SB/log'" 2>/dev/null; }
 run_one a & p1=$!; sleep 0.5; run_one b & p2=$!; sleep 0.5; run_one c & p3=$!; wait "$p1" "$p2" "$p3"
 order=$(awk '{print $1}' "$SB/log" | tr '\n' ' ')
 peak=$(awk '$1=="start"{n++; if(n>m)m=n} $1=="end"{n--} END{print m+0}' "$SB/log")
-[ "$peak" = 2 ] && [ "$(grep -c '^end' "$SB/log")" = 3 ] && ok "동시 실행 최대 2개" || ko "동시 실행" "$order"
+[ "$peak" = 2 ] && [ "$(grep -c '^end' "$SB/log")" = 3 ] && ok "고정 2개면 동시 실행 최대 2개" || ko "동시 실행" "$order"
+
+# 등급: 1자리를 막아 둔 뒤 nightly→user 순으로 줄 세우면 user 가 먼저 받음
+export LRM_UNITY_SLOTS=1 LRM_PROJECT_TIERS="$SB/none.tsv"; : > "$SB/log2"
+bash "$UR" --name t:hold -- sleep 3 2>/dev/null & h=$!; sleep 0.5
+bash "$UR" --name t:night --tier nightly -- sh -c "echo night >> '$SB/log2'" 2>/dev/null & n=$!; sleep 0.5
+bash "$UR" --name t:user --tier user -- sh -c "echo user >> '$SB/log2'" 2>/dev/null & u=$!; sleep 0.5
+bash "$US" status | grep -q 't:user \[user\]' && ok "status 에 대기 등급 표시" || ko "status 등급" "$(bash "$US" status)"
+wait "$h" "$n" "$u"
+[ "$(tr '\n' ' ' < "$SB/log2")" = "user night " ] && ok "높은 등급이 먼저 자리 받음" || ko "등급 순서" "$(cat "$SB/log2")"
 
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
