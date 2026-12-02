@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>ai.lrm.cinotify</string>
-  <!-- PR CI 결론 변화 알림 + 봇 끊김 1회 경고 -->
+  <!-- PR CI 결론 변화 알림. 봇 끊김 경고(bot_alive)는 Slack 수신 폐기로 뺌 -->
   <key>ProgramArguments</key>
   <array>
     <string>/bin/sh</string>
     <string>-c</string>
-    <string>__PYTHON3__ "$HOME/.config/lrm-hubs/ci_watch.py"; __PYTHON3__ "$HOME/.config/lrm-hubs/bot_alive.py" --warn-once</string>
+    <string>__PYTHON3__ "$HOME/.config/lrm-hubs/ci_watch.py"</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>

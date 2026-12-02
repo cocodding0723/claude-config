@@ -30,14 +30,14 @@ Orca 자동화 실행 방식은 두 가지다.
 
 | # | 작업 | 하는 일 | 주기 | 옮길 곳 / 폐기 | 의존 | 위험 | 상태 |
 |---|---|---|---|---|---|---|---|
-| 1 | slacksocket | Slack 소켓 수신 → slack_poll 실행 | 상시 | 폐기(Slack 대화는 Orca 통합 봇이 받음) | cinotify 의 bot_alive 가 이 로그를 봄 | 내리면 bot_alive 가 끊김 경고 → cinotify 에서 bot_alive 제거 필요 | 남음 |
-| 2 | slackpoll | Slack 응답 수집 + report_sender 전송 | 2분 | 폐기 | report_sender·main_inbox | Slack 결정 답 수집이 멈춤(의도) | 남음 |
+| 1 | slacksocket | Slack 소켓 수신 → slack_poll 실행 | 상시 | 폐기(Slack 대화는 Orca 통합 봇이 받음) | cinotify 의 bot_alive 가 이 로그를 봄 | 내리면 bot_alive 가 끊김 경고 → cinotify 에서 bot_alive 제거 필요 | 완료(묶음 A) |
+| 2 | slackpoll | Slack 응답 수집 + report_sender 전송 | 2분 | 폐기 | report_sender·main_inbox | Slack 결정 답 수집이 멈춤(의도) | 완료(묶음 A) |
 | 3 | cinotify | PR CI 결론 Slack DM + AI 리뷰 지적 전달 | 5분 | 이벤트: PR 봇 `github.ci_finished`/`ci_failed` | Orca GitHub 앱 연결(12-03 대기) | 연결 전엔 이벤트가 안 옴 → 확인 전 유지 | 남음 |
 | 4 | ghwatch | GitHub PR·CI 폴링 상주 | 상시(적응 주기) | 이벤트 자동화로 대체, 남는 요약 파일은 precheck `gh_watch.py once` 2분 | panel·doc_browser 가 요약 파일을 읽음 | 요약 파일 소비자 확인 필요 | 남음 |
 | 5 | featurequeue | 선행 PR 병합 시 다음 기능 열기 | 10분 | 이벤트: 통합 봇 `github.pr_merged` | feature_open.sh(묶음 0 수정) | GitHub 앱 연결 전 유지 | 남음 |
 | 6 | docbrowser | 로컬 문서 서버 127.0.0.1 | 상시 | 유지(launchd KeepAlive 가 맞음, 자동화로 못 옮김) | — | — | 유지 |
 | 7 | panelcollect | 옆 패널 칸 수집 | 60초 | precheck 1분 cron | ghwatch 요약 | 1분 주기 실행 기록이 많이 쌓임 | 남음 |
-| 8 | reportderived | 보고 첨부 PDF·미리보기 Slack 업로드 | 30초 | 폐기(Slack 업로드 전용) | report_sender | — | 남음 |
+| 8 | reportderived | 보고 첨부 PDF·미리보기 Slack 업로드 | 30초 | 폐기(Slack 업로드 전용) | report_sender | — | 완료(묶음 A) |
 | 9 | boardsweep | 작업판 주기 정리 | 30분 | precheck `*/30` | 작업판 bd | 낮음 | 남음 |
 | 10 | boardgc | 작업판 DB gc(백업 뒤) | 매일 04:30 | precheck(백그라운드 실행, 600초 제한) | 작업판 bd 잠금 | 길게 돌면 제한 초과 → nohup | 남음 |
 | 11 | sessiongc | 끝난 워커 창 정리 | 30분 | precheck `*/30` | Orca orchestration | 낮음 | 남음 |

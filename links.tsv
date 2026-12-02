@@ -195,7 +195,6 @@ hubs/docs/progress-digest.md	.config/lrm-hubs/docs/progress-digest.md	link
 hubs/docs/ws-gc.md	.config/lrm-hubs/docs/ws-gc.md	link
 hubs/docs/hub-split.md	.config/lrm-hubs/docs/hub-split.md	link
 hubs/docs/scrum-auto.md	.config/lrm-hubs/docs/scrum-auto.md	link
-hubs/launchd/ai.lrm.slackpoll.plist	Library/LaunchAgents/ai.lrm.slackpoll.plist	copy
 hubs/launchd/ai.lrm.panelcollect.plist	Library/LaunchAgents/ai.lrm.panelcollect.plist	copy
 hubs/launchd/ai.lrm.progressdigest.plist	.config/lrm-hubs/ai.lrm.progressdigest.plist	copy
 hubs/launchd/ai.lrm.wsgc.plist	Library/LaunchAgents/ai.lrm.wsgc.plist	copy
@@ -235,7 +234,6 @@ hubs/decide_tiers.tsv	.config/lrm-hubs/decide_tiers.tsv	copy
 hubs/report_batch.tsv	.config/lrm-hubs/report_batch.tsv	copy
 hubs/report_attach.tsv	.config/lrm-hubs/report_attach.tsv	copy
 hubs/scripts/report_derived.py	.config/lrm-hubs/report_derived.py	copy
-hubs/launchd/ai.lrm.reportderived.plist	Library/LaunchAgents/ai.lrm.reportderived.plist	copy
 hubs/scripts/feature_board.py	.config/lrm-hubs/feature_board.py	link
 hubs/scripts/report_audit.py	.config/lrm-hubs/report_audit.py	link
 hubs/scripts/board_mirror.py	.config/lrm-hubs/board_mirror.py	link
@@ -243,7 +241,6 @@ hubs/board_mirror.tsv	.config/lrm-hubs/board_mirror.tsv	link
 hubs/plain_words.tsv	.config/lrm-hubs/plain_words.tsv	link
 hubs/intake-routes.tsv	.config/lrm-hubs/intake-routes.tsv	link
 hubs/bots/ops/SOUL.md	.orca/bots/ops/SOUL.md	copy
-hubs/launchd/ai.lrm.slacksocket.plist	.config/lrm-hubs/ai.lrm.slacksocket.plist	copy
 hubs/launchd/ai.lrm.qasocket.plist	.config/lrm-hubs/ai.lrm.qasocket.plist	copy
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
 hubs/roles/role-tutorial.txt.tmpl	.config/lrm-hubs/roles/role-tutorial.txt	render

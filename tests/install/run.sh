@@ -181,7 +181,6 @@ done <<< "$entries"
 [ "$rend_bad" = 0 ] && ok "render 항목: 실제 파일·자리표시 전부 치환"
 grep -qF 'VAL&DM_CHANNEL' "$SB/.config/lrm-hubs/roles/role-docs.txt" && grep -q 'VAL_PERSON_FULL' "$SB/.config/lrm-hubs/roles/role-tutorial.txt" && ok "render: 값 파일 값이 들어감" || ko "render 값" "누락"
 grep -qF "VAL_REMOTE" "$SB/.claude/skills/orca-hub-create/scripts/pick_host.sh" && [ -x "$SB/.claude/skills/orca-hub-create/scripts/pick_host.sh" ] && ok "pick_host.sh 원격 주소 렌더·실행 권한" || ko "pick_host.sh 원격 주소 렌더·실행 권한" ""
-grep -q "$SB" "$SB/Library/LaunchAgents/ai.lrm.slackpoll.plist" && ! grep -q '__HOME__' "$SB/Library/LaunchAgents/ai.lrm.slackpoll.plist" && ok "plist __HOME__ 치환" || ko "plist 치환" ""
 # 옆 패널 수집기: 스크립트 링크, plist __HOME__ 치환·형식 정상, 링크 경로로 --help 실행
 PCP="$SB/Library/LaunchAgents/ai.lrm.panelcollect.plist"
 grep -q "<string>$SB/.config/lrm-hubs/panel_collect.sh</string>" "$PCP" && grep -q "<string>$SB/.config/lrm-hubs/panel-collect.log</string>" "$PCP" && ! grep -q '__HOME__' "$PCP" && plutil -lint "$PCP" >/dev/null && ok "수집기 plist __HOME__ 치환·형식 정상" || ko "수집기 plist" "치환·형식 오류"
@@ -193,8 +192,6 @@ mod_bad=0; for f in .claude-plugin/plugin.json hooks/hooks.json hooks/register.t
 [ "$mod_bad" = 0 ] && jq -e '.name == "lrm-board"' "$MOD/.claude-plugin/plugin.json" >/dev/null && jq -e '.modules' "$MOD/hooks/hooks.json" >/dev/null && ok "lrm-board mod 파일 5개 복사·JSON 정상" || ko "lrm-board 복사" "파일 누락·링크·JSON 오류"
 grep -qF "'$SB/.config/lrm-hubs/panel-auto.json'" "$MOD/hooks/register.tsx" && grep -qF "'$SB/orca/LoveRevolutionMaker'" "$MOD/hooks/register.tsx" && ! grep -q '__HOME__' "$MOD/hooks/register.tsx" && ok "lrm-board: panel-auto.json·메인 체크아웃 경로 __HOME__ 치환" || ko "lrm-board 치환" ""
 [ -d "$MOD" ] && [ ! -L "$MOD" ] && [ ! -e "$SB/.config/lrm-hubs/mods" ] && ok "lrm-board: 전역 mod 위치에 실제 폴더, 옛 mods 위치 미생성" || ko "lrm-board 위치" ""
-SOCKP="$SB/.config/lrm-hubs/ai.lrm.slacksocket.plist"
-grep -q "<string>$SB/.config/lrm-hubs/slack_socket.py</string>" "$SOCKP" && grep -q "<string>$(command -v python3)</string>" "$SOCKP" && ! grep -q '__[A-Z0-9_]*__' "$SOCKP" && plutil -lint "$SOCKP" >/dev/null && cmp -s "$REPO/hubs/scripts/slack_socket.py" "$SB/.config/lrm-hubs/slack_socket.py" && ok "소켓 plist __HOME__·__PYTHON3__ 치환·형식 정상, 수신기 복사" || ko "소켓 plist" "치환·형식 오류"
 # 복사 설치본 import: 설치 폴더 안 파일만으로 접수기가 돌고(-I), 수신기가 import 하는 장부 모듈도 함께 설치됐는지
 LH="$SB/.config/lrm-hubs"
 for m in ledger.py ledger_sync.py intake.py; do [ -f "$LH/$m" ] && [ ! -L "$LH/$m" ] || ko "복사 설치 $m" "실제 파일 없음"; done
@@ -236,8 +233,8 @@ after=$(snapshot "$SB")
 [ "$rc" = 0 ] && [ "$before" = "$after" ] && ok "재설치 무변경(멱등)" || ko "재설치 멱등" "rc=$rc 지문 불일치"
 [ "$(ls -d "$SB/.claude-config-backup"/*/ | wc -l | tr -d ' ')" = 1 ] && ok "재설치 후에도 백업 폴더 1개" || ko "재설치 백업 폴더" "늘어남"
 echo "$out" | grep -q '요약: 링크 0, 병합 0, 복사 0' && ok "재설치 요약 0건 변경" || ko "재설치 요약" "$(echo "$out" | grep '요약:')"
-# 설치 뒤 할 일: 시크릿은 권한만 지적하고 내용(DUMMY=1)은 출력하지 않음, 없는 main.env 는 양식 안내, 소켓은 켜지 않는다고 안내
-echo "$out" | grep -q '\[권한\] ~/.config/lrm-hubs/slack-bot.env 권한 644' && echo "$out" | grep -q '\[필요\] ~/.config/lrm-hubs/main.env 없음: skills/orca-main/references/main.env.example' && ! echo "$out" | grep -q 'DUMMY' && echo "$out" | grep -q 'Socket Mode 수신기는 파일만 설치하고 켜지 않음' && ok "설치 뒤 할 일: 시크릿 권한·main.env 양식·소켓 미적재 안내, 내용 미출력" || ko "설치 뒤 할 일" "$(echo "$out" | grep -A6 '설치 뒤 할 일' | tr '\n' ' ')"
+# 설치 뒤 할 일: 시크릿은 권한만 지적하고 내용(DUMMY=1)은 출력하지 않음, 없는 main.env 는 양식 안내
+echo "$out" | grep -q '\[권한\] ~/.config/lrm-hubs/slack-bot.env 권한 644' && echo "$out" | grep -q '\[필요\] ~/.config/lrm-hubs/main.env 없음: skills/orca-main/references/main.env.example' && ! echo "$out" | grep -q 'DUMMY' && ok "설치 뒤 할 일: 시크릿 권한·main.env 양식 안내, 내용 미출력" || ko "설치 뒤 할 일" "$(echo "$out" | grep -A6 '설치 뒤 할 일' | tr '\n' ' ')"
 
 # ---- 5. 훅 state 경로 -------------------------------------------------------
 st=$(bash -c 'source "$HOME/.claude/hooks/lib/common.sh"; printf "%s" "$STATE_DIR"' 2>/dev/null)
@@ -360,45 +357,19 @@ out=$(env -u CLAUDE_CONFIG_ALLOW_LIVE_DIFF HOME="$SB7" "$INSTALL" --diff-live 2>
 [ "$rc" = 1 ] && echo "$out" | grep -q 'LIVE-ONLY  .claude/skills/orca-main/references/config.example.env' && ! echo "$out" | grep -qE 'orca-main/(SKILL.md|scripts/patrol.sh)' && ok "orca-main 옛 이름: 문서 2개는 규칙 흡수, 옛 양식 파일만 LIVE-ONLY" || ko "orca-main 라이브 차이" "rc=$rc $(echo "$out" | grep orca-main | head -3 | tr '\n' ' ')"
 rm -rf "${SB7:?}"
 
-# ---- 6h. Socket Mode 수신기: 보관본만 설치, launchd 는 건드리지 않음 -----------
+# ---- 6h. Slack 수신 launchd 폐기(묶음 A): 설치·재적재해도 slackpoll·slacksocket·reportderived 가 생기지 않음 ----
 SB8=$(mktemp -d "${TMPDIR:-/tmp}/cc-sandbox8.XXXXXX")
-mkdir -p "$SB8/.config/claude-config" "$SB8/.config/lrm-hubs" "$SB8/fakebin"
+mkdir -p "$SB8/.config/claude-config" "$SB8/fakebin"
 cp "$SB/.config/claude-config/values.env" "$SB8/.config/claude-config/values.env"
-SOCK=".config/lrm-hubs/ai.lrm.slacksocket.plist"
-# 이 맥과 같은 상태: 라이브 보관본이 저장소 렌더 결과와 같음
-sed -e "s#__HOME__#$SB8#g" -e "s#__PYTHON3__#$PYREAL#g" "$REPO/hubs/launchd/ai.lrm.slacksocket.plist" > "$SB8/$SOCK"
-cp "$REPO/hubs/scripts/slack_socket.py" "$SB8/.config/lrm-hubs/slack_socket.py"
-ino_before=$(ls -i "$SB8/$SOCK" "$SB8/.config/lrm-hubs/slack_socket.py" | awk '{print $1}' | tr '\n' ' ')
-# 진짜 launchctl 대신 호출 기록만 남기는 가짜. PATH 앞에 둬도 가로채지 못하면 시험을 건너뜀
 printf '#!/bin/sh\necho "$*" >> "%s/launchctl.log"\n' "$SB8" > "$SB8/fakebin/launchctl"; chmod +x "$SB8/fakebin/launchctl"
 if [ "$(PATH="$SB8/fakebin:$PATH" command -v launchctl)" = "$SB8/fakebin/launchctl" ]; then
   out=$(PATH="$SB8/fakebin:$PATH" HOME="$SB8" CLAUDE_CONFIG_PYTHON3=$PYREAL env -u CLAUDE_CONFIG_ALLOW_LIVE_DIFF "$INSTALL" --reload-launchd 2>&1); rc=$?
-  ino_after=$(ls -i "$SB8/$SOCK" "$SB8/.config/lrm-hubs/slack_socket.py" | awk '{print $1}' | tr '\n' ' ')
-  [ "$rc" = 0 ] && echo "$out" | grep -q "SKIP   $SOCK (내용 동일)" && echo "$out" | grep -q 'SKIP   .config/lrm-hubs/slack_socket.py (내용 동일)' && [ "$ino_before" = "$ino_after" ] && ok "소켓 보관본: 라이브와 같으면 SKIP(파일 그대로)" || ko "소켓 SKIP" "rc=$rc"
-  grep -q 'bootstrap .*ai.lrm.slackpoll.plist' "$SB8/launchctl.log" 2>/dev/null && ! grep -q slacksocket "$SB8/launchctl.log" && ! echo "$out" | grep -q '재적재.*slacksocket' && ok "--reload-launchd 도 slackpoll 만 적재, slacksocket 은 호출·안내 없음" || ko "소켓 launchd" "$(tr '\n' ' ' < "$SB8/launchctl.log" 2>/dev/null)"
-  [ ! -e "$SB8/Library/LaunchAgents/ai.lrm.slacksocket.plist" ] && ok "소켓 plist 를 LaunchAgents 에 두지 않음(로그인 때 자동 실행 안 됨)" || ko "소켓 LaunchAgents" "생김"
+  [ "$rc" = 0 ] && ! grep -qE 'slackpoll|slacksocket|reportderived' "$SB8/launchctl.log" 2>/dev/null && ! ls "$SB8/Library/LaunchAgents" "$SB8/.config/lrm-hubs" 2>/dev/null | grep -qE 'ai\.lrm\.(slackpoll|slacksocket|reportderived)' && ok "폐기한 Slack 수신 plist 는 설치·적재 안 됨" || ko "폐기 plist" "rc=$rc $(tr '\n' ' ' < "$SB8/launchctl.log" 2>/dev/null)"
   echo "$out" | grep -q '\[필요\] ~/.config/lrm-hubs/slack-bot.env 없음: 파일을 만들고 SLACK_BOT_TOKEN=·SLACK_USER_ID=' && ok "설치 뒤 할 일: slack-bot.env 없으면 키 이름만 안내" || ko "slack-bot.env 안내" ""
 else
-  printf 'SKIP  소켓 launchd 시험 — 가짜 launchctl 이 PATH 에서 우선하지 않음\n'
+  printf 'SKIP  폐기 plist launchd 시험 — 가짜 launchctl 이 PATH 에서 우선하지 않음\n'
 fi
-# 라이브 보관본이 다르면 덮어쓰지 않고 중단
-echo '<!-- local edit -->' >> "$SB8/$SOCK"
-before=$(snapshot "$SB8")
-out=$(HOME="$SB8" CLAUDE_CONFIG_PYTHON3=$PYREAL env -u CLAUDE_CONFIG_ALLOW_LIVE_DIFF "$INSTALL" 2>&1); rc=$?
-[ "$rc" != 0 ] && echo "$out" | grep -q "LIVE-NEWER $SOCK" && [ "$before" = "$(snapshot "$SB8")" ] && ok "소켓 보관본이 라이브와 다르면 LIVE-NEWER 로 중단·무변경" || ko "소켓 live-diff" "rc=$rc"
 rm -rf "${SB8:?}"
-# 첫 설치(보관본 없음): 새로 복사하는 경로에서도 --reload-launchd 는 slackpoll 만 적재
-SB8B=$(mktemp -d "${TMPDIR:-/tmp}/cc-sandbox8b.XXXXXX")
-mkdir -p "$SB8B/.config/claude-config" "$SB8B/fakebin"
-cp "$SB/.config/claude-config/values.env" "$SB8B/.config/claude-config/values.env"
-printf '#!/bin/sh\necho "$*" >> "%s/launchctl.log"\n' "$SB8B" > "$SB8B/fakebin/launchctl"; chmod +x "$SB8B/fakebin/launchctl"
-if [ "$(PATH="$SB8B/fakebin:$PATH" command -v launchctl)" = "$SB8B/fakebin/launchctl" ]; then
-  out=$(PATH="$SB8B/fakebin:$PATH" HOME="$SB8B" env -u CLAUDE_CONFIG_ALLOW_LIVE_DIFF "$INSTALL" --reload-launchd 2>&1); rc=$?
-  [ "$rc" = 0 ] && [ -f "$SB8B/.config/lrm-hubs/ai.lrm.slacksocket.plist" ] && grep -q 'bootstrap .*ai.lrm.slackpoll.plist' "$SB8B/launchctl.log" 2>/dev/null && ! grep -q slacksocket "$SB8B/launchctl.log" && ! echo "$out" | grep -q '재적재.*slacksocket' && ok "첫 설치 --reload-launchd: 소켓 보관본은 새로 깔리되 slackpoll 만 적재" || ko "첫 설치 소켓 launchd" "rc=$rc $(tr '\n' ' ' < "$SB8B/launchctl.log" 2>/dev/null)"
-else
-  printf 'SKIP  첫 설치 소켓 launchd 시험 — 가짜 launchctl 이 PATH 에서 우선하지 않음\n'
-fi
-rm -rf "${SB8B:?}"
 # __PYTHON3__ 치환 검증: 상대 경로·없는 경로·실행 권한 없음·3.10 미만은 설치 단계에서 원인·조치와 함께 실패, 통과 경로는 plist 에 그대로 들어감
 SB8D=$(mktemp -d "${TMPDIR:-/tmp}/cc-sandbox8d.XXXXXX")
 mkdir -p "$SB8D/.config/claude-config" "$SB8D/old"
