@@ -9,4 +9,5 @@ build-up	claude-opus-5-5,claude-sonnet-5-5	high	-	구현 올림: 큰 기능(여�
 review	claude-opus-5-5,claude-fable-5-1,claude-sonnet-5-5	high	-	독립 리뷰·검수·적대적 판정. 작성자 계열은 --author 로 건너뜀
 qa	claude-sonnet-5-5,claude-haiku-5-5	low	-	QA 캡처·녹화·스모크 실행
 doc	claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5	medium	-	문서·보고서·회의록(스크럼)·PR 본문
+feat-coord	claude-sonnet-5-5,claude-opus-5-5,claude-haiku-5-5	medium	-	기능 코디네이터(feature_open·재기동): 진행·배정·보고. 계획(이해·설계)은 plan, 검수 판정은 review 작업자로(사용자 결정 12-03)
 ops	claude-haiku-5-5,claude-sonnet-5-5	low	-	감시·대기·상태 확인·재시작·로그 정리·예약 작업
