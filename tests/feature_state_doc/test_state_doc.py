@@ -116,7 +116,7 @@ class StateDoc(unittest.TestCase):
         self.assertIn('data-check="ba"', body)
         self.assertIn('<span class="del">old</span>', body)
         self.assertIn("우편 규칙 추가", body, "왜 칸은 커밋 메시지")
-        self.assertIn('data-id="Box"', body, "노드를 누르는 그래프")
+        self.assertIn("B/Box.cs:3", body, "도식 아래 파일:줄 상세 표")
         self.assertIn('class="chips"', body, "7단계는 칩 한 줄")
         flow = os.path.join(fsd.paths(self.conf, "lrm-abc")["dir"], "flow.md")
         with open(flow, "w", encoding="utf-8") as f:

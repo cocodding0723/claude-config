@@ -10,9 +10,9 @@ attention	attention.md
 change_lines	3
 # 보고 도구가 첨부 전에 다시 만들 때 기다리는 초
 regen_timeout_s	40
-# 코드 영향 도식: 참조를 따라가는 단계(1|2), 열마다 그리는 노드 수(넘으면 더 보기 표)
+# 코드 영향 도식: 참조를 따라가는 단계(1|2), 그리는 노드 수(넘으면 폴더 단위로 접음)
 impact_depth	1
-impact_max	24
+impact_max	25
 # 핵심 변경 before/after: 파일 수, 파일마다 덩어리 수, 덩어리마다 줄 수
 ba_files	4
 ba_hunks	3
