@@ -7,8 +7,9 @@
 새 글을 올린 뒤 앞 리마인드는 한 줄로 줄여 DM 에 옛 목록이 쌓이지 않게 함(줄이기 실패는 무시).
 원료: 작업판(bd list·bd comments, 읽기만), 답 기록(answer_store, 읽기만), PR 목록(gh pr list, 읽기만). 판정 경우는 tests/work_remind/test_remind.py 의 표.
 
-사용: work_remind.py [--dry-run] [--json]
+사용: work_remind.py [--dry-run] [--json] [--out FILE]
   --dry-run  보내지 않고 글만 출력
+  --out      Slack 대신 FILE 에 씀(보낼 것 없으면 FILE 없음). Orca 자동화 precheck 용
 환경: BOARD_DIR 작업판(기본 ~/orca/board) · BOARD_BD bd 실행 파일 · LRM_HUB_DIR 설정 폴더(기본 ~/.config/lrm-hubs)
       LRM_REMIND_NOTIFY 전송 스크립트(기본 같은 폴더 slack_notify.sh) · LRM_REMIND_STATE 상태 파일(기본 <설정 폴더>/work-remind.json)
       LRM_REMIND_STALL_HOURS 멈춤으로 볼 시간(기본 24) · LRM_REMIND_QUIET 보내지 않을 시간대 '시작-끝'(예 23-8, 기본 없음)
@@ -269,6 +270,21 @@ def send(text: str, mine: int, script: str, state_path: str, now: float) -> str:
     return "sent"
 
 
+def write_out(text: str, mine: int, out: str, state_path: str, now: float) -> str:
+    """Slack 대신 파일로 넘김(Orca 자동화 precheck 가 파일이 있으면 봇이 채팅에 올림). 보낼 조건은 send 와 같음"""
+    state = read_state(state_path)
+    if not should_send(text, mine, state):
+        return "skip"
+    tmp = out + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    os.replace(tmp, out)
+    with open(state_path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"ts": "", "body": body_key(text), "clock": dt.datetime.fromtimestamp(now).strftime("%H:%M"), "at": int(now)}, f, ensure_ascii=False)
+    os.replace(state_path + ".tmp", state_path)
+    return "sent"
+
+
 def quiet_now(spec: str, hour: int) -> bool:
     """'시작-끝' 시간대(자정을 넘는 23-8 꼴 포함) 안인가. 틀린 값은 조용한 시간 없음으로 봄"""
     m = re.fullmatch(r"\s*(\d{1,2})\s*-\s*(\d{1,2})\s*", spec or "")
@@ -315,6 +331,7 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="보내지 않고 글만 출력")
     ap.add_argument("--json", action="store_true", help="결과를 JSON 한 줄로")
+    ap.add_argument("--out", metavar="FILE", help="Slack 대신 이 파일에 글을 씀(보낼 것 없으면 파일을 지움). Orca 자동화용")
     a = ap.parse_args(argv)
     hub = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
     now = time.time()
@@ -338,8 +355,14 @@ def main(argv=None) -> int:
     if a.dry_run:
         print(json.dumps({"result": "dry", "mine": mine, "text": text}, ensure_ascii=False) if a.json else (text or "남은 작업 없음"))
         return 0
-    script = os.environ.get("LRM_REMIND_NOTIFY") or os.path.join(HERE, "slack_notify.sh")
-    result = send(text, mine, script, os.environ.get("LRM_REMIND_STATE") or os.path.join(hub, "work-remind.json"), now)
+    state_path = os.environ.get("LRM_REMIND_STATE") or os.path.join(hub, "work-remind.json")
+    if a.out:
+        if os.path.exists(a.out):
+            os.remove(a.out)
+        result = write_out(text, mine, a.out, state_path, now)
+    else:
+        script = os.environ.get("LRM_REMIND_NOTIFY") or os.path.join(HERE, "slack_notify.sh")
+        result = send(text, mine, script, state_path, now)
     print(json.dumps({"result": result, "mine": mine}, ensure_ascii=False) if a.json else f"{dt.datetime.fromtimestamp(now):%m-%d %H:%M} {result} 내 차례 {mine}건")
     return 4 if result.startswith("fail") else 0
 

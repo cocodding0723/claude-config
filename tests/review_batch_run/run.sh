@@ -13,6 +13,8 @@ B
 printf 'import sys\nopen(sys.argv[0].rsplit("/",1)[0]+"/warns.txt","a").write(sys.argv[sys.argv.index("--text")+1].splitlines()[0]+"\\n")\n' > "$SB/rep.py"
 chmod +x "$SB/bd"
 export LRM_BOARD_DONE="$SB/bd" LRM_HUB_REPORT="$SB/rep.py" LRM_HUB_DIR="$SB"
+out=$(FAKE_RC2=9 bash "$RUN" 2>/dev/null); [ ! -e "$SB/warns.txt" ] && grep -q "^경고: 모아 받기 카드 올리기 실패" <<<"$out" && ok "기본: 경고는 표준 출력만, 보고 도구 안 부름" || ko "기본 표준 출력 경고" "$out"
+export LRM_REVIEW_WARN=hub_report
 w() { cat "$SB/warns.txt" 2>/dev/null; }
 
 bash "$RUN" >/dev/null 2>&1 && [ -z "$(w)" ] && ok "정상·할 일 없음: 경고 없음" || ko "정상" "$(w)"

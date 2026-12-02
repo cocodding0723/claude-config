@@ -200,6 +200,16 @@ class RunTest(unittest.TestCase):
         self.assertTrue(wr.send("본문", 1, self.fake, self.state, NOW).startswith("fail"))
         self.assertFalse(os.path.exists(self.state))
 
+    def test_out_file_writes_text_without_calling_slack(self):
+        out = os.path.join(self.dir, "remind.txt")
+        self.assertEqual(wr.write_out("본문", 0, out, self.state, NOW), "sent")
+        with open(out, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "본문\n")
+        self.assertEqual(self.calls(), [])
+        os.remove(out)
+        self.assertEqual(wr.write_out("본문", 0, out, self.state, NOW + 1800), "skip")
+        self.assertFalse(os.path.exists(out))
+
 
 SLACK_PASS = "Slack 결정 답: 사용자 원문: 결정 D-LRM687REVIEW = 선택 1(통과(지금 소리 유지)) (버튼) (출처: Slack)"
 

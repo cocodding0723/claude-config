@@ -42,10 +42,10 @@ Orca 자동화 실행 방식은 두 가지다.
 | 10 | boardgc | 작업판 DB gc(백업 뒤) | 매일 04:30 | precheck(백그라운드 실행, 600초 제한) | 작업판 bd 잠금 | 길게 돌면 제한 초과 → nohup | 남음 |
 | 11 | sessiongc | 끝난 워커 창 정리 | 30분 | precheck `*/30` | Orca orchestration | 낮음 | 남음 |
 | 12 | wsgc | 끝난 워크스페이스 정리 | 30분 | precheck `*/30` + 통합 봇 pr_merged 행(이미 있음) | 통합 봇 「PR 봇 병합 정리」 | 낮음 | 남음 |
-| 13 | workremind | 남은 작업 Slack 리마인드 | 30분 | 에이전트 실행(haiku) 평일 2회로 줄여 봇 채팅 보고 | 작업판 | 주기 축소 판단 | 남음 |
-| 14 | nightinbox | 밤사이 확인 요청 묶어 보고 | 매일 07:10 | 에이전트 실행(haiku) → 봇 항목 needs-you | 묶음 0b 헬퍼 | 낮음 | 남음 |
-| 15 | hookstats | 훅 거부 주간 집계 | 월 09:30 | 에이전트 실행(haiku) 주간 | — | 낮음 | 남음 |
-| 16 | reviewbatch | 모아 받기 검수 18:00 | 매일 18:00 | 에이전트 실행(haiku) | 작업판 board-done, hub_report | 낮음 | 남음 |
+| 13 | workremind | 남은 작업 Slack 리마인드 | 30분 | 에이전트 실행(haiku) 평일 2회로 줄여 봇 채팅 보고 | 작업판 | 주기 축소 판단 | 묶음 D — [orca-migration-d.md](orca-migration-d.md) |
+| 14 | nightinbox | 밤사이 확인 요청 묶어 보고 | 매일 07:10 | 에이전트 실행(haiku) → 봇 항목 needs-you | 묶음 0b 헬퍼 | 낮음 | 묶음 D — [orca-migration-d.md](orca-migration-d.md) |
+| 15 | hookstats | 훅 거부 주간 집계 | 월 09:30 | 에이전트 실행(haiku) 주간 | — | 낮음 | 묶음 D — [orca-migration-d.md](orca-migration-d.md) |
+| 16 | reviewbatch | 모아 받기 검수 18:00 | 매일 18:00 | 에이전트 실행(haiku) | 작업판 board-done, hub_report | 낮음 | 묶음 D — [orca-migration-d.md](orca-migration-d.md) |
 | 17 | scrum | 평일 10:00 회의록 본인 칸 초안·컨플 기록 | 평일 10:00 | 에이전트 실행(scrum_run.sh, 초안 모델 = doc 단계) | scrum_post.py 날짜 잠금 | 10시 실행 끊김 금지 → Orca·launchd 같이 돌린 뒤(날짜 잠금이 중복 막음) 12-03 10시 확인 후 내림 | 남음 |
 
 ## 3. 묶음 제안 (묶음끼리 파일 겹침 없음)

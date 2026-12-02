@@ -24,4 +24,9 @@ fake 0; rm -f "$SB/calls"
 python3 "$R" >/dev/null; RC=$?
 chk "보고 성공: info·main·첨부, 결재함 비움·보관 파일 남김" '[ "$RC" = 0 ] && [ ! -e "$LRM_NIGHT_INBOX" ] && [ "$(ls "$SB/night-inbox" | wc -l | tr -d " ")" = 1 ] && grep -q "\"info\"" "$SB/calls" && grep -q "\"--file\"" "$SB/calls" && grep -q "\"--auto\"" "$SB/calls"'
 python3 "$R"; chk "다시 돌려도 중복 보고 없음" '[ "$(grep -c . "$SB/calls")" = 1 ]'
+row "새 PR 생성은 사용자 승인 뒤에만" c
+python3 "$R" --out "$SB/out.txt" >/dev/null; RC=$?
+chk "--out: 보고 도구 대신 파일, 결재함 비움" '[ "$RC" = 0 ] && [ ! -e "$LRM_NIGHT_INBOX" ] && grep -q "1건" "$SB/out.txt" && grep -q "목록: $SB/night-inbox/" "$SB/out.txt"' "$(cat "$SB/out.txt")"
+python3 "$R" --out "$SB/out.txt"; chk "--out: 빈 결재함이면 파일 지움"  '[ ! -e "$SB/out.txt" ]'
+chk "--out 은 보고 도구 안 부름"  '[ "$(grep -c . "$SB/calls")" = 1 ]'
 echo "----"; echo "통과 $PASS · 실패 $FAIL"; [ "$FAIL" = 0 ]
