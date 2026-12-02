@@ -29,6 +29,7 @@ from dataclasses import dataclass
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 링크 설치에서도 같은 폴더 모듈을 찾음
 import qa_core  # noqa: E402
 import qa_policy  # noqa: E402
+import qa_relay  # noqa: E402
 
 OFF, DRY, ON = "off", "dry", "on"
 MODES = (OFF, DRY, ON)
@@ -36,6 +37,7 @@ KEY_RE = qa_core.KEY_RE
 QUEUE, LOG = "fix-queue.jsonl", "fix-log.jsonl"
 NUMBER_KEYS = ("daily_max", "retry_max", "timeout_min", "summary_max", "images_max", "hubs_open_max")
 TEXT_KEYS = ("feature_script", "project", "base", "type", "name_tpl", "slug_tpl", "goal_tpl", "verify_tpl", "out_tpl")
+OPTIONAL_KEYS = {"ticket_tpl": "{key}", "repo": ""}  # GitHub 트래커: 키(AA-12)를 feature_open.sh 형식(#12)으로, REPO 로 게임 저장소 지정
 STARTED, FAILED = "started", "failed"
 TIMEOUT, FAILED_KIND = "제한 시간 초과", "수정 작업 실패"
 EXIT_KINDS = {1: "단계 실패", 2: "인자 오류", 3: "환경 오류"}  # feature_open.sh 종료 코드 → 사유 종류. 상세는 기록에 안 남김
@@ -82,18 +84,20 @@ def read_mode(path: str) -> str:
     return mode if mode in MODES else OFF
 
 
-def build_args(pol: "Policy", key: str) -> list:
-    """feature_open.sh 인자. 티켓 키와 정책 표 문구만 쓰고 --skip 은 주지 않음"""
-    v = {"key": key, "key_lower": key.lower()}
+def build_args(pol: "Policy", key: str, row: dict = None) -> list:
+    """feature_open.sh 인자. 티켓 키·QA 스레드 ID·정책 표 문구만 쓰고 --skip 은 주지 않음"""
+    v = {"key": key, "key_lower": key.lower(), "num": key.rpartition("-")[2], "thread": str((row or {}).get("channel", ""))}
     t = pol.t
-    return [os.path.expanduser(t["feature_script"]), "--project", t["project"], "--ticket", key, "--base", t["base"], "--type", t["type"],
+    project = [] if t["project"] == "-" else ["--project", t["project"]]  # '-': 표 없는 이전 feature_open.sh(REPO 환경으로 저장소 지정)
+    return [os.path.expanduser(t["feature_script"]), *project, "--ticket", t["ticket_tpl"].format(**v), "--base", t["base"], "--type", t["type"],
             "--name", t["name_tpl"].format(**v), "--slug", t["slug_tpl"].format(**v), "--goal", t["goal_tpl"].format(**v),
             "--verify", t["verify_tpl"].format(**v), "--out", t["out_tpl"].format(**v), "--json"]
 
 
 def run_feature(job: dict) -> Outcome:
     """launch 기본 구현. 인자 목록으로 직접 실행(셸 없음). 시간 초과는 TimeoutExpired 로 올림"""
-    res = subprocess.run(job["args"], capture_output=True, text=True, timeout=job["timeout_s"])
+    env = dict(os.environ, REPO=os.path.expanduser(job["repo"])) if job.get("repo") else None
+    res = subprocess.run(job["args"], capture_output=True, text=True, timeout=job["timeout_s"], env=env)
     return Outcome.from_run(res.returncode, res.stdout)
 
 
@@ -102,6 +106,7 @@ class Policy:
         raw = qa_policy.Policy(path)
         self.n = {k: raw.num(k) for k in NUMBER_KEYS}
         self.t = {k: raw.text(k) for k in TEXT_KEYS}
+        self.t.update({k: (raw.items(k) or [d])[0] for k, d in OPTIONAL_KEYS.items()})
         self.bad_symptoms, self.bad_areas = set(raw.items("exclude_symptom")), set(raw.items("exclude_area"))
 
     def excluded(self, row: dict) -> str:
@@ -189,7 +194,7 @@ class Round:
             if sent_today >= self.policy.n["daily_max"]:
                 self.out["stopped"] = "하루 상한 도달"
                 return
-            args = build_args(self.policy, key)
+            args = build_args(self.policy, key, row)
             if self.mode == DRY:
                 self.write("would_send", key, args=args[1:], timeout_min=self.policy.n["timeout_min"],
                            symptoms=row.get("symptoms"), area=row.get("area"))
@@ -205,7 +210,7 @@ class Round:
         """시도 1회를 send 로 먼저 기록. 허브가 열렸으면 1, 아니면 0(동시 허브 수 증가분)"""
         self.write("send", key)
         try:
-            res = self.launch({"key": key, "args": args, "timeout_s": self.policy.n["timeout_min"] * 60})
+            res = self.launch({"key": key, "args": args, "timeout_s": self.policy.n["timeout_min"] * 60, "repo": self.policy.t["repo"]})
         except (subprocess.TimeoutExpired, TimeoutError):
             self.write("failed", key, reason=TIMEOUT)
             self.tell("failed", row, TIMEOUT)
@@ -216,6 +221,8 @@ class Round:
             return 0
         if res.ok:
             self.write(STARTED, key, hub=res.hub, branch=res.branch, epic_state=res.state)
+            if row.get("chat") == "discord" and row.get("channel"):  # 스레드 답글을 이 허브로 전달(qa_relay)
+                qa_relay.Routes(os.path.dirname(self.dir)).set(str(row["channel"]), res.hub, key)
             self.tell("started", row, res)
             return 1
         self.write("failed", key, reason=res.kind or FAILED_KIND)

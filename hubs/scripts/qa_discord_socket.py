@@ -15,6 +15,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import qa_discord  # noqa: E402
+import qa_relay  # noqa: E402
 
 DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
 COMMANDS = [{"name": "qa", "type": 1, "description": "QA 버그 제보 양식 열기(이미지·영상 첨부 가능)", "options": [
@@ -55,6 +56,32 @@ def dispatch(bot, api, it: dict) -> None:
             after()
         except Exception as err:
             log(f"QA 후속 작업 예외 {type(err).__name__}")
+        kick_fix()
+
+
+def kick_fix() -> None:
+    """발급으로 큐에 줄이 생겼을 수 있으니 수정 실행기 1회차. 실행기가 잠금·상한·모드를 스스로 판정"""
+    import subprocess
+    script = os.path.join(os.path.dirname(os.path.realpath(__file__)), "qa_fix.py")
+    try:
+        res = subprocess.run([sys.executable, "-I", script], capture_output=True, text=True, timeout=15 * 60)
+        log(f"수정 실행기 {res.stdout.strip()[-300:] or f'종료 {res.returncode}'}")
+    except (OSError, subprocess.TimeoutExpired) as err:
+        log(f"수정 실행기 실패 {type(err).__name__}")
+
+
+def forward(d: dict) -> None:
+    """QA 스레드에 사람이 쓴 글을 맡은 코디네이터로 전달. 봇 글은 무시"""
+    author = d.get("author") or {}
+    if author.get("bot") or not d.get("channel_id"):
+        return
+    link = f"https://discord.com/channels/{d.get('guild_id', '@me')}/{d['channel_id']}/{d.get('id', '')}"
+    files = [a.get("url", "") for a in d.get("attachments") or [] if a.get("url")]
+    try:
+        qa_relay.relay(DIR, str(d["channel_id"]), f"{author.get('global_name') or author.get('username', '?')}({author.get('id', '')})",
+                       d.get("content") or "", link, files, log)
+    except Exception as err:  # 전달 실패가 수신기를 멈추지 않음
+        log(f"답글 전달 예외 {type(err).__name__}")
 
 
 def main() -> int:
@@ -75,7 +102,9 @@ def main() -> int:
     bot = qa_discord.load(DIR, env, api, log)
     if not bot:
         return 2
-    client = discord.Client(intents=discord.Intents.default(), enable_debug_events=True)
+    intents = discord.Intents.default()
+    intents.message_content = True  # 스레드 답글 본문 전달용(개발자 포털에서 켜 둠)
+    client = discord.Client(intents=intents, enable_debug_events=True)
 
     @client.event
     async def on_ready():
@@ -95,6 +124,8 @@ def main() -> int:
             return
         if msg.get("t") == "INTERACTION_CREATE":
             await asyncio.to_thread(dispatch, bot, api, msg.get("d") or {})
+        elif msg.get("t") == "MESSAGE_CREATE":
+            await asyncio.to_thread(forward, msg.get("d") or {})
 
     client.run(env["DISCORD_BOT_TOKEN"], log_handler=None)
     return 0

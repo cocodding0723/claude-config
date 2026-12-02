@@ -14,7 +14,8 @@ import unittest
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../hubs/scripts"))
 import qa_fix  # noqa: E402
-import qa_policy  # noqa: E402
+import qa_policy
+import qa_relay  # noqa: E402
 
 POLICY = os.path.join(HERE, "../../hubs/qa-fix-policy.tsv")
 NOW = datetime.datetime(2026, 12, 1, 10, 0).timestamp()
@@ -148,6 +149,26 @@ class Fix(unittest.TestCase):
         self.assertEqual((st["hub"], st["epic_state"]), ("coord-feat-qa-fix-lrm-1-hub", "new"))
         self.go()  # 열린 티켓은 다시 시도로 세지 않음
         self.assertEqual(len(self.launched), 2)
+
+    def test_github_ticket_form_repo_and_thread_route(self):
+        pol = os.path.join(self.root, "pol.tsv")
+        with open(POLICY, encoding="utf-8") as f, open(pol, "w", encoding="utf-8") as g:
+            g.write(f.read() + "ticket_tpl\t#{num}\t\nrepo\t~/game\t\n")
+        self.set_mode("on")
+        self.queue(dict(row("AA-12"), chat="discord", channel="555"))
+        qa_fix.run(self.root, self.mode, pol, NOW, self.fake_launch, None)
+        args = self.launched[0]["args"]
+        self.assertEqual(args[args.index("--ticket") + 1], "#12")
+        self.assertEqual(self.launched[0]["repo"], "~/game")
+        self.assertEqual(qa_relay.Routes(self.root).get("555"), {"hub": "coord-feat-qa-fix-lrm-1-hub", "key": "AA-12"})
+
+    def test_default_ticket_form_unchanged_and_no_route_without_thread(self):
+        self.set_mode("on")
+        self.queue(row("LRM-1"))
+        self.go()
+        args = self.launched[0]["args"]
+        self.assertEqual((args[args.index("--ticket") + 1], self.launched[0]["repo"]), ("LRM-1", ""))
+        self.assertEqual(qa_relay.Routes(self.root).load(), {})
 
     def test_daily_cap_stops_and_resets_next_day(self):
         cap = self.n("daily_max")
