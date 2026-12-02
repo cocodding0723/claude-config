@@ -13,7 +13,8 @@ import sys
 
 HUB = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
 DEF_REPOS = os.environ.get("LRM_PR_BOT_REPOS", "Basakansoft/LoveRevolutionMaker").split(",")
-FAIL = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+# 취소·건너뜀은 실패 아님(재실행 전 취소된 회차가 오탐을 냄)
+FAIL = {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 FIELDS = "number,title,url,headRefName,headRefOid,mergeable,statusCheckRollup,reviews,comments"
 
 
@@ -25,12 +26,30 @@ def open_prs(repo):
     return json.loads(out.stdout or "[]")
 
 
+def latest_checks(rollup):
+    """체크 이름별 최신 결과만. 같은 head 의 재실행이 이전 회차를 덮음"""
+    last = {}
+    for c in rollup or []:
+        name = c.get("name") or c.get("context") or "?"
+        when = c.get("completedAt") or c.get("startedAt") or ""
+        if name not in last or when >= last[name][0]:
+            last[name] = (when, c)
+    return {n: c for n, (_, c) in last.items()}
+
+
+def is_bot(author):
+    a = author or {}
+    login = a.get("login") or ""
+    return bool(a.get("is_bot")) or a.get("type") == "Bot" or login.endswith("[bot]") or login == "github-actions"
+
+
 def signals(pr):
     """PR 하나의 현재 신호. 키가 바뀌면 새 일"""
-    failed = sorted(c.get("name") or c.get("context") or "?" for c in pr.get("statusCheckRollup") or []
+    failed = sorted(n for n, c in latest_checks(pr.get("statusCheckRollup")).items()
                     if (c.get("conclusion") or c.get("state") or "").upper() in FAIL)
+    talk = [x for x in (pr.get("reviews") or []) + (pr.get("comments") or []) if not is_bot(x.get("author"))]
     return {"head": pr["headRefOid"][:12], "conflict": pr.get("mergeable") == "CONFLICTING",
-            "failed": failed, "talk": len(pr.get("reviews") or []) + len(pr.get("comments") or [])}
+            "failed": failed, "talk": len(talk)}
 
 
 def news(prev, cur):
