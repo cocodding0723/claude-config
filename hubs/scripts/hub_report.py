@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """허브 진행 보고 기록 CLI. 허브가 메인 세션을 거치지 않고 보고를 outbox 에 한 줄 남김.
 
-Slack 을 부르지 않음. 토큰을 가진 report_sender.py 가 outbox 를 읽어 작업 번호의 주제 스레드에 올림.
+outbox 는 '통합' 봇 자동화가 orca_item.py drain 으로 Orca 봇 항목(댓글·needs-you 결정)에 옮김. LRM_REPORT_SINK=slack 이면 예전처럼 report_sender.py 가 Slack 에 올림.
 outbox: 한 줄 = 보고 1건(JSON). 쓰기는 flock 아래 추가 전용이라 허브 여러 개가 동시에 기록해도 줄이 섞이지 않음.
 같은 내용(허브·작업·종류·본문·증거·결정 필드)은 id 가 같아 두 번째부터 무시함. 비밀 값(hub_status 와 같은 패턴)이 있으면 거부.
 
@@ -712,6 +712,14 @@ def send_now() -> None:
         print(ln)
 
 
+def slack_sink(path: str) -> bool:
+    """예전 Slack 전송 경로(즉시 전송·폴러 깨우기)를 쓸지. 기본 outbox 는 Orca 봇 자동화가 옮겨 감(시험의 임시 outbox 는 기존 경로).
+    LRM_REPORT_SINK=orca|slack 이 우선. 되돌리기: LRM_REPORT_SINK=slack"""
+    if sink := os.environ.get("LRM_REPORT_SINK", ""):
+        return sink == "slack"
+    return os.path.realpath(path) != os.path.realpath(os.path.expanduser(f"~/.config/lrm-hubs/{OUTBOX_NAME}"))
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         sys.stderr.write(f"오류: {message} — --help 참고\n")
@@ -797,7 +805,9 @@ def main(argv=None) -> int:
                 print(f"중복 무시: {rep['id']} — 같은 내용이 이미 기록됨")
             else:
                 print(("[dry-run] " if args.dry_run else "") + f"기록: {rep['id']} {rep['hub']} {rep['task']} {rep['kind']}")
-            if args.now and not args.dry_run:
+            if not slack_sink(path):
+                pass  # Orca 봇 자동화(orca_item.py drain)가 옮김
+            elif args.now and not args.dry_run:
                 send_now()
             elif args.kind == "decide" and fresh and not args.dry_run:
                 wake_poller(path)
