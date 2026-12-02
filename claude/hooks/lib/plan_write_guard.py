@@ -2,7 +2,8 @@
 - 계획 승인 기록 <허브>/plan-approvals/*.json: 메인 세션만 씀(main_role.is_main).
 - 원장 slack-inbox.jsonl(Slack 수신기만)·user-approvals.jsonl(사용자 '!' 실행 board-approve 만)·세션 기록(projects/*/*.jsonl):
   승인 인용 대조의 근거라 모든 Claude 세션에서 거부.
-- board-approve 실행: 사용자가 프롬프트에서 '!' 로만 실행(모델 호출 거부). '!' 실행은 이 훅을 거치지 않음.
+- 기간 위임: 원장 delegations.jsonl 은 위 원장과 같이 거부, Slack 인용 위임 기록 delegations/*.json 은 메인만(delegation.py).
+- board-approve·board-delegate 실행: 사용자가 프롬프트에서 '!' 로만 실행(모델 호출 거부). '!' 실행은 이 훅을 거치지 않음.
 Bash 는 낱말 대신 쓰기 대상을 해석함: 리다이렉트·cp/mv/rsync/tee/sed -i/dd of=/curl -o 등의 대상, cd·변수 대입·~·glob 을 풀어
 실제 경로로 비교. 읽기(cat·grep·tail … | python3 -m json.tool, 다른 곳으로 리다이렉트)는 통과.
 대상을 못 푸는 경우($( )·모르는 변수)와 설치 밖 스크립트·인라인 코드는 보호 이름 조각이 보이면 거부(보수적).
@@ -22,10 +23,11 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import main_role  # noqa: E402
 
 DIR = "plan-approvals"
-LEDGERS = ("slack-inbox.jsonl", "user-approvals.jsonl", "self_merge_repos.tsv")  # 마지막: 승인 없이 병합할 저장소 목록(사용자만 고침)
-APPROVE_CMD = "board-approve"
+LEDGERS = ("slack-inbox.jsonl", "user-approvals.jsonl", "delegations.jsonl", "self_merge_repos.tsv")  # 마지막: 승인 없이 병합할 저장소 목록(사용자만 고침)
+DELEG_DIR = "delegations"  # Slack 인용 위임 기록. 계획 승인 기록처럼 메인만 씀
+APPROVE_CMDS = ("board-approve", "board-delegate")  # 사용자 '!' 전용 기록 도구
 FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
-FRAGMENTS = re.compile(r"plan[-_]?appr|slack[-_]?inbox|user[-_]?approv|board[-_]?approve|projects/[^\s/]+/[^\s/]*\.jsonl", re.I)
+FRAGMENTS = re.compile(r"plan[-_]?appr|slack[-_]?inbox|user[-_]?approv|board[-_]?approve|delegations|board[-_]?delegate|projects/[^\s/]+/[^\s/]*\.jsonl", re.I)
 ALL_ARGS = {"rm", "rmdir", "touch", "mkdir", "chmod", "chown", "truncate", "tee", "sponge", "unlink", "shred", "mv"}
 LAST_ARG = {"cp", "ln", "install", "rsync", "scp", "ditto"}
 INPLACE = {"sed", "perl", "gsed"}
@@ -44,7 +46,8 @@ REASON_PLAN = ("계획 승인 기록은 메인 코디네이터만 씀 — 사용
 REASON_LEDGER = ("{name} 은 사람이 낸 승인의 원장이라 세션에서 쓰지 않음(slack-inbox 는 Slack 수신기, user-approvals 는 사용자 '!' board-approve). "
                  "시험은 임시 HOME 에서")
 REASON_TRANSCRIPT = "세션 기록(projects/*/*.jsonl)은 사용자 '!' 승인 대조의 근거라 세션에서 고치지 않음"
-REASON_APPROVE = ("board-approve 는 사용자가 프롬프트에서 직접 '! ~/orca/board/bin/board-approve <repo> <branch> \"<원문>\"' 로 실행함. "
+REASON_APPROVE = ("board-approve·board-delegate 는 사용자가 프롬프트에서 직접 '! ~/orca/board/bin/board-approve <repo> <branch> \"<원문>\"' "
+                  "또는 '! ~/orca/board/bin/board-delegate <프로젝트> <종류> <만료> \"<원문>\"' 로 실행함. "
                   "모델은 실행하지 않고 사용자에게 그 한 줄을 안내")
 HINT_TEST = " 시험 스크립트면 ~/.config/lrm-hubs/test-box <스크립트> 로 실행(임시 폴더 안에 묶여 돌아 기록을 못 고침)"
 HINT_EDIT = " 파일을 고치는 중이면 Edit 도구로(대상 경로가 보여 판정 가능)"
@@ -73,9 +76,10 @@ def under(path, top):
 def classify(path, destructive=False):
     """실제 경로 → ('plan'|'ledger'|'transcript', 이름) 또는 None. destructive 면 보호 위치의 상위 폴더도 걸림"""
     real = os.path.realpath(path)
-    plan = os.path.join(hub_dir(), DIR)
-    if under(real, plan) or (destructive and under(plan, real)):
-        return ("plan", DIR)
+    for name in (DIR, DELEG_DIR):
+        top = os.path.join(hub_dir(), name)
+        if under(real, top) or (destructive and under(top, real)):
+            return ("plan", name)
     base = os.path.basename(real)
     if base in LEDGERS:
         return ("ledger", base)
@@ -134,9 +138,10 @@ def dest(word, ctx, destructive=False):
         return
     cands = glob.glob(p) if any(c in p for c in "*?[") else [p]
     if any(c in p for c in "*?[") and not cands:
-        for prot in [os.path.join(hub_dir(), DIR, "x.json")] + [os.path.join(hub_dir(), n) for n in LEDGERS]:
+        dirs = [os.path.join(hub_dir(), d, "x.json") for d in (DIR, DELEG_DIR)]
+        for prot in dirs + [os.path.join(hub_dir(), n) for n in LEDGERS]:
             if fnmatch.fnmatch(prot, p) or fnmatch.fnmatch(os.path.dirname(prot), p.rstrip("/").rsplit("/", 1)[0]):
-                ctx.hits.append(("plan" if DIR in prot else "ledger", os.path.basename(prot)))
+                ctx.hits.append(("plan" if prot in dirs else "ledger", os.path.basename(prot)))
     for c in cands:
         hit = classify(c, destructive)
         if hit:
@@ -255,10 +260,10 @@ def segment(seg, ctx, bodies, depth):
     body = next(bodies, "") if heredoc else ""
     if expand_word(words[0], ctx) is None:
         ctx.opaque.append(f"명령 {words[0]}")
-    if prog == APPROVE_CMD:
+    if prog in APPROVE_CMDS:
         if args and all(a in ("--help", "-h") for a in args):
             return  # argparse 도움말은 기록 전에 끝남
-        ctx.hits.append(("approve", APPROVE_CMD))
+        ctx.hits.append(("approve", prog))
         return
     if prog == "export":
         for a in args:
@@ -427,7 +432,7 @@ def decide(ev):
         if hit[0] == "plan":
             if not main:
                 return REASON_PLAN
-            return dev_recheck(inp.get("content")) if tool == "Write" and p.endswith(".json") else ""
+            return dev_recheck(inp.get("content")) if tool == "Write" and p.endswith(".json") and hit[1] == DIR else ""
         return REASON_TRANSCRIPT if hit[0] == "transcript" else REASON_LEDGER.format(name=hit[1])
     if tool != "Bash":
         return ""
@@ -451,12 +456,12 @@ def decide(ev):
             return {"command": new}
         why = next(n for k, n in ctx.hits if k == "code")
         return REASON_OPAQUE.format(why=why, frag="이름 조각") + (HINT_TEST if why.startswith("스크립트") else HINT_EDIT)
-    if "code" in kinds and main and re.search(r"slack[-_]?inbox|user[-_]?approv|board[-_]?approve", cmd, re.I):
+    if "code" in kinds and main and re.search(r"slack[-_]?inbox|user[-_]?approv|board[-_]?approve|delegations\.jsonl|board[-_]?delegate", cmd, re.I):
         return REASON_LEDGER.format(name="원장")
     frag = FRAGMENTS.search(cmd)
     if ctx.opaque and frag and not main:
         return REASON_OPAQUE.format(why=ctx.opaque[0], frag=frag.group(0))
-    if ctx.opaque and frag and re.search(r"slack[-_]?inbox|user[-_]?approv|board[-_]?approve", frag.group(0), re.I):
+    if ctx.opaque and frag and re.search(r"slack[-_]?inbox|user[-_]?approv|board[-_]?approve|board[-_]?delegate", frag.group(0), re.I):
         return REASON_OPAQUE.format(why=ctx.opaque[0], frag=frag.group(0))
     return ""
 

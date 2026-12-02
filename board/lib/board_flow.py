@@ -20,6 +20,7 @@ import shlex
 import subprocess
 from dataclasses import dataclass
 
+import board_delegation
 import board_said
 
 FLOW_LABEL = "flow:v1"
@@ -377,6 +378,9 @@ def review_block(epic: "dict | None", hub_dir: str) -> str:
     did = review_id(str((epic or {}).get("id") or ""))
     if review_passed(hub_dir, did):
         return ""
+    if board_delegation.delegated("review", [feature_hub(epic), feature_name(epic)], did, f"검수 통과: {feature_name(epic) or epic['id']}",
+                                  coordinator_ws(epic), hub_dir):
+        return ""
     return (f"기능 {epic['id']} 의 검수 결정 카드 {did} 에 사용자의 통과 답(1번)이 Slack 기록에 없음 — 검수 결정 카드를 번호 {did}, "
             f"1번 선택지 '{PASS_WORD}'(2번 '고칠 점 있음')으로 올리고 사용자가 1번을 누른 뒤 다시 실행. "
             f"번호는 board-stage {epic['id']} 가 보여 줌. 사용자가 코디네이터 창에 '통과'라고 직접 쳤으면 --user-ok-typed")
@@ -651,7 +655,9 @@ def typed_review(epic: "dict | None", typed=board_said.typed) -> str:
 
 def approval(hub_dir: str, epic: "dict | None"):
     """계획 승인 조회 함수(결정 번호 -> bool): Slack·문서 사이트 답, 또는 코디네이터 창에 직접 친 승인·건너뛰기"""
-    return lambda did: plan_approved(hub_dir, did) or typed_approval(hub_dir, did, epic)
+    return lambda did: (plan_approved(hub_dir, did) or typed_approval(hub_dir, did, epic)
+                        or board_delegation.delegated("plan", [feature_hub(epic), feature_name(epic)], did,
+                                                      f"계획 승인: {feature_name(epic) or (epic or {}).get('id', '')}", coordinator_ws(epic), hub_dir))
 
 
 def by_user(rec: dict) -> bool:

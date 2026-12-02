@@ -33,12 +33,12 @@ def _transcripts(sid):
     return out
 
 
-def _bash_inputs(path):
-    """세션 기록에서 사용자가 친 '!' 명령들 (시각 epoch, 명령 문자열)"""
+def _bash_inputs(path, name="board-approve"):
+    """세션 기록에서 사용자가 친 '!' 명령들 (시각 epoch, 명령 문자열). name 이 든 줄만"""
     out = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
-            if "<bash-input>" not in line or "board-approve" not in line:
+            if "<bash-input>" not in line or name not in line:
                 continue
             try:
                 d = json.loads(line)

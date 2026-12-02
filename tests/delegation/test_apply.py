@@ -1,0 +1,70 @@
+"""위임 적용 시험: Jira 가드·결정 카드 길·작업판 검수 관문·묶음 보고. 위임 기록은 test_delegation 과 같은 방식으로 만듦."""
+import json
+import os
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..", "..")
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "hubs", "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "board", "lib"))
+import test_delegation  # noqa: E402
+
+JIRA = os.path.join(ROOT, "claude", "hooks", "jira-approval-guard.sh")
+
+
+class ApplyTest(test_delegation.DelegationTest):
+    def jira(self, key="ZZZ-1"):
+        ev = {"tool_name": "mcp__atlassian__transitionJiraIssue", "tool_input": {"issueIdOrKey": key, "transitionName": "완료"}}
+        p = subprocess.run(["bash", JIRA], input=json.dumps(ev), env=self.env, capture_output=True, text=True)
+        return json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"] if p.stdout.strip() else "pass"
+
+    def log(self):
+        p = os.path.join(self.hub, "decide-tier.jsonl")
+        if not os.path.exists(p):
+            return []
+        with open(p) as f:
+            return [json.loads(x) for x in f]
+
+    def test_jira_without_delegation_denied(self):
+        self.assertEqual(self.jira(), "deny")
+
+    def test_jira_any_delegation_passes_and_reports(self):
+        self.grant("--cond", "any", "ZZZ", "jira", self.until(), "지라 위임")
+        self.assertEqual(self.jira(), "pass")
+        self.assertEqual(self.jira("OTHER-1"), "deny")
+        self.assertEqual([r["kind"] for r in self.log()], ["delegated"])
+        self.jira()  # 다시 조회해도 보고 줄은 하나
+        self.assertEqual(len(self.log()), 1)
+
+    def test_jira_checks_delegation_not_enough(self):
+        self.grant("ZZZ", "jira", self.until(), "x")
+        self.assertEqual(self.jira(), "deny")
+
+    def card(self, did):
+        return {"decision_id": did, "options": {"1": "반영", "2": "보류"}, "recommended": 2, "reversible": "어려움"}
+
+    def test_sheet_card_delegated_and_digest(self):
+        import decide_tier as dt
+        self.assertEqual(dt.gate("block", self.card("D-XSHEET1"), "시트 반영", "feat-x", self.hub), "block")
+        self.grant("--cond", "any", "feat-x", "sheet", self.until(), "시트 위임")
+        self.assertEqual(dt.gate("block", self.card("D-XSHEET1"), "시트 반영", "feat-x", self.hub), "auto D-XSHEET1 1")
+        self.assertEqual(dt.gate("block", self.card("D-MRG1"), "병합", "feat-x", self.hub), "block")
+        rows = dt.pending_rows(self.hub, 0)
+        text = dt.digest_text(rows)
+        self.assertIn("위임으로 자동 승인", text)
+        self.assertIn("board-delegate --revoke feat-x sheet", text)
+
+    def test_review_gate_uses_delegation(self):
+        import board_delegation
+        self.assertFalse(board_delegation.delegated("review", ["feat-x"], "D-REVW1", "검수", "", self.hub))
+        self.grant("--cond", "any", "feat-x", "review", self.until(), "검수 위임")
+        self.assertTrue(board_delegation.delegated("review", ["feat-x"], "D-REVW1", "검수", "", self.hub))
+        self.grant("feat-y", "review", self.until(), "검사 조건 위임")
+        self.assertFalse(board_delegation.delegated("review", ["feat-y"], "D-REVW2", "검수", "/nonexistent", self.hub))
+
+
+if __name__ == "__main__":
+    unittest.main()

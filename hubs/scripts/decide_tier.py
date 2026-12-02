@@ -9,6 +9,7 @@
   block   답을 기다림(기본값, 기존 동작)
 만료: 상한이 block 이 아닌 카드(되돌리기 쉬움·보통)가 EXPIRE_H 시간 넘게 답이 없으면 추천안으로 확정하고 허브에 알리고 묶음 보고에 실음.
 허용 상한은 hubs/decide_tiers.tsv 한 곳(되돌리기 값·결정 번호 규칙). AI 가 상한보다 느슨한 등급을 고르면 거부함.
+기간 위임(12-01, delegation.py): 사용자가 위임을 켠 시트·Jira 카드는 상한과 무관하게 1번으로 자동 기록하고 묶음 보고에 '위임으로 자동 승인' 줄로 실음.
 auto 답은 사람 승인이 아님: 훅(pr_guard·jira_guard)과 작업판 관문은 source=auto 답을 승인으로 치지 않음.
 
 사용:
@@ -44,7 +45,11 @@ NOTIFY_TIMEOUT_S = 60
 PROCEED_MIN = 30  # proceed 카드의 되돌리기 창
 EXPIRE_H, EXPIRE_MAX_H = 24, 48  # 무응답 만료 기준. 48시간 넘은 카드는 재알림 대상도 아닌 옛 카드라 건드리지 않음(pending_rules max_age_hours)
 EXPIRED = "expired"
-DIGEST_KINDS = (AUTO, EXPIRED)
+DELEGATED = "delegated"  # delegation.REPORT_KIND 와 같음
+DIGEST_KINDS = (AUTO, EXPIRED, DELEGATED)
+# 결정 카드 길에서 위임을 적용하는 종류. 계획·검수는 작업판 관문(board_delegation)이 직접 봄
+DELEGABLE = (("sheet", re.compile(r"D-[0-9A-Za-z]*SHEET")), ("jira", re.compile(r"D-JST")))
+REVOKE_HINT = "! ~/orca/board/bin/board-delegate --revoke <프로젝트> <종류> \"취소\""
 
 
 class TierError(Exception):
@@ -124,9 +129,31 @@ def record_auto(card: dict, title: str, tag: str, hub_dir: str = "", now: float 
     return ts
 
 
-def gate(tier: str, card: dict, title: str, tag: str, hub_dir: str = "") -> str:
-    """slack_notify.sh 입구. 상한 위반이면 TierError. auto 면 기록하고 'auto 번호 추천', 그 밖은 등급 이름"""
+def delegated(card: dict, title: str, tag: str, hub_dir: str = "") -> str:
+    """사용자 기간 위임이 켜진 종류의 카드면 1번(승인)으로 자동 기록하고 '' 아닌 결과. 위임 판정은 delegation.py.
+    카드 길에는 조건 근거가 없어 any 위임만 통과. 병합 카드는 위임 종류에 없어 늘 지나감"""
     did = str(card.get("decision_id") or "")
+    kind = next((k for k, rx in DELEGABLE if rx.match(did)), "")
+    if not kind or "1" not in card.get("options", {}):
+        return ""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "claude", "hooks", "lib"))
+    try:
+        import delegation
+    except ImportError:
+        return ""
+    rec = delegation.allows(kind, [tag], hub=hub_dir or HUB_DIR)
+    if rec is None:
+        return ""
+    record_auto({**card, "recommended": 1}, title, tag, hub_dir)
+    delegation.note(rec, did, title, tag, hub=hub_dir or HUB_DIR)
+    return f"{AUTO} {did} 1"
+
+
+def gate(tier: str, card: dict, title: str, tag: str, hub_dir: str = "") -> str:
+    """slack_notify.sh 입구. 상한 위반이면 TierError. auto·위임이면 기록하고 'auto 번호 선택', 그 밖은 등급 이름"""
+    did = str(card.get("decision_id") or "")
+    if out := delegated(card, title, tag, hub_dir):
+        return out
     if why := check(tier, did, str(card.get("reversible") or ""), load_table(table_path([hub_dir or HUB_DIR, os.path.join(HERE, "..")]))):
         raise TierError(why)
     if tier == PROCEED:  # 카드 ts 는 전송 뒤에야 생기므로 시각으로 짝지음(settle)
@@ -235,17 +262,32 @@ def pending_rows(hub_dir: str, since: int) -> list:
     """묶음 보고에 아직 안 실린 자동 처리 기록. 같은 번호는 마지막 것만"""
     rows = {}
     for r in read_jsonl(os.path.join(hub_dir, LOG_NAME)):
-        if r.get("kind") in DIGEST_KINDS and isinstance(r.get("at"), int) and r["at"] > since and isinstance(r.get("options"), dict):
+        if not (r.get("kind") in DIGEST_KINDS and isinstance(r.get("at"), int) and r["at"] > since):
+            continue
+        if r["kind"] == DELEGATED and isinstance(r.get("delegation"), dict):
+            rows[r.get("decision_id")] = {**rows.get(r.get("decision_id"), {}), **r}  # 같은 카드의 auto 줄 선택지를 이어받음
+        elif isinstance(r.get("options"), dict):
             rows[r.get("decision_id")] = r
     return sorted(rows.values(), key=lambda r: r["at"])
+
+
+def delegated_line(r: dict, at: str) -> str:
+    d = r["delegation"]
+    until = str(d.get("until", ""))[11:16]
+    return (f"• {r.get('tag') or '허브 미확인'} · {r.get('title', '')} — 위임으로 자동 승인({d.get('kind')}, 조건 {d.get('cond')}, "
+            f"{until}까지, {at}). 되돌리기: {REVOKE_HINT.replace('<프로젝트>', str(d.get('project'))).replace('<종류>', str(d.get('kind')))} "
+            f"로 위임을 끄고 담당 허브에 {r['decision_id']} 취소를 지시")
 
 
 def digest_text(rows: list) -> str:
     lines = [f"자동 진행한 결정 {len(rows)}건",
              "• 배경: 되돌리기 쉬운 결정은 카드 없이 추천안으로 진행하고 하루 2번 모아 알림. 바꿀 줄만 아래 버튼을 누르면 담당 허브에 전달됨",
-             "• 용어: 되돌리기 — 추천안 대신 다른 안으로 바꾸라는 신호"]
+             "• 용어: 되돌리기 — 추천안 대신 다른 안으로 바꾸라는 신호. 위임 — 사용자가 기간을 정해 맡긴 승인(board-delegate)"]
     for r in rows:
         at = time.strftime("%m-%d %H:%M", time.localtime(r["at"]))
+        if r.get("kind") == DELEGATED:
+            lines.append(delegated_line(r, at))
+            continue
         how = "24시간 무응답, 추천안 확정" if r.get("kind") == EXPIRED else "추천안 진행"
         lines.append(f"• {r.get('tag') or '허브 미확인'} · {r.get('title', '')} — {r['recommended']}번 {r['options'].get(str(r['recommended']), '')} ({how}, {at})")
     if len(rows) > DIGEST_ROWS_MAX:
@@ -257,7 +299,7 @@ def revert_rows(rows: list) -> list:
     """줄마다 되돌리기 버튼 재료(slack_notify.sh 가 버튼 블록으로 만듦). 추천안이 아닌 선택지만"""
     return [{"decision_id": r["decision_id"], "line": f"{r.get('title', '')}",
              "options": {k: v for k, v in r["options"].items() if k != str(r["recommended"])}}
-            for r in rows[:DIGEST_ROWS_MAX]]
+            for r in rows[:DIGEST_ROWS_MAX] if isinstance(r.get("options"), dict) and "recommended" in r]
 
 
 def send_digest(text: str, rows: list, slot: str) -> bool:
