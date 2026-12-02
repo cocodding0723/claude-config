@@ -3,11 +3,12 @@
 흐름: 평일·날짜 잠금 확인 → scrum_collect.py 재료 수집 → claude -p 를 모델 순서대로 시도(양식 검증 통과분 채택)
       → 초안 파일 저장 → slack_notify.sh --kind doc 1회(초안 파일 첨부). 모델이 전부 실패하면 --kind warn 1건.
       오늘·어제 만든 이미지·영상이 있으면(최대 5개) 요약 글 1건을 먼저 올리고 초안 파일과 첨부를 그 스레드에 답글로 올림.
-Confluence·Jira 는 읽기만(초안 작성 claude 에 읽기 도구만 허용). 쓰기 없음.
+초안 작성 claude 는 Confluence·Jira 읽기만. 발송 뒤 코드가 회의록 페이지의 본인 칸만 씀(scrum_confluence.py, SCRUM_CONFLUENCE=on 일 때).
+  사람이 이미 채운 칸은 덮어쓰지 않고 Slack 만 보냄(--force 로만 덮어씀). Confluence 실패는 Slack 발송에 영향 없음.
 사용: scrum_post.py [--dry-run] [--date YYYY-MM-DD] [--force] [--out 파일]
-  --dry-run  Slack·상태 파일 없이 초안을 파일(<draft-dir>/<날짜>.dry.md)과 표준 출력에 냄
+  --dry-run  Slack·상태 파일 없이 초안을 파일(<draft-dir>/<날짜>.dry.md)과 표준 출력에 냄. Confluence 를 켰으면 바꿀 페이지 본문도 출력(쓰지 않음)
   --date     초안 날짜(기본 오늘). 시험·재현용
-  --force    평일·'오늘 이미 보냄' 검사를 건너뜀(수동 재실행)
+  --force    평일·'오늘 이미 보냄' 검사를 건너뜀(수동 재실행). 사람이 채운 Confluence 칸도 덮어씀
   --out      초안 저장 경로 덮어쓰기
   --reply-thread TS  요약 글을 새로 올리지 않고 그 ts 의 스레드에 '수정본' 답글로 초안 파일만 올림(--force 와 함께 재작성할 때)
   --preflight  발송·초안 작성 없이 gh 인증·claude 로그인·Atlassian MCP 연결·Slack 봇 스크립트 존재만 점검(토큰 값은 출력 안 함)
@@ -28,6 +29,7 @@ from pathlib import Path
 
 import claude_env
 import scrum_collect as collect
+import scrum_confluence as conf
 
 # 설정: 값은 이 블록 한 곳, LRM_SCRUM_* 환경 변수로 덮어씀
 HERE = Path(__file__).resolve().parent
@@ -65,6 +67,25 @@ def load_name():
 def media_enabled():
     """이미지·영상 첨부 사용 여부(SCRUM_MEDIA=on / LRM_SCRUM_MEDIA=on). 기본 끔: 11-13 사용자 요청(영상은 기본으로 안 붙임)"""
     return load_setting("SCRUM_MEDIA", "LRM_SCRUM_MEDIA").lower() in ("on", "1", "true", "yes")
+
+
+def confluence_client():
+    """(클라이언트, 끔·설정 누락 사유). SCRUM_CONFLUENCE=on 일 때만. 토큰은 LRM_CONFLUENCE_TOKEN > 키체인(서비스 CONFLUENCE_KEYCHAIN, 계정 CONFLUENCE_EMAIL)"""
+    if load_setting("SCRUM_CONFLUENCE", "LRM_SCRUM_CONFLUENCE").lower() not in ("on", "1", "true", "yes"):
+        return None, "off"
+    email = load_setting("CONFLUENCE_EMAIL", "LRM_CONFLUENCE_EMAIL")
+    if not email:
+        return None, "CONFLUENCE_EMAIL 없음 — scrum.env 에 설정"
+    token = os.environ.get("LRM_CONFLUENCE_TOKEN") or conf.keychain_token(
+        load_setting("CONFLUENCE_KEYCHAIN", "LRM_CONFLUENCE_KEYCHAIN") or "lrm-confluence", email)
+    if not token:
+        return None, "API 토큰 없음 — 키체인에 security add-generic-password -s lrm-confluence -a <이메일> -w 로 등록"
+    base = load_setting("CONFLUENCE_URL", "LRM_CONFLUENCE_URL") or "https://basakansoft.atlassian.net"
+    return conf.Client(base, email, token), ""
+
+
+def confluence_space():
+    return load_setting("CONFLUENCE_SPACE", "LRM_CONFLUENCE_SPACE") or "LRM"
 
 
 NAME = load_name()
@@ -606,6 +627,7 @@ def run(a, date, state):
     write_draft(draft, path)
     if a.dry_run:
         print(draft, end="")
+        confluence_preview(a, date, draft, state)
         log("dry-run 완료 — 모델 %s, 초안 %s%s" % (model, path, " (Jira·Confluence 못 읽음)" if no_atl else ""))
         return 0
     intent = {"at": int(time.time()), "path": str(path), "model": model}
@@ -627,10 +649,53 @@ def run(a, date, state):
             save_state(state)
         log("Slack 발송 %s rc=%d %s — 초안 파일 %s 남김" % ("결과 불명" if unknown else "실패", rc, redact(text[:160]), path))
         local_alert("Slack 전송 결과 불명 — DM 확인. 초안: %s" % path if unknown else "Slack 발송 실패. 초안: %s" % path)
+        confluence_write(a, date, draft, state)
         return 1
     mark_sent(state, date, model, delivered(intent))
+    confluence_write(a, date, draft, state)
     log("발송 완료 — 모델 %s, 초안 %s" % (model, path))
     return 0
+
+
+def confluence_preview(a, date, draft, state):
+    """dry-run: 바꿀 페이지 본문(storage)을 표준 출력에. 쓰지 않음"""
+    client, why = confluence_client()
+    if client is None:
+        if why != "off":
+            print("\n===== Confluence 미리보기 생략: %s =====" % why)
+        return
+    last = state.get("confluence", {}).get(date.isoformat(), "")
+    try:
+        act, body, _, _, _ = conf.plan(client, confluence_space(), date, collect.prev_workday(date), NAME, draft, last, a.force)
+    except conf.ConfluenceError as e:
+        print("\n===== Confluence 미리보기 실패: %s =====" % e)
+        return
+    label = {"create": "새 페이지 생성", "update": "본인 칸만 교체", "same": "변경 없음",
+             "skip_filled": "사람이 채운 칸이라 건너뜀(--force 로 덮어씀)"}[act]
+    print("\n===== Confluence '%s' — %s =====" % (conf.title_of(date), label))
+    print(body)
+
+
+def confluence_write(a, date, draft, state):
+    """회의록 본인 칸 기록. 어떤 실패도 Slack 결과를 바꾸지 않음(로그·로컬 알림만)"""
+    client, why = confluence_client()
+    if client is None:
+        if why != "off":
+            log("Confluence 건너뜀 — %s" % why)
+        return
+    rec = state.setdefault("confluence", {})
+    try:
+        act, dig = conf.write(client, confluence_space(), date, collect.prev_workday(date), NAME, draft,
+                              rec.get(date.isoformat(), ""), a.force, log)
+    except conf.ConfluenceError as e:
+        log("Confluence 기록 실패 — %s" % e)
+        local_alert("회의록 칸 기록 실패 — 로그 확인")
+        return
+    if dig:
+        rec[date.isoformat()] = dig
+        save_state(state)
+    log("Confluence %s — %s" % (conf.title_of(date), {"created": "새 페이지 생성", "updated": "본인 칸 교체",
+                                                     "same": "변경 없음", "skip_filled": "사람이 채운 칸이라 건너뜀"}[act]))
 
 
 if __name__ == "__main__":
