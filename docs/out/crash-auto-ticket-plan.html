@@ -1,0 +1,100 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="doc-kit-kind" content="구조안">
+<title>크래시 자동 티켓 발급 재가동 계획</title>
+<style>
+:root{--bg:#fff;--fg:#1f2328;--muted:#59636e;--card:#f6f8fa;--line:#d0d7de;--warn:#fff8c5;--ok:#dafbe1;--bad:#ffebe9}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1;--card:#161b22;--line:#30363d;--warn:#3a2f00;--ok:#0f2e1a;--bad:#3d1214}}
+body{background:var(--bg);color:var(--fg);font:16px/1.7 -apple-system,"Apple SD Gothic Neo",sans-serif;margin:0 auto;max-width:1040px;padding:16px;word-break:keep-all}
+h1{font-size:25px}h2{font-size:20px;margin-top:30px;border-bottom:2px solid var(--line)}h3{font-size:17px}
+.summary{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px}
+.decision-card{border:2px solid #d4a72c;border-radius:12px;padding:12px 16px;margin:12px 0}.opts tr.rec td{background:var(--ok)}
+.ask{background:var(--warn);border-radius:12px;padding:12px 16px;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:14.5px}td,th{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}th{background:var(--card)}
+.diagrams{display:grid;grid-template-columns:1fr 1fr;gap:12px}.diagram{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px;overflow-x:auto}.diagram svg{max-width:100%;height:auto}
+.ba-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.before pre{background:var(--bad)}.after pre{background:var(--ok)}.ba pre{padding:10px;overflow-x:auto}
+details.ref{margin-top:30px;color:var(--muted);font-size:14px}
+@media (max-width:760px){.diagrams{grid-template-columns:1fr}}
+</style>
+<h1>크래시 자동 티켓 발급 재가동 계획</h1>
+<p><b>목표·확인 방법:</b> Orca 자동 작업 목록에 LRM 자동 작업이 enabled 로 보이고, 지켜본 첫 회차에서 live·dev 두 앱의 Crashlytics 조회가 <code>ledger.jsonl</code> 에 기록되면 끝난다.</p>
+<div class="summary" data-check="summary"><b>3줄 요약</b><br>① <b>지금 문제</b> — 야간봇 작업 공간이 없고 Orca 에 LRM 자동 작업이 없다.<br>② <b>그래서</b> — 공간 재생성, dev 앱 추가, 봇 공간에서만 Firebase 켬, 재등록을 한다.<br>③ <b>그러면</b> — 확정 버그만 Jira 에 자동 발급되고, 먼저 Firebase 재로그인을 해야 한다.</div>
+
+<h2 data-check="decision">🙋 결정 필요 — 2개</h2>
+<div class="ask"><b>한 번에 답하기:</b> 전부 추천대로면 <code>전부 추천</code> · 골라서면 <code>결정1 A, 결정2 A</code></div>
+<table><tr><th>#</th><th>정할 것</th><th>추천</th></tr>
+<tr><td>결정1</td><td>스모크 사본 없이 Crashlytics 전용으로 돌릴까?</td><td>A</td></tr>
+<tr><td>결정2</td><td>자동 작업을 꺼진 채 등록하고 첫 회차 확인 뒤 켤까?</td><td>A</td></tr></table>
+
+<section class="decision-card" data-check="dcard">
+<h3>결정1. 스모크 사본·기기 크롤 없이 Crashlytics 조회와 티켓 발급만 돌릴까?</h3>
+<p><b>지금 문제:</b> 지금 프롬프트는 스모크 사본·기기 크롤 결과를 전제로 쓰여 있다. 그래서 사본 없이 돌리면 그 단계에서 실패로 기록된다.</p>
+<p data-check="blocks"><b>안 정하면 멈추는 것:</b> 프롬프트를 어떻게 고칠지 몰라 재등록을 시작하지 못한다.</p>
+<table class="opts"><tr><th>선택지</th><th>고르면</th><th>되돌리기</th></tr>
+<tr class="rec" data-check="opt"><td><b>A. Crashlytics 전용 모드 ✅ 추천</b></td><td>사본·크롤 단계를 건너뛴다. 범위 밖이던 사본 재구축을 안 해도 된다.</td><td>쉬움</td></tr>
+<tr data-check="opt"><td><b>B. 사본까지 먼저 복구</b></td><td>기존 흐름 그대로. 범위 밖이던 작업이 먼저 필요하다.</td><td>보통</td></tr></table>
+<p data-check="why-rec"><b>추천 이유:</b> 사용자가 사본·크롤을 범위 밖으로 정했다. <b>감수하는 단점:</b> 스모크 재현 기반 티켓은 당분간 없다.</p>
+<p class="answer">답: <code>결정1 A</code></p></section>
+
+<section class="decision-card" data-check="dcard">
+<h3>결정2. 자동 작업을 꺼진 채 등록하고, 첫 회차를 지켜본 뒤 켤까?</h3>
+<p><b>지금 문제:</b> 켠 채 등록하면 확인 전에 야간에 실제 Jira 티켓이 발급될 수 있다.</p>
+<p data-check="blocks"><b>안 정하면 멈추는 것:</b> 등록 명령 옵션(<code>--disabled</code> 여부)을 정하지 못한다.</p>
+<table class="opts"><tr><th>선택지</th><th>고르면</th><th>되돌리기</th></tr>
+<tr class="rec" data-check="opt"><td><b>A. 꺼진 채 등록 ✅ 추천</b></td><td>수동 1회 실행으로 ledger 를 확인한 뒤 켠다. 첫 실행은 사용자가 지켜본다.</td><td>쉬움</td></tr>
+<tr data-check="opt"><td><b>B. 켠 채 등록</b></td><td>바로 밤 회차가 돈다. 잘못되면 잘못된 티켓이 먼저 생긴다.</td><td>보통, 발급된 티켓은 수동 정리</td></tr></table>
+<p data-check="why-rec"><b>추천 이유:</b> 완료 기준이 "지켜본 첫 회차"다. <b>감수하는 단점:</b> 켜는 단계가 한 번 더 있다.</p>
+<p class="answer">답: <code>결정2 A</code></p></section>
+
+<h2>📄 지금 구조 / 바뀌는 구조</h2>
+<div class="diagrams">
+<div class="diagram" data-check="diagram"><svg viewBox="0 0 420 200" xmlns="http://www.w3.org/2000/svg" font-size="13" font-family="sans-serif"><rect x="10" y="10" width="190" height="40" fill="#ffebe9" stroke="#999"/><text x="20" y="35">Orca 자동 작업: LRM 없음</text><rect x="10" y="70" width="190" height="40" fill="#ffebe9" stroke="#999"/><text x="20" y="95">lrm-nightbot 공간: 없음</text><rect x="10" y="130" width="190" height="40" fill="#fff8c5" stroke="#999"/><text x="20" y="155">Firebase 로그인: 만료</text><rect x="230" y="10" width="180" height="40" fill="#eee" stroke="#999"/><text x="240" y="35">봇 폴더·프롬프트: 있음(10월)</text></svg></div>
+<div class="diagram" data-check="diagram"><svg viewBox="0 0 420 200" xmlns="http://www.w3.org/2000/svg" font-size="13" font-family="sans-serif"><rect x="10" y="10" width="190" height="40" fill="#dafbe1" stroke="#999"/><text x="20" y="35">자동 작업 등록(처음엔 꺼짐)</text><rect x="10" y="70" width="190" height="40" fill="#dafbe1" stroke="#999"/><text x="20" y="95">lrm-nightbot(origin/dev)</text><rect x="10" y="130" width="190" height="40" fill="#dafbe1" stroke="#999"/><text x="20" y="155">Firebase 는 이 공간에서만</text><rect x="230" y="10" width="180" height="60" fill="#dafbe1" stroke="#999"/><text x="240" y="35">live·dev 앱 조회 → ledger</text><text x="240" y="55">→ 확정 버그만 Jira</text></svg></div></div>
+
+<h2>🔄 주제별 before / after</h2>
+<section class="ba" data-check="ba"><h3>자동 작업 목록</h3>
+<div class="ba-grid"><div class="before"><div class="label">before (2026-12-02 실측)</div><pre><code>야간 트리아지 KR/EN/JP/JobMaker  enabled=False
+(LRM 스모크 트리아지 없음)
+(LRM Jira 담당 수정 없음)</code></pre></div>
+<div class="after"><div class="label">after (목표)</div><pre><code>LRM 스모크 트리아지  5 * * * *   enabled=False→True
+LRM Jira 담당 수정   35 * * * *  enabled=False→True
+(첫 회차 ledger 확인 뒤 켬)</code></pre></div></div>
+<p class="why" data-check="why"><b>왜:</b> 두 작업이 있어야 매시 정각 판정·수정이 돈다.</p></section>
+<h2>공통 결정 (모든 카드가 따름)</h2>
+<ul>
+<li><b>이름:</b> 작업 공간 <code>lrm-nightbot</code>, 자동 작업 <code>LRM 스모크 트리아지</code>·<code>LRM Jira 담당 수정</code>(기존 이름 유지), 지문은 <code>cl-</code> 뒤에 이슈 id 앞 8자리.</li>
+<li><b>재사용 부품:</b> <code>~/.orca-triage/LoveRevolutionMaker/register-automations.sh</code>·<code>precheck.sh</code>·<code>smoke-triage-prompt.md</code> 그대로 수정해 쓴다. 새 스크립트는 만들지 않는다.</li>
+<li><b>색:</b> n/a: 화면 없는 운영 작업이다.</li>
+<li><b>글꼴:</b> n/a: 화면 없는 운영 작업이다.</li>
+<li><b>데이터 키:</b> live 앱 <code>1:277298871158:android:27d8c09c1adb78e833d857</code>, dev 앱 <code>1:1328008623:android:06f2495d5ecbe1b6e7335a</code>. 시트 키 n/a: 기획 값 없음.</li>
+</ul>
+
+<h2>병렬 점검</h2>
+<ul>
+<li><b>먼저 막는 것:</b> 사용자의 <code>firebase login --reauth</code>(2026-12-02 실측: 자격 증명 만료). 이게 없으면 조회 확인 카드가 못 끝난다.</li>
+<li><b>독립:</b> n/a: 순차 카드 4장, 같은 봇 폴더를 고쳐 병렬 이득이 없다. 워커 1명.</li>
+<li><b>공유 상태:</b> <code>~/.orca-triage/LoveRevolutionMaker/</code>의 프롬프트·스크립트, Orca 자동화 목록.</li>
+<li><b>최소 분해:</b> 카드 1(작업 공간 재생성)을 끝내고 Firebase 도구가 로드되는지 보는 것.</li>
+</ul>
+
+<h2>카드</h2>
+<table><tr><th>카드</th><th>고칠 파일(file:)</th><th>순서</th><th>완료 기준</th></tr>
+<tr><td>봇 작업 공간 재생성·Firebase 활성</td><td>~/orca/workspaces/LoveRevolutionMaker/lrm-nightbot/.claude/settings.local.json</td><td>독립</td><td>origin/dev 기준 공간이 사이드바에 보이고, 이 공간에서만 firebase 플러그인이 켜지며 다른 공간은 그대로다.</td></tr>
+<tr><td>dev 앱 추가·Crashlytics 전용 모드</td><td>~/.orca-triage/LoveRevolutionMaker/smoke-triage-prompt.md</td><td>순차(봇 작업 공간 재생성·Firebase 활성)</td><td>프롬프트에 live·dev 두 앱 조회가 있고 사본·크롤 단계는 건너뛴다. 시험 판정(<code>TEST_NOW</code>)이 통과한다.</td></tr>
+<tr><td>자동 작업 재등록(꺼진 채)</td><td>~/.orca-triage/LoveRevolutionMaker/register-automations.sh</td><td>순차(dev 앱 추가·Crashlytics 전용 모드)</td><td><code>automations list</code> 에 LRM 작업 2개가 enabled=False 로 보인다.</td></tr>
+<tr><td>첫 회차 수동 실행·켜기</td><td>~/.orca-triage/LoveRevolutionMaker/ledger.jsonl</td><td>순차(자동 작업 재등록)</td><td><code>orca automations run</code> 뒤 ledger 에 live·dev 두 앱 조회가 있다. 확인 뒤 enabled 로 바꾼다.</td></tr></table>
+<p>봇 폴더 변경 내용은 저장소 밖이라 커밋이 없다. 저장소에는 운영 요약만 <code>docs/</code> 한 파일로 남긴다.</p>
+
+<h2>검수·보고</h2>
+<ul><li><b>검수자:</b> 기능 검수는 Fable(구현 워커와 다른 모델).</li>
+<li><b>중간 보고:</b> 카드가 닫힐 때마다 Slack. 카드 3 뒤 한 번 요약.</li></ul>
+
+<h2>승인 범위</h2>
+<ul><li><b>티켓:</b> n/a: Jira 티켓 없는 기능(claude-config).</li>
+<li><b>PR:</b> claude-config:chore/crash-auto-ticket draft PR 1개(운영 요약 문서).</li>
+<li><b>Jira 상태 전환:</b> n/a: 티켓 없음. 단, 봇이 앞으로 발급하는 티켓은 이번 범위 밖.</li></ul>
+
+<h2>🔄 진행 순서</h2>
+<ol><li>사용자가 <code>! firebase login --reauth</code> 실행 — 검증: <code>firebase projects:list</code> 성공</li><li>카드 1~3 구현 — 검증: 위 완료 기준</li><li>첫 회차 수동 실행 — 검증: ledger 두 앱 기록</li></ol>
+<details class="ref" data-check="ref"><summary>참고</summary>epic lrm-qoit · 근거: <code>~/.orca-triage/LoveRevolutionMaker/README.md</code>·<code>register-automations.sh</code>, 2026-12-02 <code>orca automations list</code>(LRM 작업 없음), <code>~/orca/workspaces/LoveRevolutionMaker</code>(lrm-nightbot 없음).</details>
+<details class="ref" data-check="review"><summary>검수 기록</summary>미실시(계획 단계).</details>
+</html>
