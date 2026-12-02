@@ -15,7 +15,7 @@
 | 훅 거부 주간 집계 | `ai.lrm.hookstats` 월 09:30, hub_report | 「운영 훅 거부 주간 집계」 월 09:30 | ops | 봇 채팅 |
 | 모아 받기 검수 | `ai.lrm.reviewbatch` 18:00, 경고 hub_report | 「운영 모아 받기 검수」 매일 18:00 | ops | 봇 채팅 |
 
-정의는 `hubs/bot_automations.d/d-reports.tsv` 한 곳이다. 모델은 5칸 단계(`ops`)를 `model_for.sh` 로 풀어 넣는다.
+정의는 `hubs/bot_automations.d/d-reports.tsv` 한 곳이다. 모델은 5칸 단계(`ops`)를 `model_for.sh` 로 풀어 넣는다. Orca 는 채팅 이어 실행에 모델 지정을 받지 않아, 모델이 있는 행은 새 실행(`--runs-in new`)으로 돌고 결과만 봇 채팅에 남는다.
 
 ## 설계
 

@@ -32,16 +32,16 @@ while IFS=$'\t' read -r name trig at prompt stage pre; do
     on:*) when=(--on "${trig#on:}") ;;  # GitHub 이벤트
     *) when=(--trigger "$trig"); [ "$at" = - ] || when+=(--time "$at") ;;
   esac
-  extra=() model=""
+  extra=() model="" runs=chat
   # 5칸 단계 → models.tsv 모델, 6칸 precheck(실패 종료면 에이전트 실행 건너뜀). 둘 다 선택
   if [ -n "${stage:-}" ] && [ "$stage" != - ]; then
     model=$("$HERE/model_for.sh" "$stage") || { echo "오류: 단계 '$stage' 모델 없음 '$name' — models.tsv 확인" >&2; exit 2; }
-    extra+=(--model "$model")
+    extra+=(--agent claude --model "$model"); runs=new  # 채팅 이어 실행은 그 채팅 모델을 써서 --model 은 새 실행만 받음
   fi
   [ -n "${pre:-}" ] && [ "$pre" != - ] && extra+=(--precheck "$pre" --precheck-timeout 600)
-  args=(automations create --name "$name" --bot "$BOT" "${when[@]}" ${extra[@]+"${extra[@]}"} --runs-in chat --results-to chat --prompt "$prompt" --json)
+  args=(automations create --name "$name" --bot "$BOT" "${when[@]}" ${extra[@]+"${extra[@]}"} --runs-in "$runs" --results-to chat --prompt "$prompt" --json)
   if [ "$MODE" = dry ]; then
-    printf "[dry-run] %s\t%s --name '%s' --bot %s %s --runs-in chat --results-to chat %s--prompt …\n" "$name" "$ORCA automations create" "$name" "$BOT" "${when[0]} '${when[1]}'${when[2]:+ ${when[2]} ${when[3]}}" "${model:+--model $model }$( [ ${#extra[@]} -gt 2 ] || [ -z "$model" -a ${#extra[@]} -gt 0 ] && echo "--precheck … ")"
+    printf "[dry-run] %s\t%s --name '%s' --bot %s %s --runs-in %s --results-to chat %s--prompt …\n" "$name" "$ORCA automations create" "$name" "$BOT" "${when[0]} '${when[1]}'${when[2]:+ ${when[2]} ${when[3]}}" "$runs" "${model:+--model $model }$( [ ${#extra[@]} -gt 2 ] || [ -z "$model" -a ${#extra[@]} -gt 0 ] && echo "--precheck … ")"
     continue
   fi
   if grep -qxF "$name" <<<"$existing"; then echo "건너뜀(이미 있음) $name"; continue; fi
