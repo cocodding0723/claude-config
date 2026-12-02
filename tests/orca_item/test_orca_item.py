@@ -1,4 +1,5 @@
-"""orca_item 시험: 가짜 orca 로 drain 이 옮긴 줄만 위치를 늘리고, 실패한 줄에서 멈추며, decide 는 needs-you 로 감."""
+"""orca_item 시험: 가짜 orca 로 drain 이 옮긴 줄만 위치를 늘리고, 실패한 줄에서 멈추며, decide 는 needs-you 로 감.
+FEATURE_BOT 이 있으면 feat-* 허브 보고만 feature 흐름으로 나뉘고, 켜고 끌 때 같은 보고를 두 번 옮기지 않음."""
 import json
 import os
 import subprocess
@@ -23,14 +24,15 @@ class DrainTest(unittest.TestCase):
             f.write(FAKE)
         os.chmod(p("orca"), 0o755)
         self.env = {**os.environ, "LOG": p("log"), "LRM_HUB_DIR": self.d.name, "LRM_REPORT_OUTBOX": p("box.jsonl"),
-                    "LRM_REPORT_SINK": "orca", "ORCA_BIN": p("orca"), "FAIL_ON": ""}
+                    "LRM_REPORT_SINK": "orca", "ORCA_BIN": p("orca"), "FAIL_ON": "",
+                    "LRM_FEATURE_BOT": ""}  # 이 컴퓨터 values.env 의 FEATURE_BOT 과 무관하게 꺼진 상태에서 시작
         self.p = p
 
     def cli(self, *args, env=None):
         return subprocess.run([sys.executable, *args], env=env or self.env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
-    def report(self, text, kind="info"):
-        self.assertEqual(self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "ui-layer", "--task", "T0012", "--kind", kind, "--text", text).returncode, 0)
+    def report(self, text, kind="info", hub="ui-layer"):
+        self.assertEqual(self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", hub, "--task", "T0012", "--kind", kind, "--text", text).returncode, 0)
 
     def item(self, *args, env=None):
         return self.cli(os.path.join(SCRIPTS, "orca_item.py"), *args, env=env)
@@ -38,6 +40,9 @@ class DrainTest(unittest.TestCase):
     def log(self):
         with open(self.p("log")) as f:
             return f.read().splitlines()
+
+    def sent(self, text):
+        return sum(text in ln for ln in self.log() if ln.startswith("bot item comment"))
 
     def test_drain_moves_once_and_creates_item_once(self):
         self.assertEqual(self.item("pending").returncode, 1)
@@ -59,6 +64,39 @@ class DrainTest(unittest.TestCase):
         with open(self.p("orca-drain.json")) as f:
             self.assertEqual(json.load(f)["done"], 1)
         self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
+
+    def test_feature_bot_from_values_splits_feature_hub_reports(self):
+        with open(self.p("values.env"), "w") as f:
+            f.write("CHAT=slack\nFEATURE_BOT=개발봇\n")
+        on = {k: v for k, v in self.env.items() if k != "LRM_FEATURE_BOT"}
+        on["CLAUDE_CONFIG_VALUES"] = self.p("values.env")
+        self.report("통합 몫")
+        self.report("기능 몫", hub="feat-mail")
+        self.assertEqual(self.item("drain", env=on).stdout.strip(), "옮김 1건")
+        self.assertEqual(self.item("pending", "--stream", "feature", env=on).returncode, 0)
+        self.assertEqual(self.item("drain", "--stream", "feature", env=on).stdout.strip(), "옮김 1건")
+        self.assertEqual(self.item("pending", env=on).returncode, 1)
+        self.assertEqual(self.item("pending", "--stream", "feature", env=on).returncode, 1)
+        self.assertEqual((self.sent("통합 몫"), self.sent("기능 몫")), (1, 1))
+        for name in ("orca-items.json", "orca-items-feature.json"):  # 같은 주제라도 봇마다 항목을 따로 만듦
+            with open(self.p(name)) as f:
+                self.assertIn("task:T0012", json.load(f))
+
+    def test_off_feature_stream_moves_nothing(self):
+        self.report("기능 몫", hub="feat-mail")
+        self.assertEqual(self.item("pending", "--stream", "feature").returncode, 1)
+        self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
+
+    def test_switching_on_and_off_never_sends_twice(self):
+        on = {**self.env, "LRM_FEATURE_BOT": "개발봇"}
+        self.report("켜기 전", hub="feat-mail")
+        self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
+        self.report("켠 뒤", hub="feat-mail")
+        self.assertEqual(self.item("drain", "--stream", "feature", env=on).stdout.strip(), "옮김 1건")
+        self.assertEqual(self.item("drain", env=on).stdout.strip(), "옮김 0건")
+        self.report("끈 뒤", hub="feat-mail")
+        self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
+        self.assertEqual([self.sent(t) for t in ("켜기 전", "켠 뒤", "끈 뒤")], [1, 1, 1])
 
     def test_needs_you_options(self):
         r = self.item("needs-you", "it-1", "--ask", "어느 쪽?", "--option", "가 | 결과a", "--option", "나", "--recommended", "1")

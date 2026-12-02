@@ -67,6 +67,7 @@ Orca 자동화 실행 방식은 두 가지다.
 - 통합 봇: 정리·보고 작업(C·D·E)
 - PR 봇: GitHub 이벤트(B)
 - 새 봇 후보 "운영 정리"(C 만 따로, haiku): 통합 봇 채팅에 1분 주기 실행 기록이 섞이는 걸 막는다. 사용자가 카드로 만들 때만.
+- 개발봇: 기능 코디네이터(`feat-*` 허브) 보고·결정 항목(12-02 사용자 결정). 자동화 「기능 보고 옮기기」(2분, precheck, ops)가 `orca_item.py drain --stream feature` 로 옮긴다. 표 `bot_automations.d/f-devbot.tsv`, 켜기 values.env `FEATURE_BOT=개발봇`, 역할 `hubs/bots/dev/SOUL.md`. 값이 없으면 지금처럼 통합 봇이 모두 받는다.
 
 ## 5. 되돌리기
 

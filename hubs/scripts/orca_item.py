@@ -4,7 +4,9 @@
 주제 하나(카드 → 작업 번호 → 허브 순) = 항목 하나. 주제 → 항목 id 는 <작업 폴더>/orca-items.json 에 기억함.
 info·done·warn·block → 항목 댓글, decide → 항목을 needs-you 로 바꾸고 --ask·--option 으로 선택지 질문.
 항목 쓰기는 봇 채팅 실행 안에서만 됨 → '통합' 봇 자동화가 precheck(pending) 뒤 drain 을 부름.
-환경: ORCA_BIN orca 실행 파일(시험은 가짜로 교체) · LRM_HUB_DIR 작업 폴더
+흐름(--stream): values.env FEATURE_BOT 이 있으면 기능 허브(feat-*) 보고는 feature 흐름 → 그 봇의 자동화가 옮김(12-02).
+  흐름마다 주제 표·옮긴 위치를 따로 둠(항목 id 가 봇마다 다름).
+환경: ORCA_BIN orca 실행 파일(시험은 가짜로 교체) · LRM_HUB_DIR 작업 폴더 · LRM_FEATURE_BOT FEATURE_BOT 재정의(빈 값 = 끔)
 종료 코드: 0 성공, 1 orca 호출 실패, 2 인자 오류
 """
 import argparse
@@ -15,10 +17,15 @@ import os
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 같은 폴더의 hub_report·decide_card
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 같은 폴더의 hub_report·decide_card·local_values
 
-MAP_NAME = "orca-items.json"
-POS_NAME = "orca-drain.json"  # 옮긴 outbox 기록 수. 한 줄 옮긴 뒤에만 늘림
+MAIN_BOT = "통합"
+FEATURE_HUB = "feat-"  # 기능 코디네이터 허브 이름 앞부분
+# 흐름 → (주제 → 항목 id 표, 옮긴 위치). 위치 = 다음에 볼 outbox 줄 번호. 한 줄 옮긴 뒤에만 그 줄 다음으로 늘림
+STREAMS = {
+    "main": ("orca-items.json", "orca-drain.json"),
+    "feature": ("orca-items-feature.json", "orca-drain-feature.json"),
+}
 
 
 class ItemError(Exception):
@@ -29,8 +36,19 @@ def hub_dir() -> str:
     return os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
 
 
-def map_path() -> str:
-    return os.path.join(hub_dir(), MAP_NAME)
+def map_path(stream: str = "main") -> str:
+    return os.path.join(hub_dir(), STREAMS[stream][0])
+
+
+def feature_bot() -> str:
+    """기능 허브 보고를 받을 봇 이름. 빈 값이면 통합 봇이 모두 받음"""
+    import local_values
+
+    return local_values.get("FEATURE_BOT", env="LRM_FEATURE_BOT")
+
+
+def bot_of(stream: str) -> str:
+    return feature_bot() if stream == "feature" else MAIN_BOT
 
 
 def run(args: list) -> dict:
@@ -49,45 +67,45 @@ def run(args: list) -> dict:
     return data.get("result", data)
 
 
-def _item_id(res: dict) -> str:
+def _item_id(res: dict, stream: str = "main") -> str:
     item = res.get("item", res)
     iid = (item.get("uid") or item.get("id")) if isinstance(item, dict) else None  # 실제 응답은 item.uid
     if not iid:
-        raise ItemError("orca 응답에 항목 id 없음 — `orca bot item list --bot 통합` 으로 확인")
+        raise ItemError(f"orca 응답에 항목 id 없음 — `orca bot item list --bot {bot_of(stream)}` 으로 확인")
     return iid
 
 
 @contextlib.contextmanager
-def _locked_map():
+def _locked_map(stream: str = "main"):
     os.makedirs(hub_dir(), exist_ok=True)
-    with open(map_path() + ".lock", "a") as lk:
+    path = map_path(stream)
+    with open(path + ".lock", "a") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         try:
-            with open(map_path(), encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError):
             data = {}
         yield data
-        tmp = map_path() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, map_path())
+        os.replace(path + ".tmp", path)
 
 
-def add(title: str, description: str = "") -> str:
+def add(title: str, description: str = "", stream: str = "main") -> str:
     """봇 채팅 실행 안에서만 됨(Orca 규칙: 항목은 봇이 자기 채팅에서 씀)"""
     args = ["add", "--title", title[:120], "--status", "in-progress"]
     if description:
         args += ["--description", description]
-    return _item_id(run(args))
+    return _item_id(run(args), stream)
 
 
-def ensure(topic: str, title: str) -> str:
+def ensure(topic: str, title: str, stream: str = "main") -> str:
     """주제의 항목 id. 없으면 만들어 기억함"""
-    with _locked_map() as m:
+    with _locked_map(stream) as m:
         if iid := m.get(topic):
             return iid
-        iid = m[topic] = add(title)
+        iid = m[topic] = add(title, stream=stream)
         return iid
 
 
@@ -120,13 +138,13 @@ def topic_of(rep: dict) -> str:
     return f"hub:{rep['hub']}"
 
 
-def deliver(rep: dict) -> str:
+def deliver(rep: dict, stream: str = "main") -> str:
     """hub_report 보고 dict → Orca 항목. 반환 항목 id"""
     import decide_card  # 지연 import: CLI 단독 실행 때 불필요
 
     topic = topic_of(rep)
     first = rep["text"].split("\n", 1)[0]
-    iid = ensure(topic, f"[{rep['hub']}] {topic.split(':', 1)[1]} — {first}"[:120])
+    iid = ensure(topic, f"[{rep['hub']}] {topic.split(':', 1)[1]} — {first}"[:120], stream)
     files = rep.get("files") or []
     if rep["kind"] == "decide":
         rows = decide_card.options(rep["options"])
@@ -143,38 +161,54 @@ def _outbox() -> str:
     return hub_report.outbox_path()
 
 
-def _pos() -> int:
+def _pos_path(stream: str) -> str:
+    return os.path.join(hub_dir(), STREAMS[stream][1])
+
+
+def _pos(stream: str = "main") -> int:
     try:
-        with open(os.path.join(hub_dir(), POS_NAME), encoding="utf-8") as f:
+        with open(_pos_path(stream), encoding="utf-8") as f:
             return int(json.load(f)["done"])
     except (OSError, ValueError, KeyError, TypeError):
         return 0
 
 
-def _set_pos(n: int) -> None:
-    path = os.path.join(hub_dir(), POS_NAME)
+def _set_pos(n: int, stream: str = "main") -> None:
+    path = _pos_path(stream)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump({"done": n}, f)
     os.replace(path + ".tmp", path)
 
 
-def pending() -> list:
-    """아직 옮기지 않은 outbox 기록"""
+def _is_feature(i: int, rep: dict, on: bool, start: int) -> bool:
+    """feature 흐름 몫인지. 켜져 있으면 feat-* 전부, 꺼져 있으면 feature 흐름이 이미 지난 줄만(통합 봇에 다시 안 보냄)"""
+    return str(rep.get("hub", "")).startswith(FEATURE_HUB) and (on or i < start)
+
+
+def pending(stream: str = "main") -> list:
+    """이 흐름이 아직 옮기지 않은 outbox 기록 [(줄 번호, 보고)]"""
     import hub_report
 
-    return hub_report.read_outbox(_outbox())[_pos():]
+    on = bool(feature_bot())
+    if on and not os.path.exists(_pos_path("feature")):
+        _set_pos(_pos("main"), "feature")  # 켠 시점 고정: 그 앞 기능 보고는 통합 봇이 이미 옮김
+    start = _pos("feature")  # 없으면 0: 한 번도 안 켠 컴퓨터는 feat-* 도 통합 봇 몫
+    pos, mine = _pos(stream), stream == "feature"
+    recs = hub_report.read_outbox(_outbox())
+    return [(i, r) for i, r in enumerate(recs) if i >= pos and _is_feature(i, r, on, start) == mine]
 
 
-def drain(limit: int = 20) -> tuple:
-    """outbox 새 기록을 차례로 항목에 옮김. 반환 (옮긴 수, 실패 사유). 실패하면 그 줄에서 멈춰 다음 회차가 다시 시도"""
-    start = _pos()
-    for i, rep in enumerate(pending()[:limit]):
+def drain(limit: int = 20, stream: str = "main") -> tuple:
+    """이 흐름의 outbox 새 기록을 차례로 항목에 옮김. 반환 (옮긴 수, 실패 사유). 실패하면 그 줄에서 멈춰 다음 회차가 다시 시도"""
+    done = 0
+    for i, rep in pending(stream)[:limit]:
         try:
-            deliver(rep)
+            deliver(rep, stream)
         except ItemError as err:
-            return i, f"{rep.get('id')}: {err}"
-        _set_pos(start + i + 1)
-    return _pos() - start, ""
+            return done, f"{rep.get('id')}: {err}"
+        _set_pos(i + 1, stream)
+        done += 1
+    return done, ""
 
 
 def main(argv=None) -> int:
@@ -195,18 +229,21 @@ def main(argv=None) -> int:
     n.add_argument("--recommended", type=int, default=0)
     n.add_argument("--comment", default="")
     n.add_argument("--file", action="append", default=[])
-    sub.add_parser("pending", help="옮길 outbox 기록이 있으면 종료 0, 없으면 1(자동화 precheck)")
+    stream_help = "main(통합 봇, 기본) | feature(FEATURE_BOT 의 기능 허브 보고)"
+    q = sub.add_parser("pending", help="옮길 outbox 기록이 있으면 종료 0, 없으면 1(자동화 precheck)")
+    q.add_argument("--stream", choices=list(STREAMS), default="main", help=stream_help)
     d = sub.add_parser("drain", help="outbox 새 기록을 항목으로 옮김(봇 채팅 실행 안에서)")
     d.add_argument("--limit", type=int, default=20)
+    d.add_argument("--stream", choices=list(STREAMS), default="main", help=stream_help)
     args = p.parse_args(argv)
     if args.cmd == "pending":
-        return 0 if pending() else 1
+        return 0 if pending(args.stream) else 1
     try:
         if args.cmd == "add":
             iid = ensure(args.topic, args.title) if args.topic else add(args.title, args.description)
             print(iid)
         elif args.cmd == "drain":
-            n, why = drain(args.limit)
+            n, why = drain(args.limit, args.stream)
             print(f"옮김 {n}건" + (f" · 멈춤 {why}" if why else ""))
             return 1 if why else 0
         elif args.cmd == "comment":

@@ -130,6 +130,7 @@ hubs/scripts/slack_push.py	.config/lrm-hubs/slack_push.py	link
 hubs/scripts/lib/py.sh	.config/lrm-hubs/lib/py.sh	link
 hubs/scripts/lib/chat.sh	.config/lrm-hubs/lib/chat.sh	link
 hubs/scripts/tracker_of.py	.config/lrm-hubs/tracker_of.py	link
+hubs/scripts/local_values.py	.config/lrm-hubs/local_values.py	link
 hubs/scripts/discord_api.py	.config/lrm-hubs/discord_api.py	link
 hubs/scripts/discord_notify.py	.config/lrm-hubs/discord_notify.py	link
 hubs/scripts/discord_poll.py	.config/lrm-hubs/discord_poll.py	link
@@ -249,6 +250,7 @@ hubs/board_mirror.tsv	.config/lrm-hubs/board_mirror.tsv	link
 hubs/plain_words.tsv	.config/lrm-hubs/plain_words.tsv	link
 hubs/intake-routes.tsv	.config/lrm-hubs/intake-routes.tsv	link
 hubs/bots/ops/SOUL.md	.orca/bots/ops/SOUL.md	copy
+hubs/bots/dev/SOUL.md	.orca/bots/bot/SOUL.md	copy
 hubs/launchd/ai.lrm.qasocket.plist	.config/lrm-hubs/ai.lrm.qasocket.plist	copy
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
 hubs/roles/role-tutorial.txt.tmpl	.config/lrm-hubs/roles/role-tutorial.txt	render

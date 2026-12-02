@@ -34,4 +34,8 @@ bash "$S" --dry-run --table "$T/bad2.tsv" 2>/dev/null; [ $? = 2 ] || fail "없�
 bash "$S" --apply --table "$HERE/../../hubs/bot_automations.d/c-cleanup.tsv" >/dev/null || fail "묶음 C apply 종료 코드"
 [ "$(grep -c -- '--precheck .*exit 1 --precheck-timeout 600 --runs-in chat' "$T/log")" = 5 ] || fail "묶음 C precheck 5건 아님"
 grep -q -- "--trigger daily --time 04:30" "$T/log" || fail "boardgc 04:30 아님"
-echo "통과: bot_automations 8건"
+: > "$T/log"
+bash "$S" --apply --bot 개발봇 --table "$HERE/../../hubs/bot_automations.d/f-devbot.tsv" >/dev/null || fail "개발봇 apply 종료 코드"
+grep -q -- "--name 기능 보고 옮기기 --bot 개발봇 .*--precheck python3 .*orca_item.py pending --stream feature .*--runs-in new" "$T/log" \
+  || fail "개발봇 기능 보고 행이 --bot 개발봇·feature precheck 로 안 감: $(cat "$T/log")"
+echo "통과: bot_automations 9건"
