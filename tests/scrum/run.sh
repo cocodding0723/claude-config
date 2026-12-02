@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scrum_post.py·scrum_collect.py 시험. 가짜 claude·알림·osascript 와 임시 폴더만 씀(네트워크·Slack·Jira 없음)
+# scrum_post.py·scrum_collect.py 시험. 가짜 claude·osascript 와 임시 폴더만 씀(네트워크·Slack·Jira 없음)
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P); S="$HERE/../../hubs/scripts"
 PASS=0 FAIL=0
@@ -7,20 +7,24 @@ ok() { PASS=$((PASS + 1)); echo "PASS  $1"; }
 ko() { FAIL=$((FAIL + 1)); echo "FAIL  $1 — ${2:-}"; }
 D=$(mktemp -d "${TMPDIR:-/tmp}/cc-scrum.XXXXXX"); trap 'rm -rf "${D:?}"' EXIT
 export LRM_SCRUM_NAME="시험이름" FAKE_NAME="시험이름" FAKE_DIR="$D" LRM_HUB_DIR="$D" LRM_SCRUM_DRAFT_DIR="$D/draft" LRM_SCRUM_LOG="$D/scrum.log" \
-  LRM_CLAUDE="$HERE/fake_claude.sh" LRM_NOTIFY="$HERE/fake_send.sh" LRM_SCRUM_OSA="$HERE/fake_osa.sh" \
-  LRM_SCRUM_COLLECT="$HERE/fake_collect.py" LRM_SCRUM_NET_WAIT=0 LRM_SCRUM_RETRY_WAITS="0,0"
+  LRM_CLAUDE="$HERE/fake_claude.sh" LRM_SCRUM_MODELS="claude-fable-5-1,claude-fable-5-2,claude-opus-5-5" LRM_SCRUM_OSA="$HERE/fake_osa.sh" \
+  LRM_SCRUM_COLLECT="$HERE/fake_collect.py" LRM_SCRUM_NET_WAIT=0
 chmod +x "$HERE"/fake_*.sh
-post() { python3 "$S/scrum_post.py" "$@" > "$D/out" 2> "$D/err"; }
+# 요약 출력(봇 채팅으로 가는 표준 출력)을 실행마다 sent.log 에 한 건씩 모음. dry-run·preflight 는 제외
+post() {
+  python3 "$S/scrum_post.py" "$@" > "$D/out" 2> "$D/err"; local rc=$?
+  case " $* " in *" --dry-run "*|*" --preflight "*) ;; *) [ -s "$D/out" ] && { cat "$D/out"; echo ===; } >> "$D/sent.log" ;; esac
+  return $rc
+}
 sent() { [ -f "$D/sent.log" ] && grep -c '^===$' "$D/sent.log" || echo 0; }
 sent_has() { python3 -c 'import json,sys;sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1]))["sent"] else 1)' "$D/scrum.state.json" "$1"; }
-pending_has() { python3 -c 'import json,sys;sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1]))["pending"] else 1)' "$D/scrum.state.json" "$1"; }
-reset() { rm -f "$D"/sent.log "$D"/claude.log "$D"/claude.args "$D"/osa.log "$D"/send-* "$D"/slack-sent.jsonl "$D"/plan-* "$D"/scrum.state.json "$D"/scrum.lock; rm -rf "${D:?}/draft"; }
+reset() { rm -f "$D"/sent.log "$D"/claude.log "$D"/claude.args "$D"/osa.log "$D"/plan-* "$D"/scrum.state.json "$D"/scrum.lock; rm -rf "${D:?}/draft"; }
 WK=2026-11-12   # 목요일
 
 # ---- 날짜 잠금 ----
 reset; post --date $WK; rc=$?
-[ $rc = 0 ] && [ "$(sent)" = 1 ] && grep -q -- "--kind doc" "$D/sent.log" && ok "평일 첫 실행 → doc 1건 발송" || ko "첫 발송" "rc=$rc $(sent)"
-post --date $WK; [ "$(sent)" = 1 ] && grep -q "이미 보냄" "$D/err" && ok "같은 날 두 번째 실행은 보내지 않음(날짜 잠금)" || ko "날짜 잠금" "$(sent)"
+[ $rc = 0 ] && [ "$(sent)" = 1 ] && grep -q "스크럼 초안 작성$" "$D/sent.log" && ok "평일 첫 실행 → 요약 1건 출력" || ko "첫 발송" "rc=$rc $(sent)"
+post --date $WK; [ "$(sent)" = 1 ] && grep -q "이미 작성함" "$D/err" && ok "같은 날 두 번째 실행은 보내지 않음(날짜 잠금)" || ko "날짜 잠금" "$(sent)"
 post --date $WK --force; [ "$(sent)" = 2 ] && ok "--force 는 잠금 무시" || ko "--force" "$(sent)"
 post --date 2026-11-13; [ "$(sent)" = 3 ] && ok "다른 날짜는 따로 발송" || ko "다른 날" "$(sent)"
 # 잠금은 OS 파일 잠금(리뷰 지적 2): 살아 있는 보유자는 파일이 오래돼도 지켜지고, 죽은 실행의 잔재 파일은 막지 않음
@@ -64,7 +68,7 @@ reset; echo extra > "$D/plan-claude-fable-5-1"; post --date $WK
 f=$(ls "$D"/draft/*.md | head -1); ! grep -q "타인" "$f" && ! grep -q "머리말" "$f" && head -1 "$f" | grep -q "^# $LRM_SCRUM_NAME\$" && ok "머리말·다른 사람 칸은 잘라냄" || ko "칸 분리" "$(cat "$f")"
 
 reset; echo noatl > "$D/plan-claude-fable-5-1"; post --date $WK; f=$(ls "$D"/draft/*.md | head -1)
-grep -q "경고: Jira·Confluence 를 못 읽어" "$D/sent.log" && ! grep -q "atlassian-unavailable\|설명 문장" "$f" && ok "Atlassian 못 읽음 → Slack 경고 1줄, 표시·끝 설명 문장은 초안에서 제거" || ko "Atlassian 경고" "$(cat "$f")"
+grep -q "경고: Jira·Confluence 를 못 읽어" "$D/sent.log" && ! grep -q "atlassian-unavailable\|설명 문장" "$f" && ok "Atlassian 못 읽음 → 요약 경고 1줄, 표시·끝 설명 문장은 초안에서 제거" || ko "Atlassian 경고" "$(cat "$f")"
 reset; post --date $WK; ! grep -q "Jira·Confluence" "$D/sent.log" && ok "Atlassian 읽었으면 경고 없음" || ko "Atlassian 정상"
 
 # ---- Orca 선택 프로필 ----
@@ -133,10 +137,10 @@ assert d["commits"]==[] and len(e)==1 and e[0].startswith("commits:") and "2개 
 mkdir -p "$W/ok1/.git"; rm -rf "$W/bad1" "$W/bad2"; coll > "$D/coll.json"; python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["errors"]==[] and len(d["commits"])==1, d' "$D/coll.json" && ok "전부 성공하면 errors 비어 있음" || ko "정상 수집"
 mkdir -p "$W/ok2/.git" "$W/bad1/.git"
 reset; LRM_SCRUM_COLLECT="$S/scrum_collect.py" LRM_GIT="$D/fake_git.sh" LRM_GH="$D/fake_gh.sh" LRM_SCRUM_WS_ROOT="$W" post --date $WK; rc=$?
-[ $rc = 0 ] && grep -q -- "--kind doc" "$D/sent.log" && grep -q "경고: 재료 수집 누락(commits 일부 워크트리)" "$D/sent.log" && ! grep -q "bad object" "$D/sent.log" && ok "일부 워크트리 실패 → 초안은 발송하되 본문에 누락 경고(오류 원문은 안 나감)" || ko "발송 경고" "rc=$rc $(cat "$D/sent.log")"
+[ $rc = 0 ] && grep -q "스크럼 초안 작성$" "$D/sent.log" && grep -q "경고: 재료 수집 누락(commits 일부 워크트리)" "$D/sent.log" && ! grep -q "bad object" "$D/sent.log" && ok "일부 워크트리 실패 → 초안은 발송하되 본문에 누락 경고(오류 원문은 안 나감)" || ko "발송 경고" "rc=$rc $(cat "$D/sent.log")"
 rm -rf "$W/ok1" "$W/ok2"; mkdir -p "$W/bad2/.git"
 reset; LRM_SCRUM_COLLECT="$S/scrum_collect.py" LRM_GIT="$D/fake_git.sh" LRM_GH="$D/fake_gh.sh" LRM_SCRUM_WS_ROOT="$W" post --date $WK; rc=$?
-[ $rc = 1 ] && grep -q -- "--kind warn" "$D/sent.log" && grep -q "collect_all_empty(commits)" "$D/sent.log" && ok "전부 실패(빈 날과 구분) → 초안 없이 warn" || ko "전체 실패 warn" "rc=$rc"
+[ $rc = 1 ] && grep -q "스크럼 초안 작성 실패" "$D/sent.log" && grep -q "collect_all_empty(commits)" "$D/sent.log" && ok "전부 실패(빈 날과 구분) → 초안 없이 warn" || ko "전체 실패 warn" "rc=$rc"
 
 # ---- 허브별 진행 상세(가짜 gh·상태 파일) ----
 H="$D/hubdir"; HW="$D/hubws"; mkdir -p "$H/hub-status" "$HW/coord-ui-hub" "$HW/coord-qa-hub"
@@ -221,22 +225,12 @@ assert p.find_media_id({"results": [{"id": "att1", "extensions": {"fileId": u}}]
 assert p.find_media_id({"id": "att1"}) == ""
 PY
 
-# ---- 이미지·영상 첨부(발송) ----
-export LRM_SCRUM_MEDIA=on
+# ---- 이미지·영상 첨부(재료) ----
+# 기본은 첨부 끔(11-13 사용자 요청): 후보가 있어도 초안 작성 재료에서 빠짐. 켜면 회의록 자료로만 씀(Slack 발송 없음)
 reset; echo media > "$D/plan-collect"; post --date $WK; rc=$?
-[ $rc = 0 ] && [ "$(sent)" = 5 ] && [ "$(sed -n 1p "$D/sent.log")" != "" ] && ! sed -n 1p "$D/sent.log" | grep -q "2026-11-12.md" && grep -c -- "--thread 1700000000.000100" "$D/sent.log" | grep -qx 4 && grep -q "초안 전체" "$D/sent.log" && grep -q "첨부 2개" "$D/sent.log" && ok "요약 글(첨부 파일 없음) → 스레드 4건(초안·첨부 2·실패 경고 1)" || ko "스레드 순서" "rc=$rc $(sent)"
-grep -q "첨부 일부 못 올림" "$D/sent.log" && grep -q -- "--kind warn" "$D/sent.log" && grep -q "첨부 2/2 실패" "$D/scrum.log" && sent_has 2026-11-12 && ok "첨부 하나 실패 → 스레드 경고 1건·로그, 초안은 보냄으로 확정" || ko "첨부 실패 처리"
-reset; echo media-bad > "$D/plan-collect"; post --date $WK; rc=$?
-[ $rc = 0 ] && [ "$(sent)" = 3 ] && ! grep -q "\.env\.png\|big\.mp4" "$D/sent.log" && grep -q "a\.png" "$D/sent.log" && ok "발송 직전 재검사: 비밀 파일·50MB 초과는 후보에 있어도 올리지 않음" || ko "발송 직전 재검사" "rc=$rc $(sent)"
-reset; post --date $WK; [ "$(sent)" = 1 ] && grep -q -- "--kind doc" "$D/sent.log" && grep -q "2026-11-12.md" "$D/sent.log" && ! grep -q "첨부 .*개" "$D/sent.log" && ok "첨부가 없으면 기존처럼 초안 파일 1건 발송(스레드 없음)" || ko "첨부 없음 발송"
-reset; echo media > "$D/plan-collect"; echo 5 > "$D/send-fails"; post --date $WK; rc=$?
-[ $rc = 1 ] && ! sent_has 2026-11-12 && ok "요약 글이 끝내 거절되면 실패(보냄 기록 없음)" || ko "요약 거절" "rc=$rc"
-unset LRM_SCRUM_MEDIA
-# 기본은 첨부 끔(11-13 사용자 요청): 후보가 있어도 안 올리고, 초안 작성 재료에서도 빠짐
-reset; echo media > "$D/plan-collect"; post --date $WK; rc=$?
-[ $rc = 0 ] && [ "$(sent)" = 1 ] && grep -q "2026-11-12.md" "$D/sent.log" && ! grep -q "첨부 .*개\|--thread" "$D/sent.log" && ! grep -q "b-fail-me\|\"attachments\"" "$D/claude.stdin" && ok "기본(설정 없음): 영상·이미지 첨부 없이 초안 파일 1건, 재료에 첨부 후보도 안 넘김" || ko "첨부 기본 끔" "rc=$rc $(sent)"
-reset; echo media > "$D/plan-collect"; LRM_SCRUM_MEDIA=on post --date $WK; grep -q "\"attachments\"" "$D/claude.stdin" && [ "$(sent)" = 5 ] && ok "LRM_SCRUM_MEDIA=on 이면 첨부 후보를 재료에 넘기고 스레드로 올림" || ko "첨부 켬"
-reset; echo "SCRUM_MEDIA=on" > "$D/scrum.env"; echo media > "$D/plan-collect"; post --date $WK; [ "$(sent)" = 5 ] && ok "scrum.env 의 SCRUM_MEDIA=on 으로도 켬" || ko "scrum.env 첨부"
+[ $rc = 0 ] && [ "$(sent)" = 1 ] && ! grep -q "b-fail-me\|\"attachments\"" "$D/claude.stdin" && ok "기본(설정 없음): 첨부 후보를 재료에서 뺌" || ko "첨부 끔" "rc=$rc"
+reset; echo media > "$D/plan-collect"; LRM_SCRUM_MEDIA=on post --date $WK; grep -q "\"attachments\"" "$D/claude.stdin" && [ "$(sent)" = 1 ] && ok "LRM_SCRUM_MEDIA=on 이면 첨부 후보를 재료에 넘김(요약은 1건)" || ko "첨부 켬" "$(sent)"
+reset; echo "SCRUM_MEDIA=on" > "$D/scrum.env"; echo media > "$D/plan-collect"; post --date $WK; grep -q "\"attachments\"" "$D/claude.stdin" && ok "scrum.env 의 SCRUM_MEDIA=on 으로도 켬" || ko "scrum.env 첨부"
 rm -f "$D/scrum.env"
 
 # ---- 팀 공유 사항 칸 ----
@@ -269,13 +263,6 @@ sed -i.bak 's/2026-11-12/2026-11-11/' "$SH"; rm -f "$SH.bak"; reset; post --date
 [ "$(grep -c '^    - 줄 ' "$D/draft/2026-11-12.md")" = 24 ] && grep -q "경고: 팀 공유 사항 3줄을 뺌" "$D/sent.log" && ok "공유 사항 24줄 상한" || ko "공유 상한"
 rm -f "$SH"; unset LRM_SCRUM_SHARE_FILE
 
-# ---- 수정본 답글(--reply-thread) ----
-TS=1794533351.285799
-reset; post --date $WK; post --date $WK --force --reply-thread $TS; rc=$?
-[ $rc = 0 ] && [ "$(sent)" = 2 ] && last=$(awk 'BEGIN{RS="===\n"} NF{b=$0} END{print b}' "$D/sent.log") && printf '%s' "$last" | grep -q -- "--thread $TS" && printf '%s' "$last" | grep -q "수정본 11-12 초안" && printf '%s' "$last" | grep -q "2026-11-12.수정본.md" && ! printf '%s' "$last" | grep -q "스크럼 초안 도착" && [ -s "$D/draft/2026-11-12.수정본.md" ] && sent_has 2026-11-12 && ok "--reply-thread: 요약 글 없이 그 스레드에 '수정본' 답글로 초안 파일만(첫 초안 파일과 이름 구분)" || ko "수정본 답글" "rc=$rc $(sent)"
-reset; echo media > "$D/plan-collect"; LRM_SCRUM_MEDIA=on post --date $WK --force --reply-thread $TS; [ "$(sent)" = 1 ] && ok "--reply-thread 는 첨부가 켜져 있어도 초안 파일만 올림" || ko "수정본 첨부" "$(sent)"
-post --date $WK --reply-thread 12345; [ $? = 2 ] && grep -q "숫자.숫자" "$D/err" && post --date $WK --dry-run --reply-thread $TS; [ $? = 2 ] && ok "--reply-thread 형식 오류·--dry-run 조합은 종료 코드 2 + 조치 안내" || ko "reply 인자 오류"
-
 # ---- --preflight(첫 실행 전 점검) ----
 cat > "$D/pf_gh.sh" <<'G'
 #!/bin/bash
@@ -289,82 +276,53 @@ case "$1 $2" in
 esac
 G
 chmod +x "$D/pf_gh.sh" "$D/pf_claude.sh"
-pf() { rm -f "$D"/pf-*; for k in "$@"; do echo fail > "$D/pf-$k"; done; reset; LRM_GH="$D/pf_gh.sh" LRM_CLAUDE="$D/pf_claude.sh" LRM_NOTIFY="$HERE/fake_send.sh" post --preflight; }
-pf; rc=$?; [ $rc = 0 ] && [ "$(grep -c '^PASS' "$D/out")" = 5 ] && [ "$(sent)" = 0 ] && [ ! -e "$D/scrum.state.json" ] && [ ! -e "$D/claude.log" ] && ok "--preflight 전부 통과 → 종료 코드 0, 발송·상태 파일·초안 작성 없음" || ko "preflight 통과" "rc=$rc $(cat "$D/out")"
+pf() { rm -f "$D"/pf-*; for k in "$@"; do echo fail > "$D/pf-$k"; done; reset; LRM_GH="$D/pf_gh.sh" LRM_CLAUDE="$D/pf_claude.sh" post --preflight; }
+pf; rc=$?; [ $rc = 0 ] && [ "$(grep -c '^PASS' "$D/out")" = 4 ] && [ "$(sent)" = 0 ] && [ ! -e "$D/scrum.state.json" ] && [ ! -e "$D/claude.log" ] && ok "--preflight 전부 통과 → 종료 코드 0, 발송·상태 파일·초안 작성 없음" || ko "preflight 통과" "rc=$rc $(cat "$D/out")"
 ! grep -q "FAKE_PREFLIGHT_TOKEN\|secret@example.com" "$D/out" "$D/err" && ok "--preflight 출력에 토큰·계정 값 없음" || ko "preflight 노출"
 pf gh; rc=$?; [ $rc = 1 ] && grep -q "FAIL  gh 인증" "$D/out" && ok "gh 인증 실패 감지(종료 코드 1)" || ko "gh 실패" "rc=$rc"
 pf login; rc=$?; [ $rc = 1 ] && grep -q "FAIL  claude 로그인" "$D/out" && ok "claude 로그아웃 감지" || ko "claude 실패" "rc=$rc"
 pf mcp; rc=$?; [ $rc = 1 ] && grep -q "FAIL  Atlassian MCP 연결" "$D/out" && grep -q "/mcp" "$D/out" && ok "Atlassian MCP 미연결 감지 + 조치 안내" || ko "mcp 실패" "rc=$rc"
-rm -f "$D"/pf-*; reset; LRM_GH="$D/pf_gh.sh" LRM_CLAUDE="$D/pf_claude.sh" LRM_NOTIFY="$D/없는-명령" post --preflight; rc=$?
-[ $rc = 1 ] && grep -q "FAIL  Slack 봇 스크립트" "$D/out" && ok "Slack 봇 스크립트 없음 감지" || ko "slack 스크립트" "rc=$rc"
-reset; (unset LRM_SCRUM_NAME; LRM_GH="$D/pf_gh.sh" LRM_CLAUDE="$D/pf_claude.sh" LRM_NOTIFY="$HERE/fake_send.sh" post --preflight); rc=$?
+reset; (unset LRM_SCRUM_NAME; LRM_GH="$D/pf_gh.sh" LRM_CLAUDE="$D/pf_claude.sh" post --preflight); rc=$?
 [ $rc = 1 ] && grep -q "FAIL  본인 칸 제목" "$D/out" && ok "본인 칸 제목 없음 감지(인자 오류 2 가 아니라 점검 실패 1)" || ko "제목 점검" "rc=$rc"
 
 # ---- 수집 오류 반영(리뷰 지적 5) ----
 reset; echo err-all > "$D/plan-collect"; post --date $WK; rc=$?
-[ $rc = 1 ] && [ ! -e "$D/claude.log" ] && grep -q -- "--kind warn" "$D/sent.log" && grep -q "collect_required_missing" "$D/sent.log" && [ ! -d "$D/draft" ] && ok "prs·commits 수집 둘 다 실패 → 초안 없이 warn(정상 초안으로 확정 안 함)" || ko "수집 전부 실패" "rc=$rc"
+[ $rc = 1 ] && [ ! -e "$D/claude.log" ] && grep -q "스크럼 초안 작성 실패" "$D/sent.log" && grep -q "collect_required_missing" "$D/sent.log" && [ ! -d "$D/draft" ] && ok "prs·commits 수집 둘 다 실패 → 초안 없이 warn(정상 초안으로 확정 안 함)" || ko "수집 전부 실패" "rc=$rc"
 python3 -c 'import json,sys;sys.exit(1 if "2026-11-12" in json.load(open(sys.argv[1]))["sent"] else 0)' "$D/scrum.state.json" && ok "수집 실패한 날은 '보냄' 기록 없음" || ko "수집 실패 기록"
 ! grep -q "keyring" "$D/sent.log" && ok "수집 오류 원문(keyring)은 Slack 으로 안 나감" || ko "오류 원문 노출"
 reset; echo err-only > "$D/plan-collect"; post --date $WK; rc=$?
 [ $rc = 1 ] && grep -q "collect_all_empty" "$D/sent.log" && ok "전 출처가 비고 오류가 있으면 실패" || ko "전부 빔" "rc=$rc"
 reset; echo err-prs > "$D/plan-collect"; post --date $WK; rc=$?
-[ $rc = 0 ] && grep -q -- "--kind doc" "$D/sent.log" && grep -q "경고: 재료 수집 누락(prs)" "$D/sent.log" && ok "일부 출처 누락 → 초안은 보내되 누락 출처를 경고 줄로 명시" || ko "일부 누락" "rc=$rc"
+[ $rc = 0 ] && grep -q "스크럼 초안 작성$" "$D/sent.log" && grep -q "경고: 재료 수집 누락(prs)" "$D/sent.log" && ok "일부 출처 누락 → 초안은 보내되 누락 출처를 경고 줄로 명시" || ko "일부 누락" "rc=$rc"
 reset; echo badjson > "$D/plan-collect"; post --date $WK; rc=$?
 [ $rc = 1 ] && grep -q "collect_bad_json" "$D/sent.log" && ok "수집 출력이 JSON 이 아니면 실패" || ko "깨진 JSON" "rc=$rc"
 reset; post --date $WK; ! grep -q "수집 누락" "$D/sent.log" && ok "오류 없으면 누락 경고 없음" || ko "정상 경고"
 
-# ---- notify 시간 초과·실행 불가(리뷰 지적 6) ----
-reset; echo hang > "$D/send-mode"; LRM_SCRUM_NOTIFY_TIMEOUT=1 post --date $WK; rc=$?
-[ $rc = 1 ] && ! grep -q "Traceback" "$D/err" && [ -s "$D/osa.log" ] && ls "$D"/draft/2026-11-12.md > /dev/null && grep -q "시간 초과" "$D/scrum.log" && ok "notify 시간 초과 → 예외 없이 로그·로컬 알림·초안 보존, 종료 코드 1" || ko "notify 시간 초과" "rc=$rc $(tail -3 "$D/err")"
-reset; LRM_NOTIFY="$D/없는-명령" post --date $WK; rc=$?
-[ $rc = 1 ] && ! grep -q "Traceback" "$D/err" && [ -s "$D/osa.log" ] && ls "$D"/draft/2026-11-12.md > /dev/null && ! python3 -c 'import json,sys;sys.exit(0 if json.load(open(sys.argv[1]))["sent"] else 1)' "$D/scrum.state.json" && ok "notify 실행 불가(OSError) → 예외 없이 로컬 알림, 보냄 기록 없음" || ko "notify OSError" "rc=$rc $(tail -3 "$D/err")"
-reset; echo hang > "$D/send-mode"; for m in claude-fable-5-1 claude-fable-5-2 claude-opus-5-5; do echo fail > "$D/plan-$m"; done; LRM_SCRUM_NOTIFY_TIMEOUT=1 post --date $WK; rc=$?
-[ $rc = 1 ] && ! grep -q "Traceback" "$D/err" && [ -s "$D/osa.log" ] && ok "warn 발송 중 시간 초과도 예외 없이 로컬 알림" || ko "warn 시간 초과" "rc=$rc"
-
-# ---- 발송 결과 불명 시 중복 게시 방지(리뷰 지적 3) ----
-reset; echo record-hang > "$D/send-mode"; LRM_SCRUM_NOTIFY_TIMEOUT=1 post --date $WK; rc=$?
-[ $rc = 0 ] && [ "$(cat "$D/send-calls")" = 1 ] && sent_has 2026-11-12 && ! pending_has 2026-11-12 && grep -q "F_FAKE_1" "$D/scrum.state.json" && ok "올라간 뒤 응답만 못 받음(시간 초과) → 발송 기록 확인으로 보냄 확정, 재게시 없음, file_id 저장" || ko "올라간 뒤 시간 초과" "rc=$rc calls=$(cat "$D/send-calls")"
-reset; echo record-silent1 > "$D/send-mode"; post --date $WK; rc=$?
-[ $rc = 0 ] && [ "$(cat "$D/send-calls")" = 1 ] && sent_has 2026-11-12 && ok "올라간 뒤 종료 코드 1(원인 불명) → 재시도 없이 기록 확인으로 확정" || ko "올라간 뒤 코드 1" "rc=$rc calls=$(cat "$D/send-calls")"
-reset; echo silent1 > "$D/send-mode"; post --date $WK; rc=$?
-[ $rc = 1 ] && [ "$(cat "$D/send-calls")" = 1 ] && ! sent_has 2026-11-12 && pending_has 2026-11-12 && [ -s "$D/osa.log" ] && grep -q "결과 불명" "$D/scrum.log" && ok "결과 불명(기록 없음) → 재시도 안 함, 전송 의도 남김, 로컬 알림" || ko "결과 불명" "rc=$rc calls=$(cat "$D/send-calls")"
-rm -f "$D/send-mode"; post --date $WK; rc=$?
-[ $rc = 1 ] && [ "$(cat "$D/send-calls")" = 1 ] && grep -q "결과 불명" "$D/scrum.log" && ok "결과 불명인 날의 재실행은 자동 재전송 안 함(중복 방지)" || ko "불명 재실행" "rc=$rc calls=$(cat "$D/send-calls")"
-printf '{"at":%s,"kind":"file","path":"%s","file_id":"F_LATE"}\n' "$(date +%s)" "$(python3 -c 'import os,sys;print(os.path.normpath(sys.argv[1]))' "$D/draft/2026-11-12.md")" >> "$D/slack-sent.jsonl"; post --date $WK; rc=$?
-[ $rc = 0 ] && sent_has 2026-11-12 && [ "$(cat "$D/send-calls")" = 1 ] && grep -q F_LATE "$D/scrum.state.json" && ok "뒤늦게 발송 기록이 확인되면 재전송 없이 보냄으로 확정" || ko "뒤늦은 확정" "rc=$rc"
-reset; echo silent1 > "$D/send-mode"; post --date $WK; rm -f "$D/send-mode"; post --date $WK --force; [ "$(cat "$D/send-calls")" = 2 ] && sent_has 2026-11-12 && ok "--force 는 결과 불명 날도 다시 보냄" || ko "--force 재전송" "$(cat "$D/send-calls")"
-reset; echo 1 > "$D/send-fails"; post --date $WK; [ "$(cat "$D/send-calls")" = 2 ] && sent_has 2026-11-12 && ok "Slack 거절(오류 코드)은 미게시가 확실하므로 재시도" || ko "거절 재시도" "$(cat "$D/send-calls")"
-reset; echo 5 > "$D/send-fails"; post --date $WK; ! pending_has 2026-11-12 && ! sent_has 2026-11-12 && ok "끝내 거절되면 전송 의도 기록을 지움(다음 실행이 재시도)" || ko "거절 뒤 의도"
-
-# ---- Slack 으로 나가는 문자열 정제(리뷰 지적 4) ----
+# ---- 요약으로 나가는 문자열 정제(리뷰 지적 4) ----
 reset; echo secret > "$D/plan-claude-fable-5-1"; post --date $WK; rc=$?
 [ $rc = 0 ] && [ "$(tr '\n' ' ' < "$D/claude.log")" = "claude-fable-5-1 claude-fable-5-2 " ] && ! grep -rq "FAKE_TEST_SECRET" "$D/sent.log" "$D"/draft && ok "비밀 패턴이 든 초안은 거부 → 다음 모델 채택, 본문·첨부에 노출 없음" || ko "비밀 초안" "rc=$rc $(cat "$D/claude.log")"
 reset; for m in claude-fable-5-1 claude-fable-5-2 claude-opus-5-5; do echo secret > "$D/plan-$m"; done; post --date $WK
-grep -q -- "--kind warn" "$D/sent.log" && grep -q "sensitive_text" "$D/sent.log" && ! grep -q "FAKE_TEST_SECRET\|D-PRIVATE" "$D/sent.log" "$D/scrum.log" && ok "전 모델이 비밀 초안이면 분류 코드만 담은 warn, 로그에도 원문 없음" || ko "비밀 warn"
+grep -q "스크럼 초안 작성 실패" "$D/sent.log" && grep -q "sensitive_text" "$D/sent.log" && ! grep -q "FAKE_TEST_SECRET\|D-PRIVATE" "$D/sent.log" "$D/scrum.log" && ok "전 모델이 비밀 초안이면 분류 코드만 담은 warn, 로그에도 원문 없음" || ko "비밀 warn"
 reset; echo idtopic > "$D/plan-claude-fable-5-1"; post --date $WK
-body=$(sed -n '1,/^참고/p' "$D/sent.log"); ! printf '%s' "$body" | grep -q "LRM-123\|D-PRIVATE" && printf '%s' "$body" | grep -q "정리" && grep -q "LRM-123" "$D"/draft/*.md && ok "Slack 본문 주제에서 내부 번호 제거(첨부 원문은 유지)" || ko "주제 정제" "$body"
+body=$(sed -n '1,/^참고/p' "$D/sent.log"); ! printf '%s' "$body" | grep -q "LRM-123\|D-PRIVATE" && printf '%s' "$body" | grep -q "정리" && grep -q "LRM-123" "$D"/draft/*.md && ok "요약 주제에서 내부 번호 제거(초안 원문은 유지)" || ko "주제 정제" "$body"
 reset; for m in claude-fable-5-1 claude-fable-5-2 claude-opus-5-5; do echo authfail > "$D/plan-$m"; done; post --date $WK
-grep -q -- "--kind warn" "$D/sent.log" && grep -q "exit_1" "$D/sent.log" && ! grep -q "FAKE_TEST_SECRET\|Bearer\|Authorization" "$D/sent.log" "$D/scrum.log" && ok "CLI 오류 원문(Authorization 등)은 Slack·로그에 없고 분류 코드만" || ko "오류 원문" "$(cat "$D/sent.log")"
+grep -q "스크럼 초안 작성 실패" "$D/sent.log" && grep -q "exit_1" "$D/sent.log" && ! grep -q "FAKE_TEST_SECRET\|Bearer\|Authorization" "$D/sent.log" "$D/scrum.log" && ok "CLI 오류 원문(Authorization 등)은 요약·로그에 없고 분류 코드만" || ko "오류 원문" "$(cat "$D/sent.log")"
 
-# ---- 실패 시 warn 1건 ----
+# ---- 실패 시 실패 안내 1건 ----
 reset; for m in claude-fable-5-1 claude-fable-5-2 claude-opus-5-5; do echo fail > "$D/plan-$m"; done; post --date $WK; rc=$?
-[ $rc = 1 ] && [ "$(sent)" = 1 ] && grep -q -- "--kind warn" "$D/sent.log" && grep -q "• 무엇" "$D/sent.log" && grep -q "• 왜" "$D/sent.log" && grep -q "• 결과" "$D/sent.log" && grep -q "👉 답" "$D/sent.log" && ok "전부 실패 → warn 1건(무엇·왜·결과·답 양식), 종료 코드 1" || ko "warn" "rc=$rc $(sent)"
-post --date $WK; [ "$(sent)" = 1 ] && ok "같은 날 재실행해도 warn 은 1건" || ko "warn 중복" "$(sent)"
+[ $rc = 1 ] && [ "$(sent)" = 1 ] && grep -q "스크럼 초안 작성 실패" "$D/sent.log" && grep -q "• 무엇" "$D/sent.log" && grep -q "• 왜" "$D/sent.log" && grep -q "• 결과" "$D/sent.log" && grep -q "👉 답" "$D/sent.log" && ok "전부 실패 → 실패 안내 1건(무엇·왜·결과·답 양식), 종료 코드 1" || ko "warn" "rc=$rc $(sent)"
+post --date $WK; [ "$(sent)" = 1 ] && ok "같은 날 재실행해도 실패 안내는 1건" || ko "warn 중복" "$(sent)"
 python3 -c 'import json,sys;sys.exit(1 if "2026-11-12" in json.load(open(sys.argv[1]))["sent"] else 0)' "$D/scrum.state.json" && ok "실패한 날은 '보냄' 으로 기록하지 않음(재시도 가능)" || ko "실패 기록"
-rm -f "$D/plan-claude-fable-5-1"; post --date $WK; [ "$(sent)" = 2 ] && grep -q -- "--kind doc" "$D/sent.log" && ok "복구 뒤 재실행은 초안 발송" || ko "복구" "$(sent)"
+rm -f "$D/plan-claude-fable-5-1"; post --date $WK; [ "$(sent)" = 2 ] && grep -q "스크럼 초안 작성$" "$D/sent.log" && ok "복구 뒤 재실행은 초안 발송" || ko "복구" "$(sent)"
 
 # ---- 발송 경로·dry-run ----
-reset; echo 2 > "$D/send-fails"; post --date $WK; rc=$?
-[ $rc = 0 ] && [ "$(cat "$D/send-calls")" = 3 ] && ok "Slack API 실패(코드 1)는 2회 재시도 뒤 성공" || ko "재시도" "rc=$rc calls=$(cat "$D/send-calls")"
-reset; echo 5 > "$D/send-fails"; post --date $WK; rc=$?
-[ $rc = 1 ] && [ "$(cat "$D/send-calls")" = 3 ] && [ -s "$D/osa.log" ] && ls "$D"/draft/2026-11-12.md > /dev/null && ! sent_has 2026-11-12 && python3 -c 'import fcntl,os,sys; fd=os.open(sys.argv[1],os.O_RDWR); fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)' "$D/scrum.lock" && ok "끝내 실패 → 초안 파일 남김·로컬 알림·잠금 풀림" || ko "발송 실패" "rc=$rc"
 reset; post --date $WK --dry-run; rc=$?
-[ $rc = 0 ] && [ "$(sent)" = 0 ] && [ ! -e "$D/scrum.state.json" ] && grep -q "^# $LRM_SCRUM_NAME\$" "$D/out" && [ -s "$D/draft/2026-11-12.dry.md" ] && ok "--dry-run: 발송·상태 기록 없이 초안만 출력·저장" || ko "dry-run" "rc=$rc"
+[ $rc = 0 ] && [ "$(sent)" = 0 ] && [ ! -e "$D/scrum.state.json" ] && grep -q "^# $LRM_SCRUM_NAME\$" "$D/out" && [ -s "$D/draft/2026-11-12.dry.md" ] && ok "--dry-run: 요약·상태 기록 없이 초안만 출력·저장" || ko "dry-run" "rc=$rc"
 reset; post --date $WK; post --date $WK --dry-run; [ "$(sent)" = 1 ] && grep -q "^# $LRM_SCRUM_NAME\$" "$D/out" && ok "--dry-run 은 이미 보낸 날에도 초안 생성" || ko "dry-run 재생성"
 reset; echo '{"sent":{"2026-11-09":{"at":1}}}' > "$D/scrum.state.json"; post --date $WK
 grep -q "경고: 11-11 초안이 안 나갔음" "$D/sent.log" && ok "어제 건너뜀 경고 1줄" || ko "어제 건너뜀" "$(cat "$D/sent.log")"
 reset; post --date $WK; ! grep -q "경고" "$D/sent.log" && ok "첫 실행(기록 없음)은 건너뜀 경고 없음" || ko "첫 실행 경고"
-reset; post --date $WK; [ "$(sent)" = 1 ] && [ "$(grep -c . "$D/sent.log")" -le 12 ] && ! grep -q "LRM-1" <(sed -n 1,/참고/p "$D/sent.log" | grep -v "참고:") && ok "Slack 본문엔 티켓 번호 없음(원문은 첨부 파일)" || ko "본문 규칙"
+reset; post --date $WK; [ "$(sent)" = 1 ] && [ "$(grep -c . "$D/sent.log")" -le 12 ] && ! grep -q "LRM-1" <(sed -n 1,/참고/p "$D/sent.log" | grep -v "참고:") && ok "요약엔 티켓 번호 없음(원문은 초안 파일)" || ko "본문 규칙"
 
 # ---- 본인 칸 제목 ----
 reset; (unset LRM_SCRUM_NAME; post --date $WK); rc=$?; [ $rc = 2 ] && grep -q "SCRUM_NAME" "$D/err" && [ "$(sent)" = 0 ] && ok "제목 없으면 종료 코드 2 + 설정 방법 안내" || ko "제목 없음" "rc=$rc"
@@ -397,6 +355,6 @@ reset; rm -f "$D/conf.log"; LRM_SCRUM_CONFLUENCE=on LRM_SCRUM_NAME=강찬형 FAK
 [ $rc = 0 ] && grep -qx "mcp__atlassian__createConfluenceContent" "$D/conf.log" && ! grep -q "update" "$D/conf.log" && grep -q "새 페이지 생성" "$D/err" \
   && ok "쓰기 단계는 생성 도구 하나만 허용" || ko "생성 단계 도구" "$(cat "$D/conf.log")"
 reset; LRM_SCRUM_CONFLUENCE=on LRM_SCRUM_NAME=강찬형 FAKE_NAME=강찬형 FAKE_CONF=fail post --date $WK; rc=$?
-[ $rc = 0 ] && [ "$(sent)" = 1 ] && grep -q "Confluence 기록 실패" "$D/err" && ok "Confluence 실패해도 Slack 발송·종료 코드 그대로" || ko "Confluence 실패 격리" "rc=$rc $(sent)"
+[ $rc = 0 ] && [ "$(sent)" = 1 ] && grep -q "Confluence 기록 실패" "$D/err" && ok "Confluence 실패해도 요약·종료 코드 그대로(경고 줄)" || ko "Confluence 실패 격리" "rc=$rc $(sent)"
 echo "---- PASS $PASS / FAIL $FAIL"
 [ "$FAIL" = 0 ]

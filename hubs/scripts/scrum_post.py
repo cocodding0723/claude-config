@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""평일 스크럼 본인 칸 초안을 claude 로 쓰고 Slack 봇 DM 1건으로 보냄. launchd(ai.lrm.scrum)가 scrum_run.sh 로 호출.
+"""평일 스크럼 본인 칸 초안을 claude 로 쓰고 회의록 본인 칸에 기록, 결과 요약은 표준 출력(Orca 봇 채팅)으로.
+Orca 통합 봇 자동화가 scrum_run.sh 로 호출(이전 기간엔 launchd ai.lrm.scrum 도 같이 돌고 날짜 잠금이 중복을 막음).
 흐름: 평일·날짜 잠금 확인 → scrum_collect.py 재료 수집 → claude -p 를 모델 순서대로 시도(양식 검증 통과분 채택)
-      → 초안 파일 저장 → slack_notify.sh --kind doc 1회(초안 파일 첨부). 모델이 전부 실패하면 --kind warn 1건.
-      오늘·어제 만든 이미지·영상이 있으면(최대 5개) 요약 글 1건을 먼저 올리고 초안 파일과 첨부를 그 스레드에 답글로 올림.
+      → 초안 파일 저장 → 날짜 잠금 기록 → 회의록 기록 → 요약 출력. 모델이 전부 실패하면 실패 안내를 출력하고 종료 코드 1.
+      Slack 발송 없음(12-02 사용자 결정: 보고는 Orca 안으로).
 초안 작성 claude 는 Confluence·Jira 읽기만. 발송 뒤 회의록 페이지의 본인 칸만 씀(scrum_confluence.py, SCRUM_CONFLUENCE=on 일 때).
   쓰기도 같은 Atlassian MCP 로, 생성·수정 단계에서만 그 도구 하나를 허용
-  사람이 이미 채운 칸은 덮어쓰지 않고 Slack 만 보냄(--force 로만 덮어씀). Confluence 실패는 Slack 발송에 영향 없음.
+  사람이 이미 채운 칸은 덮어쓰지 않음(--force 로만 덮어씀). Confluence 실패는 요약에 경고 1줄, 종료 코드는 그대로.
 사용: scrum_post.py [--dry-run] [--date YYYY-MM-DD] [--force] [--out 파일]
-  --dry-run  Slack·상태 파일 없이 초안을 파일(<draft-dir>/<날짜>.dry.md)과 표준 출력에 냄. Confluence 를 켰으면 바꿀 페이지 본문도 출력(쓰지 않음)
+  --dry-run  상태 파일·회의록 쓰기 없이 초안을 파일(<draft-dir>/<날짜>.dry.md)과 표준 출력에 냄. Confluence 를 켰으면 바꿀 페이지 본문도 출력(쓰지 않음)
   --date     초안 날짜(기본 오늘). 시험·재현용
   --force    평일·'오늘 이미 보냄' 검사를 건너뜀(수동 재실행). 사람이 채운 Confluence 칸도 덮어씀
   --out      초안 저장 경로 덮어쓰기
-  --reply-thread TS  요약 글을 새로 올리지 않고 그 ts 의 스레드에 '수정본' 답글로 초안 파일만 올림(--force 와 함께 재작성할 때)
-  --preflight  발송·초안 작성 없이 gh 인증·claude 로그인·Atlassian MCP 연결·Slack 봇 스크립트 존재만 점검(토큰 값은 출력 안 함)
-종료 코드: 0 발송·건너뜀·dry-run·preflight 성공, 1 초안 작성 또는 발송 실패(warn·로컬 알림 시도함), 2 인자 오류
+  --preflight  발송·초안 작성 없이 gh 인증·claude 로그인·Atlassian MCP 연결만 점검(토큰 값은 출력 안 함)
+종료 코드: 0 기록·건너뜀·dry-run·preflight 성공, 1 초안 작성 실패, 2 인자 오류
 """
 import argparse
 import datetime as dt
@@ -99,9 +99,19 @@ def confluence_space():
 
 
 NAME = load_name()
-MODELS = [m for m in os.environ.get("LRM_SCRUM_MODELS", "claude-fable-5-1,claude-fable-5-2,claude-opus-5-5").split(",") if m]
+
+
+def doc_models():
+    """초안 모델 순서. 표는 hubs/models.tsv 의 doc 단계(model_for.sh) 한 곳"""
+    try:
+        out = subprocess.run([str(HERE / "model_for.sh"), "doc", "--all"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+MODELS = [m for m in (os.environ.get("LRM_SCRUM_MODELS") or doc_models() or "claude-opus-5-5").split(",") if m]
 CLAUDE = claude_env.find_claude()
-NOTIFY = os.environ.get("LRM_NOTIFY", str(DIR / "slack_notify.sh"))
 OSA = os.environ.get("LRM_SCRUM_OSA", "osascript")
 COLLECT = os.environ.get("LRM_SCRUM_COLLECT", str(HERE / "scrum_collect.py"))
 PROMPT = Path(os.environ.get("LRM_SCRUM_PROMPT", HERE / "scrum-prompt.md"))
@@ -123,28 +133,20 @@ ATLASSIAN_MCP = {"mcpServers": {"atlassian": {"type": "http", "url": "https://mc
 MCP_CONFIG = os.environ.get("LRM_SCRUM_MCP_CONFIG") or json.dumps(ATLASSIAN_MCP)  # JSON 문자열 또는 파일 경로(시험에서 가짜 MCP 로 교체)
 CLAUDE_TIMEOUT = int(os.environ.get("LRM_SCRUM_CLAUDE_TIMEOUT", "900"))
 MAX_LINES = 45  # 칸 길이 상한(11-12 실측 25줄 + 진행 상세·PR·막힘 줄)
-RETRY_WAITS = [int(x) for x in os.environ.get("LRM_SCRUM_RETRY_WAITS", "30,90").split(",") if x]  # Slack 이 거절한 발송만 재시도
 NET_HOST = os.environ.get("LRM_SCRUM_NET_HOST", "api.anthropic.com")
 NET_WAIT_SEC = int(os.environ.get("LRM_SCRUM_NET_WAIT", "120"))  # 깨어난 직후 네트워크가 붙기를 기다리는 최대 시간
 SOURCES = ("prs", "commits", "hub_reports", "handoffs", "instructions")  # scrum_collect.collect 의 출처 키. hub_progress 는 보강 출처라 '전 출처 빔' 판정에서 뺌
 LOST_LABEL = {"commits_partial": "commits 일부 워크트리"}  # 경고 줄에 쓸 이름
 REQUIRED_SOURCES = ("prs", "commits")  # 둘 다 못 모이면 초안이 근거 없음
-# Slack 본문·경고·로그에 나가면 안 되는 문자열. 첨부 초안은 비밀만, 본문 주제는 내부 번호도 거름
+# 요약·경고·로그에 나가면 안 되는 문자열. 초안 파일은 비밀만, 요약 주제는 내부 번호도 거름
 SECRET_RE = re.compile(r"(?i)\b(?:token|secret|passw(?:or)?d|api[_-]?key|authorization|credential)s?\b\s*[:=]"
                        r"|bearer\s+[A-Za-z0-9._~+/=-]{8,}|\bxox[abprs]-|\bsk-[A-Za-z0-9]{8,}|\bgh[pousr]_[A-Za-z0-9]{10,}"
                        r"|\bAKIA[0-9A-Z]{12,}|-----BEGIN|\beyJ[A-Za-z0-9_-]{15,}\.")
 INTERNAL_ID_RE = re.compile(r"\b(?:LRM-\d+|D-[A-Za-z0-9]{1,16}|T-[A-Za-z0-9]{1,16}|ctx_[0-9a-f]+|task_[0-9a-f]+|term_[0-9a-f-]+)\b")
 # 공유 사항에 나가면 안 되는 로컬 작업 용어(팀원이 모르는 말). 허브·워커·코디네이터와 내부 번호
 LOCAL_TERM_RE = re.compile(r"허브|워커|코디네이터|묶음 번호|결정 번호|\b(?:ctx|task|term)_[0-9a-f-]+|\b[DT]-[A-Za-z0-9]{1,16}\b")
-SLACK_TAG = "scrum"
 NO_ATLASSIAN = "@@atlassian-unavailable@@"  # 초안 작성 claude 가 Jira·Confluence 를 못 읽었을 때 맨 끝에 붙이는 표시
 PREFLIGHT_TIMEOUT = int(os.environ.get("LRM_SCRUM_PREFLIGHT_TIMEOUT", "60"))
-NOTIFY_TIMEOUT = int(os.environ.get("LRM_SCRUM_NOTIFY_TIMEOUT", "120"))
-NOTIFY_RC_TIMEOUT = -1  # 시간 초과: 올라갔는지 모름
-NOTIFY_RC_OS = -2  # 실행 불가: 미전송
-NOTIFY_RC_UNKNOWN = -3  # Slack 오류 코드 없이 실패, 발송 기록도 없음: 올라갔는지 모름
-SENT_LOG = DIR / "slack-sent.jsonl"  # slack_notify.sh 가 Slack API ok 응답 뒤에만 적는 기록(file_id 포함)
-NOTIFY_EXIT_API = 1  # slack_notify.sh: 1 API 실패, 2 설정·양식 오류
 
 
 def log(msg):
@@ -165,7 +167,6 @@ def load_state():
         s = {}
     s.setdefault("sent", {})
     s.setdefault("warned", {})
-    s.setdefault("pending", {})  # 전송 의도 기록: 날짜 → {at, path}. 결과 확인 전까지 남김
     return s
 
 
@@ -216,7 +217,7 @@ def redact(text):
 
 
 def parse_material(text):
-    """수집기 JSON → (누락 출처 키 목록, 실패 사유 또는 ''). errors 항목은 '<출처>: <원문>' 이며 원문은 Slack 으로 내보내지 않음.
+    """수집기 JSON → (누락 출처 키 목록, 실패 사유 또는 ''). errors 항목은 '<출처>: <원문>' 이며 원문은 요약으로 내보내지 않음.
     필수 입력(prs·commits)이 둘 다 못 모였거나 전 출처가 비면서 오류가 있으면 실패: 인증 실패를 '조용한 날'로 오판하지 않기 위함"""
     try:
         data = json.loads(text)
@@ -369,18 +370,6 @@ def topics(draft):
     return out
 
 
-def pick_media(text):
-    """수집기 JSON 의 첨부 후보 중 지금도 올릴 수 있는 이미지·영상 경로(비밀 파일·크기 초과·없는 파일은 hub_report 규칙으로 다시 걸러냄)"""
-    if not media_enabled():
-        return []
-    try:
-        files = json.loads(text).get("attachments", {}).get("files", [])
-    except (ValueError, AttributeError):
-        return []
-    paths = [f.get("path") for f in files if isinstance(f, dict)] if isinstance(files, list) else []
-    return [p for p in paths if isinstance(p, str) and collect.media_kind(p) and not collect.hub_report.file_problem(p)][:collect.MEDIA_MAX_FILES]
-
-
 def media_files(text):
     """수집기 JSON 의 첨부 후보(회의록 자료용). 끔이면 빈 목록"""
     if not media_enabled():
@@ -432,56 +421,6 @@ def upload_attachment(url, token, path):
     return mid
 
 
-def posted_ts(text):
-    """slack_notify.sh 가 낸 'ok <ts>' 줄의 메시지 ts. 없으면 빈 문자열"""
-    m = re.search(r"^ok (\d{1,12}\.\d{1,9})\s*$", text or "", re.M)
-    return m.group(1) if m else ""
-
-
-def delivered_top(intent):
-    """전송 의도 이후 올라간 요약 글(스레드 첨부 방식)의 발송 기록. 없으면 None"""
-    for r in collect.jsonl(SENT_LOG):
-        if r.get("kind") == "text" and r.get("tag") == SLACK_TAG and r.get("form_kind") == "doc" and r.get("ts") and collect.num(r.get("at")) >= intent["at"]:
-            return r
-    return None
-
-
-def delivered(intent):
-    """전송 의도 이후 같은 첨부 파일의 발송 기록(slack-sent.jsonl)이 있으면 그 기록, 없으면 None"""
-    for r in collect.jsonl(SENT_LOG):
-        if r.get("kind") == "file" and r.get("path") == intent["path"] and collect.num(r.get("at")) >= intent["at"] and r.get("file_id"):
-            return r
-    return None
-
-
-def notify(args, retry=True, confirm=None):
-    """slack_notify.sh 호출. (종료 코드, 출력)
-    재시도는 Slack 이 오류 코드로 거절한 경우(미게시 확실)만. 시간 초과·원인 불명의 종료 코드 1 은 올라갔을 수 있으므로
-    confirm() 으로 발송 기록을 확인하고, 확인 못 하면 재시도 없이 NOTIFY_RC_UNKNOWN 반환(중복 게시 방지)"""
-    waits = [0] + (RETRY_WAITS if retry else [])
-    rc, text = 0, ""
-    for i, w in enumerate(waits):
-        time.sleep(w)
-        try:
-            out = subprocess.run([NOTIFY, *args], capture_output=True, text=True, timeout=NOTIFY_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            rc, text = NOTIFY_RC_TIMEOUT, "notify %d초 시간 초과" % NOTIFY_TIMEOUT
-        except OSError as e:
-            return NOTIFY_RC_OS, "notify 실행 불가(%s)" % e
-        else:
-            rc, text = out.returncode, (out.stdout + out.stderr).strip()
-        refused = rc == NOTIFY_EXIT_API and re.fullmatch(r"[a-z][a-z0-9_]*", text.splitlines()[-1] if text else "")
-        if rc == NOTIFY_RC_TIMEOUT or (rc == NOTIFY_EXIT_API and not refused):
-            if confirm and confirm():
-                return 0, "발송 기록 확인"
-            return NOTIFY_RC_UNKNOWN, text
-        if rc != NOTIFY_EXIT_API:
-            break
-        if i + 1 < len(waits):
-            log("Slack 이 거절(%s) — %d초 뒤 재시도" % (text, waits[i + 1]))
-    return rc, text
-
-
 def local_alert(msg):
     try:
         subprocess.run([OSA, "-e", 'display notification "%s" with title "스크럼 초안"' % msg.replace('"', "'")],
@@ -490,14 +429,12 @@ def local_alert(msg):
         pass
 
 
-def summary_message(date, since, draft, model, missed, no_atl, lost=(), media=0, share_dropped=0):
+def summary_message(date, since, draft, path, model, missed, no_atl, lost=(), share_dropped=0):
     ts = topics(draft)
     n = sum(1 for ln in draft.splitlines() if ln.startswith("    - "))
-    lines = ["%s 스크럼 초안 도착" % date.strftime("%m-%d"),
-             "• 주제 %d개 · 세부 %d줄. 전체는 첨부 파일" % (len(ts), n),
+    lines = ["%s 스크럼 초안 작성" % date.strftime("%m-%d"),
+             "• 주제 %d개 · 세부 %d줄. 전체는 초안 파일 %s" % (len(ts), n, path),
              "• 주제: %s" % " · ".join(ts)]
-    if media:
-        lines.append("• 첨부 %d개(오늘·어제 만든 화면·영상). 초안 파일과 함께 이 글의 스레드에 있음" % media)
     if share_dropped:
         lines.append("• 경고: 팀 공유 사항 %d줄을 뺌(비밀·내부 용어·길이·개수 상한). 공유 사항 파일 확인" % share_dropped)
     if missed:
@@ -511,37 +448,12 @@ def summary_message(date, since, draft, model, missed, no_atl, lost=(), media=0,
     return "\n".join(lines)
 
 
-def send_threaded(args, path, media, intent):
-    """요약 글 → 스레드에 초안 파일 → 첨부 순서로 올림. (종료 코드, 출력). 초안 파일까지 올라가야 0.
-    첨부 개별 실패는 로그와 스레드 경고 1건으로 알리고 전체 성공으로 침(초안이 본체)"""
-    rc, text = notify(args, confirm=lambda: delivered_top(intent))
-    if rc != 0:
-        return rc, text
-    ts = posted_ts(text) or (delivered_top(intent) or {}).get("ts", "")
-    if not ts:
-        return NOTIFY_RC_UNKNOWN, "요약 글 ts 확인 불가"
-    thread = ["--kind", "doc", "--tag", SLACK_TAG, "--thread", ts]
-    rc, text = notify([*thread, "초안 전체", str(path)], confirm=lambda: delivered(intent))
-    if rc != 0:
-        return rc, text
-    failed = 0
-    for i, m in enumerate(media, 1):
-        r, t = notify([*thread, "첨부 %d/%d" % (i, len(media)), m], retry=False)
-        if r != 0:
-            failed += 1
-            log("첨부 %d/%d 실패 rc=%d %s" % (i, len(media), r, redact(t[:120])))
-    if failed:
-        notify(["--kind", "warn", "--tag", SLACK_TAG, "--thread", ts,
-                "첨부 일부 못 올림\n• 못 올린 첨부 %d개 (크기·권한·네트워크 중 하나)\n• 원본은 로컬에 있음. 로그 %s" % (failed, LOG)], retry=False)
-    return 0, text
-
-
 def failure_message(date, fails):
     why = redact(", ".join(fails)[:300]) or "collect_failed"  # ' / ' 로 이으면 알림 스크립트의 줄 검사가 실패 알림을 거부함
     return "\n".join(["스크럼 초안 작성 실패",
                       "• 무엇: %s 스크럼 초안을 못 만들었음" % date.strftime("%m-%d"),
                       "• 왜: %s" % why,
-                      "• 결과: 초안·발송 없음. 오늘 칸은 직접 작성 필요",
+                      "• 결과: 초안·회의록 기록 없음. 오늘 칸은 직접 작성 필요",
                       "👉 답: 원인 확인 뒤 수동 재실행(scrum_run.sh --force)할지 알려 주세요",
                       "참고: 로그 %s" % LOG])
 
@@ -563,7 +475,6 @@ def probe(cmd, ok_re=None, env=None):
 
 def preflight():
     """발송 없이 첫 자동 실행 전제만 점검. 종료 코드: 0 전부 통과, 1 하나 이상 실패"""
-    notify = Path(NOTIFY)
     env = claude_env.claude_env()
     checks = [
         ("본인 칸 제목", (True, "") if NAME else (False, "SCRUM_NAME 없음"),
@@ -572,33 +483,27 @@ def preflight():
         ("claude 로그인", probe([CLAUDE, "auth", "status"], r'"loggedIn":\s*true', env), "Orca 에서 선택한 claude 계정 로그인"),
         ("Atlassian MCP 연결", probe([CLAUDE, "mcp", "get", "atlassian"], r"Status:.*Connected", env),
          "대화형 claude 에서 /mcp → atlassian 인증"),
-        ("Slack 봇 스크립트", (notify.is_file() and os.access(notify, os.X_OK), "없음·실행 권한 없음"),
-         "%s 확인(install.sh 재실행)" % notify),
     ]
     bad = 0
     for label, (ok, why), hint in checks:
         print("%s  %s%s" % ("PASS" if ok else "FAIL", label, "" if ok else " — %s. 조치: %s" % (why, hint)))
         bad += not ok
-    print("---- preflight %s (발송·상태 기록 없음)" % ("통과" if not bad else "실패 %d건" % bad))
+    print("---- preflight %s (기록·상태 변경 없음)" % ("통과" if not bad else "실패 %d건" % bad))
     return 1 if bad else 0
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dry-run", action="store_true", help="Slack·상태 없이 초안만 파일·표준 출력")
+    ap.add_argument("--dry-run", action="store_true", help="상태·회의록 쓰기 없이 초안만 파일·표준 출력")
     ap.add_argument("--date", help="초안 날짜 YYYY-MM-DD(기본 오늘)")
     ap.add_argument("--force", action="store_true", help="평일·오늘 이미 보냄 검사 생략")
     ap.add_argument("--out", help="초안 저장 경로")
-    ap.add_argument("--reply-thread", metavar="TS", help="이 ts 스레드에 '수정본' 답글로 초안 파일만 올림(요약 글 없음)")
-    ap.add_argument("--preflight", action="store_true", help="발송 없이 gh·claude·Atlassian MCP·Slack 봇 스크립트만 점검")
+    ap.add_argument("--preflight", action="store_true", help="기록 없이 gh·claude·Atlassian MCP 만 점검")
     a = ap.parse_args()
     if a.preflight:
         return preflight()
     if not NAME:
         print("본인 칸 제목 없음 — %s 에 SCRUM_NAME=<회의록 본인 칸 제목> 을 쓰거나 LRM_SCRUM_NAME 을 지정" % ENV_FILE, file=sys.stderr)
-        return 2
-    if a.reply_thread and (a.dry_run or not re.fullmatch(r"\d{1,12}\.\d{1,9}", a.reply_thread)):
-        print("--reply-thread 는 Slack 메시지 ts(숫자.숫자)만, --dry-run 과는 함께 못 씀 — 예: --reply-thread 1794533351.285799", file=sys.stderr)
         return 2
     try:
         date = dt.date.fromisoformat(a.date) if a.date else dt.date.today()
@@ -618,33 +523,18 @@ def main():
     try:
         state = load_state()  # 잠금을 잡은 뒤에 읽음: 앞선 실행의 sent 기록을 놓치지 않음
         if not a.force and not a.dry_run and date.isoformat() in state["sent"]:
-            log("%s 초안은 이미 보냄 — 건너뜀" % date)
+            log("%s 초안은 이미 작성함(날짜 잠금) — 건너뜀" % date)
             return 0
-        pend = state["pending"].get(date.isoformat())
-        if pend and not a.force and not a.dry_run:
-            return resolve_pending(date, state, pend)
         return run(a, date, state)
     finally:
         if fd is not None:
             release_lock(fd)
 
 
-def mark_sent(state, date, model, rec):
-    state["sent"][date.isoformat()] = {"at": int(time.time()), "model": model, "file_id": (rec or {}).get("file_id", "")}
-    state["pending"].pop(date.isoformat(), None)
+def mark_sent(state, date, model, path):
+    """날짜 잠금. 키 이름 sent 는 이전 상태 파일과 호환하려고 유지"""
+    state["sent"][date.isoformat()] = {"at": int(time.time()), "model": model, "path": str(path)}
     save_state(state)
-
-
-def resolve_pending(date, state, pend):
-    """이전 실행이 결과 불명으로 끝난 날. 발송 기록이 있으면 보낸 것으로 확정, 없으면 중복 방지로 자동 재전송 안 함"""
-    rec = delivered(pend)
-    if rec:
-        mark_sent(state, date, pend.get("model", ""), rec)
-        log("%s 이전 전송이 실제로 올라가 있었음 — 보냄으로 확정(file_id %s)" % (date, rec.get("file_id")))
-        return 0
-    log("%s 이전 전송 결과 불명 — 중복 방지로 건너뜀. Slack DM 에서 초안 첨부를 확인하고, 없으면 scrum_run.sh --force" % date)
-    local_alert("스크럼 초안 전송 결과 불명 — Slack 확인 필요")
-    return 1
 
 
 def run(a, date, state):
@@ -674,19 +564,15 @@ def run(a, date, state):
         if a.dry_run:
             print("초안 실패: %s" % "; ".join(fails), file=sys.stderr)
             return 1
-        if date.isoformat() not in state["warned"]:  # 같은 날 경고는 1건
-            rc, text = notify(["--kind", "warn", "--tag", SLACK_TAG, failure_message(date, fails)])
-            if rc == 0:
-                state["warned"][date.isoformat()] = int(time.time())
-                save_state(state)
-            else:
-                log("warn 발송 실패 rc=%d %s" % (rc, redact(text[:120])))
-                local_alert("초안 작성 실패 — 로그 확인")
+        if date.isoformat() not in state["warned"]:  # 같은 날 안내는 1건(두 실행기가 같이 돌 때 중복 방지)
+            print(failure_message(date, fails))
+            state["warned"][date.isoformat()] = int(time.time())
+            save_state(state)
         return 1
 
     share, share_dropped = load_share(date)
     draft = add_share(draft, share)
-    tail = "dry." if a.dry_run else "수정본." if a.reply_thread else ""  # 수정본은 먼저 올린 초안 파일과 이름이 겹치지 않게
+    tail = "dry." if a.dry_run else ""
     path = Path(a.out) if a.out else DRAFT_DIR / ("%s.%smd" % (date, tail))
     write_draft(draft, path)
     if a.dry_run:
@@ -694,33 +580,12 @@ def run(a, date, state):
         confluence_preview(a, date, draft, state, media_files(mat.stdout))
         log("dry-run 완료 — 모델 %s, 초안 %s%s" % (model, path, " (Jira·Confluence 못 읽음)" if no_atl else ""))
         return 0
-    intent = {"at": int(time.time()), "path": str(path), "model": model}
-    state["pending"][date.isoformat()] = intent  # 전송 전에 의도를 남겨 중간에 죽어도 재실행이 중복 게시하지 않게 함
-    save_state(state)
-    media = [] if a.reply_thread else pick_media(mat.stdout)
-    files = media_files(mat.stdout)
-    msg = summary_message(date, since, draft, model, missed, no_atl, lost, len(media), share_dropped)
-    if a.reply_thread:
-        body = "수정본 %s 초안" % date.strftime("%m-%d") + ("\n• 경고: 팀 공유 사항 %d줄을 뺌(공유 사항 파일 확인)" % share_dropped if share_dropped else "")
-        rc, text = notify(["--kind", "doc", "--tag", SLACK_TAG, "--thread", a.reply_thread, body, str(path)], confirm=lambda: delivered(intent))
-    elif media:
-        rc, text = send_threaded(["--kind", "doc", "--tag", SLACK_TAG, msg], path, media, intent)
-    else:
-        rc, text = notify(["--kind", "doc", "--tag", SLACK_TAG, msg, str(path)], confirm=lambda: delivered(intent))
-    if rc != 0:
-        unknown = rc in (NOTIFY_RC_TIMEOUT, NOTIFY_RC_UNKNOWN)
-        if not unknown:
-            state["pending"].pop(date.isoformat(), None)
-            save_state(state)
-        log("Slack 발송 %s rc=%d %s — 초안 파일 %s 남김" % ("결과 불명" if unknown else "실패", rc, redact(text[:160]), path))
-        local_alert("Slack 전송 결과 불명 — DM 확인. 초안: %s" % path if unknown else "Slack 발송 실패. 초안: %s" % path)
-        confluence_write(a, date, draft, state, files)
-        return 1
-    mark_sent(state, date, model, delivered(intent))
-    confluence_write(a, date, draft, state, files)
-    log("발송 완료 — 모델 %s, 초안 %s" % (model, path))
+    mark_sent(state, date, model, path)  # 회의록 쓰기 전에 잠금: 다른 실행기가 같은 날 두 번 쓰지 않게
+    conf_line = confluence_write(a, date, draft, state, media_files(mat.stdout))
+    msg = summary_message(date, since, draft, path, model, missed, no_atl, lost, share_dropped)
+    print(msg + ("\n• 회의록: %s" % conf_line if conf_line else ""))
+    log("작성 완료 — 모델 %s, 초안 %s" % (model, path))
     return 0
-
 
 def media_plan_text(draft, files):
     """자료 배치 목록(dry-run·로그용). 파일 이름 → 주제"""
@@ -756,12 +621,13 @@ def confluence_preview(a, date, draft, state, files=()):
 
 
 def confluence_write(a, date, draft, state, files=()):
-    """회의록 본인 칸 기록. 어떤 실패도 Slack 결과를 바꾸지 않음(로그·로컬 알림만)"""
+    """회의록 본인 칸 기록. 요약에 붙일 한 줄 반환(꺼짐이면 빈 문자열). 실패는 종료 코드를 바꾸지 않음"""
     client, why = confluence_client()
     if client is None:
         if why != "off":
             log("Confluence 건너뜀 — %s" % why)
-        return
+            return "건너뜀(%s)" % why
+        return ""
     rec = state.setdefault("confluence", {})
     if files:
         log("회의록 자료 배치:\n%s" % media_plan_text(draft, files))
@@ -771,12 +637,14 @@ def confluence_write(a, date, draft, state, files=()):
     except conf.ConfluenceError as e:
         log("Confluence 기록 실패 — %s" % e)
         local_alert("회의록 칸 기록 실패 — 로그 확인")
-        return
+        return "경고: 기록 실패 — 로그 %s" % LOG
     if dig:
         rec[date.isoformat()] = dig
         save_state(state)
-    log("Confluence %s — %s" % (conf.title_of(date), {"created": "새 페이지 생성", "updated": "본인 칸 교체",
-                                                     "same": "변경 없음", "skip_filled": "사람이 채운 칸이라 건너뜀"}[act]))
+    line = "%s — %s" % (conf.title_of(date), {"created": "새 페이지 생성", "updated": "본인 칸 교체",
+                                              "same": "변경 없음", "skip_filled": "사람이 채운 칸이라 건너뜀"}[act])
+    log("Confluence " + line)
+    return line
 
 
 if __name__ == "__main__":
