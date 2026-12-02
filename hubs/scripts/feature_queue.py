@@ -6,6 +6,7 @@
   pr:<번호>    그 PR 이 병합됨, base 가 dev
 연 줄은 상태 파일의 opened 에 id 로 기록하고 다시 열지 않음(대기표는 고치지 않음). 알림 실패는 다음 회차에 알림만 다시 보냄.
 feature_open 실패는 기록하지 않아 다음 회차에 다시 시도. gh 조회 실패는 그 줄만 건너뜀(미충족으로 보지 않음, 로그 결과 gh_error).
+open_failed·gh_error·bad_row 는 Slack 경고(--kind warn --from feature_queue). 같은 줄·결과는 slack_notify 의 하루 1회 판정으로 10분 주기에도 한 번만.
 같은 상태 파일을 쓰는 회차가 이미 돌고 있으면 아무것도 하지 않음(파일 잠금).
 
 로그: 줄마다 한 줄 '<시각> 회차=<회차> id=<줄 id> 결과=<결과> <설명>' 을 표준 출력에. 결과 waiting·opened·open_failed·gh_error·notify_failed·done·would_open·bad_row
@@ -40,6 +41,13 @@ GH_FALLBACK = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")  # launchd 짧은 PA
 DEFAULT_REPO = "Basakansoft/LoveRevolutionMaker"
 STATE_NAME = "feature-queue.state.json"
 NOTIFY_TAG = "feature-queue"
+NOTIFY_FROM = "feature_queue"  # slack_notify --from: 하루 1회 판정 키
+# 경고 알림 결과별 원인·조치. 여기 없는 결과는 경고하지 않음
+WARN_HINTS = {
+    "open_failed": ("선행 조건은 충족됐는데 feature_open.sh 가 실패함", "feature-queue.log 의 종료 줄 확인(Orca 실행·스프린트 시작일 파일·gh 인증)"),
+    "gh_error": ("gh 조회 실패로 착수 여부를 판정 못 함", "gh auth status 확인"),
+    "bad_row": ("대기표 줄 형식 오류로 이 줄을 건너뜀", "hubs/feature_queue.tsv 의 해당 줄 수정"),
+}
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 COND_RE = re.compile(r"^(ticket|pr):(\S+)$")
 
@@ -211,19 +219,33 @@ def run_open(args):
     return res.returncode == 0, f"종료 {res.returncode} {tail[0][:160]}".strip()
 
 
+def send_slack(kind, rid, text, *extra):
+    cmd = [env_path("LRM_NOTIFY", os.path.join(HERE, "slack_notify.sh")), "--kind", kind, "--tag", NOTIFY_TAG,
+           "--from", NOTIFY_FROM, "--subject", rid, *extra, text]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=NOTIFY_TIMEOUT_SEC)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return False, f"실행 실패({err})"
+    return res.returncode == 0, f"종료 {res.returncode}"
+
+
 def notify(row):
     name = opt(row["args"], "--name") or row["id"]
     text = (f"기능 코디네이터 자동 착수: `{name}`\n\n"
             f"• 무엇: 대기표 `{row['id']}` 줄을 `feature_open.sh` 로 엶\n"
             f"• 왜: 선행 PR 이 {BASE_BRANCH} 에 병합됨\n\n"
             f"참고: {' · '.join(f'{k}:{v}' for k, v in row['after'])}")
-    cmd = [env_path("LRM_NOTIFY", os.path.join(HERE, "slack_notify.sh")), "--kind", "done", "--tag", NOTIFY_TAG,
-           "--from", "feature_queue", "--subject", row["id"], text]
-    try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=NOTIFY_TIMEOUT_SEC)
-    except (OSError, subprocess.TimeoutExpired) as err:
-        return False, f"실행 실패({err})"
-    return res.returncode == 0, f"종료 {res.returncode}"
+    return send_slack("done", row["id"], text)
+
+
+def warn(rid, result, detail):
+    """실패 결과 경고. --state 가 결과라 같은 줄에서 결과가 바뀌면 하루 안에도 다시 보냄"""
+    why, fix = WARN_HINTS[result]
+    detail = detail.replace(" / ", " - ")  # 양식 A 가 ' / ' 로 이은 줄을 거부
+    text = (f"착수 대기열 경고: {rid} {result}\n\n"
+            f"- 무엇: {why}\n- 왜: {detail}\n- 결과: {fix}. 고쳐질 때까지 10분마다 재시도\n\n"
+            f"참고: feature_queue.py · {state_path()}")
+    return send_slack("warn", rid, text, "--state", result)
 
 
 def run_round(dry_run):
@@ -232,6 +254,9 @@ def run_round(dry_run):
     rnd = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
 
     def log(rid, result, detail=""):
+        if result in WARN_HINTS and not dry_run:
+            ok, why = warn(rid, result, detail)
+            detail += "" if ok else f" · 경고 알림 실패 {why}"
         print(f"{stamp()} 회차={rnd} id={rid} 결과={result} {detail}".rstrip(), flush=True)
 
     if not os.path.isfile(tbl):

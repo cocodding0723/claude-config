@@ -58,6 +58,14 @@ class QueueTest(unittest.TestCase):
         except FileNotFoundError:
             return []
 
+    def sent(self, kind):
+        return [c for c in self.calls("notify") if c.startswith(f"--kind {kind} ")]
+
+    def assert_warned(self, rid, result):
+        hits = [c for c in self.sent("warn") if f"--subject {rid} --state {result} " in c]
+        self.assertEqual(len(hits), 1, self.calls("notify"))
+        self.assertIn("--from feature_queue", hits[0])
+
     def state(self):
         try:
             with open(self.p("state", "fq.json")) as f:
@@ -115,12 +123,13 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.run_once(), 1)
         self.assertIn("결과=open_failed", self.line("one"))
         self.assertEqual(self.state(), {})
-        self.assertEqual(self.calls("notify"), [])
+        self.assertEqual(self.sent("done"), [])
+        self.assert_warned("one", "open_failed")
         os.remove(self.p("open_rc"))
         self.assertEqual(self.run_once(), 0)
         self.assertIn("결과=opened", self.line("one"))
         self.assertEqual(len(self.calls("open")), 2)
-        self.assertEqual(len(self.calls("notify")), 1)
+        self.assertEqual(len(self.sent("done")), 1)
 
     def test_notify_failure_retries_notify_only(self):
         self.merged([pr(10, "[LRM-1040] 분류표")])
@@ -141,6 +150,23 @@ class QueueTest(unittest.TestCase):
         self.assertIn("결과=gh_error", self.line("one"))
         self.assertNotIn("결과=waiting", self.out)
         self.assertEqual(self.calls("open"), [])
+        self.assert_warned("one", "gh_error")
+        self.assert_warned("two", "gh_error")
+
+    def test_warn_failure_logged_not_fatal(self):
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.view(1291, "OPEN")
+        self.touch("open_rc", "1")
+        self.touch("notify_rc", "1")
+        self.assertEqual(self.run_once(), 1)
+        self.assertIn("경고 알림 실패", self.line("one"))
+        self.assertIn("결과=waiting", self.line("two"))
+
+    def test_dry_run_sends_no_warn(self):
+        self.touch("gh_fail")
+        self.assertEqual(self.run_once("--dry-run"), 1)
+        self.assertIn("결과=gh_error", self.line("one"))
+        self.assertEqual(self.calls("notify"), [])
 
     def test_lock_blocks_second_round(self):
         os.makedirs(self.p("state"))
@@ -174,6 +200,7 @@ class QueueTest(unittest.TestCase):
             f.write("bad\tafter:x\t--name x\tm\n")
         self.assertEqual(self.run_once(), 1)
         self.assertIn("결과=bad_row", self.line("bad"))
+        self.assert_warned("bad", "bad_row")
 
 
 if __name__ == "__main__":
