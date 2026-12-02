@@ -34,6 +34,11 @@ PR_RE = re.compile(r"^https://[A-Za-z0-9.-]+/[^\s<>|]+$")
 NO_IMAGE = "이미지 없음"
 
 
+def tag(row: dict) -> str:
+    """제보자 멘션 + 공백. 제보자 없는 줄(Sentry 등)은 빈 문자열"""
+    return f"<@{row['reporter']}> " if row.get("reporter") else ""
+
+
 def clean(text: str, limit: int) -> str:
     """Slack 멘션·링크 문법(< > &)을 풀어 알림 본문이 멘션을 만들지 못하게 함"""
     t = (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -63,7 +68,7 @@ class Notifier:
         link = (f"[{key}]({pr})" if dc else f"<{pr}|{key}>") if pr else ""
         pr_line = f"수정 PR(draft): {link}" if pr else "PR 링크 없음 — 확인 필요"
         files = [p for p in (images or []) if isinstance(p, str) and os.path.isfile(p)][:self.images_max]
-        msg = f"<@{row.get('reporter', '')}> {key} 자동 수정 완료\n{text}\n{pr_line}" + ("" if files else f"\n{NO_IMAGE}")
+        msg = f"{tag(row)}{key} 자동 수정 완료\n{text}\n{pr_line}" + ("" if files else f"\n{NO_IMAGE}")
         self.post(row, msg)
         for i, path in enumerate(files, 1):
             self.upload(row, path, f"수정 화면 {i}")
@@ -71,13 +76,13 @@ class Notifier:
 
     def started(self, row: dict) -> None:
         """수정 담당(기능 코디네이터)이 열린 시점. 허브 이름·경로는 싣지 않음"""
-        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 수정 담당이 배정됨 — 계획 승인·검수를 거쳐 draft PR 로 알림")
+        self.post(row, f"{tag(row)}{row['key']} 수정 담당이 배정됨 — 계획 승인·검수를 거쳐 draft PR 로 알림")
         self.comment(row["key"], "자동 수정 시작 — 수정 담당(기능 코디네이터)이 배정됨. 계획 승인·검수를 거침")
 
     def failed(self, row: dict, kind: str) -> None:
         """kind: 사유 종류(제한 시간 초과·예외 이름 등). 상세는 호출자가 로그에만 남김"""
         k = clean(kind, 60) or "알 수 없음"
-        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 자동 수정 실패 ({k}) — 사람이 확인 필요")
+        self.post(row, f"{tag(row)}{row['key']} 자동 수정 실패 ({k}) — 사람이 확인 필요")
         self.comment(row["key"], f"자동 수정 실패 ({k}) — 사람 확인 필요")
 
     def excluded(self, row: dict, why: str) -> None:
