@@ -88,6 +88,8 @@ CARD_SKIP_RE = re.compile(r"\b[a-z]{2,8}-[a-z0-9]*\d[a-z0-9]*(\.\d{1,3})*\b|`") 
 CARD_QUOTE_RE = re.compile(r"원문\(.*?\)\s*:\s*[\"“]?(.+?)[\"”]?\s*$")  # '원문(날짜…): "사용자 말"' 줄
 CARD_ASK_HEAD_RE = re.compile(r"^#+\s*지시")
 CARD_WARN_INTERVAL_S = 24 * 3600  # 같은 카드 칸 경고 간격
+REDECIDE_S = 30 * 60  # 같은 결정 번호 카드가 이 시간 안에 다시 오면 새 카드 대신 기존 카드 자리에 보강(12-02: 작업판 자동 카드와 작업자 카드가 5초 차로 두 장)
+REDECIDE_HEAD = "보강 · 결정 {did}: 같은 결정 카드가 이미 있어 본문·첨부만 덧붙임"
 HOLD_MAX_S = 6 * 3600  # 칸이 비어 보고를 보류하는 최대 시간(접수 시각 기준). 넘으면 있는 칸만으로 보냄(환경 LRM_HOLD_MAX_S)
 WHY_MISSING = "카드에 이유가 안 적혀 있음 — 담당 허브가 채울 예정"  # 왜 칸 끝내 빈 카드의 표시 줄(보류하지 않고 이 줄로 보냄)
 TITLE_TAG_RE = re.compile(r"^\s*(?:\[[^\]]*\]\s*)+")  # 카드 제목 머리표([impl] 등)
@@ -1141,12 +1143,39 @@ def decisions_first(todo: list, st: dict) -> list:
     return [todo[i] for i in sorted(range(len(todo)), key=rank)]
 
 
+def prior_card(st: dict, rep: dict, now: float) -> str:
+    """같은 결정 번호 카드가 REDECIDE_S 안에 이미 나갔으면 그 카드가 있는 스레드(없으면 카드) ts"""
+    did = rep.get("decision_id")
+    for rid, v in st["reports"].items():
+        if rid != rep["id"] and did and v.get("did") == did and v.get("sent") and now - v["sent"] < REDECIDE_S and v.get("card_at"):
+            return v["card_at"]
+    return ""
+
+
+def deliver_extra(conf: Conf, rep: dict, rs: dict, st: dict, where: str, deadline: float) -> dict:
+    """같은 결정의 둘째 카드: 새 카드 없이 기존 자리에 본문 줄·첨부만"""
+    if "body_ts" not in rs:
+        lines = [REDECIDE_HEAD.format(did=rep["decision_id"]), ""] + hub_report.bullet_items(rep["text"].splitlines()[1:] or rep["text"].splitlines())
+        rs["body_ts"] = run_notify(conf, ["--tag", rep["hub"], "--kind", "progress"] + thread_args(where) + attached_args(rep) + ["\n".join(lines)], deadline)
+        rs["extra_of"] = where
+        save_state(conf.state, st)
+    send_files(conf, rep, rs, st, where, deadline)
+    rs["line_ts"] = ""
+    rs["sent"] = int(time.time())
+    save_state(conf.state, st)
+    return {"topic_ts": where, "body_ts": rs["body_ts"], "line_ts": "", "pinned": True}
+
+
 def deliver(conf: Conf, rep: dict, st: dict, deadline: float, defer_files: bool = False) -> dict:
     """보고 1건 전송. 단계(topic·body·line)마다 상태를 저장하고, 끝나면 결과 요약을 돌려줌. 실패는 NotifyError.
     defer_files: 본문만 올리고 첨부는 다음 회차로(보고당 1번만)"""
     rs = st["reports"].setdefault(rep["id"], {})
     rs.setdefault("task", rep["task"])  # 진행 목록이 작업별 첨부 메시지를 찾는 데 씀
     decide = rep["kind"] == "decide"
+    if decide and (rs.get("extra_of") or ("body_ts" not in rs and (where := prior_card(st, rep, time.time())))):
+        return deliver_extra(conf, rep, rs, st, rs.get("extra_of") or where, deadline)
+    if decide and rep.get("decision_id"):
+        rs["did"] = rep["decision_id"]
     key = topic_key(rep)
     if rep.get("thread"):  # 지정 스레드 답글. 진행 스레드 한 줄은 올리지 않음
         if "body_ts" not in rs:
@@ -1184,6 +1213,7 @@ def deliver(conf: Conf, rep: dict, st: dict, deadline: float, defer_files: bool 
         if decide:
             where = thread_args(topic["ts"]) + broadcast_args(rep) if threaded else []
             rs["body_ts"] = run_notify(conf, decide_args(rep) + where + attached_args(rep) + [body_text(rep, origin=origin)], deadline)
+            rs["card_at"] = topic["ts"] if threaded else rs["body_ts"]
         else:
             _, _, kind = hub_report.KINDS[rep["kind"]]
             asks = ask_waiting(conf, topic["ts"])  # 카드 스레드(--card)로 답해도 같은 안내
