@@ -58,6 +58,14 @@ class QueueTest(unittest.TestCase):
         except FileNotFoundError:
             return []
 
+    def sent(self, kind):
+        return [c for c in self.calls("notify") if c.startswith(f"--kind {kind} ")]
+
+    def assert_warned(self, rid, result):
+        hits = [c for c in self.sent("warn") if f"--subject {rid} --state {result} " in c]
+        self.assertEqual(len(hits), 1, self.calls("notify"))
+        self.assertIn("--from feature_queue", hits[0])
+
     def state(self):
         try:
             with open(self.p("state", "fq.json")) as f:
@@ -89,7 +97,9 @@ class QueueTest(unittest.TestCase):
         self.assertIn("--kind done", self.calls("notify")[0])
         self.assertTrue(self.state()["one"]["notified"])
         self.assertEqual(self.run_once(), 0)
-        self.assertIn("결과=done", self.line("one"))
+        self.assertIn("결과=done", self.line("-"))
+        self.assertIn("one", self.line("-"))
+        self.assertNotIn(" id=one ", self.out)
         self.assertEqual(len(self.calls("open")), 1)
         self.assertEqual(len(self.calls("notify")), 1)
 
@@ -115,12 +125,13 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.run_once(), 1)
         self.assertIn("결과=open_failed", self.line("one"))
         self.assertEqual(self.state(), {})
-        self.assertEqual(self.calls("notify"), [])
+        self.assertEqual(self.sent("done"), [])
+        self.assert_warned("one", "open_failed")
         os.remove(self.p("open_rc"))
         self.assertEqual(self.run_once(), 0)
         self.assertIn("결과=opened", self.line("one"))
         self.assertEqual(len(self.calls("open")), 2)
-        self.assertEqual(len(self.calls("notify")), 1)
+        self.assertEqual(len(self.sent("done")), 1)
 
     def test_notify_failure_retries_notify_only(self):
         self.merged([pr(10, "[LRM-1040] 분류표")])
@@ -141,6 +152,23 @@ class QueueTest(unittest.TestCase):
         self.assertIn("결과=gh_error", self.line("one"))
         self.assertNotIn("결과=waiting", self.out)
         self.assertEqual(self.calls("open"), [])
+        self.assert_warned("one", "gh_error")
+        self.assert_warned("two", "gh_error")
+
+    def test_warn_failure_logged_not_fatal(self):
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.view(1291, "OPEN")
+        self.touch("open_rc", "1")
+        self.touch("notify_rc", "1")
+        self.assertEqual(self.run_once(), 1)
+        self.assertIn("경고 알림 실패", self.line("one"))
+        self.assertIn("결과=waiting", self.line("two"))
+
+    def test_dry_run_sends_no_warn(self):
+        self.touch("gh_fail")
+        self.assertEqual(self.run_once("--dry-run"), 1)
+        self.assertIn("결과=gh_error", self.line("one"))
+        self.assertEqual(self.calls("notify"), [])
 
     def test_lock_blocks_second_round(self):
         os.makedirs(self.p("state"))
@@ -164,6 +192,71 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.calls("notify"), [])
         self.assertFalse(os.path.exists(self.p("state", "fq.json")))
 
+    def test_corrupt_state_opens_nothing(self):
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.view(1291, "OPEN")
+        for text in ("{bad", '{"opened": {"one": "x"}}', "[]"):
+            os.makedirs(self.p("state"), exist_ok=True)
+            self.touch(os.path.join("state", "fq.json"), text)
+            self.assertEqual(self.run_once(), 2, text)
+            self.assertIn("결과=bad_state", self.out)
+            self.assertNotIn("Traceback", self.out)
+        self.assertEqual(self.calls("open"), [])
+        hits = [c for c in self.sent("warn") if "--subject queue --state bad_state " in c]
+        self.assertEqual(len(hits), 3)  # 대역에는 하루 1회 판정이 없어 회차마다 1건
+
+    def test_unwritable_state_dir_opens_nothing(self):
+        if os.geteuid() == 0:
+            self.skipTest("root 는 권한 무시")
+        os.makedirs(self.p("state"))
+        self.touch(os.path.join("state", "fq.json.lock"))
+        os.chmod(self.p("state"), 0o555)
+        self.addCleanup(os.chmod, self.p("state"), 0o755)
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.view(1291, "OPEN")
+        for _ in range(2):
+            self.assertEqual(self.run_once(), 1)
+            self.assertIn("결과=state_failed", self.out)
+        self.assertEqual(self.calls("open"), [])
+        self.assertEqual(self.sent("done"), [])
+
+    def test_killed_during_notify_keeps_record(self):
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.view(1291, "OPEN")
+        self.touch("notify_kill")
+        self.assertNotEqual(self.run_once(), 0)
+        self.assertEqual(self.state()["one"]["notified"], False)
+        os.remove(self.p("notify_kill"))
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(len(self.calls("open")), 1)
+        self.assertEqual(len(self.sent("done")), 2)
+        self.assertTrue(self.state()["one"]["notified"])
+
+    def test_gh_non_list_json_skips_row(self):
+        self.touch("merged.json", '{"message": "x"}')
+        self.view(1291, "MERGED")
+        self.assertEqual(self.run_once(), 1)
+        self.assertIn("결과=gh_error", self.line("one"))
+        self.assertIn("결과=gh_error", self.line("two"))
+        self.assertNotIn("Traceback", self.out)
+        self.touch("merged.json", "[]")
+        self.touch("view-1291.json", "null")
+        with open(self.p("queue.tsv"), "a", encoding="utf-8") as f:
+            f.write("three\tpr:1291\t--slug three\tm\n")
+        self.assertEqual(self.run_once(), 1)
+        self.assertIn("결과=gh_error", self.line("three"))
+        self.assertIn("결과=waiting", self.line("one"))
+
+    def test_duplicate_id_is_bad_row(self):
+        with open(self.p("queue.tsv"), "a", encoding="utf-8") as f:
+            f.write("one\tticket:LRM-1\t--slug one\tm\n")
+        self.merged([pr(10, "[LRM-1040] 분류표"), pr(11, "[LRM-1] x")])
+        self.view(1291, "OPEN")
+        self.assertEqual(self.run_once(), 1)
+        self.assertIn("중복", self.out)
+        self.assert_warned("one", "bad_row")
+        self.assertEqual(len(self.calls("open")), 1)
+
     def test_log_line_has_round_and_id(self):
         self.run_once()
         for ln in self.out.splitlines():
@@ -174,6 +267,7 @@ class QueueTest(unittest.TestCase):
             f.write("bad\tafter:x\t--name x\tm\n")
         self.assertEqual(self.run_once(), 1)
         self.assertIn("결과=bad_row", self.line("bad"))
+        self.assert_warned("bad", "bad_row")
 
 
 if __name__ == "__main__":
