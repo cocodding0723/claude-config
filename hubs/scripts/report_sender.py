@@ -1375,6 +1375,9 @@ def warn_stop(conf: Conf, rep: dict, st: dict, why: str, permanent: "bool | None
 def incident(kind: str, cause: str, **fields) -> None:
     """사건 자동 기록(작업판 incidents.jsonl, 형식은 board/lib/incident.py). 작업판이 없거나 못 써도 전송 흐름은 그대로"""
     path = os.environ.get("BOARD_INCIDENTS") or ""
+    tmp = os.path.realpath(tempfile.gettempdir()) + os.sep
+    if not path and any(os.path.realpath(p).startswith(tmp) for p in (os.environ.get("LRM_HUB_DIR") or HUB_DIR, fields.get("state") or "/")):
+        return  # 임시 작업 폴더 = 시험. unittest 를 run.sh 없이 돌리면 가짜 실패가 실제 사건 기록에 섞였음(12-02 83건)
     if not path:
         board = os.environ.get("BOARD_DIR") or os.path.expanduser("~/orca/board")
         path = os.path.join(board, "incidents.jsonl") if os.path.isdir(board) else ""
@@ -1399,7 +1402,7 @@ def stop_report(conf: Conf, rep: dict, st: dict, why: str, permanent: bool, dead
         rs["tell"] = 0  # 코디네이터 통보 시도 횟수. 통보가 끝나면 지움
     save_state(conf.state, st)
     incident("report_stopped", ("입력 오류: " if permanent else f"{conf.fail_limit}회 연속 실패: ") + str(why),
-             hub=rep.get("hub", ""), report=rep.get("id", ""))
+             hub=rep.get("hub", ""), report=rep.get("id", ""), state=conf.state)
     warn_pending(conf, rep, st, deadline)
 
 
