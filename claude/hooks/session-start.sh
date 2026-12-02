@@ -10,7 +10,7 @@ git -C "$top" worktree prune 2>/dev/null
 
 # --- stale worktree report (never deletes) ---
 main=$(git -C "$top" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##'); main=${main:-main}
-report=""; total=0
+report=""; total=0; stale=0
 while IFS= read -r line; do
   case "$line" in
     "worktree "*) wt=${line#worktree }; total=$((total+1)) ;;
@@ -22,7 +22,7 @@ while IFS= read -r line; do
         [ -z "$reason" ] && [ -n "$(find "$wt" -maxdepth 0 -mtime +7 2>/dev/null)" ] && reason="7일+ 미변경"
         [ -n "$reason" ] && {
           dirty=$(git -C "$wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
-          report="$report
+          stale=$((stale+1)); report="$report
   - $wt ($br, $reason${dirty:+, 미커밋 ${dirty}개})"
         }
       }
@@ -42,6 +42,8 @@ fi
 [ -n "$report" ] || [ -n "$restore" ] || exit 0
 msg=""; [ -n "$report" ] && msg="stale worktree 발견 (총 ${total}개 중):$report
 정리하려면 /worktree-gc"
-ctx="$msg"; [ -n "$restore" ] && ctx="${ctx:+$ctx
+# 모델에는 한 줄만(목록은 매 세션 첫 턴 수 KB). 사용자 화면(systemMessage)엔 전체 목록
+ctx=""; [ -n "$report" ] && ctx="stale worktree ${stale}개(총 ${total}개). 목록·정리는 /worktree-gc"
+[ -n "$restore" ] && ctx="${ctx:+$ctx
 }$restore"
 jq -cn --arg m "$msg" --arg c "$ctx" '{hookSpecificOutput:{hookEventName:"SessionStart", additionalContext:$c}} + (if $m != "" then {systemMessage:$m} else {} end)'

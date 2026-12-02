@@ -1084,7 +1084,9 @@ ss() { # <source> <cwd> [환경...]
 }
 # bash 3.2 는 한글 환경에서 $변수 바로 뒤 한글을 변수 이름으로 읽어 값이 사라지고 글자가 깨짐
 for w in old1 old2; do git -C "$SB/cws/coord-other-hub" worktree add -q -b "feat/$w" "$SB/cws/$w" 2>/dev/null; done
-out=$(ss startup "$SB/cws/coord-other-hub" LANG=ko_KR.UTF-8 LC_ALL=ko_KR.UTF-8)
+ctx=$(ss startup "$SB/cws/coord-other-hub" LANG=ko_KR.UTF-8 LC_ALL=ko_KR.UTF-8)
+[ "$(echo "$ctx" | wc -l | tr -d ' ')" = 1 ] && echo "$ctx" | grep -q 'stale worktree 2개(총 3개)' && echo "$ctx" | grep -q '/worktree-gc' && ok "session-start: 모델 문맥엔 stale 요약 한 줄" || ko "session-start 요약 한 줄" "$ctx"
+out=$(printf '%s' "$(jq -cn --arg d "$SB/cws/coord-other-hub" '{source:"startup",cwd:$d}')" | env LANG=ko_KR.UTF-8 LC_ALL=ko_KR.UTF-8 HOME="$SB/home" CLAUDE_HOOKS_STATE="$SB/cstate" PATH="$CB:$PATH" bash "$H/session-start.sh" 2>/dev/null | jq -r '.systemMessage // empty')
 echo "$out" | grep -q '총 3개 중' && echo "$out" | grep -q 'main에 merge됨' && ok "session-start: 한글 환경에서 개수·브랜치 표시" || ko "session-start 한글" "$out"
 echo "$out" | grep -q 'feat/old1' && echo "$out" | grep -q 'feat/old2' && ok "session-start: 목록의 마지막 작업 공간도 보고" || ko "session-start 마지막" "$out"
 for w in old1 old2; do git -C "$SB/cws/coord-other-hub" worktree remove "$SB/cws/$w"; done
