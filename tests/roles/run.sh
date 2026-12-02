@@ -48,8 +48,8 @@ require("카드 기록만 남기면 전송기가 옮김, 결정 카드·문서 �
         "기능 카드 기록 자동 전송·결정/문서 전용 보고")
 require("전송기가 옮김" not in common
         and "진행 보고는 묻지 않고 HTML 로 보내기만" in common
-        and "도식·캡처·결정은 Slack 봇(hub_report.py)으로 직접" in common,
-        "일반 허브의 HTML·Slack 직접 보고 유지")
+        and re.search(r"도식·캡처·결정은 [^.]*hub_report\.py[^.]*직접", common),  # 받는 곳(Slack·봇 항목) 문구는 묶지 않음
+        "일반 허브의 HTML·hub_report 직접 보고 유지")
 require("허브 작업 공간에는 문서·설정만 있고 게임 코드가 없다" in common,
         "공통 sparse 작업 공간 규칙 유지")
 plan_line = next((ln for ln in role.splitlines() if ln.startswith("- 계획 기록:")), "")
