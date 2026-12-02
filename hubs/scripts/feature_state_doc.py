@@ -12,6 +12,7 @@
 종료: 0 생성 · 2 사용법·기능 카드 아님 · 4 작업판 읽기 실패
 환경: BOARD_DIR(기본 ~/orca/board) LRM_HUB_DIR(기본 ~/.config/lrm-hubs) LRM_STATE_DOC_CONF(설정 경로 덮어쓰기)"""
 import argparse
+import base64
 import csv
 import datetime
 import html
@@ -25,10 +26,14 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
 import board_evidence as bev  # noqa: E402
 import board_flow as bf  # noqa: E402
+sys.path.insert(0, HERE)
+import code_impact as ci  # noqa: E402
+import impact_view as iv  # noqa: E402
 
 CONF_NAME = "state_doc.tsv"
 DEFAULTS = {"out_dir": "$BOARD_DIR/out/state", "final_heads": "D-REVW,D-RDY,D-BTCH", "attention": "attention.md",
-            "change_lines": "3", "regen_timeout_s": "40"}
+            "change_lines": "3", "regen_timeout_s": "40", "impact_depth": "1", "impact_max": "24", "ba_files": "4", "ba_hunks": "3",
+            "ba_lines": "40", "flow_input": "flow.puml,flow.md"}
 SNAP_NAME, CHANGES_NAME = "state.json", "changes.txt"
 REVIEWED_RE = re.compile(r"^\s*reviewed by\s+(\S.*)$", re.I)
 NO_FLAGS = "없음"
@@ -152,7 +157,70 @@ def find_prs(epic: dict) -> list:
     return [{"url": x["url"], "ci": f"{x.get('state', '')} · CI {ci_state(x.get('statusCheckRollup'))}"} for x in rows if x.get("url")]
 
 
-def gather(card: str, hub_dir: str, conf: dict, bd=bd_json, prs=find_prs) -> dict:
+def label_value(epic: dict, head: str) -> str:
+    return next((l[len(head):] for l in bf.labels(epic) if l.startswith(head)), "")
+
+
+def read_flow_input(conf: dict, eid: str) -> dict:
+    """코디네이터가 적은 흐름(flow.puml 은 plantuml 로 SVG, flow.md 는 글). 없으면 {}"""
+    d = paths(conf, eid)["dir"]
+    for name in [x.strip() for x in conf["flow_input"].split(",") if x.strip()]:
+        path = os.path.join(d, name)
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        if name.endswith(".puml"):
+            try:
+                r = subprocess.run(["plantuml", "-tsvg", "-pipe"], input=text, capture_output=True, text=True, timeout=60)
+                if r.returncode == 0 and "<svg" in r.stdout:
+                    return {"svg": r.stdout[r.stdout.index("<svg"):]}
+            except (OSError, subprocess.SubprocessError):
+                pass
+            return {"text": text}
+        return {"text": text}
+    return {}
+
+
+def impact_data(epic: dict, conf: dict, others: list) -> dict:
+    """기능 브랜치 vs 기반의 코드 영향·위험·다른 기능과 겹치는 파일·핵심 before/after. 저장소·브랜치가 없으면 error 칸만"""
+    repo, base, head = label_value(epic, "repo:"), label_value(epic, "base:") or "origin/dev", label_value(epic, "branch:")
+    if not (repo and head and os.path.isdir(repo)):
+        return {"error": "기능 카드에 repo:·branch: 표시가 없어 코드 영향을 계산하지 못함"}
+    try:
+        res = ci.cached(repo, base, head, int(conf["impact_depth"]), paths(conf, epic["id"])["dir"])
+    except (LookupError, RuntimeError, OSError, subprocess.SubprocessError) as e:
+        return {"error": f"코드 영향 계산 실패: {e}"}
+    over = ci.overlaps(repo, base, res["files"], [b for b in others if b != head])
+    risks = ci.risks(res)
+    for br, files in list(over.items())[:2]:
+        risks.append(f"다른 기능 브랜치 {br} 도 같은 파일 {len(files)}개를 고친다({', '.join(os.path.basename(f) for f in files[:3])}). 병합 순서에 따라 충돌한다")
+    by_file = {}
+    for n in res["nodes"]:
+        if n["level"] == 0 and n.get("file", "").endswith(".cs"):
+            by_file.setdefault(n["file"], n["label"])
+    top = sorted(by_file, key=lambda f: (f in res["added"], -res["files"].get(f, 0)))[:int(conf["ba_files"])]  # 고친 파일 먼저, 새 파일은 before 가 비어 뒤로
+    blocks = []
+    cap = int(conf["ba_lines"])
+    for f in top:
+        hk = ci.hunks(repo, res["base"], res["head"], f)
+        blocks.append({"file": f, "label": by_file[f], "changed": res["files"].get(f, 0), "total": len(hk),
+                       "hunks": [{"header": x["header"], "before": x["before"][:cap], "after": x["after"][:cap]} for x in hk[:int(conf["ba_hunks"])]],
+                       "why": ci.last_subject(repo, res["base"], res["head"], f)})
+    return {"res": res, "risks": risks, "overlaps": over, "ba": blocks}
+
+
+def other_branches(epic: dict, bd=bd_json) -> list:
+    """같은 저장소에서 열린 다른 기능의 브랜치들"""
+    repo = label_value(epic, "repo:")
+    try:
+        rows = bd("list", "--type", "epic", "--status", "open") or []
+    except (RuntimeError, subprocess.SubprocessError):
+        return []
+    return [label_value(r, "branch:") for r in rows if r.get("id") != epic.get("id") and label_value(r, "repo:") == repo and label_value(r, "branch:")]
+
+
+def gather(card: str, hub_dir: str, conf: dict, bd=bd_json, prs=find_prs, impact=impact_data) -> dict:
     """문서에 필요한 원자료를 한 번에 모음. 작업판을 못 읽으면 RuntimeError"""
     eid = epic_id(card)
     shown = bd("show", eid)
@@ -176,7 +244,8 @@ def gather(card: str, hub_dir: str, conf: dict, bd=bd_json, prs=find_prs) -> dic
         attention = ""
     return {"epic": epic, "kids": kids, "comments": sorted(texts, key=lambda x: x["at"]), "tsv": tsv, "attention": attention,
             "reports": read_jsonl(os.path.join(hub_dir, bf.OUTBOX_NAME)), "tier": read_jsonl(os.path.join(hub_dir, "decide-tier.jsonl")),
-            "inbox": read_jsonl(os.path.join(hub_dir, bf.INBOX_NAME)), "ws": ws, "prs": prs(epic)}
+            "inbox": read_jsonl(os.path.join(hub_dir, bf.INBOX_NAME)), "ws": ws, "prs": prs(epic),
+            "impact": impact(epic, conf, other_branches(epic, bd)), "flow": read_flow_input(conf, eid)}
 
 
 # ---------- 판단(순수 함수) ----------
@@ -315,7 +384,8 @@ def build(data: dict) -> dict:
             "stage_no": bf.order(bf.stage(cur["key"])) if cur else -1, "stages": stages,
             "cards": [{"id": k["id"], "title": bf.LABEL_PREFIX.sub("", k.get("title") or ""), "status": k.get("status")} for k in kids],
             "closed": closed, "total": len(kids), "decisions": dec, "pending": pending, "risks": risks, "unchecked": unchecked,
-            "evidence": evidence(data), "review": attention(data["attention"]), "ws": data["ws"]}
+            "evidence": evidence(data), "review": attention(data["attention"]), "ws": data["ws"],
+            "impact": data.get("impact") or {}, "flow": data.get("flow") or {}}
 
 
 def snapshot(m: dict) -> dict:
@@ -370,17 +440,26 @@ table{border-collapse:collapse;width:100%;font-size:14.5px}td,th{border:1px soli
 details.ref{margin-top:30px;color:var(--muted);font-size:14px}code{font-size:13.5px}"""
 
 
-def svg(stages: list) -> str:
-    w, h, gap = 120, 46, 22
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {len(stages) * (w + gap)} 70" role="img" aria-label="7단계 진행도">']
-    for i, s in enumerate(stages):
-        x = i * (w + gap) + 4
-        parts.append(f'<rect class="{s["status"]}" x="{x}" y="10" width="{w}" height="{h}" rx="10"/>')
-        mark = STATUS[s["status"]][0]
-        parts.append(f'<text x="{x + w / 2}" y="39" text-anchor="middle" font-size="15">{i} {esc(s["name"])} {mark}</text>')
-        if i:
-            parts.append(f'<line x1="{x - gap}" y1="33" x2="{x}" y2="33" stroke-width="2"/>')
-    return "".join(parts) + "</svg>"
+def chips(stages: list) -> str:
+    """7단계 진행 표시 한 줄(지금 단계 굵게)"""
+    return '<div class="chips">' + "".join(f'<span class="chip {st["status"]}">{i} {esc(st["name"])} {STATUS[st["status"]][0]}</span>' for i, st in enumerate(stages)) + "</div>"
+
+
+SHOT_MAX_BYTES = 1_500_000
+
+
+def shots(files: list, limit: int = 2) -> list:
+    """증거 화면 캡처를 문서에 넣을 data URI 로(최근 것부터 limit 개). 크거나 없으면 건너뜀"""
+    out = []
+    for kind, path, _ in reversed(files):
+        if kind != "screenshot" or not os.path.isfile(path) or os.path.getsize(path) > SHOT_MAX_BYTES:
+            continue
+        mime = "image/png" if path.lower().endswith(".png") else "image/jpeg"
+        with open(path, "rb") as f:
+            out.append((os.path.basename(path), f"data:{mime};base64," + base64.b64encode(f.read()).decode()))
+        if len(out) >= limit:
+            break
+    return out
 
 
 def summary_lines(m: dict) -> list:
@@ -393,11 +472,11 @@ def summary_lines(m: dict) -> list:
 def render_html(m: dict, now: str) -> str:
     pct = round(100 * m["closed"] / m["total"]) if m["total"] else 0
     s = [f'<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
-         '<meta name="doc-kit-kind" content="보고서">', f"<title>{esc(m['name'])} 상태</title><style>{CSS}</style>",
+         '<meta name="doc-kit-kind" content="보고서">', f"<title>{esc(m['name'])} 상태</title><style>{CSS}\n{iv.CSS}</style>",
          f"<h1>📄 {esc(m['name'])} — 상태</h1>",
          f'<p class="meta">기능 카드 <code>{esc(m["id"])}</code> · 크기 {esc(m["size"])} · {esc(now)} 생성(자동, 단계·결정·완료 때 다시 만듦)</p>',
          '<div class="summary" data-check="summary"><b>3줄 요약</b><br>' + "<br>".join(f"{'①②③'[i]} {esc(t)}" for i, t in enumerate(summary_lines(m))) + "</div>",
-         f'<div class="diagram" data-check="diagram">{svg(m["stages"])}</div>',
+         chips(m["stages"]),
          f'<p><b>완료 조건:</b> {esc(m["check"] or "확인 방법 줄 없음(미확인)")}</p>',
          f'<div class="bar"><i style="width:{pct}%"></i></div><p class="meta">진행률: 하위 카드 {m["closed"]}/{m["total"]} 완료 · 단계 {max(m["stage_no"], 0)}/6</p>']
     rv = m["review"]
@@ -406,8 +485,14 @@ def render_html(m: dict, now: str) -> str:
     s.append("<h3>결정할 것</h3>" + ("<ul>" + "".join(f"<li><b>{esc(d['what'])}</b> — {esc(d['why'] or '배경 없음')} <small>(<code>{esc(d['id'])}</code>, 추천 {esc(d['rec'])})</small></li>" for d in m["pending"]) + "</ul>" if m["pending"] else "<p>없음</p>"))
     if rv["by"]:
         s.append("<h3>다른 모델이 짚은 것</h3>" + ("<ul>" + "".join(f"<li>{esc(f)}</li>" for f in rv["flags"]) + "</ul>" if rv["flags"] else "<p>지적 없음</p>"))
-    s.append("<h3>⚠️ 위험</h3>" + ("<ul>" + "".join(f"<li>{esc(r)}</li>" for r in m["risks"]) + "</ul>" if m["risks"] else "<p>없음</p>"))
+    imp = m["impact"]
+    risks = [f"코드 영향: {r}" for r in imp.get("risks", [])] + m["risks"]
+    s.append("<h3>⚠️ 위험</h3>" + ("<ul>" + "".join(f"<li>{esc(r)}</li>" for r in risks) + "</ul>" if risks else "<p>없음</p>"))
     s.append("<h3>확인 못 한 것</h3>" + ("<ul>" + "".join(f"<li>{esc(u)}</li>" for u in m["unchecked"]) + "</ul>" if m["unchecked"] else "<p>없음</p>"))
+    res = imp.get("res") or {}
+    s.append("<h2>🔄 흐름 도식</h2>" + iv.flow_section(res, m["flow"]))
+    s.append("<h2>📄 코드 영향 도식</h2>" + (f"<p>{esc(imp['error'])}</p>" if imp.get("error") else iv.impact_section(res, m.get("impact_max", 24))))
+    s.append("<h2>🔄 핵심 변경 before / after</h2>" + iv.ba_section(imp.get("ba", []), shots(m["evidence"]["files"])))
     s.append("<h2>🔄 결정 기록</h2><p class=\"meta\">사람 없이 넘어간 결정(자동 진행·자율주행·같이 일하기)도 함께 적는다. 근거 칸은 가리키는 것만 적는다.</p>")
     s.append("<table><tr><th>시각</th><th>단계</th><th>결정</th><th>왜</th><th>근거</th><th>누가</th><th>결과</th></tr>")
     for d in m["decisions"]:
@@ -446,11 +531,13 @@ def write(path: str, text: str) -> None:
     os.replace(tmp, path)
 
 
-def generate(card: str, hub_dir: str = "", conf: "dict | None" = None, bd=bd_json, now: "datetime.datetime | None" = None, prs=find_prs) -> dict:
+def generate(card: str, hub_dir: str = "", conf: "dict | None" = None, bd=bd_json, now: "datetime.datetime | None" = None, prs=find_prs,
+             impact=impact_data) -> dict:
     """만들고 {html, md, changes} 반환. 작업판을 못 읽으면 RuntimeError"""
     conf = conf or load_conf()
     hub_dir = hub_dir or os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
-    m = build(gather(card, hub_dir, conf, bd, prs))
+    m = build(gather(card, hub_dir, conf, bd, prs, impact))
+    m["impact_max"] = int(conf["impact_max"])
     p = paths(conf, m["id"])
     os.makedirs(p["dir"], exist_ok=True)
     try:

@@ -28,11 +28,27 @@ COMMENTS = {
 def fake_bd(*args):
     if args[0] == "show":
         return [EPIC]
+    if args[0] == "list" and "--type" in args:
+        return []
     if args[0] == "list":
         return KIDS
     if args[0] == "comments":
         return COMMENTS.get(args[1], [])
     raise AssertionError(args)
+
+
+RES = {"base": "b", "head": "h", "files": {"A/Mail.cs": 10, "A/MailView.prefab": 3}, "added": ["A/MailView.prefab"],
+       "nodes": [{"id": "Mail", "label": "Mail", "kind": "class", "file": "A/Mail.cs", "asm": "Game", "level": 0, "tested": False,
+                  "refs": ["B/Box.cs:3  new Mail()"], "uses": [], "added": False},
+                 {"id": "Box", "label": "Box", "kind": "class", "file": "B/Box.cs", "asm": "Game", "level": 1, "tested": False,
+                  "refs": [], "uses": ["B/Box.cs:3  new Mail()"], "added": False}],
+       "edges": [{"from": "Box", "to": "Mail", "kind": "call"}]}
+
+
+def fake_impact(epic, conf, others):
+    return {"res": RES, "risks": ["Mail 을 쓰는 곳에 시험이 없다"], "overlaps": {},
+            "ba": [{"file": "A/Mail.cs", "label": "Mail", "changed": 10, "total": 1, "why": "우편 규칙 추가",
+                    "hunks": [{"header": "class Mail", "before": [(" ", "a"), ("-", "old")], "after": [(" ", "a"), ("+", "new")]}]}]}
 
 
 def jl(path, rows):
@@ -59,20 +75,20 @@ class StateDoc(unittest.TestCase):
         self.tmp.cleanup()
 
     def gen(self, **kw):
-        return fsd.generate("lrm-abc.2", self.hub, self.conf, bd=fake_bd, prs=lambda e: [], now=datetime.datetime(2026, 12, 2, 9, 0), **kw)
+        return fsd.generate("lrm-abc.2", self.hub, self.conf, bd=fake_bd, prs=lambda e: [], impact=fake_impact, now=datetime.datetime(2026, 12, 2, 9, 0), **kw)
 
     def test_sections_in_order_and_doc_kit_check(self):
         res = self.gen()
         self.assertTrue(res["html"].endswith("lrm-abc/lrm-abc-state.html"), "하위 카드 id 를 줘도 기능 카드 폴더에 만듦")
         body = Path(res["html"]).read_text(encoding="utf-8")
-        heads = ["3줄 요약", "완료 조건", "사용자가 볼 것", "결정 기록", "단계 체크리스트", "증거"]
+        heads = ["3줄 요약", "완료 조건", "사용자가 볼 것", "흐름 도식", "코드 영향 도식", "핵심 변경 before / after", "결정 기록", "단계 체크리스트", "증거"]
         pos = [body.index(h) for h in heads]
         self.assertEqual(pos, sorted(pos), "섹션 순서")
         r = subprocess.run([sys.executable, CHECK, "--report", res["html"]], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_decisions_include_auto_and_user_results(self):
-        m = fsd.build(fsd.gather("lrm-abc", self.hub, self.conf, fake_bd, lambda e: []))
+        m = fsd.build(fsd.gather("lrm-abc", self.hub, self.conf, fake_bd, lambda e: [], fake_impact))
         by = {d["id"]: d for d in m["decisions"]}
         self.assertNotIn("D-PLANLRMZZZ", by, "다른 기능의 결정은 빠짐")
         self.assertEqual(by["D-PLANLRMABC"]["route"], "user", "사용자 답이 같이 일하기 기록보다 우선")
@@ -82,7 +98,7 @@ class StateDoc(unittest.TestCase):
         self.assertEqual(by["D-PLANLRMABC"]["phase"], "설계")
 
     def test_checklist_skip_reason_and_unchecked(self):
-        m = fsd.build(fsd.gather("lrm-abc", self.hub, self.conf, fake_bd, lambda e: []))
+        m = fsd.build(fsd.gather("lrm-abc", self.hub, self.conf, fake_bd, lambda e: [], fake_impact))
         st = {s["key"]: s for s in m["stages"]}
         self.assertEqual(st["understand"]["status"], "skip")
         self.assertIn("건너뛰기", st["understand"]["note"])
@@ -93,6 +109,19 @@ class StateDoc(unittest.TestCase):
         self.assertTrue(any("녹화 실패" in r for r in m["risks"]))
         self.assertEqual(m["evidence"]["commits"], ["abc1234"])
         self.assertEqual(m["evidence"]["files"], [("compile", "/tmp/c.log", "abc1234")])
+
+    def test_impact_sections(self):
+        body = Path(self.gen()["html"]).read_text(encoding="utf-8")
+        self.assertIn("코드 영향: Mail 을 쓰는 곳에 시험이 없다", body, "영향 위험이 사용자가 볼 것에")
+        self.assertIn('data-check="ba"', body)
+        self.assertIn('<span class="del">old</span>', body)
+        self.assertIn("우편 규칙 추가", body, "왜 칸은 커밋 메시지")
+        self.assertIn('data-id="Box"', body, "노드를 누르는 그래프")
+        self.assertIn('class="chips"', body, "7단계는 칩 한 줄")
+        flow = os.path.join(fsd.paths(self.conf, "lrm-abc")["dir"], "flow.md")
+        with open(flow, "w", encoding="utf-8") as f:
+            f.write("치트 → 결과 창 → 연출")
+        self.assertIn("치트 → 결과 창 → 연출", Path(self.gen()["html"]).read_text(encoding="utf-8"), "코디네이터 흐름 입력이 우선")
 
     def test_reviewer_line(self):
         body = Path(self.gen()["html"]).read_text(encoding="utf-8")
