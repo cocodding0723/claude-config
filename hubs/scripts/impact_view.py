@@ -134,6 +134,13 @@ PER_DIAGRAM = 12  # 도식 하나에 그리는 노드 상한
 HUB_MIN = 5       # 쓰는 곳이 이 수를 넘으면 묶음 노드 하나로
 
 
+def test_border(n: dict, changed: bool) -> str:
+    """시험 표시 테두리: 시험 있음 초록 굵게, 시험 없는 영향 노드 빨강. 시험 없는 바뀐 파일은 기본 테두리"""
+    if n["tested"]:
+        return ";line:green;line.bold"
+    return "" if changed else ";line:red;line.bold"
+
+
 def merged_edges(edges) -> dict:
     """(쓰는 쪽, 쓰이는 쪽) → 대표 종류. 같은 두 노드 사이 여러 선을 하나로"""
     best = {}
@@ -159,7 +166,8 @@ def reduce_transitive(pairs: dict) -> dict:
 def legend() -> list:
     return ["legend right", "  초록 굵은 선 + 삼각형 = 상속·구현 / 보라 굵은 선 = DI 등록 / 분홍 점선 = 이벤트·구독",
             "  주황 점선 = 프리팹·씬 직렬화 / 파랑 선 = 호출 / 회색 점선 = 타입 참조",
-            f"  <back:{COLOR_CHANGED}> 바뀐 파일 </back> <back:{COLOR_IMPACT}> 쓰는 쪽·쓰이는 쪽 </back> <back:{COLOR_FOLD}> 묶음 </back>  <<시험>> = EditMode 시험 있음",
+            f"  <back:{COLOR_CHANGED}> 바뀐 파일 </back> <back:{COLOR_IMPACT}> 쓰는 쪽·쓰이는 쪽 </back> <back:{COLOR_FOLD}> 묶음 </back>",
+            "  <color:green>초록 테두리 + ✓</color> = EditMode 시험 있음 / <color:red>빨간 테두리</color> = 시험 없는 영향 파일",
             "endlegend"]
 
 
@@ -180,7 +188,7 @@ def file_puml(res: dict, path: str) -> "tuple[str, list]":
     drawn = center + [by[x] for x in shown_users + shown_used if x in by]
     for n in drawn:
         color = COLOR_CHANGED if n["id"] in ids else COLOR_IMPACT
-        lines.append(f'[{puml_label(n["label"])}] as {alias(n["id"], seen)}{" <<시험>>" if n["tested"] else ""} {color}')
+        lines.append(f'[{"✓ " if n["tested"] else ""}{puml_label(n["label"])}] as {alias(n["id"], seen)} {color}{test_border(n, n["id"] in ids)}')
     keep = {k: v for k, v in reduce_transitive(pairs).items() if k[0] in seen and k[1] in seen}
     if bundle:
         tested = sum(1 for u in users if by.get(u, {}).get("tested"))
@@ -223,9 +231,8 @@ def impact_section(res: dict, limit: int = 6, run=None, keep=None) -> str:
     """코드 영향: 어셈블리 요약 도식 1장 + 바뀐 C# 파일별 작은 도식(깊이 1, 접음). 각 도식 아래 파일:줄 표"""
     if not res or not res.get("nodes"):
         return "<p>코드 영향 분석 결과 없음</p>"
-    deg = degree(res)
     files = sorted({n["file"] for n in res["nodes"] if n["level"] == 0 and str(n.get("file", "")).endswith(".cs")},
-                   key=lambda f: -sum(deg.get(n["id"], 0) for n in res["nodes"] if n.get("file") == f))
+                   key=lambda f: -res["files"].get(f, 0))  # 이번 기능에서 많이 바뀐 파일 먼저
     summ = summary_puml(res)
     if keep:
         keep("impact-summary.puml", summ)

@@ -28,7 +28,9 @@ class Puml(unittest.TestCase):
         self.assertNotIn(iv.ARROW["ref"], src)
         self.assertIn(iv.ARROW["event"], src, "선 모양으로 종류 구분")
         self.assertNotIn(" : ", src, "선 라벨 없음")
-        self.assertIn("<<시험>>", src)
+        self.assertNotIn("<<시험>>", src, "꼬리표 대신 테두리")
+        self.assertIn("[✓ Mail] as n0 " + iv.COLOR_CHANGED + ";line:green;line.bold", src)
+        self.assertIn(iv.COLOR_IMPACT + ";line:red;line.bold", src, "시험 없는 영향 노드는 빨간 테두리")
         self.assertIn("left to right direction", src)
         hub = {"files": {}, "added": [], "nodes": [node("Mail", 0)] + [node(f"U{i}", 1) for i in range(9)],
                "edges": [{"from": f"U{i}", "to": "Mail", "kind": "call"} for i in range(9)]}
