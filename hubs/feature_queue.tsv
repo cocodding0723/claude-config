@@ -1,0 +1,11 @@
+# 기능 코디네이터 자동 착수 대기표. feature_queue.py 가 10분마다 읽어 조건이 맞은 줄을 feature_open.sh 로 엶. 탭 구분 4칸
+# id: 줄 이름(영문 소문자·숫자·-, 보통 slug 와 같음). 연 줄은 상태 파일(~/.config/lrm-hubs/feature-queue.state.json)에 id 로 남아 다시 열지 않음
+# after: 착수 조건. 쉼표로 여럿이면 전부 충족해야 함. 병합 대상(base)이 dev 인 병합 PR 만 인정
+#   ticket:<키>  제목·브랜치에 그 티켓 키가 있는 병합 PR 이 하나 이상 · pr:<번호>  그 PR 이 병합됨
+# open_args: feature_open.sh 인자 그대로(셸 따옴표 규칙). --goal·--verify 는 Jira 티켓의 목적·완료 기준 원문
+# note: 사람이 읽는 메모(스크립트는 안 읽음)
+#id	after	open_args	note
+iface-external	ticket:LRM-1040	--project lrm --ticket LRM-1042 --name '외부 모듈 인터페이스 정리' --slug iface-external --type refactor --goal 'Data/ExternalModule 의 불필요한 인터페이스를 줄이고 이름을 역할 기준으로 맞춘다' --verify '영역 내 단일 구현 인터페이스 수 감소 표(분류표 기준 남길 것만 남음), 컴파일·EditMode 그린' --out '규칙 자체 결정(LRM-1040), 다른 영역, 동작 변경'	LRM-1040 분류표 병합 뒤 착수
+iface-module	ticket:LRM-1040	--project lrm --ticket LRM-1043 --name '게임 모듈 인터페이스 정리' --slug iface-module --type refactor --goal 'Data/Module 의 불필요한 인터페이스를 줄이고 이름을 역할 기준으로 맞춘다' --verify '영역 내 단일 구현 인터페이스 수 감소 표, 컴파일·EditMode 그린' --out 'AutomaModule(LRM-1038), StoryEventModule(LRM-1018·900 진행 중), 동작 변경'	LRM-1040 분류표 병합 뒤 착수
+event-dialog-split	ticket:LRM-1040,pr:1291	--project lrm --ticket LRM-1044 --name 'EventDialog 책임 분리' --slug event-dialog-split --type refactor --goal '2947줄짜리 대화 창 클래스를 화면 표시와 진행 규칙으로 나눠 수정·리뷰가 가능한 크기로 만든다' --verify '분리 후 파일마다 500줄 이하, EditMode 그린 + 이벤트 대화 녹화 스모크에서 전과 같은 동작' --out '시나리오 함수 삭제(호출처 0 이어도 유지), 연출 변경, 동작 변경'	LRM-1040 병합 + LRM-918(#1291) 병합 뒤 착수
+static-state-di	ticket:LRM-1036	--project lrm --ticket LRM-1045 --name '정적 상태·싱글턴 DI' --slug static-state-di --type refactor --goal '전역에서 바뀌는 정적 상태를 없애 테스트 간 상태 오염과 숨은 의존을 줄인다' --verify '바뀌는 public static 상태 grep 0건(예외는 처리표에 이유), EditMode 그린 + 부팅 녹화 스모크 통과' --out '서브모듈, 읽기 전용 정적 값(AppConfig 모드 판정 등), 동작 변경'	LRM-1036 코어 어셈블리 분리 병합 뒤 착수
