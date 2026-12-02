@@ -140,6 +140,8 @@ fi
 
 # ---- 새 브랜치 이름 규칙: feat/ fix/ hotfix/ release/ sprint-YYYYMMDD/ (+ hooks.branchPrefixes) ----
 newbr=$(printf '%s' "$cmd" | grep -Eo "${G}(checkout[[:space:]]+-b|switch[[:space:]]+-c|worktree[[:space:]]+add[^|;&]*[[:space:]]-b)[[:space:]]+[^[:space:]|;&]+" | head -1 | awk '{print $NF}')
+# 에이전트 기본 경로(.claude/worktrees/)의 worktree-agent-* 브랜치는 하네스 규칙 이름이라 통과
+printf '%s' "$cmd" | grep -Eq "${G}worktree[[:space:]]+add[^|;&]*\.claude/worktrees/" && case "$newbr" in worktree-agent-*) newbr="" ;; esac
 [ -z "$newbr" ] && newbr=$(printf '%s' "$cmd" | grep -Eo "${G}branch[[:space:]]+[^-[:space:]|;&][^[:space:]|;&]*" | head -1 | awk '{print $NF}')   # git branch NAME
 if [ -n "$newbr" ] && ! printf '%s' "$newbr" | grep -Eq "$PREFIX_RE|$SHARED_RE"; then
   ask "새 브랜치 이름 '$newbr' 이 규칙(feat/… fix/… hotfix/… release/… sprint-YYYYMMDD/…, 저장소별 확장은 git config hooks.branchPrefixes)에 맞지 않습니다. 이대로 만들까요?"

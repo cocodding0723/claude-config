@@ -24,6 +24,9 @@ exp "git-guard: 새 브랜치 feat/ 통과" $GG 'git checkout -b feat/x' "$R"
 exp "git-guard: sprint-YYYYMMDD/ 브랜치 허용" $GG 'git checkout -b sprint-20261113/bundle-a' "$R"
 exp "git-guard: sprint-abc 는 확인" $GG 'git checkout -b sprint-abc/x' "$R" ask
 exp "git-guard: foo/ 는 확인" $GG 'git checkout -b foo/x' "$R" ask
+exp "git-guard: worktree add -b feat/ 통과" $GG 'git worktree add ../w -b feat/x' "$R"
+exp "git-guard: 에이전트 기본 경로 worktree-agent-* 통과" $GG 'git worktree add .claude/worktrees/agent-1 -b worktree-agent-1' "$R"
+exp "git-guard: 다른 경로 worktree-agent-* 는 확인" $GG 'git worktree add ../w -b worktree-agent-1' "$R" ask
 exp "git-guard: chore/ 는 기본 확인" $GG 'git checkout -b chore/x' "$R" ask
 git -C "$R" config hooks.branchPrefixes 'chore/, docs/'
 exp "git-guard: hooks.branchPrefixes 로 chore/ 허용" $GG 'git checkout -b chore/x' "$R"
@@ -755,7 +758,11 @@ trun() { local out; out=$(printf '%s' "$1" | HOME="$SB/home" ORCA_ROLE="${2:-}" 
 texp() { local got; got=$(trun "$2" "${4:-}"); [ "$got" = "${3:-pass}" ] && ok "$1" || ko "$1" "기대 ${3:-pass}, 실제 ${got:-빈 출력}"; }
 bj() { jq -cn --arg c "$1" --arg d "${2:-$SB}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}'; }
 TM="$SB/tg-main"; mk "$TM" main; git -C "$TM" worktree add -q -b feat/tg-w "$SB/tg-worker"; git -C "$TM" worktree add -q -b feat/tg-h "$SB/coord-x-hub"
-texp "ws-guard: git worktree add 거부" "$(bj 'git worktree add ../x -b feat/x' "$TM")" deny
+texp "ws-guard: 작업 브랜치 아닌 worktree add 거부" "$(bj 'git worktree add ../x -b foo/x' "$TM")" deny
+texp "ws-guard: worktree add -b feat/ 허용" "$(bj 'git worktree add ../x -b feat/x' "$TM")"
+texp "ws-guard: worktree add 기존 fix/ 브랜치 허용" "$(bj 'git worktree add ../x fix/y' "$TM")"
+texp "ws-guard: worktree add 에이전트 기본 경로 허용" "$(bj 'git worktree add .claude/worktrees/agent-1 -b worktree-agent-1' "$TM")"
+texp "ws-guard: 허용 worktree add 뒤 토큰 읽기는 거부" "$(bj 'git worktree add ../x -b feat/x && cat ~/.config/lrm-hubs/slack-bot.env' "$TM")" deny
 texp "ws-guard: git -C <경로> worktree add 거부" "$(bj "git -C $TM worktree add /tmp/x" "$TM")" deny
 texp "ws-guard: -c 옵션·여분 공백 worktree  add 거부" "$(bj 'git -c core.x=1   worktree   add /tmp/x' "$TM")" deny
 texp "ws-guard: 연결 명령 안 worktree add 거부" "$(bj 'cd /tmp && git worktree add x' "$TM")" deny
