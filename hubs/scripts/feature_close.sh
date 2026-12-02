@@ -14,7 +14,7 @@ CFG_WS_ROOT="${WS_ROOT:-$HOME/orca/workspaces/LoveRevolutionMaker}"
 CFG_BOARD="${LRM_BOARD:-$HOME/orca/board}"
 CFG_RELEASE="${LRM_RELEASE_WS:-$HERE/release_ws.sh}"
 CFG_GC="${LRM_WS_GC:-$HERE/ws_gc.sh}"
-CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 스레드에 마무리 보고를 예약하는 CLI
+CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 마무리 보고를 예약하는 CLI(봇 항목, 채팅을 켰으면 기능 스레드)
 CFG_QA_FIX="${LRM_QA_FIX:-$HERE/qa_fix.py}"   # QA 수정 허브면 closed 기록(동시 허브 수에서 뺌)
 
 usage() {
@@ -26,7 +26,7 @@ usage() {
   1 허브 하위 작업자마다 release_ws.sh 로 반납(결과물 보관 규칙 동일)
   2 남은 하위 작업 공간을 ws_gc.sh --parent 로 정리(코드 변경이 있는 곳은 남김)
   3 허브 코디네이터 터미널 종료(orca terminal close --worktree ... --all)
-  4 기능 Slack 스레드에 결과 문서를 붙이고 마무리 한 줄 보고 예약(hub_report --card <epic>). 실패는 경고만, 종료 코드에 영향 없음
+  4 결과 문서를 붙여 마무리 한 줄 보고 예약(hub_report --card <epic>, 봇 항목 또는 기능 스레드). 실패는 경고만, 종료 코드에 영향 없음
   5 epic 닫기
   6 허브 경로·마무리 시각을 마무리 목록에 기록. 30분 정리 회차가 조건을 확인해 보관 뒤 허브 폴더 삭제
 점검에서 남은 카드·미머지 브랜치가 있어도 --yes 면 진행한다(목록은 출력). 브랜치는 유지한다.
@@ -34,7 +34,7 @@ usage() {
 
 옵션:
   --slug slug  feature_open.sh 에 쓴 slug(필수)
-  --result 파일  스레드에 붙일 결과 문서. 생략하면 epic 의 "기능 완료" 코멘트에 적힌 .html 경로를 씀(없으면 문서 없이 한 줄만)
+  --result 파일  마무리 보고에 붙일 결과 문서. 생략하면 epic 의 "기능 완료" 코멘트에 적힌 .html 경로를 씀(없으면 문서 없이 한 줄만)
   --yes        점검 뒤 실행하고 허브를 마무리 목록에 등록(30분 정리 회차에서 보관 뒤 폴더 삭제)
   --dry-run    --yes 와 함께 쓰면 실행할 명령만 출력
   --json       결과를 JSON 한 줄로 출력
@@ -154,7 +154,7 @@ else
   step hub skipped "허브 없음 — 기능 카드 마무리만 진행"
 fi
 
-# 4 기능 스레드 마무리 보고. 결과 문서는 --result, 없으면 epic 코멘트("기능 완료" + 결과 HTML 경로)에서 찾음
+# 4 기능 마무리 보고. 결과 문서는 --result, 없으면 epic 코멘트("기능 완료" + 결과 HTML 경로)에서 찾음
 if [ -n "$EPIC" ] && [ "$EPIC_STATUS" != closed ]; then
   if [ -z "$RESULT" ]; then
     RESULT=$(cd "$CFG_BOARD" && bd comments "$EPIC" --json 2>/dev/null | jq -r '[.[]? | select(.text | test("기능 완료"))] | last | .text // empty' 2>/dev/null \

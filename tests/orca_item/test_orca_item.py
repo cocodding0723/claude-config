@@ -98,6 +98,18 @@ class DrainTest(unittest.TestCase):
         self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
         self.assertEqual([self.sent(t) for t in ("켜기 전", "켠 뒤", "끈 뒤")], [1, 1, 1])
 
+    def test_feature_open_and_workspace_end_lines_become_card_item_comments(self):
+        """feature_open 의 시작 줄·release_ws 의 끝 줄(--card)도 feature 흐름으로 그 카드 항목 댓글이 됨"""
+        on = {**self.env, "LRM_FEATURE_BOT": "개발봇"}
+        for card, text in (("lrm-1", "기능 시작: `우편함`"), ("lrm-1.2", "끝. 이후 답은 기능 코디네이터가 받음")):
+            r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "feat-mail", "--task", "없음", "--kind", "info", "--card", card, "--text", text, env=on)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.item("drain", env=on).stdout.strip(), "옮김 0건")
+        self.assertEqual(self.item("drain", "--stream", "feature", env=on).stdout.strip(), "옮김 2건")
+        with open(self.p("orca-items-feature.json")) as f:
+            self.assertEqual(sorted(json.load(f)), ["card:lrm-1", "card:lrm-1.2"])
+        self.assertEqual((self.sent("기능 시작"), self.sent("끝. 이후 답은")), (1, 1))
+
     def test_needs_you_options(self):
         r = self.item("needs-you", "it-1", "--ask", "어느 쪽?", "--option", "가 | 결과a", "--option", "나", "--recommended", "1")
         self.assertEqual(r.returncode, 0, r.stderr)

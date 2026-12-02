@@ -32,5 +32,5 @@
 - dev 반영 전 board-merge-check --epic {{EPIC}} {{BRANCH}} --base {{BASE}} 확인 뒤 사용자 직접 승인.
 - 카드가 다 닫히면 doc-kit 결과 보고서(HTML)를 쓰고 epic에 "기능 완료 <보고서 절대 경로>" 코멘트 뒤 board-done --epic. 보고서는 완료 검사가 검수 카드(small은 완료 보고)에 붙인다. 검수 통과만으로 종료하지 않는다.
 
-보고·수신: 카드 기록만 남기면 전송기가 옮김, 결정 카드·문서 첨부만 hub_report. 결정에는 --card {{EPIC}} --ws "$PWD" 를 붙여 답을 이 세션으로 받는다.
-스레드 답은 메인을 거치지 않고 epic 코멘트·hub-inbox/feat-{{SLUG}}.jsonl로 온다. 'Slack 답 도착' 알림과 단계마다 main_inbox.py read --since-offset --box feat-{{SLUG}} 로 읽는다(첨부는 저장 경로).
+보고·수신: 카드 기록만 남기면 전송기가 옮김, 결정 카드·문서 첨부만 hub_report(Orca 봇 항목, FEATURE_BOT 이 있으면 그 봇). 결정에는 --card {{EPIC}} --ws "$PWD" 를 붙인다.
+사용자 답은 이 창에 직접 친 글로 받는다(봇 항목 답은 안 돌아옴). Slack·Discord 를 켠 컴퓨터의 스레드 답은 main_inbox.py read --since-offset --box feat-{{SLUG}} 로 읽는다.
