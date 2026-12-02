@@ -7,6 +7,7 @@ import base64
 import datetime
 import json
 import mimetypes
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -69,6 +70,12 @@ class Jira:
 
     def comment(self, key: str, text: str) -> None:
         self._call(f"/rest/api/2/issue/{key}/comment", json.dumps({"body": text}).encode(), "application/json")
+
+    def search(self, jql: str, fields: str, expand: str = "", limit: int = 100) -> list:
+        """JQL 검색 결과 이슈 목록(한 페이지). v2 /search 는 폐지돼 v3 /search/jql 사용"""
+        query = urllib.parse.urlencode({k: v for k, v in (("jql", jql), ("fields", fields), ("expand", expand),
+                                                          ("maxResults", str(limit))) if v})
+        return self._call(f"/rest/api/3/search/jql?{query}", None, "application/json").get("issues") or []
 
     def transition(self, key: str, name: str) -> None:
         """이름으로 상태 전환. 전환 id 는 워크플로마다 달라 매번 조회함"""

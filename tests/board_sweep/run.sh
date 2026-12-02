@@ -25,7 +25,7 @@ reset() {  # reset <카드 JSON 배열> [PR 표 JSON] [로컬 덮어쓰기 표 �
   [ -n "$cm" ] || cm='{}'; [ -n "$prs" ] || prs='{}'
   printf '{"cards": %s, "comments": %s}' "$1" "$cm" > "$FAKE_BD_STATE"
   printf '%s' "$prs" > "$FAKE_GH_PRS"
-  printf 'log_path\t%s\nlock_path\t%s\nmerge_note_state\t%s\nalert_state\t%s\n%s' "$SB/sweep.log" "$SB/sweep.lock" "$SB/note.json" "$SB/health.json" "${3:-}" > "$LRM_BOARD_SWEEP_LOCAL"
+  printf 'log_path\t%s\nlock_path\t%s\nmerge_note_state\t%s\nalert_state\t%s\njira_conf\t%s\n%s' "$SB/sweep.log" "$SB/sweep.lock" "$SB/note.json" "$SB/health.json" "$SB/no-jira.json" "${3:-}" > "$LRM_BOARD_SWEEP_LOCAL"
   rm -f "$SB/note.json" "$SB/health.json"; : > "$FAKE_BD_LOG"; : > "$FAKE_GH_LOG"; : > "$SB/sweep.log"
 }
 card() {  # card <id> <status> <labels 쉼표> <created> [title] [description] [assignee] [comment_count] [issue_type]
@@ -182,7 +182,7 @@ check "protect_ids 접두 일치·skip 라벨 카드는 제외" '[ "$(status_of 
 
 # ── ws_gone: 작업 공간이 사라진 카드 빼기 ──
 WSR="$SB/workspaces"; mkdir -p "$WSR/game/alive"
-WSCFG="$(printf 'ws_root\t%s\n' "$WSR")"
+WSCFG="$(printf 'ws_root\t%s\norphan_assigned_hours\t1000\n' "$WSR")"
 MERGED_PR='[{"number":901,"state":"MERGED"}]'
 ws_cards() {
   reset "[$(card w1 in_progress "kind:task,ws:$WSR/game/gone1,branch:fix/a" $OLD '' '' worker-a),
@@ -208,10 +208,43 @@ ws_cards; FAKE_BD_BLOCK=w1 sweep
 check "ws_gone: 닫기가 막히면 닫기 후보 라벨을 붙이고 진행 중에서는 내려놓음" '[ "$(status_of w1)" = open ] && [[ "$(labels_of w1)" == *sweep:close-candidate* ]] && [ -z "$(assignee_of w1)" ]' "$(cat "$SB/sweep.log")"
 ws_cards; FAKE_GH_FAIL=fix/a sweep
 check "ws_gone: PR 조회가 실패하면 닫지 않고 내려놓기만" '[ "$(status_of w1)" = open ] && [ "$(status_of w8)" = open ]' "$(cat "$SB/sweep.log")"
-ws_cards; printf 'log_path\t%s\nlock_path\t%s\nws_root\t%s\n' "$SB/sweep.log" "$SB/sweep.lock" "$SB/no-such-root" > "$LRM_BOARD_SWEEP_LOCAL"; sweep
+ws_cards; printf 'log_path\t%s\nlock_path\t%s\nws_root\t%s\norphan_assigned_hours\t1000\n' "$SB/sweep.log" "$SB/sweep.lock" "$SB/no-such-root" > "$LRM_BOARD_SWEEP_LOCAL"; sweep
 check "ws_gone: 작업 공간 폴더 자체가 없으면(디스크 미연결) 아무 카드도 건드리지 않음" '[ "$(status_of w1)" = in_progress ] && [ "$(status_of w2)" = in_progress ] && grep -q "root-missing" "$SB/sweep.log"' "$(cat "$SB/sweep.log")"
 ws_cards; cp "$FAKE_BD_STATE" "$SB/before.json"; sweep --dry-run
 check "ws_gone dry-run: 상태를 바꾸지 않고 바뀔 동작만 기록" 'cmp -s "$FAKE_BD_STATE" "$SB/before.json" && [ "$(grep -cE "	dry	ws_gone	w[128]	" "$SB/sweep.log")" = 3 ]' "$(cat "$SB/sweep.log")"
+
+# ── 12-02 보강: 담당 남은 방치 카드·전체 PR 목록·담당 때문에 막힌 닫기 ──
+mkdir -p "$WSR/game/alive2"
+reset "[$(card a1 in_progress kind:task $OLD '' '' dead-worker),$(card a2 in_progress "kind:task,ws:$WSR/game/alive2" $OLD '' '' resting-worker),
+$(card a3 in_progress kind:task 2026-11-17T00:00:00Z '' '' busy-worker)]" '{}' "$WSCFG$(printf '\norphan_assigned_hours\t12\n')"
+sweep
+check "orphan: 담당이 있어도 12시간 넘게 활동 없으면 할 일로 내려놓고 담당 비움" '[ "$(status_of a1)" = open ] && [ -z "$(assignee_of a1)" ]' "$(cat "$SB/sweep.log")"
+check "orphan: 담당 카드라도 작업 공간이 살아 있으면 둠" '[ "$(status_of a2)" = in_progress ] && [ "$(assignee_of a2)" = resting-worker ]'
+check "orphan: 담당 카드는 12시간 안이면 둠" '[ "$(status_of a3)" = in_progress ]'
+reset "[$(card p1 open kind:decision,pr:201 $OLD),$(card p2 open kind:decision,pr:202 $OLD),$(card p3 open kind:decision,pr:203 $OLD),$(card p4 open kind:decision,pr:204 $OLD)]" \
+  "{\"all\":[{\"number\":201,\"state\":\"MERGED\",\"mergedAt\":\"2026-11-16T12:00:00Z\"},{\"number\":202,\"state\":\"MERGED\",\"mergedAt\":\"2026-11-16T12:00:00Z\"},{\"number\":203,\"state\":\"CLOSED\",\"closedAt\":\"2026-11-16T12:00:00Z\"},{\"number\":204,\"state\":\"MERGED\",\"mergedAt\":\"2026-11-16T12:00:00Z\"}]}" "$(printf 'gh_calls_max\t3\n')"
+sweep
+check "전체 PR 목록 한 번으로 카드 여럿을 확인(상한 3 안에서 4장 닫음)" '[ "$(status_of p1)" = closed ] && [ "$(status_of p4)" = closed ] && ! grep -q "pr view" "$FAKE_GH_LOG"' "$(cat "$FAKE_GH_LOG"; cat "$SB/sweep.log")"
+reset "[$(card b1 open "kind:task,ws:$WSR/game/goneb,branch:fix/a,branch:fix/c,sweep:close-candidate" $OLD '' '' old-worker),
+$(card b2 open "kind:task,ws:$WSR/game/gonec,branch:fix/a,branch:fix/b" $OLD)]" \
+  "{\"all\":[{\"number\":901,\"state\":\"MERGED\",\"headRefName\":\"fix/a\"},{\"number\":903,\"state\":\"MERGED\",\"headRefName\":\"fix/c\"},{\"number\":902,\"state\":\"OPEN\",\"headRefName\":\"fix/b\"}]}" "$WSCFG"
+sweep
+check "ws_gone: 담당 때문에 막혀 닫기 후보가 된 카드도 담당을 비우고 다시 닫음" '[ "$(status_of b1)" = closed ] && [ -z "$(assignee_of b1)" ]' "$(cat "$SB/sweep.log")"
+check "ws_gone: 브랜치가 여럿이면 전부 병합이어야 닫음" '[ "$(status_of b2)" = open ]'
+
+# ws_gone: PR 없는 브랜치는 본 저장소에서 병합 확인. 카드 뒤 커밋이 없는 브랜치는 병합으로 보지 않음
+MR="$SB/repos/proj"; mkdir -p "$MR" "$WSR/proj"
+git -C "$MR" init -q -b main && GIT_COMMITTER_DATE=2026-11-01T00:00:00Z git -C "$MR" -c user.name=t -c user.email=t@e.invalid commit -q --allow-empty -m base
+git -C "$MR" branch idle
+git -C "$MR" checkout -q -b work && GIT_COMMITTER_DATE=2026-11-16T06:00:00Z git -C "$MR" -c user.name=t -c user.email=t@e.invalid commit -q --allow-empty -m work
+git -C "$MR" checkout -q -b open-work && GIT_COMMITTER_DATE=2026-11-16T07:00:00Z git -C "$MR" -c user.name=t -c user.email=t@e.invalid commit -q --allow-empty -m wip
+git -C "$MR" checkout -q main && git -C "$MR" merge -q --no-ff work -m merge
+reset "[$(card l1 open "kind:task,ws:$WSR/proj/g1,branch:work" $OLD),$(card l2 open "kind:task,ws:$WSR/proj/g2,branch:idle" $OLD),
+$(card l3 open "kind:task,ws:$WSR/proj/g3,branch:open-work" $OLD),$(card l4 open "kind:task,ws:$WSR/proj/g4,branch:gone-branch" $OLD)]" \
+  '{"all":[]}' "$WSCFG$(printf '\nws_repo_root\t%s\n' "$SB/repos")"
+sweep
+check "ws_gone: PR 없어도 본 저장소에서 병합된 브랜치면 닫음" '[ "$(status_of l1)" = closed ] && grep -q "work → main 병합" "$SB/sweep.log"' "$(cat "$SB/sweep.log")"
+check "ws_gone: 카드 뒤 커밋 없는 브랜치·병합 안 된 브랜치·지워진 브랜치는 둠" '[ "$(status_of l2)" = open ] && [ "$(status_of l3)" = open ] && [ "$(status_of l4)" = open ]'
 
 # ── 닫기 막힘 ──
 reset "[$(card g1 open kind:decision,pr:101 $OLD)]" "{\"101\":$MERGED_LATE}"
@@ -233,9 +266,9 @@ check "dry-run: 바뀔 동작을 mode=dry 로 기록(닫기·라벨·되돌림)"
 reset "[$(card p1 open kind:decision,pr:201 $OLD),$(card p2 open kind:decision,pr:202 $OLD),$(card p3 open kind:decision,pr:203 $OLD),$(card p4 open kind:decision,pr:204 $OLD)]" \
   "{\"201\":$MERGED_LATE,\"202\":$MERGED_LATE,\"203\":$MERGED_LATE,\"204\":$MERGED_LATE}" "$(printf 'gh_calls_max\t3\n')"
 sweep
-check "gh 호출 상한: 실행당 설정값까지만 호출(병합 목록 1회 포함)" '[ "$(wc -l < "$FAKE_GH_LOG" | tr -d " ")" = 3 ]' "$(cat "$FAKE_GH_LOG")"
+check "gh 호출 상한: 실행당 설정값까지만 호출(병합 목록·전체 목록 포함)" '[ "$(wc -l < "$FAKE_GH_LOG" | tr -d " ")" = 3 ]' "$(cat "$FAKE_GH_LOG")"
 check "gh 호출 상한: 기록 한 줄 남기고 남은 카드는 둠" '[ "$(grep -c gh-cap "$SB/sweep.log")" = 1 ] && [ "$(status_of p4)" = open ]'
-check "gh 호출 상한: 상한 안의 카드는 닫음" '[ "$(status_of p1)" = closed ] && [ "$(status_of p2)" = closed ]'
+check "gh 호출 상한: 상한 안의 카드는 닫음(전체 목록 실패 뒤 카드별 조회)" '[ "$(status_of p1)" = closed ] && [ "$(status_of p2)" = open ]'
 check "gh 호출 상한 뒤에도 다른 규칙 실행(stale)" '[[ "$(labels_of p3)" == *stale* ]]'
 reset "[$(card q1 open kind:decision,pr:301 $OLD),$(card q2 open kind:decision,pr:302 $OLD)]" "{\"302\":$MERGED_LATE}"
 FAKE_GH_FAIL=301 sweep

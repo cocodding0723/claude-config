@@ -34,6 +34,9 @@ elif a[:1] == ["close"]:
         sys.exit(1)
     cards[a[1]]["status"] = "closed"
     save()
+elif a[:2] == ["label", "remove"]:
+    cards[a[2]]["labels"] = [x for x in cards[a[2]].get("labels", []) if x != a[3]]
+    save()
 elif a[:2] == ["label", "add"]:
     cards[a[2]].setdefault("labels", []).append(a[3])
     save()
