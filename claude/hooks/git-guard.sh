@@ -47,7 +47,8 @@ printf '%s\n%s' "$cmd" "$raw_cmd" | grep -Eq "${G}(checkout|restore)[^|;&]*[[:sp
 printf '%s' "$cmd" | grep -Eq "${G}(checkout|switch)[^|;&]*[[:space:]](-f|--force|--discard-changes)([[:space:]]|$)" && deny "checkout/switch 강제 전환 차단됨. 미커밋 변경이 사라집니다. 커밋 후 전환하거나 사용자에게 요청."
 printf '%s' "$cmd" | grep -Eq "${G}reflog[[:space:]]+(expire|delete)([[:space:]]|$)" && deny "git reflog expire/delete 차단됨. 복구 기록이 사라집니다."
 printf '%s' "$cmd" | grep -Eq "${G}(branch)[^|;&]*[[:space:]](-D\b|(-d|--delete)[[:space:]]([^|;&]*[[:space:]])?(-f|--force)([[:space:]]|$)|(-f|--force)[[:space:]]([^|;&]*[[:space:]])?(-d|--delete)([[:space:]]|$)|-(df|fd)([[:space:]]|$))"  && deny "git branch -D 차단됨. 병합 안 된 브랜치가 사라집니다. -d 사용."
-printf '%s' "$cmd" | grep -Eq "${G}(stash)[^|;&]*(drop|clear)"    && deny "git stash drop/clear 차단됨."
+# stash drop 은 항목 하나만 지우고 출력된 SHA 로 git stash apply 복구 가능해 허용(7일 거부 30건). clear 는 전부 지워 차단 유지
+printf '%s' "$cmd" | grep -Eq "${G}(stash)[^|;&]*clear"    && deny "git stash clear 차단됨. 모든 stash 가 사라짐. 항목별 git stash drop 사용."
 printf '%s' "$cmd" | grep -Eq "${G}(filter-branch|filter-repo)([[:space:]]|$)|${G}(update-ref)[^|;&]*[[:space:]]-d([[:space:]]|$)" && deny "히스토리 재작성 명령 차단됨."
 printf '%s' "$cmd" | grep -Eq "${G}(push)[^|;&]*(--delete|[[:space:]]-d([[:space:]]|$)|[[:space:]]:[a-zA-Z])" && deny "원격 브랜치 삭제 차단됨."
 

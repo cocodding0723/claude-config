@@ -20,6 +20,8 @@ GG=git-guard.sh
 exp "git-guard: 강제 push 차단" $GG 'git push --force origin x' "$R" deny
 exp "git-guard: reset --hard 차단" $GG 'git reset --hard' "$R" deny
 exp "git-guard: branch -D 차단" $GG 'git branch -D x' "$R" deny
+exp "git-guard: stash clear 차단" $GG 'git stash clear' "$R" deny
+exp "git-guard: stash drop 통과" $GG 'git stash drop stash@{1}' "$R"
 exp "git-guard: 새 브랜치 feat/ 통과" $GG 'git checkout -b feat/x' "$R"
 exp "git-guard: sprint-YYYYMMDD/ 브랜치 허용" $GG 'git checkout -b sprint-20261113/bundle-a' "$R"
 exp "git-guard: sprint-abc 는 확인" $GG 'git checkout -b sprint-abc/x' "$R" ask
