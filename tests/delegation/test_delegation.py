@@ -97,6 +97,22 @@ class DelegationTest(unittest.TestCase):
         self.grant("--cond", "any", "LRM", "jira", self.until(), "x")
         self.assertIsNotNone(self.d.allows("jira", ["LRM"]))
 
+    def test_autopilot_days_and_any_only(self):
+        self.grant("feat-x", "autopilot", "7d", "자율주행")
+        rec = self.d.active("autopilot", ["feat-x"])
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec["cond"], "any")
+        self.assertIsNotNone(self.d.active("autopilot", ["feat-x"], now=time.time() + 6 * 86400))
+        self.assertEqual(self.cli("feat-x", "autopilot", "8d", "x").returncode, 2)
+        self.assertEqual(self.cli("--cond", "checks", "feat-x", "autopilot", "7d", "x").returncode, 2)
+        self.assertEqual(self.cli("LRM", "review", "2d", "x").returncode, 2)  # 다른 종류는 24시간 상한 유지
+
+    def test_autopilot_revoke(self):
+        self.grant("feat-x", "autopilot", "3d", "x")
+        time.sleep(0.01)
+        self.grant("--revoke", "feat-x", "autopilot", "끄기")
+        self.assertIsNone(self.d.active("autopilot", ["feat-x"]))
+
     def slack(self, quote, said, hours=2):
         ts = f"{time.time():.6f}"
         with open(os.path.join(self.hub, "slack-inbox.jsonl"), "a") as f:
