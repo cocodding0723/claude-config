@@ -6,7 +6,7 @@
 첫 작업: <구체 작업, 관련 Jira 키>
 산출: <문서 형식(doc-kit 등)·위치·독립 리뷰 여부>
 결정 보고 형식: 문제/영향/선택지/추천
-워커 모델: <claude-sonnet-5-5 | codex gpt-6-astra>
+워커 모델: <역할표 역할 build·review·qa·doc (model_for.sh <역할> --args) | codex gpt-6-astra>
 참고 메모리: <관련 메모리 이름>
 ```
 

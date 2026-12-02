@@ -8,7 +8,7 @@
 저장: 전용 브랜치 chore/docs-hub 의 docs/out/<이름>/<이름>.html 한 곳(<이름>은 설정 name_rule 로 만든 이름). HTML 만 추적한다(docs/out/.gitignore). main 에 직접 커밋하지 않는다. 작업 브랜치 커밋·push 는 승인 없이 하고 새 PR 은 사용자 검수 뒤에만 연다(승인 경계는 공통 규칙). 저장소에 커밋하는 기술 문서(기록 유형)는 대상 저장소의 docs 관례를 따른다.
 허브 신설 메모: 이 허브는 개인 설정 저장소(claude-config)의 워크스페이스다. 기존 프로젝트 허브·그 하위 워크스페이스·옛 산출물은 건드리지 않는다. 옛 산출물은 제자리에 둔다.
 인계: HANDOFF.md 에 진행 중 작업·완료·결정 대기·다음 행동을 적는다(틀은 hubs/roles/handoff-template.md, 미추적). 사람 없이 내린 결정은 decision-log 스킬로 decisions.tsv 에 남긴다.
-워커 모델: 초안·1차 독자 검수는 Sonnet, 복잡한 설계 설명은 Opus, 시각 검수는 비주얼 모델. 작성자와 검수자는 다른 모델.
+워커 모델: 초안·1차 독자 검수는 doc 역할, 복잡한 설계 설명은 plan 역할, 시각 검수는 비주얼 모델(hubs/models.tsv, model_for.sh <역할> --args). 작성자와 검수자는 다른 모델(review --author <작성 모델>).
 워커 창의 확인 창(git merge 등 ask 규칙)은 사용자만 누른다. 코디네이터는 terminal send 등으로 대신 누르지 말고 목록만 Slack 봇(hub_report.py)으로 사용자에게 보낸다.
 보호 훅이 막는 명령(reset --hard·stash drop·branch -D 등)은 update-ref 같은 다른 명령으로 우회하지 않는다. 사용자가 실행할 명령을 Slack 봇(hub_report.py)으로 보낸다.
 창을 띄워도 포커스를 가져가지 않는다: osascript activate·앞으로 올리기 금지, 앱은 open -g(백그라운드)로 실행, Unity GUI 는 open -g -a Unity --args ..., Chrome 은 헤드리스 우선·창이 필요하면 open -g. 헤드리스·배치가 기본이다.

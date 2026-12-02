@@ -29,6 +29,8 @@ description: Orca에서 중앙 코디네이터가 Codex·Claude 작업을 배정
 
 ## 모델과 도구
 
+Claude 작업자의 model·effort 는 역할별 표(`hubs/models.tsv`)에서 `~/.config/lrm-hubs/model_for.sh <역할> --args` 로 받아 worker-start 에 그대로 붙인다. 구현은 build, 독립 리뷰는 `review --author <구현 모델>`, Opus 올림은 표의 조건(`--size`·`--fails`·`--reason`)으로만 한다. 표 밖(Codex 등)은 아래 기준을 따른다.
+
 사용자가 자동 선택을 허용한 범위에서 agent/model/effort를 배정한다. 필요한 도구·인증·실행 호스트 지원을 먼저 확인하고, 난도·위험·불확실성으로 모델을 선택한다. 모델 성능에 대한 미검증 우열을 규칙으로 굳히지 않는다.
 
 고정 모델은 정확 ID·실제 호출을 확인한다. `launch.effective`와 가능한 런타임 증거를 기록한다. 지원 불명 모델을 기본 모델로 바꾸고 성공했다고 하지 않는다. 같은 터미널 재사용은 모델 전환이 아니다.

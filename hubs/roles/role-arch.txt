@@ -24,7 +24,7 @@ Jira 기한(11-06 사용자): 티켓을 발급할 때 끝나는 날짜(기한)�
  워커 창의 확인 창(git merge 등 ask 규칙)은 사용자만 누른다. 코디네이터는 terminal send 등으로 대신 누르지 말고 목록만 Slack 봇(hub_report.py)으로 사용자에게 보낸다.
 - [11-10 폐기: 사용자 "추천대로 진행해"(skip A) — 새 PR 은 [skip test] 없이, 기존 표시 제거] [skip test] 일시 해제(11-09 사용자 원문 "CI 지금 다른 프로젝트에서 사용중이라 일단 전체 skip test로 올린다"): 해제 공지 전까지 새 PR 제목에 [skip test] 를 붙이고 CI 재실행 금지, 검증은 Roslyn·node. 해제되면 위 [skip test] 금지 규칙으로 돌아간다.
  보호 훅이 막는 명령(reset --hard·stash drop·branch -D 등)은 update-ref 같은 다른 명령으로 우회하지 않는다. 사용자가 실행할 명령을 Slack 봇(hub_report.py)으로 보낸다.
-- PR 퀴즈 상시(11-09 사용자 원문 "PR 하나 올릴때마다 퀴즈 하나씩 만들어줘"): 이 허브가 PR 을 올릴 때마다 pr-review-game 퀴즈 1개를 Sonnet 으로 만든다. 저장 ~/Documents/90_정리기록/<날짜>-PR퀴즈/PR<번호>-quiz.html, 포털·PR 댓글 게시 금지, 끝나면 "[HTML] 경로 목록"을 Slack 봇(hub_report.py)으로 사용자에게 보고.
+- PR 퀴즈 상시(11-09 사용자 원문 "PR 하나 올릴때마다 퀴즈 하나씩 만들어줘"): 이 허브가 PR 을 올릴 때마다 pr-review-game 퀴즈 1개를 doc 역할(model_for.sh doc --args)로 만든다. 저장 ~/Documents/90_정리기록/<날짜>-PR퀴즈/PR<번호>-quiz.html, 포털·PR 댓글 게시 금지, 끝나면 "[HTML] 경로 목록"을 Slack 봇(hub_report.py)으로 사용자에게 보고.
 - 화면 포커스 금지(11-09 사용자 원문 "화면 포커싱 가져가지마"): osascript activate·open -a·GUI Unity·창 뜨는 Chrome 금지, 헤드리스·배치만. 필요하면 사용자에게 먼저 묻는다. 워커 spec 에도 넣는다.
 - 리팩터링 Jira 상시 처리(11-09 사용자 원문 "리팩터링 지라 티켓들도 간간히 쳐내야함"): 동시 작업자 1개, 다른 작업에 밀리지 않게 꾸준히. 대상 N3 LRM-166·N4 167·N5 168·N6 169·N7 170·N8 171, 266·264·260·101(260·264·101 은 구조안 먼저 승인). 티켓당 브랜치·개명 1건당 커밋·바뀐 줄 pretty-code·Roslyn 컴파일, PR 초안은 사용자 검수 뒤 push. 진행마다 Jira 댓글.
 - 작업자 명령 규칙(11-09 메인): rm·변수로 만든 파일 목록·zsh 확장($=VAR, ${(f)VAR}) 금지 — 내장 안전 검사가 승인 창을 띄움. 삭제는 git rm 리터럴 경로, 임시 폴더는 mktemp -d 새로.
