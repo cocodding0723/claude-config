@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Ops 봇 예약 실행 등록. 목록은 hubs/bot_automations.tsv 한 곳. 같은 이름이 이미 있으면 건너뜀(반복 실행 안전)
-# 사용: bot_automations.sh [--dry-run|--apply] [--bot Ops] [--table 경로]   기본 --dry-run(명령만 출력)
+# 봇 예약 실행 등록. 목록은 hubs/bot_automations.tsv 한 곳. 같은 이름이 이미 있으면 건너뜀(반복 실행 안전)
+# 사용: bot_automations.sh [--dry-run|--apply] [--bot 통합] [--table 경로]   기본 --dry-run(명령만 출력)
 # 환경: LRM_ORCA orca 실행 파일 · LRM_BOT_AUTOMATIONS 표 경로
 # 종료 코드: 0 성공, 1 등록 실패 1건 이상, 2 인자·표 오류
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
-MODE=dry BOT=Ops TABLE="${LRM_BOT_AUTOMATIONS:-$HERE/../bot_automations.tsv}"
+MODE=dry BOT=통합 TABLE="${LRM_BOT_AUTOMATIONS:-$HERE/../bot_automations.tsv}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) MODE=dry; shift ;;

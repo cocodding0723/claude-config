@@ -461,7 +461,7 @@ def mark_failed(conf: Conf, rid: str, hub: str, why: str, now: float) -> None:
         ledger.set_state(conf.ledger, rid, "보류", None, f"전달 실패: {hub} 허브 — {why}", now, False)
 
 
-BOT_HEAD = "bot:"  # 머리말 표 대상이 이 머리로 시작하면 Orca 봇(예: bot:Ops)
+BOT_HEAD = "bot:"  # 머리말 표 대상이 이 머리로 시작하면 Orca 봇(예: bot:통합)
 BOT_SEND_S = 30
 
 

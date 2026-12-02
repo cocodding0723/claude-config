@@ -6,8 +6,8 @@
 목록 조회가 실패하면 상태 파일 값을 그대로 씀(없으면 new).
 
 사용:
-  bot_chat.py get  --hub 허브 [--bot Ops]                     대화방 id 또는 'new' 출력
-  bot_chat.py send --hub 허브 --subject 제목 --body 본문 [--bot Ops] [--type handoff|question] [--dry-run]
+  bot_chat.py get  --hub 허브 [--bot 통합]                     대화방 id 또는 'new' 출력
+  bot_chat.py send --hub 허브 --subject 제목 --body 본문 [--bot 통합] [--type handoff|question] [--dry-run]
 예:   bot_chat.py send --hub feat-mail --subject 'CI 대기' --body $'범위: PR 1366 CI\n완료 기준: 통과·실패 원인 한 줄 보고'
 환경: LRM_HUB_DIR 상태 폴더(기본 ~/.config/lrm-hubs) · LRM_ORCA orca 실행 파일
 종료 코드: 0 성공, 1 orca 호출 실패, 2 인자 오류
@@ -24,7 +24,7 @@ import main_terminal as mt  # noqa: E402
 
 HUB_DIR = os.path.expanduser(os.environ.get("LRM_HUB_DIR") or "~/.config/lrm-hubs")
 STATE_NAME = "bot-chats.json"
-DEFAULT_BOT = "Ops"
+DEFAULT_BOT = "통합"  # 접수·코디네이터 관리 봇(12-02 Ops → 통합 이름 변경)
 NEW = "new"
 LIST_S, SEND_S = 20, 30
 
