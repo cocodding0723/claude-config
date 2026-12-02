@@ -105,6 +105,11 @@ until link_parent; do
   fi
   sleep "$CFG_REG_INTERVAL"
 done
+# 메인 체크아웃 메모리 공유(경로별 메모리라 워커가 못 보는 문제). 개별 메모리가 있으면 보존. 실패는 경고만
+CFG_MEM_LINK="${LRM_MEM_LINK:-$HOME/.config/lrm-hubs/mem_link.sh}"
+if [ -x "$CFG_MEM_LINK" ]; then
+  REPO="$REPO" bash "$CFG_MEM_LINK" link --ws "$P" --repo "$REPO" >/dev/null 2>&1 || echo "⚠️ 메모리 연결 생략 — $CFG_MEM_LINK link --ws $P 로 판정 확인" >&2
+fi
 # 카드의 Slack 스레드 시작 예약. 허브 이름은 허브 폴더 coord-<slug>-hub 에서 따옴
 if [ -n "$CARD" ]; then
   start_slug="$(basename "$HUB")"; start_slug="${start_slug#coord-}"; start_slug="${start_slug%-hub}"

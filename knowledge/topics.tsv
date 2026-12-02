@@ -1,0 +1,16 @@
+# 지식 주제 표. 색인·주입 명령이 이 표 하나를 읽는다
+# topic	files(knowledge/ 기준, 쉼표)	memory_regex(메모리 이름·설명 분류용, 대소문자 무시)	설명
+design-code/mvp	design-code/mvp.md	mvp|presenter|view|ui 계약|prefab|프리팹|팝업	MVP 수동 View·순수 Presenter
+design-code/ddd	design-code/ddd.md	ddd|domain|도메인|포트|port|adapter|어댑터|solid|모듈 경계	DDD 도메인 순수·포트/어댑터
+design-code/di-async	design-code/di-async.md	vcontainer|r3|unitask|zlinq|async|비동기|di\b|주입|static	VContainer·R3·UniTask·ZLinq
+design-code/naming	design-code/naming.md	naming|이름|네이밍|매직|const|enum|braces|중괄호|comment|주석|pretty	이름·매직 값·주석·개행
+design-code/principle-guard	design-code/principle-guard.md	principle|원칙 검사|debug\.log|addcomponent|configNumber	CI 원칙 검사 규칙과 예외
+tools/unity	tools/unity.md	unity|editmode|에디터|smoke|스모크|verify|roslyn|컴파일|library|asmdef|meta	Unity 실행·시험·컴파일
+tools/gsheet	tools/gsheet.md	sheet|시트|gsheet|codegen|코드젠|dto|현지화|번역|localiz	게임 데이터 시트
+tools/bd	tools/bd.md	\bbd\b|작업판|board|카드|panel|패널	작업판(bd)
+tools/orca	tools/orca.md	orca|워커|worker|허브|hub|코디네이터|coordinator|workspace|워크스페이스|dispatch	Orca 허브·워커
+tools/jira	tools/jira.md	jira|지라|티켓|lrm-\d+ 발급	Jira 티켓
+tools/git-pr	tools/git-pr.md	\bpr\b|push|커밋|commit|rebase|리베이스|merge|병합|브랜치|branch|ci\b	git·PR·CI
+domain/game	domain/README.md	스토리|story|패스|pass|상점|store|캐릭터|character|오토마|automa|친구|튜토리얼|tutorial|미니게임|firestore|저장	게임 기획·도메인
+visual-design	visual-design/README.md,visual-design/principles.md,visual-design/feedback.tsv	비주얼|visual|디자인|design|astra|연출|모션|vfx|색|폰트|아이콘	비주얼 방향·피드백
+history	history/README.md	\d{8}|retro|회고|사고|status|상태|계획|plan	진행 기록·사고
