@@ -2,6 +2,8 @@
 # id: 줄 이름(영문 소문자·숫자·-, 보통 slug 와 같음). 연 줄은 상태 파일(~/.config/lrm-hubs/feature-queue.state.json)에 id 로 남아 다시 열지 않음
 # after: 착수 조건. 쉼표로 여럿이면 전부 충족해야 함. 병합 대상(base)이 dev 인 병합 PR 만 인정
 #   ticket:<키>  제목·브랜치에 그 티켓 키가 있는 병합 PR 이 하나 이상 · pr:<번호>  그 PR 이 병합됨
+#   ticket 은 그 티켓의 첫 병합 PR 에서 충족. PR 이 여럿이면 기다릴 PR 번호를 pr:<번호> 로 함께 적음
+# lrm 전용: 조회 저장소·기준 브랜치가 게임 저장소 dev 하나(feature_queue.py 정책값). --project 는 lrm 만
 # open_args: feature_open.sh 인자 그대로(셸 따옴표 규칙). --goal·--verify 는 Jira 티켓의 목적·완료 기준 원문
 # note: 사람이 읽는 메모(스크립트는 안 읽음)
 #id	after	open_args	note

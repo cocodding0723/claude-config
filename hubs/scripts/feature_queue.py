@@ -10,7 +10,7 @@ feature_open 실패는 기록하지 않아 다음 회차에 다시 시도. gh �
 open_failed·gh_error·bad_row·bad_state·state_failed 는 Slack 경고(--kind warn --from feature_queue). 같은 줄·결과는 slack_notify 의 하루 1회 판정으로 10분 주기에도 한 번만.
 같은 상태 파일을 쓰는 회차가 이미 돌고 있으면 아무것도 하지 않음(파일 잠금).
 
-로그: 줄마다 한 줄 '<시각> 회차=<회차> id=<줄 id> 결과=<결과> <설명>' 을 표준 출력에. 결과 waiting·opened·open_failed·gh_error·notify_failed·done·would_open·bad_row·bad_state·state_failed
+로그: 이미 연 줄은 회차마다 요약 한 줄(id=-), 나머지는 줄마다 한 줄 '<시각> 회차=<회차> id=<줄 id> 결과=<결과> <설명>' 을 표준 출력에. 결과 waiting·opened·open_failed·gh_error·notify_failed·done·would_open·bad_row·bad_state·state_failed
 환경: LRM_FEATURE_QUEUE_TSV 대기표 · LRM_FEATURE_QUEUE_STATE 상태 파일(기본 ~/.config/lrm-hubs/feature-queue.state.json)
       LRM_GH gh 실행 파일 · LRM_FEATURE_OPEN feature_open.sh · LRM_NOTIFY slack_notify.sh · LRM_REPO 조회 저장소
 종료 코드: 0 회차 정상(대기 포함) · 1 gh·feature_open·알림·대기표 줄·상태 파일 쓰기 중 실패 있음 · 2 인자 오류·대기표 없음·상태 파일 손상 · 3 다른 회차 실행 중
@@ -40,6 +40,7 @@ OPEN_TIMEOUT_SEC = 1800  # 허브 생성·코디네이터 기동까지 기다림
 NOTIFY_TIMEOUT_SEC = 60
 GH_FALLBACK = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")  # launchd 짧은 PATH 대비
 DEFAULT_REPO = "Basakansoft/LoveRevolutionMaker"
+STATE_DIR = "~/.config/lrm-hubs"  # install.sh 설치 위치와 같음
 STATE_NAME = "feature-queue.state.json"
 NOTIFY_TAG = "feature-queue"
 NOTIFY_FROM = "feature_queue"  # slack_notify --from: 하루 1회 판정 키
@@ -74,7 +75,7 @@ def table_path():
 
 
 def state_path():
-    return env_path("LRM_FEATURE_QUEUE_STATE", os.path.join("~/.config/lrm-hubs", STATE_NAME))
+    return env_path("LRM_FEATURE_QUEUE_STATE", os.path.join(STATE_DIR, STATE_NAME))
 
 
 def gh_bin():
@@ -102,7 +103,7 @@ def parse_after(text):
 
 def read_table(path):
     """대기표 → (줄 목록, 형식 오류 목록). 줄은 {id, after, args}"""
-    rows, bad = [], []
+    rows, bad, seen = [], [], set()
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             if not line.strip() or line.startswith("#"):
@@ -112,6 +113,9 @@ def read_table(path):
             try:
                 if len(cols) < 3 or not ID_RE.match(rid):
                     raise ValueError(f"{n}행: 칸 수 {len(cols)}·id {rid!r} — 탭 구분 id·after·open_args·note")
+                if rid in seen:  # 완료 기록이 id 기준이라 둘째 줄은 조용히 건너뛰어짐
+                    raise ValueError(f"{n}행: id {rid!r} 중복 — 다른 id 로 바꿈")
+                seen.add(rid)
                 rows.append({"id": rid, "after": parse_after(cols[1]), "args": shlex.split(cols[2])})
             except ValueError as err:
                 bad.append((rid or f"line{n}", str(err)))
@@ -155,7 +159,10 @@ class Checker:
     def merged_list(self, search=None):
         args = ["pr", "list", "-R", repo(), "--state", "merged", "--base", BASE_BRANCH, "--json", self.FIELDS]
         args += ["--search", search, "--limit", str(SEARCH_LIMIT)] if search else ["--limit", str(PR_LIMIT)]
-        return self._get(("list", search), lambda: gh_json(*args))
+        prs = self._get(("list", search), lambda: gh_json(*args))
+        if not isinstance(prs, list) or not all(isinstance(p, dict) for p in prs):
+            raise GhError("gh pr list 출력이 PR 목록 아님 — gh --version 확인")
+        return prs
 
     def ticket_met(self, key):
         word = re.compile(rf"\b{re.escape(key)}\b")
@@ -165,6 +172,8 @@ class Checker:
 
     def pr_met(self, number):
         info = self._get(("pr", number), lambda: gh_json("pr", "view", number, "-R", repo(), "--json", "number,state,baseRefName"))
+        if not isinstance(info, dict):
+            raise GhError(f"gh pr view {number} 출력이 객체 아님 — gh --version 확인")
         return info.get("state") == "MERGED" and info.get("baseRefName") == BASE_BRANCH
 
     def unmet(self, conds):
@@ -305,12 +314,13 @@ def run_round(dry_run):
             return EXIT_FAIL
         opened = state["opened"]
         checker = Checker()
+        quiet = []  # 할 일 없는 완료 줄: 줄마다 쓰면 하루 144회 × 줄 수만큼 쌓임
         for row in rows:
             rid = row["id"]
             done = opened.get(rid)
             if done:
                 if done.get("notified") or dry_run:
-                    log(rid, "done", f"열림 {done.get('at', '')}")
+                    quiet.append(rid)
                     continue
                 ok, why = notify(row)
                 done["notified"] = ok
@@ -345,6 +355,8 @@ def run_round(dry_run):
                 return EXIT_FAIL
             log(rid, "opened" if sent else "notify_failed", f"feature_open {why} · 알림 {nwhy}")
             rc = rc if sent else EXIT_FAIL
+        if quiet:
+            log("-", "done", f"이미 연 줄 {len(quiet)}개 {','.join(quiet)}")
         return rc
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
@@ -355,11 +367,11 @@ def build_parser():
     p = argparse.ArgumentParser(prog="feature_queue.py", formatter_class=argparse.RawDescriptionHelpFormatter,
                                 description=__doc__.split("\n\n")[0],
                                 epilog="""예시:
-  feature_queue.py --once --dry-run   # 조건 판정만, feature_open·알림·상태 파일 쓰기 없음
+  feature_queue.py --once --dry-run   # 조건 판정만, feature_open·알림·상태 파일 쓰기 없음(잠금 파일은 만듦)
   feature_queue.py --once             # 한 회차 실행(launchd 가 부르는 형태)
 종료 코드: 0 정상 · 1 일부 실패 · 2 인자 오류·대기표 없음 · 3 다른 회차 실행 중""")
     p.add_argument("--once", action="store_true", help=f"한 회차만 돌고 끝냄. 없으면 {INTERVAL_SEC}초마다 반복")
-    p.add_argument("--dry-run", action="store_true", help="판정·로그만. feature_open·알림 호출과 상태 파일 쓰기 없음")
+    p.add_argument("--dry-run", action="store_true", help="판정·로그만. feature_open·알림 호출과 상태 파일 쓰기 없음. 상태 폴더와 잠금 파일(<상태 파일>.lock)은 만듦")
     return p
 
 

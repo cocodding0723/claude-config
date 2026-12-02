@@ -97,7 +97,9 @@ class QueueTest(unittest.TestCase):
         self.assertIn("--kind done", self.calls("notify")[0])
         self.assertTrue(self.state()["one"]["notified"])
         self.assertEqual(self.run_once(), 0)
-        self.assertIn("결과=done", self.line("one"))
+        self.assertIn("결과=done", self.line("-"))
+        self.assertIn("one", self.line("-"))
+        self.assertNotIn(" id=one ", self.out)
         self.assertEqual(len(self.calls("open")), 1)
         self.assertEqual(len(self.calls("notify")), 1)
 
@@ -217,6 +219,43 @@ class QueueTest(unittest.TestCase):
             self.assertIn("결과=state_failed", self.out)
         self.assertEqual(self.calls("open"), [])
         self.assertEqual(self.sent("done"), [])
+
+    def test_killed_during_notify_keeps_record(self):
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.view(1291, "OPEN")
+        self.touch("notify_kill")
+        self.assertNotEqual(self.run_once(), 0)
+        self.assertEqual(self.state()["one"]["notified"], False)
+        os.remove(self.p("notify_kill"))
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(len(self.calls("open")), 1)
+        self.assertEqual(len(self.sent("done")), 2)
+        self.assertTrue(self.state()["one"]["notified"])
+
+    def test_gh_non_list_json_skips_row(self):
+        self.touch("merged.json", '{"message": "x"}')
+        self.view(1291, "MERGED")
+        self.assertEqual(self.run_once(), 1)
+        self.assertIn("결과=gh_error", self.line("one"))
+        self.assertIn("결과=gh_error", self.line("two"))
+        self.assertNotIn("Traceback", self.out)
+        self.touch("merged.json", "[]")
+        self.touch("view-1291.json", "null")
+        with open(self.p("queue.tsv"), "a", encoding="utf-8") as f:
+            f.write("three\tpr:1291\t--slug three\tm\n")
+        self.assertEqual(self.run_once(), 1)
+        self.assertIn("결과=gh_error", self.line("three"))
+        self.assertIn("결과=waiting", self.line("one"))
+
+    def test_duplicate_id_is_bad_row(self):
+        with open(self.p("queue.tsv"), "a", encoding="utf-8") as f:
+            f.write("one\tticket:LRM-1\t--slug one\tm\n")
+        self.merged([pr(10, "[LRM-1040] 분류표"), pr(11, "[LRM-1] x")])
+        self.view(1291, "OPEN")
+        self.assertEqual(self.run_once(), 1)
+        self.assertIn("중복", self.out)
+        self.assert_warned("one", "bad_row")
+        self.assertEqual(len(self.calls("open")), 1)
 
     def test_log_line_has_round_and_id(self):
         self.run_once()
