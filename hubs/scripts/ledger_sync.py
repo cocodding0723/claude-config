@@ -141,7 +141,7 @@ class Conf:
 
 def record_sent(path: str, channel: str, ts: str) -> None:
     """새 부모를 보낸 글 기록에 한 줄 추가. 이 부모에 스레드 답글을 다는 쪽(slack_notify)이 여기서 채널을 찾음. 기록 실패는 동기화를 막지 않음"""
-    line = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "channel": channel, "ts": ts, "thread_ts": "", "kind": "text", "title": PARENT_PREFIX, "tag": "ledger"}
+    line = {"at": int(time.time()), "channel": channel, "ts": ts, "thread_ts": "", "kind": "text", "title": PARENT_PREFIX, "tag": "ledger"}
     try:
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
