@@ -1,0 +1,4 @@
+# 보고 HTML 첨부에 딸려 올리는 파일 켜고 끄기(판정은 hubs/scripts/report_derived.py). 값은 여기 한 곳
+# 종류<TAB>on|off. 원본 HTML 은 늘 올림. 12-02 문서 1개가 html·pdf·png 3개로 가서 pdf 는 끔(필요하면 on)
+preview	on
+pdf	off
