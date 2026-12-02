@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.lrm.featurequeue</string>
+  <!-- 기능 착수 대기열: 선행 PR 이 dev 에 병합된 대기표 줄을 feature_open.sh 로 엶. 회차마다 한 번 돌고 끝남(once 인자). 간격은 feature_queue.py 의 INTERVAL_SEC 와 같게 -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__PYTHON3__</string>
+    <string>__HOME__/.config/lrm-hubs/feature_queue.py</string>
+    <string>--once</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>StartInterval</key><integer>600</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>__HOME__/.config/lrm-hubs/feature-queue.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/.config/lrm-hubs/feature-queue.log</string>
+</dict>
+</plist>
