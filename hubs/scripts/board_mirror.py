@@ -42,6 +42,8 @@ class Mirror:
         self.deadline = time.monotonic() + float(self.cfg["budget_sec"])
         # 현황판과 같은 순서(BOARD_BD → PATH → 대체 경로). launchd 의 짧은 PATH 대비
         self.bd_path = BdReader().bd
+        # 스레드 라벨은 Slack 전송기가 붙임. 봇 항목 경로(기본 outbox)는 라벨 없이도 기록을 옮김(12-02 결정)
+        self.need_thread = report.slack_sink(self.outbox)
 
     def remaining(self):
         left = self.deadline - time.monotonic()
@@ -92,7 +94,8 @@ class Mirror:
     def roots(self, cards):
         return [c for c in cards if self.active(c) and c.get("issue_type") == "epic"
                 and self.cfg["flow_label"] in c.get("labels", [])
-                and self.label(c, self.cfg["feature_prefix"]) and self.label(c, self.cfg["thread_prefix"])
+                and self.label(c, self.cfg["feature_prefix"])
+                and (not self.need_thread or self.label(c, self.cfg["thread_prefix"]))
                 and (not self.card or c["id"] == self.card)]
 
     def descendants(self, root, cards):

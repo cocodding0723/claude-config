@@ -110,6 +110,24 @@ class DrainTest(unittest.TestCase):
             self.assertEqual(sorted(json.load(f)), ["card:lrm-1", "card:lrm-1.2"])
         self.assertEqual((self.sent("기능 시작"), self.sent("끝. 이후 답은")), (1, 1))
 
+    def test_card_records_of_one_feature_share_feature_item(self):
+        """board_mirror 보고(card=기능 카드, mirror_card=하위 카드)는 feature 흐름으로 기능 카드 항목 하나에 댓글로 쌓임"""
+        on = {**self.env, "LRM_FEATURE_BOT": "개발봇"}
+        for i, child in enumerate(("lrm-1.1", "lrm-1.2")):
+            code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import hub_report as r; "
+                    "rep = r.make_report('feat-mail', r.NO_TASK, 'info', sys.argv[2], [], card='lrm-1', strict=False); "
+                    "rep.update(mirror_ids=['x'], mirror_card=sys.argv[3]); "
+                    "r.add(r.outbox_path(), rep, time.time(), False, stage=True)")
+            r = self.cli("-c", code, SCRIPTS, f"카드 기록 {i}", child, env=on)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.item("drain", env=on).stdout.strip(), "옮김 0건")
+        self.assertEqual(self.item("drain", "--stream", "feature", env=on).stdout.strip(), "옮김 2건")
+        with open(self.p("orca-items-feature.json")) as f:
+            self.assertEqual(list(json.load(f)), ["card:lrm-1"])
+        log = self.log()
+        self.assertEqual(sum(ln.startswith("bot item add") for ln in log), 1)
+        self.assertEqual(sum(ln.startswith("bot item comment it-1") for ln in log), 2)
+
     def test_needs_you_options(self):
         r = self.item("needs-you", "it-1", "--ask", "어느 쪽?", "--option", "가 | 결과a", "--option", "나", "--recommended", "1")
         self.assertEqual(r.returncode, 0, r.stderr)
