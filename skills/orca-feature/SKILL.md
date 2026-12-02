@@ -51,6 +51,8 @@ cd ~/orca/board && bd list --type epic --status open,in_progress --label-pattern
 
 종료 코드가 0 이 아니면 스크립트가 낸 원인 줄을 그대로 전하고 멈춘다.
 
+코디네이터는 Sonnet 으로 뜬다(`hubs/models.tsv` 의 `feat-coord`). 계획(기획 대조·설계·카드 나누기)과 검수 판정은 코디네이터가 Opus 작업자(`plan`·`review`)에게 맡긴다(12-03). 이미 떠 있는 코디네이터는 그대로고 새로 여는 것부터 적용된다.
+
 ## 스프린트 시작일
 
 브랜치의 스프린트 폴더(`sprint-YYYYMMDD/`)는 스프린트마다 하나다. 날짜는 그 스프린트의 시작일이고 사용자가 정한다.

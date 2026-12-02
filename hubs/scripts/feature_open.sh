@@ -1,5 +1,5 @@
 #!/bin/bash
-# 기능 코디네이터 생성: 기능 통합 브랜치·허브 작업 공간·작업판 epic·Opus 코디네이터. 허브 생성·기동은 create_hub.sh 에 맡김
+# 기능 코디네이터 생성: 기능 통합 브랜치·허브 작업 공간·작업판 epic·Sonnet 코디네이터. 허브 생성·기동은 create_hub.sh 에 맡김
 set -euo pipefail
 export PATH="$PATH:/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin"
 
@@ -12,9 +12,9 @@ CFG_BOARD="${LRM_BOARD:-$HOME/orca/board}"
 CFG_CREATE_HUB="${LRM_CREATE_HUB:-$HERE/../../skills/orca-hub-create/scripts/create_hub.sh}"
 CFG_ROLE_TMPL="${LRM_FEATURE_ROLE:-$HERE/../roles/role-feature.txt}"
 CFG_ROLE_OUT="${LRM_ROLES_DIR:-$HOME/.config/lrm-hubs/roles}"   # restart_hub.sh 가 role-<이름>.txt 로 읽는 곳
-# 코디네이터 모델·effort 는 역할별 표 hubs/models.tsv 의 coord 줄(사용자 결정 12-02)
-CFG_MODEL="${LRM_FEATURE_MODEL:-$("$HERE/model_for.sh" coord)}"
-CFG_EFFORT="${LRM_FEATURE_EFFORT:-$("$HERE/model_for.sh" coord --effort)}"
+# 코디네이터 모델·effort 는 역할별 표 hubs/models.tsv 의 feat-coord 줄(Sonnet, 계획·검수만 Opus 작업자. 사용자 결정 12-03)
+CFG_MODEL="${LRM_FEATURE_MODEL:-$("$HERE/model_for.sh" feat-coord)}"
+CFG_EFFORT="${LRM_FEATURE_EFFORT:-$("$HERE/model_for.sh" feat-coord --effort)}"
 CFG_SPRINT_FILE="${LRM_SPRINT_FILE:-$HOME/.config/lrm-hubs/sprint-start}"   # 이 스프린트의 시작일 한 줄(YYYYMMDD). 스프린트가 바뀔 때 한 번 고침
 CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 시작 보고를 예약하는 CLI(봇 항목, 채팅을 켰으면 기능 스레드)
 CFG_CAPS="${LRM_BOARD_CAPS:-$HERE/../../board/lib/board_caps.py}"   # 구현 동시 상한 계산. board-stage 와 같은 함수
@@ -32,7 +32,7 @@ usage() {
     다시 실행하면 처음 만든 이름을 기능 카드(label branch:)에서 읽어 그대로 씀(스프린트가 바뀌어도 같은 브랜치)
   2 허브 작업 공간 <WS_ROOT>/coord-feat-<slug>-hub (그 브랜치 체크아웃)
   3 작업판 epic 카드 (bd create -t epic, label feature:<slug>·branch:<통합 브랜치>·repo:<저장소>·base:<기준>. 범위 검사 기준·완료 증거 커밋 묶기·병합 기록 대조에 씀)
-  4 역할 파일 ~/.config/lrm-hubs/roles/role-feat-<slug>.txt 와 Opus 코디네이터 기동
+  4 역할 파일 ~/.config/lrm-hubs/roles/role-feat-<slug>.txt 와 Sonnet 코디네이터 기동
     (살아 있는 코디네이터가 있으면 기동하지 않음)
     구현 동시 상한(board_caps.py, 자원·진행 중 기능 상태로 계산)을 함께 보여 주고, 이미 찼으면 경고. 접수·설계는 진행되고 구현 진입은 board-stage 가 막음
   5 기능 시작 보고 예약: hub_report 에 epic 주제 "시작" 한 줄(같은 내용은 중복 무시라 재실행 안전).

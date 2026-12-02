@@ -11,7 +11,7 @@ ok() { PASS=$((PASS + 1)); echo "PASS  $1"; }
 ko() { FAIL=$((FAIL + 1)); echo "FAIL  $1 — $2"; }
 
 # 1) 실제 표: 기동 경로가 읽는 역할마다 모델·effort 가 나옴
-for r in coord build review qa doc ops; do
+for r in coord feat-coord plan build review qa doc ops; do
   a=$(bash "$MF" "$r" --args 2>&1); rc=$?
   [[ "$rc" = 0 && "$a" =~ ^--model\ claude-[a-z0-9-]+\ --effort\ (low|medium|high|xhigh|max)$ ]] && ok "실제 표 $r --args" || ko "실제 표 $r" "rc=$rc $a"
 done
@@ -67,5 +67,9 @@ bash "$MF" --help | grep -q -- '--args' && ok "--help 에 --args" || ko "--help"
 ln -s "$MF" "$SB/model_for.sh"
 [ "$(bash "$SB/model_for.sh" coord --effort)" = "$(awk -F'\t' '$1=="coord" {print $3}' "$REAL")" ] && ok "링크 실행 → 저장소 표" || ko "링크 실행" "$(bash "$SB/model_for.sh" coord --effort 2>&1)"
 
+# 12-03 사용자 결정: 기능 코디네이터는 Sonnet, 계획·검수 역할은 Opus
+first() { awk -F'\t' -v r="$1" '$1==r {split($2,a,","); print a[1]}' "$REAL"; }
+[ "$(first feat-coord)" = claude-sonnet-5-5 ] && [ "$(first plan)" = claude-opus-5-5 ] && [ "$(first review)" = claude-opus-5-5 ] \
+  && ok "기능 코디네이터 Sonnet·계획·검수 Opus(12-03)" || ko "12-03 역할 모델" "$(first feat-coord)/$(first plan)/$(first review)"
 echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

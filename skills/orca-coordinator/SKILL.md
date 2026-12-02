@@ -29,7 +29,7 @@ description: Orca에서 중앙 코디네이터가 Codex·Claude 작업을 배정
 
 ## 모델과 도구
 
-Claude 작업자의 model·effort 는 역할별 표(`hubs/models.tsv`)에서 `~/.config/lrm-hubs/model_for.sh <역할> --args` 로 받아 worker-start 에 그대로 붙인다. 구현은 build, 독립 리뷰는 `review --author <구현 모델>`, Opus 올림은 표의 조건(`--size`·`--fails`·`--reason`)으로만 한다. 표 밖(Codex 등)은 아래 기준을 따른다.
+Claude 작업자의 model·effort 는 역할별 표(`hubs/models.tsv`)에서 `~/.config/lrm-hubs/model_for.sh <역할> --args` 로 받아 worker-start 에 그대로 붙인다. 구현은 build, 독립 리뷰는 `review --author <구현 모델>`, Opus 올림은 표의 조건(`--size`·`--fails`·`--reason`)으로만 한다. 기능 코디네이터는 Sonnet(`feat-coord`)이라 계획(기획 대조·설계·카드 나누기)은 `plan`, 검수 판정(리뷰·QA 판정)은 `review` 작업자(Opus)에게 맡기고 결과만 확인한다. 한도가 걸리면 `model_for.sh <역할> --next <모델>` 순서로 바꾼다(12-03 사용자 결정). 표 밖(Codex 등)은 아래 기준을 따른다.
 
 사용자가 자동 선택을 허용한 범위에서 agent/model/effort를 배정한다. 필요한 도구·인증·실행 호스트 지원을 먼저 확인하고, 난도·위험·불확실성으로 모델을 선택한다. 모델 성능에 대한 미검증 우열을 규칙으로 굳히지 않는다.
 
