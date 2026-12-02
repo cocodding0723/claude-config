@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""기능 착수 대기열: 선행 PR 이 dev 에 병합된 대기표 줄을 feature_open.sh 로 열고 Slack 봇으로 알림. launchd(ai.lrm.featurequeue) 10분 주기.
+
+대기표(hubs/feature_queue.tsv, 탭 구분 id·after·open_args·note)의 after 조건을 전부 충족한 줄만 엶.
+  ticket:<키>  base 가 dev 인 병합 PR 중 제목·브랜치에 키가 단어 경계로 있는 것이 하나 이상
+  pr:<번호>    그 PR 이 병합됨, base 가 dev
+연 줄은 상태 파일의 opened 에 id 로 기록하고 다시 열지 않음(대기표는 고치지 않음). 알림 실패는 다음 회차에 알림만 다시 보냄.
+feature_open 실패는 기록하지 않아 다음 회차에 다시 시도. gh 조회 실패는 그 줄만 건너뜀(미충족으로 보지 않음, 로그 결과 gh_error).
+같은 상태 파일을 쓰는 회차가 이미 돌고 있으면 아무것도 하지 않음(파일 잠금).
+
+로그: 줄마다 한 줄 '<시각> 회차=<회차> id=<줄 id> 결과=<결과> <설명>' 을 표준 출력에. 결과 waiting·opened·open_failed·gh_error·notify_failed·done·would_open·bad_row
+환경: LRM_FEATURE_QUEUE_TSV 대기표 · LRM_FEATURE_QUEUE_STATE 상태 파일(기본 ~/.config/lrm-hubs/feature-queue.state.json)
+      LRM_GH gh 실행 파일 · LRM_FEATURE_OPEN feature_open.sh · LRM_NOTIFY slack_notify.sh · LRM_REPO 조회 저장소
+종료 코드: 0 회차 정상(대기 포함) · 1 gh·feature_open·알림·대기표 줄 중 실패 있음 · 2 인자 오류·대기표 없음 · 3 다른 회차 실행 중
+"""
+import argparse
+import datetime
+import fcntl
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))  # 링크 설치에서도 저장소의 대기표·feature_open 을 찾음
+
+# ---------- 정책값(한 곳) ----------
+BASE_BRANCH = "dev"
+INTERVAL_SEC = 600  # --once 없이 돌 때 회차 간격. launchd plist 의 StartInterval 과 같은 값
+PR_LIMIT = 300  # 최근 병합 PR 조회 수(브랜치 이름에만 키가 있는 PR 대비)
+SEARCH_LIMIT = 50  # 키 검색 조회 수(오래전 병합 대비)
+GH_TIMEOUT_SEC = 120
+OPEN_TIMEOUT_SEC = 1800  # 허브 생성·코디네이터 기동까지 기다림
+NOTIFY_TIMEOUT_SEC = 60
+GH_FALLBACK = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")  # launchd 짧은 PATH 대비
+DEFAULT_REPO = "Basakansoft/LoveRevolutionMaker"
+STATE_NAME = "feature-queue.state.json"
+NOTIFY_TAG = "feature-queue"
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+COND_RE = re.compile(r"^(ticket|pr):(\S+)$")
+
+EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_LOCKED = 0, 1, 2, 3
+
+
+class GhError(Exception):
+    pass
+
+
+def env_path(name, default):
+    return os.path.expanduser(os.environ.get(name) or default)
+
+
+def table_path():
+    return env_path("LRM_FEATURE_QUEUE_TSV", os.path.join(HERE, "..", "feature_queue.tsv"))
+
+
+def state_path():
+    return env_path("LRM_FEATURE_QUEUE_STATE", os.path.join("~/.config/lrm-hubs", STATE_NAME))
+
+
+def gh_bin():
+    if os.environ.get("LRM_GH"):
+        return os.environ["LRM_GH"]
+    return shutil.which("gh") or next((p for p in GH_FALLBACK if os.access(p, os.X_OK)), "gh")
+
+
+def repo():
+    return os.environ.get("LRM_REPO") or DEFAULT_REPO
+
+
+# ---------- 대기표 ----------
+
+def parse_after(text):
+    """'ticket:LRM-1,pr:2' → [('ticket','LRM-1'), ('pr','2')]. 형식 오류는 ValueError"""
+    conds = []
+    for part in text.split(","):
+        m = COND_RE.match(part.strip())
+        if not m or (m.group(1) == "pr" and not m.group(2).isdigit()):
+            raise ValueError(f"조건 형식 오류: {part!r} — ticket:<키> 또는 pr:<번호>")
+        conds.append((m.group(1), m.group(2)))
+    return conds
+
+
+def read_table(path):
+    """대기표 → (줄 목록, 형식 오류 목록). 줄은 {id, after, args}"""
+    rows, bad = [], []
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            if not line.strip() or line.startswith("#"):
+                continue
+            cols = line.rstrip("\n").split("\t")
+            rid = cols[0].strip() if cols else ""
+            try:
+                if len(cols) < 3 or not ID_RE.match(rid):
+                    raise ValueError(f"{n}행: 칸 수 {len(cols)}·id {rid!r} — 탭 구분 id·after·open_args·note")
+                rows.append({"id": rid, "after": parse_after(cols[1]), "args": shlex.split(cols[2])})
+            except ValueError as err:
+                bad.append((rid or f"line{n}", str(err)))
+    return rows, bad
+
+
+# ---------- gh 판정 ----------
+
+def gh_json(*args):
+    try:
+        res = subprocess.run([gh_bin(), *args], capture_output=True, text=True, timeout=GH_TIMEOUT_SEC)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise GhError(f"gh 실행 실패({err}) — gh 설치·LRM_GH 확인")
+    if res.returncode != 0:
+        raise GhError(f"gh 종료 {res.returncode}: {res.stderr.strip()[:160]} — gh auth status 확인")
+    try:
+        return json.loads(res.stdout)
+    except ValueError:
+        raise GhError("gh 출력이 JSON 아님 — gh --version 확인")
+
+
+class Checker:
+    """한 회차의 gh 조회 결과를 모아 조건 판정. 같은 조회는 한 번만"""
+
+    FIELDS = "number,title,headRefName,baseRefName"
+
+    def __init__(self):
+        self.cache = {}
+
+    def _get(self, key, fn):
+        if key not in self.cache:
+            try:
+                self.cache[key] = fn()
+            except GhError as err:
+                self.cache[key] = err
+        hit = self.cache[key]
+        if isinstance(hit, GhError):
+            raise hit
+        return hit
+
+    def merged_list(self, search=None):
+        args = ["pr", "list", "-R", repo(), "--state", "merged", "--base", BASE_BRANCH, "--json", self.FIELDS]
+        args += ["--search", search, "--limit", str(SEARCH_LIMIT)] if search else ["--limit", str(PR_LIMIT)]
+        return self._get(("list", search), lambda: gh_json(*args))
+
+    def ticket_met(self, key):
+        word = re.compile(rf"\b{re.escape(key)}\b")
+        prs = self.merged_list() + self.merged_list(key)
+        return any(p.get("baseRefName") == BASE_BRANCH and (word.search(p.get("title") or "") or word.search(p.get("headRefName") or ""))
+                   for p in prs)
+
+    def pr_met(self, number):
+        info = self._get(("pr", number), lambda: gh_json("pr", "view", number, "-R", repo(), "--json", "number,state,baseRefName"))
+        return info.get("state") == "MERGED" and info.get("baseRefName") == BASE_BRANCH
+
+    def unmet(self, conds):
+        """충족 안 된 조건 목록. gh 실패는 GhError 로 올림"""
+        return [f"{k}:{v}" for k, v in conds if not (self.ticket_met(v) if k == "ticket" else self.pr_met(v))]
+
+
+# ---------- 상태·잠금 ----------
+
+def load_state(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {"opened": {}}
+    data = data if isinstance(data, dict) else {}
+    data.setdefault("opened", {})
+    return data
+
+
+def save_state(path, state):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".feature-queue.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def take_lock(path):
+    """잠금 파일 fd. 이미 잡혀 있으면 None"""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    fd = os.open(path + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    return fd
+
+
+# ---------- 실행 ----------
+
+def stamp():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def opt(args, name):
+    return next((args[i + 1] for i, a in enumerate(args[:-1]) if a == name), "")
+
+
+def run_open(args):
+    cmd = [env_path("LRM_FEATURE_OPEN", os.path.join(HERE, "feature_open.sh")), *args]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=OPEN_TIMEOUT_SEC)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return False, f"실행 실패({err})"
+    tail = (res.stderr or res.stdout).strip().splitlines()[-1:] or [""]
+    return res.returncode == 0, f"종료 {res.returncode} {tail[0][:160]}".strip()
+
+
+def notify(row):
+    name = opt(row["args"], "--name") or row["id"]
+    text = (f"기능 코디네이터 자동 착수: `{name}`\n\n"
+            f"• 무엇: 대기표 `{row['id']}` 줄을 `feature_open.sh` 로 엶\n"
+            f"• 왜: 선행 PR 이 {BASE_BRANCH} 에 병합됨\n\n"
+            f"참고: {' · '.join(f'{k}:{v}' for k, v in row['after'])}")
+    cmd = [env_path("LRM_NOTIFY", os.path.join(HERE, "slack_notify.sh")), "--kind", "done", "--tag", NOTIFY_TAG,
+           "--from", "feature_queue", "--subject", row["id"], text]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=NOTIFY_TIMEOUT_SEC)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return False, f"실행 실패({err})"
+    return res.returncode == 0, f"종료 {res.returncode}"
+
+
+def run_round(dry_run):
+    """한 회차. 반환은 종료 코드"""
+    tbl, sp = table_path(), state_path()
+    rnd = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
+
+    def log(rid, result, detail=""):
+        print(f"{stamp()} 회차={rnd} id={rid} 결과={result} {detail}".rstrip(), flush=True)
+
+    if not os.path.isfile(tbl):
+        log("-", "bad_table", f"대기표 없음: {tbl} — LRM_FEATURE_QUEUE_TSV 확인")
+        return EXIT_USAGE
+    lock = take_lock(sp)
+    if lock is None:
+        log("-", "locked", "다른 회차 실행 중 — 이번 회차 건너뜀")
+        return EXIT_LOCKED
+    try:
+        rows, bad = read_table(tbl)
+        rc = EXIT_FAIL if bad else EXIT_OK
+        for rid, why in bad:
+            log(rid, "bad_row", why)
+        state = load_state(sp)
+        opened = state["opened"]
+        checker = Checker()
+        for row in rows:
+            rid = row["id"]
+            done = opened.get(rid)
+            if done:
+                if done.get("notified") or dry_run:
+                    log(rid, "done", f"열림 {done.get('at', '')}")
+                    continue
+                ok, why = notify(row)
+                done["notified"] = ok
+                log(rid, "done" if ok else "notify_failed", f"알림 재시도 {why}")
+                rc = rc if ok else EXIT_FAIL
+                save_state(sp, state)
+                continue
+            try:
+                missing = checker.unmet(row["after"])
+            except GhError as err:
+                log(rid, "gh_error", f"조회 실패로 건너뜀 {err}")
+                rc = EXIT_FAIL
+                continue
+            if missing:
+                log(rid, "waiting", "미충족 " + ",".join(missing))
+                continue
+            if dry_run:
+                log(rid, "would_open", "조건 충족 — dry-run 이라 열지 않음")
+                continue
+            ok, why = run_open(row["args"])
+            if not ok:
+                log(rid, "open_failed", f"다음 회차 재시도 {why}")
+                rc = EXIT_FAIL
+                continue
+            opened[rid] = {"at": stamp(), "notified": False}
+            save_state(sp, state)  # 알림 전에 기록: 알림 실패로 두 번 여는 일 방지
+            sent, nwhy = notify(row)
+            opened[rid]["notified"] = sent
+            save_state(sp, state)
+            log(rid, "opened" if sent else "notify_failed", f"feature_open {why} · 알림 {nwhy}")
+            rc = rc if sent else EXIT_FAIL
+        return rc
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        os.close(lock)
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="feature_queue.py", formatter_class=argparse.RawDescriptionHelpFormatter,
+                                description=__doc__.split("\n\n")[0],
+                                epilog="""예시:
+  feature_queue.py --once --dry-run   # 조건 판정만, feature_open·알림·상태 파일 쓰기 없음
+  feature_queue.py --once             # 한 회차 실행(launchd 가 부르는 형태)
+종료 코드: 0 정상 · 1 일부 실패 · 2 인자 오류·대기표 없음 · 3 다른 회차 실행 중""")
+    p.add_argument("--once", action="store_true", help=f"한 회차만 돌고 끝냄. 없으면 {INTERVAL_SEC}초마다 반복")
+    p.add_argument("--dry-run", action="store_true", help="판정·로그만. feature_open·알림 호출과 상태 파일 쓰기 없음")
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    while True:
+        rc = run_round(args.dry_run)
+        if args.once:
+            return rc
+        time.sleep(INTERVAL_SEC)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
