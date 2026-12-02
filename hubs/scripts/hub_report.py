@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # -I 실행·�
 import board_cards  # noqa: E402
 import decide_card  # noqa: E402
 import hub_status  # noqa: E402
+import request_origin  # noqa: E402
 
 HUB_DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
 OUTBOX_NAME = "hub-reports.jsonl"
@@ -47,6 +48,8 @@ KINDS = {
     "warn": ("⚠️", "경고", "warn"),
 }
 THREAD_KINDS = ("info", "done", "warn")  # --thread(지정 스레드)에 답글로 올릴 수 있는 종류. Slack 에서 온 질문의 답(info·done·warn)이 그 스레드로 감. decide 는 --card 스레드로만
+ORIGIN_KINDS = ("decide", "done")  # 작업 번호·출처 카드가 없으면 거부하는 종류. 나머지는 경고만
+FEATURE_HUB = "feat-"  # feature_open.sh 가 만드는 기능 허브 이름 머리. 출처는 기능 epic
 BROADCAST_KINDS = ("decide", "done", "warn", "block")  # 사용자가 봐야 하는 보고. 스레드 답글이어도 DM 목록에 함께 보임. info 는 --broadcast 를 줄 때만
 DECISION_ID_RE = re.compile(r"D-[0-9A-Za-z]{1,16}", re.A)  # slack_notify.sh 의 decision_id 규칙과 같은 정의. 접수·전송 양쪽이 이걸 씀
 DECISION_ID_ERR = "--decision-id 형식 오류: D-영문·숫자 1~16자 — 예 D-0001"
@@ -529,6 +532,17 @@ def make_report(hub, task, kind, text, files, options=None, recommend=None, deci
     return rep
 
 
+def origin_problem(rep: dict, auto: bool = False) -> str:
+    """작업 번호도 출처 카드도 없는 보고면 원인·조치 문장, 아니면 ''.
+    출처 카드: --card 또는 기능 허브(feat-, 기능 epic 의 '## 지시' 칸). 예외: 자동 감시기(--auto·예외 표 허브), 장부 파일이 없는 환경(검사 불가)"""
+    if rep["task"] != NO_TASK or rep.get("card") or rep["hub"].startswith(FEATURE_HUB):
+        return ""
+    if auto or rep["hub"] in request_origin.exempt_hubs() or request_origin.load_tasks() is None:
+        return ""
+    return (f"--task {NO_TASK} — 어떤 사용자 요청에서 나온 일인지 모름. 조치: task_ledger.py list --hub {rep['hub']} 로 작업 번호를 찾아 --task 로 지정"
+            f"(없으면 task_ledger.py add 로 원문 등록), 또는 --card 로 작업판 카드 지정. 사람 요청 없는 자동 보고는 hubs/report_task_exempt.tsv 에 허브 추가")
+
+
 def report_id(rep: dict) -> str:
     """내용 해시. 시각은 넣지 않아 같은 내용이 중복으로 잡힘"""
     canon = json.dumps(rep, ensure_ascii=False, sort_keys=True)
@@ -721,7 +735,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True, parser_class=Parser)
     a = sub.add_parser("add", help="보고 1건 기록", description="보고 1건을 outbox 에 추가. 같은 내용은 무시(종료 코드 0).")
     a.add_argument("--hub", required=True, help="허브 slug(예 ui-layer)")
-    a.add_argument("--task", required=True, help=f"작업 번호(예 C0012). 없으면 '{NO_TASK}'")
+    a.add_argument("--task", required=True, help=f"작업 번호(예 T0012). '{NO_TASK}' 이면 LRM_TASK·장부에서 허브가 맡은 살아 있는 작업으로 채움")
     a.add_argument("--kind", required=True, metavar="|".join(KINDS), help="보고 종류")  # 값 검사는 make_report 가 함(비밀 검사 뒤)
     a.add_argument("--text", required=True, help=f"본문 {MAX_LINES}줄·{MAX_CHARS}자 이내. decide 는 첫 줄이 결정 제목이고 '배경:'·'용어:' 줄 필수({decide_card.MAX_LINES}줄·{decide_card.MAX_CHARS}자 이내)")
     a.add_argument("--file", action="append", default=[], dest="files", help="Slack 에 첨부할 문서·이미지·영상 경로(반복 가능, 최대 5개). 본문에 경로만 쓰지 않음")
@@ -759,8 +773,15 @@ def main(argv=None) -> int:
     path = outbox_path()
     try:
         if args.cmd == "add":
+            if args.task == NO_TASK and (guess := request_origin.guess_task(args.hub)):
+                sys.stderr.write(f"작업 번호 자동: {guess} — 장부에서 허브 {args.hub} 가 맡은 작업. 다르면 --task 로 지정\n")
+                args.task = guess
             rep = make_report(args.hub, args.task, args.kind, args.text, args.files,
                               args.options, args.recommend, args.decision_id, args.reversible, args.thread, args.no_doc, args.card, os.path.expanduser(args.ws) if args.ws else None, args.broadcast, args.top, strict=not args.auto, tier=args.tier)
+            if why := origin_problem(rep, args.auto):
+                if rep["kind"] in ORIGIN_KINDS:
+                    raise ReportError(why)
+                sys.stderr.write(f"경고: {why}\n")
             rep["files"] = [resolve_file(f) for f in rep["files"]]
             for f in rep["files"]:
                 if why := file_problem(f):
