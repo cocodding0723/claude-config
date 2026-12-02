@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# 카드에 맞는 지식 파일 경로 목록. 사용법: knowledge-for --help
+exec python3 "$(dirname "$(realpath "$0")")/knowledge_for.py" "$@"

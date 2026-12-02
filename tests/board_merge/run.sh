@@ -11,6 +11,7 @@ SB=$(mktemp -d "${TMPDIR:-/tmp}/bmerge-test.XXXXXX"); trap 'rm -rf "${SB:?}"' EX
 mkdir -p "$SB/home"
 export HOME="$SB/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null BD_LAST_TOUCHED_FALLBACK=0 BOARD_FEATURE_CLOSE=off
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export BOARD_VERIFY=off  # 자가 검증 게이트는 아래 전용 시험에서만 켬
 export BOARD_DIR="$SB/board"; mkdir -p "$BOARD_DIR" "$SB/ev"
 (cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1) || { echo "bd init 실패"; exit 1; }
 [ ! -e "$HOME/.claude" ] && ok "준비: Claude 훅 없는 환경" || ko "준비" "훅 폴더 있음"
@@ -40,6 +41,7 @@ before=$(into); expect "범위 밖 변경은 4" 4 "$BIN" "$c1" w1 --repo "$R"; u
 
 branch w-noev src/a/x.cs 1; c2=$(card 증거없음 w-noev src/a/); claim "$c2" w1
 before=$(into); expect "증거 없으면 6" 6 "$BIN" "$c2" w1 --repo "$R"; unchanged "$before" "증거 없음"
+grep -q '완료 증거 불합격(evidence:compile 줄 없음' "$BOARD_DIR/incidents.jsonl" 2>/dev/null && ok "증거 불합격 사건에 하위 사유 기록" || ko "증거 불합격 하위 사유" "$(tail -1 "$BOARD_DIR/incidents.jsonl" 2>/dev/null)"
 
 branch w-cf src/a/v.cs 2   # 아래 w-vf 병합 뒤 같은 파일 충돌용으로 미리 만듦
 branch w-vf src/a/v.cs 1; c3=$(card 검증실패 w-vf src/a/); claim "$c3" w1; evidence "$c3" w-vf

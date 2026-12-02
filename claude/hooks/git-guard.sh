@@ -12,6 +12,11 @@ cwd=$(printf '%s' "$input" | jq -r '.cwd // ""')
 
 V='("[^"]*"|'"'[^']*'"'|[^[:space:]"'"'"'])+'   # 옵션 값 하나(따옴표 값은 strip 뒤 빈 따옴표로 남음)
 GIT='(^|[[:space:];&|("`'"'"'])([^[:space:];&|("`'"'"']*/)?git[[:space:]]+'   # 따옴표·백틱 바로 뒤도 명령 위치(bash -c "git …"), /usr/bin/git 포함. 문구 속 git 은 strip_text.py 가 이미 지움
+# 작업판 병합 검증 끄기 금지: AI 명령의 BOARD_VERIFY·BOARD_MERGE_VERIFY 대입(값 무관). 따옴표 속 문구는 strip 뒤라 걸리지 않음
+if printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])(export[[:space:]]+|env[[:space:]]+([^[:space:]]+[[:space:]]+)*)?BOARD(_MERGE)?_VERIFY='; then
+  jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"BOARD_VERIFY·BOARD_MERGE_VERIFY 설정 차단됨. 병합 전 검증은 끄지 않음. 검증 실패면 원인을 고치거나 사용자에게 보고."}}'
+  exit 0
+fi
 printf '%s' "$cmd" | grep -Eq "$GIT" || exit 0   # git 명령 아니면 즉시 통과
 G="${GIT}((-C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path)[[:space:]]+${V}[[:space:]]+|-${V}[[:space:]]+)*"   # 값을 따로 받는 전역 옵션은 값까지 건너뜀
 SHARED_RE='^(main|master|live|dev|develop|release/.+)$'          # 공유 브랜치 이력 보호
@@ -47,7 +52,8 @@ printf '%s\n%s' "$cmd" "$raw_cmd" | grep -Eq "${G}(checkout|restore)[^|;&]*[[:sp
 printf '%s' "$cmd" | grep -Eq "${G}(checkout|switch)[^|;&]*[[:space:]](-f|--force|--discard-changes)([[:space:]]|$)" && deny "checkout/switch 강제 전환 차단됨. 미커밋 변경이 사라집니다. 커밋 후 전환하거나 사용자에게 요청."
 printf '%s' "$cmd" | grep -Eq "${G}reflog[[:space:]]+(expire|delete)([[:space:]]|$)" && deny "git reflog expire/delete 차단됨. 복구 기록이 사라집니다."
 printf '%s' "$cmd" | grep -Eq "${G}(branch)[^|;&]*[[:space:]](-D\b|(-d|--delete)[[:space:]]([^|;&]*[[:space:]])?(-f|--force)([[:space:]]|$)|(-f|--force)[[:space:]]([^|;&]*[[:space:]])?(-d|--delete)([[:space:]]|$)|-(df|fd)([[:space:]]|$))"  && deny "git branch -D 차단됨. 병합 안 된 브랜치가 사라집니다. -d 사용."
-printf '%s' "$cmd" | grep -Eq "${G}(stash)[^|;&]*(drop|clear)"    && deny "git stash drop/clear 차단됨."
+# stash drop 은 항목 하나만 지우고 출력된 SHA 로 git stash apply 복구 가능해 허용(7일 거부 30건). clear 는 전부 지워 차단 유지
+printf '%s' "$cmd" | grep -Eq "${G}(stash)[^|;&]*clear"    && deny "git stash clear 차단됨. 모든 stash 가 사라짐. 항목별 git stash drop 사용."
 printf '%s' "$cmd" | grep -Eq "${G}(filter-branch|filter-repo)([[:space:]]|$)|${G}(update-ref)[^|;&]*[[:space:]]-d([[:space:]]|$)" && deny "히스토리 재작성 명령 차단됨."
 printf '%s' "$cmd" | grep -Eq "${G}(push)[^|;&]*(--delete|[[:space:]]-d([[:space:]]|$)|[[:space:]]:[a-zA-Z])" && deny "원격 브랜치 삭제 차단됨."
 
@@ -129,6 +135,20 @@ if printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])git[[:space:]]([^|;&]*[[:s
   fi
 fi
 
+# ---- merge: 열린 기능 epic 통합 브랜치로 들이는 병합은 board-merge 만 ----
+# board-merge 는 자기 프로세스 안에서 git merge 를 돌려 이 훅을 거치지 않음 → 세션 명령의 git merge 는 모두 절차 밖(incident direct_merge 130건)
+# main·dev 등 공유 브랜치 병합은 사용자 승인 경로라 아래 확인(ask) 유지. gh pr merge 는 pr_guard 가 늘 거부
+if printf '%s' "$cmd" | grep -Eq "${G}(merge)([[:space:]]|$)" && ! printf '%s' "$cmd" | grep -Eq "${G}(merge)[^|;&]*--(abort|continue|quit)\b"; then
+  br=$(cur_branch)
+  [ -n "$MERGE_DIR" ] && br=$(git -C "$MERGE_DIR" symbolic-ref --short -q HEAD 2>/dev/null)
+  if [ -n "$br" ]; then
+    [ -n "${EPIC_BRANCHES+x}" ] || EPIC_BRANCHES=$(cd "${BOARD_DIR:-$HOME/orca/board}" 2>/dev/null && bd list --type epic --limit 0 --json 2>/dev/null \
+      | jq -c '[.[] | select(.status != "closed") | (.labels // [])[] | select(startswith("branch:")) | .[7:]]' 2>/dev/null)
+    printf '%s' "${EPIC_BRANCHES:-[]}" | jq -e --arg b "$br" 'index($b) != null' >/dev/null 2>&1 \
+      && deny "기능 통합 브랜치 '$br' 로의 직접 git merge 차단 — 카드 브랜치는 board-merge 로만 들임(범위·증거 검사와 카드 완료를 함께 함)."
+  fi
+fi
+
 # ---- merge: 공유 브랜치로 병합할 때는 --no-ff (merge commit 남기기) ----
 if printf '%s' "$cmd" | grep -Eq "${G}(merge)[[:space:]]" && ! printf '%s' "$cmd" | grep -Eq "${G}(merge)[^|;&]*(--no-ff|--ff-only|--squash|--abort|--continue|--quit)\b"; then
   br=$(cur_branch)
@@ -140,6 +160,8 @@ fi
 
 # ---- 새 브랜치 이름 규칙: feat/ fix/ hotfix/ release/ sprint-YYYYMMDD/ (+ hooks.branchPrefixes) ----
 newbr=$(printf '%s' "$cmd" | grep -Eo "${G}(checkout[[:space:]]+-b|switch[[:space:]]+-c|worktree[[:space:]]+add[^|;&]*[[:space:]]-b)[[:space:]]+[^[:space:]|;&]+" | head -1 | awk '{print $NF}')
+# 에이전트 기본 경로(.claude/worktrees/)의 worktree-agent-* 브랜치는 하네스 규칙 이름이라 통과
+printf '%s' "$cmd" | grep -Eq "${G}worktree[[:space:]]+add[^|;&]*\.claude/worktrees/" && case "$newbr" in worktree-agent-*) newbr="" ;; esac
 [ -z "$newbr" ] && newbr=$(printf '%s' "$cmd" | grep -Eo "${G}branch[[:space:]]+[^-[:space:]|;&][^[:space:]|;&]*" | head -1 | awk '{print $NF}')   # git branch NAME
 if [ -n "$newbr" ] && ! printf '%s' "$newbr" | grep -Eq "$PREFIX_RE|$SHARED_RE"; then
   ask "새 브랜치 이름 '$newbr' 이 규칙(feat/… fix/… hotfix/… release/… sprint-YYYYMMDD/…, 저장소별 확장은 git config hooks.branchPrefixes)에 맞지 않습니다. 이대로 만들까요?"

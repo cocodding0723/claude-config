@@ -136,6 +136,7 @@ hubs/scripts/todo_list_migrate.py	.config/lrm-hubs/todo_list_migrate.py	link
 hubs/scripts/progress_digest.py	.config/lrm-hubs/progress_digest.py	link
 hubs/scripts/tls_ctx.py	.config/lrm-hubs/tls_ctx.py	link
 hubs/scripts/ws_gc.sh	.config/lrm-hubs/ws_gc.sh	link
+hubs/scripts/mem_link.sh	.config/lrm-hubs/mem_link.sh	link
 hubs/scripts/release_ws.sh	.config/lrm-hubs/release_ws.sh	link
 hubs/scripts/scrum_run.sh	.config/lrm-hubs/scrum_run.sh	link
 hubs/scripts/scrum_post.py	.config/lrm-hubs/scrum_post.py	link
@@ -300,10 +301,20 @@ board/lib/board_said.py	orca/board/lib/board_said.py	link
 board/bin/board-said	orca/board/bin/board-said	link
 board/bin/board-skip	orca/board/bin/board-skip	link
 board/lib/board_evidence.py	orca/board/lib/board_evidence.py	link
+board/bin/board-plan	orca/board/bin/board-plan	link
+board/lib/board_sched.py	orca/board/lib/board_sched.py	link
+board/bin/board-release	orca/board/bin/board-release	link
+board/lib/board_release.py	orca/board/lib/board_release.py	link
+board/schedule.tsv	orca/board/schedule.tsv	link
 hubs/jira_free_transitions.tsv	.config/lrm-hubs/jira_free_transitions.tsv	link
 hubs/jira_evidence.tsv	.config/lrm-hubs/jira_evidence.tsv	link
 hubs/scripts/hook_stats.py	.config/lrm-hubs/hook_stats.py	link
 hubs/launchd/ai.lrm.hookstats.plist	Library/LaunchAgents/ai.lrm.hookstats.plist	copy
+hubs/scripts/event_collect.py	.config/lrm-hubs/event_collect.py	link
+hubs/scripts/session_events.py	.config/lrm-hubs/session_events.py	link
+hubs/scripts/metrics.py	.config/lrm-hubs/metrics.py	link
+hubs/scripts/weekly_report.py	.config/lrm-hubs/weekly_report.py	link
+hubs/token_prices.tsv	.config/lrm-hubs/token_prices.tsv	link
 hubs/feature_projects.tsv	.config/lrm-hubs/feature_projects.tsv	link
 hubs/scripts/doc_archive.py	.config/lrm-hubs/doc_archive.py	link
 hubs/docs/doc-archive.md	.config/lrm-hubs/docs/doc-archive.md	link
@@ -313,3 +324,4 @@ hubs/scripts/review_batch_run.sh	.config/lrm-hubs/review_batch_run.sh	link
 hubs/scripts/night_inbox_report.py	.config/lrm-hubs/night_inbox_report.py	link
 hubs/launchd/ai.lrm.nightinbox.plist	Library/LaunchAgents/ai.lrm.nightinbox.plist	copy
 hubs/launchd/ai.lrm.boardgc.plist	Library/LaunchAgents/ai.lrm.boardgc.plist	copy
+knowledge	.claude/knowledge	link

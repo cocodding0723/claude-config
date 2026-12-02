@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import main_role  # noqa: E402
 
 DIR = "plan-approvals"
-LEDGERS = ("slack-inbox.jsonl", "user-approvals.jsonl", "delegations.jsonl")
+LEDGERS = ("slack-inbox.jsonl", "user-approvals.jsonl", "delegations.jsonl", "self_merge_repos.tsv")  # 마지막: 승인 없이 병합할 저장소 목록(사용자만 고침)
 DELEG_DIR = "delegations"  # Slack 인용 위임 기록. 계획 승인 기록처럼 메인만 씀
 APPROVE_CMDS = ("board-approve", "board-delegate")  # 사용자 '!' 전용 기록 도구
 FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -368,7 +368,8 @@ def script(path, ctx):
             text = f.read(262144)
     except OSError:
         return
-    if FRAGMENTS.search(text):
+    # 보호 이름만 읽는 스크립트는 통과. 이름 조각과 쓰기 패턴이 함께 보일 때만 거부(이름만으로 거부하던 오탐이 7일 52건)
+    if code_writes(text):
         ctx.hits.append(("code", f"스크립트 {path}"))
 
 

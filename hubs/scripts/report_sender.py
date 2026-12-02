@@ -48,6 +48,7 @@ import feature_board  # noqa: E402
 import hub_report  # noqa: E402
 import hub_status  # noqa: E402
 import ledger  # noqa: E402
+import request_origin  # noqa: E402
 
 HUB_DIR = hub_report.HUB_DIR
 FAIL_LIMIT = 6  # 일시 실패 재시도 상한. 이 횟수째 실패에 중단·경고 1건
@@ -211,7 +212,7 @@ class StateCorrupt(Exception):
     """상태 파일이 있는데 못 읽음(손상·권한). 빈 상태로 보면 이미 올린 보고를 다시 올리므로 전송을 멈춤"""
 
 
-STATE_KEYS = ("topics", "reports", "warned", "bad", "card_warn", "boards")
+STATE_KEYS = ("topics", "reports", "warned", "bad", "card_warn", "boards", "origins")  # origins: 출처 줄을 이미 올린 스레드 ts
 REQUIRED_KEYS = STATE_KEYS[:3]  # bad·card_warn 은 뒤에 생긴 키라 옛 상태 파일에는 없을 수 있음
 
 
@@ -702,18 +703,62 @@ def ask_waiting(conf: Conf, thread: str) -> list:
         return []
 
 
-def body_text(rep: dict, shared: bool = False, asks: tuple = ()) -> str:
+def body_text(rep: dict, shared: bool = False, asks: tuple = (), origin: str = "") -> str:
     """shared: 기능 스레드를 같이 쓰는 작업 공간 카드의 보고. 어느 카드 글인지 머리에 카드 id 를 붙임.
-    asks: 이 글이 답이 되는 직접 입력 질문의 결정 번호. 번호마다 버튼 안내 항목을 덧붙임(결정 카드 본문에는 안 붙임)"""
+    asks: 이 글이 답이 되는 직접 입력 질문의 결정 번호. 번호마다 버튼 안내 항목을 덧붙임(결정 카드 본문에는 안 붙임).
+    origin: 출처 줄('📌 요청: …'). 맨 위에 둠. 결정 카드는 첫 줄이 제목이라 제목 바로 아래"""
     label = hub_report.KINDS[rep["kind"]][1]
     lines = [ln for ln in rep["text"].splitlines() if ln.strip()]
     if rep["kind"] != "decide":
         lines += [ask_open.REMIND.format(did=d) for d in asks]
     if rep["kind"] == "decide":  # 첫 줄이 제목, 나머지가 배경. 선택지·답 줄은 slack_notify.sh 가 붙임
         out = hub_report.bullet_body("\n".join(lines)).splitlines()
+        if origin:
+            out[1:1] = [origin]
     else:
         out = [f"{label} · {rep['hub']}" + (f" · {rep['card']}" if shared and rep.get("card") else ""), ""] + hub_report.bullet_items(lines)
+        if origin:
+            out[:0] = [origin]
     return "\n".join(out)
+
+
+def origin_card(conf: Conf, rep: dict) -> "dict | None":
+    """출처를 읽을 카드: 보고의 카드(--card), 기능 허브면 그 기능 epic. 못 읽으면 None"""
+    ids = [rep["card"]] if rep.get("card") else []
+    hub = str(rep.get("hub") or "")
+    if hub.startswith(FEATURE_HUB):
+        rows = bd_json(conf, "list", "-t", "epic", "-l", f"feature:{hub[len(FEATURE_HUB):]}", "--all", "--limit", "0") or []
+        ids += [r["id"] for r in rows if isinstance(r, dict) and r.get("id")]
+    for cid in ids:
+        shown = bd_json(conf, "show", cid)
+        if shown and isinstance(shown[0], dict):
+            card = shown[0]
+            if request_origin.card_request(str(card.get("description") or "")) or request_origin.card_ticket(card):
+                return card
+    return None
+
+
+def origin_line(conf: Conf, rep: dict, st: dict, where: str) -> str:
+    """이 보고에 붙일 출처 줄. 같은 스레드(where = 스레드 ts)에 이미 올렸으면 ''. 맨 위 결정 카드(where 빈 값)는 매번.
+    순서: 작업 번호의 장부 원문 → 카드·기능 epic 의 티켓이 든 장부 원문 → 카드 '## 지시' 칸. 못 찾으면 ''"""
+    if where and where in st.get("origins", {}):
+        return ""
+    rows = request_origin.load_tasks() or []
+    row = request_origin.by_id(rows, rep["task"]) if rep["task"] != hub_report.NO_TASK else None
+    if row:
+        return request_origin.line(request_origin.from_task(row))
+    memo = f"origin:{rep.get('card') or ''}:{rep.get('hub') or ''}"  # 회차 안 카드 조회 1번(못 찾은 기능 허브가 보고마다 bd 를 부르지 않게)
+    cache = conf.cards if isinstance(conf.cards, dict) else {}
+    if memo not in cache:
+        cache[memo] = origin_card(conf, rep)
+    card = cache[memo]
+    found = request_origin.from_card(card, rows) if card else None
+    return request_origin.line(found) if found else ""
+
+
+def origin_shown(st: dict, where: str, text: str) -> None:
+    if where and text:
+        st.setdefault("origins", {})[where] = int(time.time())
 
 
 def close_asks(conf: Conf, thread: str, asks: list) -> None:
@@ -1106,7 +1151,9 @@ def deliver(conf: Conf, rep: dict, st: dict, deadline: float, defer_files: bool 
             warn_unattached(conf, rep)
             pinned = ["--broadcast"] if rep.get("broadcast") else []  # 지정 스레드는 질문에 답하는 자리라 요청한 것만
             asks = ask_waiting(conf, rep["thread"])
-            rs["body_ts"] = run_notify(conf, ["--tag", rep["hub"], "--kind", kind] + thread_args(rep["thread"]) + pinned + attached_args(rep) + [body_text(rep, asks=asks)], deadline)
+            origin = origin_line(conf, rep, st, rep["thread"])
+            rs["body_ts"] = run_notify(conf, ["--tag", rep["hub"], "--kind", kind] + thread_args(rep["thread"]) + pinned + attached_args(rep) + [body_text(rep, asks=asks, origin=origin)], deadline)
+            origin_shown(st, rep["thread"], origin)
             save_state(conf.state, st)
             close_asks(conf, rep["thread"], asks)
         send_files(conf, rep, rs, st, rep["thread"], deadline)
@@ -1129,14 +1176,17 @@ def deliver(conf: Conf, rep: dict, st: dict, deadline: float, defer_files: bool 
     threaded = threaded and in_thread(rep, topic)
     if "body_ts" not in rs:
         warn_unattached(conf, rep)
+        spot = topic.get("ts", "") if threaded else ""
+        origin = origin_line(conf, rep, st, spot)
         if decide:
             where = thread_args(topic["ts"]) + broadcast_args(rep) if threaded else []
-            rs["body_ts"] = run_notify(conf, decide_args(rep) + where + attached_args(rep) + [body_text(rep)], deadline)
+            rs["body_ts"] = run_notify(conf, decide_args(rep) + where + attached_args(rep) + [body_text(rep, origin=origin)], deadline)
         else:
             _, _, kind = hub_report.KINDS[rep["kind"]]
             asks = ask_waiting(conf, topic["ts"])  # 카드 스레드(--card)로 답해도 같은 안내
-            rs["body_ts"] = run_notify(conf, ["--tag", rep["hub"], "--kind", kind] + thread_args(topic["ts"]) + broadcast_args(rep) + attached_args(rep) + [body_text(rep, shared, asks)], deadline)
+            rs["body_ts"] = run_notify(conf, ["--tag", rep["hub"], "--kind", kind] + thread_args(topic["ts"]) + broadcast_args(rep) + attached_args(rep) + [body_text(rep, shared, asks, origin)], deadline)
             close_asks(conf, topic["ts"], asks)
+        origin_shown(st, spot, origin)
         save_state(conf.state, st)
     if defer_files and rep["files"] and not rs.get("files_deferred"):
         rs["files_deferred"] = True  # 한 번만 미룸. 뒤 카드가 오래 못 나가도 첨부가 계속 밀리지 않음

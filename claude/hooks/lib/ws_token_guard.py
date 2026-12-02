@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """작업 공간 직접 생성·봇 토큰 접근 판정(PreToolUse Bash|Read|Grep 훅). stdin: hook JSON. 출력: 거부면 hook JSON 한 줄, 통과면 빈 출력.
-- git worktree add: 모든 세션 거부. 작업 공간은 create_worker_ws.sh·Orca worker-start 로만 만듦(스크립트 안의 git 은 훅이 보지 않음).
+- git worktree add: 작업 브랜치·에이전트 기본 경로 외 거부. 그 밖의 작업 공간은 create_worker_ws.sh·Orca worker-start 로만 만듦(스크립트 안의 git 은 훅이 보지 않음).
 - 봇 토큰 파일(slack-bot.env) 내용 읽기: 모든 세션 거부. 이름 언급(검색 패턴·커밋 메시지·ls·test -f)은 통과, 파일을 여는 명령의 인자일 때만 거부.
 - slack_notify.sh 실행: 작업자 세션만 거부, 보고는 hub_report.py. 읽기·편집·git add·bash -n·--help 는 통과.
 Bash 는 줄 이음·heredoc 본문을 지운 뒤 main_send_guard.segments 로 단계를 나눠, 단계의 첫 실행 낱말과 인자를 봄(따옴표·$( )·bash -c 안도 단계로 풀림).
@@ -40,7 +40,10 @@ VALUE_OPTS ={"-A", "-B", "-C", "-m", "-g", "-t", "-T", "-d", "-D", "-j", "--glob
 SAFE_NOTIFY_ARGS = {"--help", "-h", "--dry-run"}
 DURATION_RE = re.compile(r"^\d+(\.\d+)?[smhd]?$")
 WT_ADD_WORDS = ("worktree", "add")
-REASON_WORKTREE = ("작업 공간을 직접 만들지 않음(git worktree add 거부) — 하위 작업 공간은 create_worker_ws.sh, 작업자 배정은 orca orchestration worker-start 로 만들어 부모 허브에 연결함. "
+WT_VALUE_OPTS = {"-b", "-B", "--reason"}
+WT_BRANCH_PREFIXES = ("feat/", "fix/", "hotfix/", "release/")
+WT_AGENT_DIR = "/.claude/worktrees/"
+REASON_WORKTREE = ("작업 공간을 직접 만들지 않음(git worktree add 거부, 작업 브랜치 feat/·fix/·hotfix/·release/ 나 .claude/worktrees/ 경로는 허용) —하위 작업 공간은 create_worker_ws.sh, 작업자 배정은 orca orchestration worker-start 로 만들어 부모 허브에 연결함. "
                    "Orca 밖 저장소는 orca worktree create 를 쓰거나 사용자가 직접 실행")
 REASON_TOKEN = "봇 토큰 파일(slack-bot.env) 내용은 세션에서 읽지 않음 — 전송은 report_sender 등 전송 프로세스가 맡음. 파일 존재 확인은 test -f·ls 로"
 REASON_NOTIFY = "작업자는 slack_notify.sh 를 직접 실행하지 않음 — 보고는 hub_report.py 로 outbox 에 남기면 전송기가 올림"
@@ -133,7 +136,25 @@ def is_worktree_add(seg, i):
     j = i + 1
     while j < len(seg) and seg[j].startswith("-"):
         j += 2 if seg[j] in ("-C", "-c") else 1
-    return tuple(seg[j:j + 2]) == WT_ADD_WORDS
+    return tuple(seg[j:j + 2]) == WT_ADD_WORDS and not worktree_add_ok(seg[j + 2:])
+
+
+def worktree_add_ok(args):
+    """작업 브랜치(feat/fix/hotfix/release) 또는 에이전트 기본 경로(.claude/worktrees/)면 허용. 여러 워크트리 병렬 작업의 반복 거부(7일 40건) 해소"""
+    pos, branch, k = [], "", 0
+    while k < len(args):
+        a = args[k]
+        if a in WT_VALUE_OPTS:
+            if a in ("-b", "-B") and k + 1 < len(args):
+                branch = args[k + 1]
+            k += 2
+            continue
+        if not a.startswith("-"):
+            pos.append(a)
+        k += 1
+    branch = branch or (pos[1] if len(pos) > 1 else "")
+    path = pos[0] if pos else ""
+    return branch.startswith(WT_BRANCH_PREFIXES) or WT_AGENT_DIR in "/" + path
 
 
 def is_notify_run(seg, i):
@@ -211,17 +232,45 @@ def skips_token(cmd, args):
     return any(fnmatch.fnmatch(TOKEN_NAME, g) for g in excl) or (bool(incl) and not any(fnmatch.fnmatch(TOKEN_NAME, g) for g in incl))
 
 
+def repo_script(seg, i, cwd):
+    """인터프리터·셸이 저장소(cwd 의 git 최상위) 또는 설치 도구 폴더 안 스크립트 파일을 실행하는 단계인지.
+    -c·-e 인라인 코드, 표준 입력(-), 저장소 밖 임시 스크립트는 아님(토큰을 출력하는 코드를 새로 쓸 수 있음)"""
+    prog = base(seg[i])
+    if prog not in INTERPRETERS and prog not in main_send_guard.SHELLS:
+        return False
+    args = seg[i + 1:]
+    k = 0
+    while k < len(args) and args[k].startswith("-"):
+        if args[k] in ("-c", "-e", "-E", "--eval", "-", "-m", "-i"):
+            return False
+        k += 1
+    if k >= len(args) or TOKEN_RE.search(args[k]):
+        return False
+    path = os.path.realpath(os.path.join(cwd, expand(args[k])))
+    if not os.path.isfile(path):
+        return False
+    roots = [hub_dir(), os.path.realpath(os.path.expanduser("~/.claude")), os.path.realpath(os.path.expanduser("~/orca/board"))]
+    if cwd and os.path.isdir(cwd):
+        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=5)
+        if r.returncode == 0 and r.stdout.strip():
+            roots.append(os.path.realpath(r.stdout.strip()))
+    return any(path == r or path.startswith(r + os.sep) for r in roots)
+
+
 def judge_bash(ev, cmd):
     clean = drop_heredocs(cmd)
     segs = main_send_guard.segments(clean)
     worker = None
     interp = False
+    cwd = ev.get("cwd") or ""
     for seg in segs:
         i = head(seg)
         if i >= len(seg):
             continue
         if is_worktree_add(seg, i):
             return REASON_WORKTREE
+        if repo_script(seg, i, cwd) and clean == cmd:
+            continue  # 저장소·설치 도구 스크립트에 토큰 경로를 넘기는 실행은 통과. 스크립트가 값을 쓰고 세션엔 출력 안 함
         if reads_token(seg, i):
             return REASON_TOKEN
         interp = interp or base(seg[i]) in INTERPRETERS or base(seg[i]) in main_send_guard.SHELLS

@@ -15,6 +15,9 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 F="$SB/fake" BIN="$SB/bin" WSR="$SB/ws" HUBP="$SB/ws/coord-q-hub"
 mkdir -p "$F" "$BIN" "$WSR"
+# 메모리 연결은 가짜로 대체(실제 ~/.claude/projects 무관). 호출 인자만 기록
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/mem.calls"\n' "$F" > "$BIN/mem_link.sh"; chmod +x "$BIN/mem_link.sh"
+export LRM_MEM_LINK="$BIN/mem_link.sh"
 
 # 원격(dev 브랜치)·본 저장소
 git init -q --bare -b dev "$SB/origin.git"
@@ -73,6 +76,7 @@ made() { [ -d "$WSR/$1" ] && grep -q "^worktree set .*--parent-worktree path:$HU
 
 setlist 3; run w1
 chk "상한 미만(3<10): 정리·기록 없이 생성" '[ "$RC" = 0 ] && made w1 && [ ! -s "$F/gc.calls" ] && [ ! -s "$F/report.calls" ]' "rc=$RC $(cat "$SB/err")"
+chk "생성 뒤 메인 메모리 연결 호출" 'grep -q "^link --ws $WSR/w1 --repo $SB/repo$" "$F/mem.calls"' "$(cat "$F/mem.calls" 2>/dev/null)"
 setlist 20; run w2 FAKE_GC_DROP=4
 chk "상한 도달(20): 허브 하위만 정리 1회" '[ "$(wc -l < "$F/gc.calls" | tr -d " ")" = 1 ] && grep -q -- "--parent $HUBP --apply" "$F/gc.calls"' "$(cat "$F/gc.calls")"
 chk "정리로 줄면(16): 경고·기록 없이 생성" '[ "$RC" = 0 ] && made w2 && [ ! -s "$F/report.calls" ] && ! grep -q "⚠️" "$SB/err"'

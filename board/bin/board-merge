@@ -132,7 +132,13 @@ fi
 [ "$rc" = 0 ] || { echo "중단: 범위 검사 종료 $rc" >&2; exit "$([ "$rc" = 4 ] && echo 4 || echo 3)"; }
 
 # 3 증거 사전 검사(병합 전에 거르기)
-"$DONE" "$CARD" "$ACTOR" --dry-run || die "중단: 완료 증거 불합격. 증거 보완 뒤 다시 실행" 6
+# 하위 사유(board-done 의 '거부:' 줄)를 사건에 남김. 12-01 까지 사건 365건이 사유 없이 쌓여 원인 집계를 세션 기록에서 해야 했음
+DRY=$("$DONE" "$CARD" "$ACTOR" --dry-run 2>&1); rc=$?
+printf '%s\n' "$DRY" >&2
+if [ "$rc" != 0 ]; then
+  WHY=$(printf '%s\n' "$DRY" | sed -n 's/^거부: //p' | tail -1 | cut -c1-300)
+  die "중단: 완료 증거 불합격(${WHY:-종료 $rc}). 작업자가 board-verify $CARD $ACTOR 로 보완 뒤 다시 실행" 6
+fi
 
 record() { (cd "$BOARD" && bd comments add "$CARD" "board-merge: $1 $BRANCH → $INTO" >/dev/null 2>&1) || echo "경고: 카드 $CARD 에 병합 기록 실패" >&2; }
 

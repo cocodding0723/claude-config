@@ -1,0 +1,21 @@
+# 카드 label → 지식 주제(topics.tsv 의 topic). knowledge-for 가 이 표 하나만 읽는다
+# kind	match	topics(쉼표)
+# kind: always=모든 카드, stage=stage:<값>, size=size:<값>, file=file:<경로> 가 접두로 시작(소문자 비교), project=project:<값>
+always	*	design-code/naming,tools/git-pr
+project	lrm	tools/jira,tools/orca,domain/game
+stage	intake	domain/game
+stage	design	design-code/mvp,design-code/ddd,design-code/di-async
+stage	build	design-code/principle-guard,tools/unity
+stage	verify	tools/unity
+stage	review	design-code/principle-guard
+size	large	design-code/ddd,history
+file	assets/game/	design-code/mvp,design-code/ddd,design-code/di-async,design-code/principle-guard,tools/unity
+file	assets/game/sceneview/	design-code/mvp,visual-design
+file	assets/game/data/externalmodule/	design-code/ddd
+file	assets/tests/	tools/unity
+file	assets/rawassets/	tools/gsheet,visual-design
+file	assets/textures/	visual-design
+file	tools/game-data/	tools/gsheet
+file	tools/ci/	design-code/principle-guard
+file	hubs/	tools/orca,tools/bd
+file	board/	tools/bd

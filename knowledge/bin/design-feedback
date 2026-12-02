@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# 사용자 디자인 피드백 기록·원칙 후보 조회. 사용법: design-feedback --help
+exec python3 "$(dirname "$(realpath "$0")")/design_feedback.py" "$@"

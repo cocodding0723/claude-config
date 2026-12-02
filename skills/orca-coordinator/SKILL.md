@@ -17,7 +17,9 @@ description: Orca에서 중앙 코디네이터가 Codex·Claude 작업을 배정
 ## 실행과 수용
 
 - Task spec에 목표, 변경/금지 범위, 정확한 호스트·워크트리, 수정 소유권, 의존 방향, 관찰 가능한 완료 조건을 넣는다.
+- Task spec에 `~/.claude/knowledge/bin/knowledge-for <카드>` 출력(지식 파일 경로 목록)을 「먼저 읽을 지식」으로 붙인다. 본문은 붙이지 않는다. Codex 워커는 스킬·메모리를 못 읽어 이 목록이 유일한 설계 기준이다.
 - Task spec에 "AI 흔적 줄(Co-Authored-By AI·Generated with)은 커밋 메시지에 넣지 않음, 게임 저장소는 commit-msg 훅이 지움" 한 줄을 넣는다.
+- 워커는 완료 보고(`worker_done`) 전에 `~/orca/board/bin/board-verify <카드> <작업자>` 를 통과한다. 병합 검사와 같은 판정이며, 통과 기록이 없으면 `board-done`·`board-merge` 가 거부한다.
 - 워커는 자연스러운 체크포인트와 완료 직전에 자기 Dispatch의 후속 메시지를 확인한다. `check`가 FIFO 배치 하나만 반환할 수 있으므로 처리·ack 뒤 다음 배치를 확인해 미처리 보완 요청이 없는지 확인한다. 다른 Run이나 중앙의 inbox를 대신 소비하지 않는다. `worker_done` 이후 수정은 새 Task/Dispatch로 배정한다.
 - 새 모듈·UI·공유 계약의 경계는 구현 전에 독립 설계 리뷰한다. 기존 패턴의 작은 변경은 해당 경계의 준수 여부만 확인한다.
 - 구현은 `[impl]`, 독립 구조 리뷰는 `[review]`, 관련 동작/화면 검증은 `[qa]`, 검증 내용과 커밋 일치 확인은 `[commit]` 제목으로 구분한다. 조사·기획은 `[research]`를 쓴다. 검증 가능한 완료 기준 없이 제목만 붙이지 않는다.

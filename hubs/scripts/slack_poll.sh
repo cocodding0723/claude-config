@@ -1012,6 +1012,11 @@ if [ -f "$(dirname "$0")/decide_tier.py" ]; then
   /usr/bin/timeout -k 5 90 env LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/decide_tier.py" digest --if-due >/dev/null 2>&1 || true
 fi
 
+# 주간 병목 보고(weekly_report.py). 월요일 9시 뒤 그 주에 한 번만. 세션 기록 첫 수집이 1분 넘게 걸려 뒤에서 띄우고 폴러는 기다리지 않음
+if [ -f "$(dirname "$0")/weekly_report.py" ] && env LRM_HUB_DIR="$DIR" "$PY" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import weekly_report as w; sys.exit(0 if w.due_slot() else 1)' "$(dirname "$0")" 2>/dev/null; then
+  ( /usr/bin/timeout -k 5 900 env LRM_HUB_DIR="$DIR" "$PY" -I "$(dirname "$0")/weekly_report.py" --if-due >>"$DIR/weekly-report.log" 2>&1 </dev/null & ) || true
+fi
+
 # 새 메시지 묶음 전달(push). 수집이 실패한 회차에도 대기분을 전달하도록 RC 와 무관하게 호출.
 # 워커는 분리돼 바로 반환하므로 이 잠금(300초)을 쥐지 않고, 출력 파이프도 닫아 소켓 수신기의 capture_output 이 기다리지 않음
 LRM_HUB_DIR="$DIR" /bin/bash "$(dirname "$0")/slack_push.sh" --kick >/dev/null 2>&1 || true

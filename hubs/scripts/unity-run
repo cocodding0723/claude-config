@@ -2,18 +2,21 @@
 # Unity 실행 래퍼. 슬롯은 실행 직전에만 받고 종료 시 반드시 반납(미리 잡기·반납 누수 방지)
 set -u
 SLOT_SH="${LRM_UNITY_SLOT_SH:-$(cd "$(dirname "$0")" && pwd)/unity_slot.sh}"
+RES="${LRM_UNITY_RES:-$(cd "$(dirname "$0")" && pwd)/unity_res.py}"
+T0=$(date +%s)
 # 부하 기준 기본값 = 코어 수 × 3(18코어 = 54). ×1.5 는 짧은 프로세스가 많아 CPU 유휴 35~49%(순간 8%)에서도 상시 초과였음(11-25 실측 부하 35~47)
 CORES=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)
 NAME="unity"; LOAD_MAX="${LRM_LOAD_MAX:-$(awk -v c="$CORES" 'BEGIN{printf "%.1f", c*3}')}"; KEEP="${LRM_LOAD_KEEP_WAITING:-0}"; LOAD_TIMEOUT="${LRM_LOAD_TIMEOUT:-1800}"; LOAD_POLL="${LRM_LOAD_POLL:-15}"
 
 usage() {
   cat <<'H'
-사용: unity-run [--name <허브:작업>] [--load-max N] [--load-timeout 초] [--keep-waiting] -- <Unity 실행 명령…>
+사용: unity-run [--name <허브:작업>] [--tier user|focus|maint|nightly] [--load-max N] [--load-timeout 초] [--keep-waiting] -- <Unity 실행 명령…>
   부하(1분 평균)가 N(기본 코어 수×3) 이하가 될 때까지 기다린 뒤 슬롯을 받고 명령을 실행, 끝나면 반납.
   --keep-waiting: 대기 시간을 넘겨도 실패하지 않고 경고만 남기며 계속 기다림.
-  LRM_SLOT_PRIORITY=1 이면 대기열 맨 앞. 슬롯 수는 LRM_UNITY_SLOTS(unity_slot.sh 기본값).
+  --tier: 대기 등급(기본: LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1→user > 프로젝트 등급 표 > maint). 오래 기다리면 가산점. 슬롯 수는 남은 메모리·부하·스왑으로 1~4 동적, LRM_UNITY_SLOTS 로 고정.
 환경: LRM_UNITY_SLOT_DIR(슬롯 상태 위치) LRM_LOAD_MAX(코어×3) LRM_LOAD_KEEP_WAITING(0) LRM_LOAD_TIMEOUT(1800) LRM_LOAD_POLL(15)
       LRM_LOADAVG_CMD(부하 조회 명령, 기본 sysctl -n vm.loadavg)
+      LRM_UNITY_METRICS(실행마다 대기·실행 시간·최대 RSS·시작 시 남은 메모리·스왑 증가 기록, unity_res.py path) LRM_RSS_POLL(5)
 종료: 명령의 종료 코드 그대로 / 2 사용법 오류 / 3 부하 대기 초과(--keep-waiting 없을 때)·슬롯 획득 실패
 예:
   unity-run --name qa:editmode -- "$UNITY" -batchmode -projectPath "$WS" -runTests -testPlatform EditMode
@@ -24,6 +27,7 @@ H
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME="${2:?--name 값 필요}"; shift 2 ;;
+    --tier) export LRM_SLOT_TIER="${2:?--tier 값 필요}"; shift 2 ;;
     --load-max) LOAD_MAX="${2:?--load-max 값 필요}"; shift 2 ;;
     --load-timeout) LOAD_TIMEOUT="${2:?--load-timeout 값 필요}"; shift 2 ;;
     --keep-waiting) KEEP=1; shift ;;
@@ -76,9 +80,32 @@ trap stop INT TERM
 
 S=$(bash "$SLOT_SH" acquire "$NAME") || { echo "오류: 슬롯 획득 실패. 'bash $SLOT_SH status' 로 확인" >&2; S=""; incident "Unity 슬롯 획득 실패"; exit 3; }
 echo "slot-$S 획득: $NAME" >&2
+T1=$(date +%s)
+SYS0=$(python3 "$RES" probe 2>/dev/null || echo '{}')
 "$@" &
 CHILD=$!
 echo "$CHILD" > "${LRM_UNITY_SLOT_DIR:-/tmp/lrm-unity-slots}/slot-$S/child"
+# 최대 RSS 표본. 기록 실패가 실행 결과를 바꾸지 않게 별도 프로세스로
+PEAKF=$(mktemp "${TMPDIR:-/tmp}/unity-run-peak.XXXXXX"); echo 0 > "$PEAKF"
+( while kill -0 "$CHILD" 2>/dev/null; do
+    r=$(python3 "$RES" rss "$CHILD" 2>/dev/null || echo 0)
+    [ "${r:-0}" -gt "$(cat "$PEAKF")" ] 2>/dev/null && echo "$r" > "$PEAKF"
+    sleep "${LRM_RSS_POLL:-5}"
+  done ) &
+SAMPLER=$!
 wait "$CHILD"; RC=$?
 CHILD=""
+T2=$(date +%s)
+wait "$SAMPLER" 2>/dev/null
+SYS1=$(python3 "$RES" probe 2>/dev/null || echo '{}')
+python3 - "$RES" "$NAME" "$S" "$RC" "$((T1 - T0))" "$((T2 - T1))" "$(cat "$PEAKF")" "$SYS0" "$SYS1" <<'PY' 2>/dev/null || echo "경고: 실측 기록 실패($(python3 "$RES" path 2>/dev/null))" >&2
+import json, subprocess, sys
+res, name, slot, rc, wait_s, run_s, peak, s0, s1 = sys.argv[1:]
+s0, s1 = json.loads(s0), json.loads(s1)
+rec = {"name": name, "slot": int(slot), "rc": int(rc), "wait_s": int(wait_s), "run_s": int(run_s), "peak_rss_mb": int(peak),
+       "avail_mb_start": s0.get("avail_mb"), "load_start": s0.get("load"),
+       "swapouts_delta": (s1["swapouts"] - s0["swapouts"]) if "swapouts" in s0 and "swapouts" in s1 else None}
+subprocess.run(["python3", res, "log", json.dumps(rec)], check=True)
+PY
+rm -f "$PEAKF"
 exit "$RC"

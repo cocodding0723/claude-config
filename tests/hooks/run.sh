@@ -9,7 +9,7 @@ ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/cc-hooks.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 # run <훅> <명령> <cwd> → pass|allow|ask|deny
-run() { local out; out=$(printf '%s' "$(jq -cn --arg c "$2" --arg d "$3" '{tool_input:{command:$c},cwd:$d}')" | HOME="$SB/home" bash "$H/$1" 2>/dev/null); [ -z "$out" ] && { echo pass; return; }; printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision'; }
+run() { local out; out=$(printf '%s' "$(jq -cn --arg c "$2" --arg d "$3" '{tool_input:{command:$c},cwd:$d}')" | HOME="$SB/home" bash "$H/$1" 2>/dev/null); [ -z "$out" ] && { echo pass; return; }; printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision // (if .additionalContext then "warn" else null end)'; }
 exp() { local got; got=$(run "$2" "$3" "$4"); [ "$got" = "${5:-pass}" ] && ok "$1" || ko "$1" "기대 ${5:-pass}, 실제 ${got:-빈 출력}"; }
 mkdir -p "$SB/home"
 mk() { git init -q -b "$2" "$1"; git -C "$1" commit -q --allow-empty -m init; }
@@ -20,10 +20,19 @@ GG=git-guard.sh
 exp "git-guard: 강제 push 차단" $GG 'git push --force origin x' "$R" deny
 exp "git-guard: reset --hard 차단" $GG 'git reset --hard' "$R" deny
 exp "git-guard: branch -D 차단" $GG 'git branch -D x' "$R" deny
+exp "git-guard: BOARD_VERIFY=off 대입 차단" $GG 'BOARD_VERIFY=off ~/orca/board/bin/board-merge x' "$R" deny
+exp "git-guard: export BOARD_MERGE_VERIFY=off 차단" $GG 'export BOARD_MERGE_VERIFY=off; ls' "$R" deny
+exp "git-guard: env BOARD_VERIFY=0 차단" $GG 'env A=1 BOARD_VERIFY=0 make' "$R" deny
+exp "git-guard: 커밋 메시지 속 BOARD_VERIFY=off 문구는 차단 아님(main 커밋 확인만)" $GG 'git commit -m "BOARD_VERIFY=off 차단"' "$R" ask
+exp "git-guard: stash clear 차단" $GG 'git stash clear' "$R" deny
+exp "git-guard: stash drop 통과" $GG 'git stash drop stash@{1}' "$R"
 exp "git-guard: 새 브랜치 feat/ 통과" $GG 'git checkout -b feat/x' "$R"
 exp "git-guard: sprint-YYYYMMDD/ 브랜치 허용" $GG 'git checkout -b sprint-20261113/bundle-a' "$R"
 exp "git-guard: sprint-abc 는 확인" $GG 'git checkout -b sprint-abc/x' "$R" ask
 exp "git-guard: foo/ 는 확인" $GG 'git checkout -b foo/x' "$R" ask
+exp "git-guard: worktree add -b feat/ 통과" $GG 'git worktree add ../w -b feat/x' "$R"
+exp "git-guard: 에이전트 기본 경로 worktree-agent-* 통과" $GG 'git worktree add .claude/worktrees/agent-1 -b worktree-agent-1' "$R"
+exp "git-guard: 다른 경로 worktree-agent-* 는 확인" $GG 'git worktree add ../w -b worktree-agent-1' "$R" ask
 exp "git-guard: chore/ 는 기본 확인" $GG 'git checkout -b chore/x' "$R" ask
 git -C "$R" config hooks.branchPrefixes 'chore/, docs/'
 exp "git-guard: hooks.branchPrefixes 로 chore/ 허용" $GG 'git checkout -b chore/x' "$R"
@@ -40,6 +49,13 @@ export BOARD_DIR="$SB/gg-board"; mkdir -p "$BOARD_DIR"; (cd "$BOARD_DIR" && git 
 exp "git-guard: 열린 기능 epic 통합 브랜치 받기는 허용(충돌 해결)" $GG 'git merge feature/mail' "$R" allow
 exp "git-guard: 닫힌 epic 브랜치는 확인" $GG 'git merge feature/done' "$R" ask
 exp "git-guard: epic 브랜치라도 --squash 는 확인" $GG 'git merge --squash feature/mail' "$R" ask
+mk "$SB/integ" main; git -C "$SB/integ" checkout -q -b feature/mail
+exp "git-guard: 통합 브랜치로 카드 브랜치 직접 병합 차단" $GG 'git merge --no-ff feat/card-1' "$SB/integ" deny
+exp "git-guard: 통합 브랜치 -C 경로 병합도 차단" $GG "git -C $SB/integ merge feat/card-1" "$SB" deny
+exp "git-guard: 통합 브랜치 merge --abort 는 차단 아님(기존 확인)" $GG 'git merge --abort' "$SB/integ" ask
+exp "git-guard: board-merge 실행은 통과" $GG "board-merge lrm-1 w --repo $SB/integ" "$SB/integ"
+git -C "$SB/integ" checkout -q -b feature/done
+exp "git-guard: 닫힌 epic 브랜치는 기존대로 확인" $GG 'git merge feat/card-1' "$SB/integ" ask
 unset BOARD_DIR
 git -C "$R" checkout -q -b sprint-20261113/b
 exp "git-guard: sprint 브랜치에서 merge origin/dev 허용" $GG 'git merge origin/dev' "$R" allow
@@ -108,19 +124,20 @@ git -C "$R" checkout -q main
 # ---- search-guard ----
 SG=search-guard.sh; HM="$SB/home"; mkdir -p "$HM/orca/ws"
 exp "search-guard: find / 차단" $SG 'find / -name x' /tmp deny
-exp "search-guard: find ~ 차단" $SG 'find ~ -name x' /tmp deny
-exp "search-guard: find \$HOME 차단" $SG 'find $HOME -type f' /tmp deny
-exp "search-guard: find $HM 차단(절대 경로)" $SG "find $HM -name x" /tmp deny
+exp "search-guard: find ~ 경고만" $SG 'find ~ -name x' /tmp warn
+exp "search-guard: find \$HOME 경고만" $SG 'find $HOME -type f' /tmp warn
+exp "search-guard: find $HM 경고만(절대 경로)" $SG "find $HM -name x" /tmp warn
 exp "search-guard: find /Users 차단" $SG 'find /Users -name x' /tmp deny
-exp "search-guard: find ~/* 차단" $SG 'find ~/* -name x' /tmp deny
+exp "search-guard: find ~/* 경고만" $SG 'find ~/* -name x' /tmp warn
 exp "search-guard: grep -rn / 차단" $SG 'grep -rn foo /' /tmp deny
-exp "search-guard: grep -R ~ 차단" $SG 'grep -R foo ~' /tmp deny
-exp "search-guard: grep --recursive ~/ 차단" $SG 'grep --recursive foo ~/' /tmp deny
+exp "search-guard: grep -R ~ 경고만" $SG 'grep -R foo ~' /tmp warn
+exp "search-guard: grep --recursive ~/ 경고만" $SG 'grep --recursive foo ~/' /tmp warn
 exp "search-guard: fd 패턴 + / 차단" $SG 'fd foo /' /tmp deny
-exp "search-guard: fd --search-path ~ 차단" $SG 'fd foo --search-path ~' /tmp deny
-exp "search-guard: bfs -L ~ 차단" $SG 'bfs -L ~ -name x' /tmp deny
+exp "search-guard: fd --search-path ~ 경고만" $SG 'fd foo --search-path ~' /tmp warn
+exp "search-guard: bfs -L ~ 경고만" $SG 'bfs -L ~ -name x' /tmp warn
 exp "search-guard: 파이프 뒤 find 도 차단" $SG 'echo a | find / -name x' /tmp deny
-exp "search-guard: 경로 생략 + cwd 가 홈이면 차단" $SG 'find . -name x' "$HM" deny
+exp "search-guard: 홈과 루트가 섞이면 차단" $SG 'find ~ -name x; find / -name y' /tmp deny
+exp "search-guard: 경로 생략 + cwd 가 홈이면 경고만" $SG 'find . -name x' "$HM" warn
 exp "search-guard: ~/orca 아래는 허용" $SG 'find ~/orca/ws -name x' /tmp
 exp "search-guard: 저장소 상대 경로 허용" $SG 'find . -name x' "$HM/orca/ws"
 exp "search-guard: grep -r 저장소 폴더 허용" $SG 'grep -rn foo src' /tmp
@@ -395,8 +412,15 @@ msg=$(printf '%s' "$(jq -cn --arg c 'gh pr create --draft -R Org/RepoA --head wi
 case "$msg" in *"계획서에 이 PR 을 추가한 뒤 컨펌"*) ok "plan: PR 거부 메시지에 계획서 추가 조치";; *) ko "plan: PR 거부 메시지" "$msg";; esac
 exp "plan: 계획 승인은 ready 를 허용하지 않음" $PD 'gh pr ready 30 -R Org/RepoA' "$PR" deny
 exp "plan: 계획 승인은 gh api draft 해제를 허용하지 않음" $PD 'gh api -X PATCH repos/Org/RepoA/pulls/30 -F draft=false' "$PR" deny
-jq -e '.permissions.deny | index("Bash(gh pr merge:*)")' "$HERE/../../claude/settings.base.json" >/dev/null \
-  && ! grep -q 'merge' "$H/lib/plan_approval.py" && ok "plan: gh pr merge 는 권한 deny 고정·계획 승인 모듈이 병합을 다루지 않음" || ko "plan: 병합 고정" "settings deny 또는 plan_approval.py 확인"
+! grep -q 'merge' "$H/lib/plan_approval.py" && ok "plan: 계획 승인 모듈이 병합을 다루지 않음" || ko "plan: 병합 고정" "plan_approval.py 확인"
+# 승인 없이 병합하는 저장소 목록(사용자 12-01): 목록 저장소만 ready·병합 통과, 나머지는 그대로 거부
+SM="$H/lib/self_merge_repos.tsv"; SMB=$(cat "$SM"); printf 'Org/RepoSelf\n' > "$SM"
+SR="$SB/selfrepo"; mk "$SR" feat/s; git -C "$SR" remote add origin git@github.com:Org/RepoSelf.git
+exp "self-merge: 목록 저장소 gh pr merge 통과" $PD 'gh pr merge 5 --merge' "$SR"
+exp "self-merge: 목록 저장소 ready 통과" $PD 'gh pr ready 5' "$SR"
+exp "self-merge: 목록 저장소 폴더에서도 다른 저장소 URL 병합은 거부" $PD 'gh pr merge https://github.com/Org/RepoA/pull/5' "$SR" deny
+exp "self-merge: 목록 밖 저장소 병합은 거부" $PD 'gh pr merge 5 --merge' "$PR" deny
+printf '%s\n' "$SMB" > "$SM"
 jexp "plan: 계획에 적힌 요약은 Jira 발급 통과(공백 정리)" '{"tool_name":"mcp__atlassian__createJiraIssue","tool_input":{"summary":" 계획  티켓 하나"}}'
 jexp "plan: 계획에 없는 요약도 Jira 발급 통과(11-17)" '{"tool_name":"mcp__atlassian__createJiraIssue","tool_input":{"summary":"계획 밖 티켓"}}'
 jexp "plan: 계획에 적힌 이슈 상태 전환 통과" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-77","transition":{"id":"41"}}}'
@@ -596,6 +620,8 @@ wexp "plan-write: 메모리 파일 Write 통과" "{\"tool_name\":\"Write\",\"too
 wexp "plan-write: 변수로 조립한 경로 쓰기 거부" "$(bx 'D=~/.config/lrm-hubs/plan-approvals; echo {} > $D/p.json')" deny
 printf 'echo {} > ~/.config/lrm-hubs/plan-approvals/p.json\n' > "$SB/write_it.sh"
 wexp "plan-write: 설치 밖 스크립트로 쓰기 거부" "$(bx "bash $SB/write_it.sh")" deny
+printf 'import json\nprint(len(open("%s/.config/lrm-hubs/slack-inbox.jsonl").read()))\n' "$SB/home" > "$SB/read_it.py"
+wexp "plan-write: 보호 기록을 읽기만 하는 스크립트는 통과" "$(bx "python3 $SB/read_it.py")"
 # 셸·파이썬이 시작할 때 읽는 파일을 환경 변수로 넘기면 신뢰 스크립트 앞에서 그 파일이 먼저 실행됨. 그 파일도 스크립트로 검사
 printf 'echo hi\n' > "$SB/plain_env.sh"
 wexp "plan-write: BASH_ENV 로 넘긴 설치 밖 스크립트 거부" "$(bx "BASH_ENV=$SB/write_it.sh bash ~/.config/lrm-hubs/x.sh")" deny
@@ -752,7 +778,11 @@ trun() { local out; out=$(printf '%s' "$1" | HOME="$SB/home" ORCA_ROLE="${2:-}" 
 texp() { local got; got=$(trun "$2" "${4:-}"); [ "$got" = "${3:-pass}" ] && ok "$1" || ko "$1" "기대 ${3:-pass}, 실제 ${got:-빈 출력}"; }
 bj() { jq -cn --arg c "$1" --arg d "${2:-$SB}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}'; }
 TM="$SB/tg-main"; mk "$TM" main; git -C "$TM" worktree add -q -b feat/tg-w "$SB/tg-worker"; git -C "$TM" worktree add -q -b feat/tg-h "$SB/coord-x-hub"
-texp "ws-guard: git worktree add 거부" "$(bj 'git worktree add ../x -b feat/x' "$TM")" deny
+texp "ws-guard: 작업 브랜치 아닌 worktree add 거부" "$(bj 'git worktree add ../x -b foo/x' "$TM")" deny
+texp "ws-guard: worktree add -b feat/ 허용" "$(bj 'git worktree add ../x -b feat/x' "$TM")"
+texp "ws-guard: worktree add 기존 fix/ 브랜치 허용" "$(bj 'git worktree add ../x fix/y' "$TM")"
+texp "ws-guard: worktree add 에이전트 기본 경로 허용" "$(bj 'git worktree add .claude/worktrees/agent-1 -b worktree-agent-1' "$TM")"
+texp "ws-guard: 허용 worktree add 뒤 토큰 읽기는 거부" "$(bj 'git worktree add ../x -b feat/x && cat ~/.config/lrm-hubs/slack-bot.env' "$TM")" deny
 texp "ws-guard: git -C <경로> worktree add 거부" "$(bj "git -C $TM worktree add /tmp/x" "$TM")" deny
 texp "ws-guard: -c 옵션·여분 공백 worktree  add 거부" "$(bj 'git -c core.x=1   worktree   add /tmp/x' "$TM")" deny
 texp "ws-guard: 연결 명령 안 worktree add 거부" "$(bj 'cd /tmp && git worktree add x' "$TM")" deny
@@ -807,6 +837,12 @@ texp "ws-guard: 설정 폴더 Grep 이라도 glob 이 토큰 제외 통과" "{\"
 texp "ws-guard: /usr/bin/git worktree add 거부" "$(bj '/usr/bin/git worktree add x' "$TM")" deny
 texp "ws-guard: 줄 이음 git \\ worktree add 거부" "$(bj $'git \\\n worktree add x' "$TM")" deny
 texp "ws-guard: sudo env 래퍼 worktree add 거부" "$(bj 'env A=1 git worktree add x' "$TM")" deny
+mkdir -p "$TM/tools"; printf 'print(1)\n' > "$TM/tools/send.py"; printf 'print(1)\n' > "$SB/dump.py"
+texp "ws-guard: 저장소 스크립트에 토큰 경로 인자 통과" "$(bj "python3 tools/send.py --env $HD/slack-bot.env" "$TM")"
+texp "ws-guard: 저장소 스크립트에 토큰 경로 환경 변수 통과" "$(bj "ENV_FILE=$HD/slack-bot.env python3 tools/send.py" "$TM")"
+texp "ws-guard: 저장소 밖 스크립트에 토큰 경로는 거부" "$(bj "python3 $SB/dump.py $HD/slack-bot.env" "$TM")" deny
+texp "ws-guard: python3 -c 로 토큰 열기 거부" "$(bj "python3 -c 'print(open(\"/h/.config/lrm-hubs/slack-bot.env\").read())'" "$TM")" deny
+texp "ws-guard: source 토큰 파일 뒤 저장소 스크립트도 거부" "$(bj ". $HD/slack-bot.env; python3 tools/send.py" "$TM")" deny
 texp "ws-guard: 와일드카드 cat slack-bot.e* 거부" "$(bj "cat $HD/slack-bot.e*" "$TM")" deny
 texp "ws-guard: 설정 폴더 *.env 와일드카드 거부" "$(bj "cat $HD/*.env" "$TM")" deny
 texp "ws-guard: 설정 폴더 재귀 grep 거부" "$(bj "grep -r xoxb $HD/" "$TM")" deny
@@ -910,7 +946,7 @@ GR="$SB/mg-game"; mkdir -p "$GR/Assets" "$SB/mg-other"; MALLOW="$SB/mg-home/main
 # mrun <도구> <입력값(명령·경로)> [ORCA_ROLE] → pass|ask|deny
 mrun() { local key=command out; case "$1" in Write|Edit|MultiEdit) key=file_path ;; NotebookEdit) key=notebook_path ;; Agent|Task) key=subagent_type ;; esac
   out=$(printf '%s' "$(jq -cn --arg t "$1" --arg k "$key" --arg v "$2" --arg d "${MCWD:-$SB/mg-other}" '{tool_name:$t,tool_input:{($k):$v},cwd:$d}')" | HOME="$SB/home" ORCA_ROLE="${3:-main}" LRM_GAME_ROOTS="$GR" LRM_MAIN_ALLOW="$MALLOW" python3 -I "$MG" 2>/dev/null)
-  [ -z "$out" ] && echo pass || printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision'; }
+  [ -z "$out" ] && echo pass || printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision // (if .additionalContext then "warn" else null end)'; }
 mexp() { local got; got=$(mrun "$2" "$3" "${5:-main}"); [ "$got" = "${4:-pass}" ] && ok "main-work: $1" || ko "main-work: $1" "기대 ${4:-pass}, 실제 $got"; }
 mexp "Agent 거부" Agent x deny
 mexp "Task 거부" Task x deny
@@ -924,9 +960,10 @@ mexp "claude-code-guide 하위 에이전트 통과" Task claude-code-guide
 mexp "작업자 세션 Agent 통과" Agent x pass worker
 mexp "코디네이터 세션 Agent 통과" Agent x pass coordinator
 mexp "작업자 세션 게임 저장소 Edit 통과" Edit "$GR/Assets/a.cs" pass worker
-mexp "게임 저장소 Edit 거부" Edit "$GR/Assets/a.cs" deny
-mexp "게임 저장소 Write 거부" Write "$GR/new.cs" deny
-mexp "게임 저장소 .. 우회 거부" Write "$SB/mg-other/../mg-game/x.cs" deny
+mexp "게임 저장소 Edit 경고만" Edit "$GR/Assets/a.cs" warn
+mexp "게임 저장소 Write 경고만" Write "$GR/new.cs" warn
+mexp "게임 저장소 .. 경로도 경고" Write "$SB/mg-other/../mg-game/x.cs" warn
+mexp "허용 파일 Write 는 거부 유지" Write "$MALLOW" deny
 mexp "게임 저장소 밖 Write 통과(메모리·문서)" Write "$SB/mg-other/memo.md" pass
 mexp "작업판 문서 Edit 통과" Edit "$HOME/orca/board/x.md" pass
 mexp "bd list 통과" Bash "bd list --status open"
@@ -1001,7 +1038,7 @@ touch -t 209912312359 "$MALLOW"
 mexp "허용 파일 수정 시각이 미래면 Agent 거부" Agent x deny
 touch -t 202001010000 "$MALLOW"
 mexp "허용 파일 1시간 지나면 Agent 거부" Agent x deny
-mexp "허용 파일 만료 시 Edit 거부" Edit "$GR/a.cs" deny
+mexp "허용 파일 만료 시 Edit 경고" Edit "$GR/a.cs" warn
 rm -f "$MALLOW"
 mexp "허용 파일 없으면 허용 파일 Write 거부" Write "$MALLOW" deny
 

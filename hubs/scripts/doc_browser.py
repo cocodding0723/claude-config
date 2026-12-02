@@ -2,6 +2,7 @@
 """로컬 문서 모아보기 서버. 127.0.0.1 에만 열리는 상시 페이지(launchd). 표준 라이브러리만 사용.
 
 사용: doc_browser.py [--port N]   (주소는 http://127.0.0.1:<port>/, 기본 포트 DEFAULT_PORT)
+읽기 전용 흐름도: GET /api/flow(작업판 기능 카드 단계별, doc_flow.py).
 화면: doc_browser_ui.html (같은 폴더, LRM_DOC_UI 로 재정의). 서버는 데이터 API 만 노출하고 화면은 /api/* 로만 데이터에 닿음.
 
 보안(검사는 이 파일 한 곳):
@@ -31,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import doc_approve  # noqa: E402
 import doc_confirm  # noqa: E402
 import doc_decide  # noqa: E402
+import doc_flow  # noqa: E402
 import doc_index  # noqa: E402
 import doc_send  # noqa: E402
 
@@ -57,6 +59,7 @@ class App:
         self.decider = doc_decide.Decider()
         self.checklist = doc_confirm.Checklist()
         self.approver = doc_approve.Approver(self.checklist)
+        self.flow = doc_flow.Flow()
         self.first_scan_done = False
         self._tokens: dict[str, float] = {}
         self._lock = threading.Lock()
@@ -94,6 +97,7 @@ class App:
                 self.checklist.refresh()
             except Exception as e:  # 확인 목록 실패도 서버를 죽이지 않음(이전 목록 유지)
                 print(f"확인 목록 수집 실패: {type(e).__name__}", file=sys.stderr, flush=True)
+            self.flow.refresh()  # 실패는 payload 의 error 로 알림(이전 흐름도 유지)
             self.first_scan_done = True
             time.sleep(REFRESH_S)
 
@@ -194,6 +198,8 @@ def make_handler(app: App):
                 return self._json(200, app.docs_payload({k: v[0] for k, v in q.items()}))
             if p == "/api/confirm":
                 return self._json(200, app.confirm_payload())
+            if p == "/api/flow":
+                return self._json(200, app.flow.payload())
             if p == "/api/recipients":
                 return self._json(200, {"recipients": doc_send.public_recipients()})
             if p == "/api/draft":
