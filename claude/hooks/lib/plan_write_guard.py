@@ -363,7 +363,8 @@ def script(path, ctx):
             text = f.read(262144)
     except OSError:
         return
-    if FRAGMENTS.search(text):
+    # 보호 이름만 읽는 스크립트는 통과. 이름 조각과 쓰기 패턴이 함께 보일 때만 거부(이름만으로 거부하던 오탐이 7일 52건)
+    if code_writes(text):
         ctx.hits.append(("code", f"스크립트 {path}"))
 
 

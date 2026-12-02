@@ -597,6 +597,8 @@ wexp "plan-write: 메모리 파일 Write 통과" "{\"tool_name\":\"Write\",\"too
 wexp "plan-write: 변수로 조립한 경로 쓰기 거부" "$(bx 'D=~/.config/lrm-hubs/plan-approvals; echo {} > $D/p.json')" deny
 printf 'echo {} > ~/.config/lrm-hubs/plan-approvals/p.json\n' > "$SB/write_it.sh"
 wexp "plan-write: 설치 밖 스크립트로 쓰기 거부" "$(bx "bash $SB/write_it.sh")" deny
+printf 'import json\nprint(len(open("%s/.config/lrm-hubs/slack-inbox.jsonl").read()))\n' "$SB/home" > "$SB/read_it.py"
+wexp "plan-write: 보호 기록을 읽기만 하는 스크립트는 통과" "$(bx "python3 $SB/read_it.py")"
 # 셸·파이썬이 시작할 때 읽는 파일을 환경 변수로 넘기면 신뢰 스크립트 앞에서 그 파일이 먼저 실행됨. 그 파일도 스크립트로 검사
 printf 'echo hi\n' > "$SB/plain_env.sh"
 wexp "plan-write: BASH_ENV 로 넘긴 설치 밖 스크립트 거부" "$(bx "BASH_ENV=$SB/write_it.sh bash ~/.config/lrm-hubs/x.sh")" deny
