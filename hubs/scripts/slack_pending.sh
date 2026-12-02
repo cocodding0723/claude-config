@@ -11,6 +11,7 @@ set -eu
 . "$(dirname "$0")/lib/slack_off.sh"
 lrm_slack_on || { echo "ok skipped=slack-off"; exit 0; }  # Slack 발송 차단(lib/slack_off.sh)
 . "$(dirname "$0")/lib/py.sh"  # PY = 3.10 이상 python3 (launchd 짧은 PATH 의 3.9 방지)
+. "$(dirname "$0")/lib/chat.sh"; lrm_chat_route discord_pending.py "$@"  # CHAT=discord 면 여기서 넘김
 export SSL_CERT_FILE="${SSL_CERT_FILE:-/etc/ssl/cert.pem}"
 DIR="${LRM_HUB_DIR:-$HOME/.config/lrm-hubs}"
 set -a; . "$DIR/slack-bot.env"; set +a

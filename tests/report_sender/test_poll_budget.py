@@ -24,7 +24,8 @@ class PollBudgetTest(unittest.TestCase):
         import shutil
         shutil.copy(os.path.join(SCRIPTS, "slack_poll.sh"), scripts)
         os.makedirs(os.path.join(scripts, "lib"), exist_ok=True)
-        shutil.copy(os.path.join(SCRIPTS, "lib", "py.sh"), os.path.join(scripts, "lib"))  # slack_poll.sh 가 source 함
+        for lib in ("py.sh", "chat.sh"):  # slack_poll.sh 가 source 함
+            shutil.copy(os.path.join(SCRIPTS, "lib", lib), os.path.join(scripts, "lib"))
         with open(os.path.join(scripts, "report_sender.py"), "w") as f:
             f.write("import os,sys\nopen(os.environ['LRM_HUB_DIR']+'/budget','a').write(os.environ.get('LRM_REPORT_BUDGET_S','none')+'\\n')\n")
         for name in ("report_sender", "board_mirror"):
@@ -38,7 +39,7 @@ class PollBudgetTest(unittest.TestCase):
         host = urlparse(api).hostname
         if host not in LOOPBACK:  # 외부 주소면 실제 Slack 으로 나가므로 시험 시작 전에 실패시킴
             raise AssertionError(f"SLACK_API_BASE 가 로컬이 아님({host}) — 시험은 로컬 대역만 허용")
-        env = {**os.environ, "SLACK_API_BASE": api, "no_proxy": "*", "NO_PROXY": "*", "LRM_HUB_DIR": hub, "LRM_TOTAL_BUDGET": str(total), "PATH": bindir + ":" + os.environ["PATH"], "LRM_PUSH": "off", "LRM_ACK": "off"}
+        env = {**os.environ, "SLACK_API_BASE": api, "no_proxy": "*", "NO_PROXY": "*", "LRM_HUB_DIR": hub, "LRM_TOTAL_BUDGET": str(total), "PATH": bindir + ":" + os.environ["PATH"], "LRM_PUSH": "off", "LRM_ACK": "off", "LRM_CHAT": "slack"}  # 이 컴퓨터의 values.env CHAT 과 무관하게 Slack 경로
         env.pop("LRM_REPORT_BUDGET_S", None)
         for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "all_proxy"):
             env.pop(k, None)

@@ -7,6 +7,7 @@ SCRIPTS="${LRM_SCRIPT_DIR:-$ROOT/hubs/scripts}"
 PASS=0 FAIL=0
 STUB_PID=""
 export LRM_PUSH=off  # 폴러 끝의 메인 전달이 실제 orca 를 부르지 않게 함
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 
 # 임시 허브 폴더 준비. 가짜 인증값 파일과 호출 기록용 즉답·대기 스텁을 넣음
 new_hub() {

@@ -39,8 +39,10 @@ usage() {
     스레드를 열고 epic 에 label slack-thread:<ts> 를 붙이는 일은 report_sender 가 함. 예약 실패는 경고만 하고 종료 코드에 영향 없음
 
 옵션:
-  --project 키    feature_projects.tsv 의 key. 생략하면 티켓 형식에 맞는 행, 그것도 없으면 첫 행(lrm)
-  --ticket 티켓   Jira 티켓. 프로젝트의 ticket 칸이 required 면 필수, none 이면 주지 않음
+  --project 키    feature_projects.tsv 의 key. 생략하면 티켓에 맞는 행(Jira 는 ticket_re, GitHub 이슈는 REPO 와 같은 repo), 그것도 없으면 첫 행(lrm)
+  --ticket 티켓   Jira 키(LRM-612) 또는 GitHub 이슈(#124 · owner/repo#124). 형식으로 트래커를 정함. 프로젝트의 ticket 칸이 required 면 필수, none 이면 Jira 키를 주지 않음
+                  GitHub 이슈면 브랜치는 <타입>/<번호>-<작업명>(예 fix/124-perf-visibility), --long 이면 feat/<작업명>. 스프린트 시작일이 필요 없고 타입은 feat|fix 만(git-guard 작업 브랜치 접두사).
+                  owner/repo 는 저장소 origin 과 같아야 함. 표에 없는 저장소면 REPO 필수. 저장소 트래커(tracker_of.py)와 형식이 다르면 경고만 함
   --name 이름     기능 이름, 한글 가능(필수)
   --base 브랜치   통합 브랜치를 만들 기준. 생략하면 프로젝트의 base 칸. 예 dev → origin/dev 가 있으면 그것을 씀
   --slug 영문     영문 작업명(소문자·숫자·-). 브랜치·허브 이름에 씀. 생략하면 허브 이름은 티켓 소문자(lrm-n), 브랜치는 티켓 번호까지만(경고)
@@ -56,12 +58,13 @@ usage() {
                   새 기능 카드를 만들 때만 적음. 이미 연 기능은 board-skip 으로 걸거나 품
   --dry-run       아무것도 만들지 않고 할 일만 출력
   --json          결과를 JSON 한 줄로 출력
-환경: REPO, WS_ROOT, LRM_BOARD(작업판 폴더), LRM_CREATE_HUB, LRM_FEATURE_ROLE, LRM_ROLES_DIR, LRM_SPRINT_DATE(스프린트 시작일), LRM_SPRINT_FILE(스프린트 시작일 설정 파일, 기본 ~/.config/lrm-hubs/sprint-start)
+환경: REPO(표의 repo 보다 우선. 표에 없는 저장소의 GitHub 이슈는 필수), WS_ROOT(표의 ws_root 보다 우선. 표에 없는 저장소는 기본 ~/orca/workspaces/<REPO 폴더 이름>), LRM_BOARD(작업판 폴더), LRM_CREATE_HUB, LRM_FEATURE_ROLE, LRM_ROLES_DIR, LRM_SPRINT_DATE(스프린트 시작일), LRM_SPRINT_FILE(스프린트 시작일 설정 파일, 기본 ~/.config/lrm-hubs/sprint-start)
 종료 코드: 0 성공, 1 단계 실패, 2 인자 오류, 3 환경 오류(bd·orca·jq·git 없음, 기준 브랜치 없음)
 예:
   feature_open.sh --ticket LRM-612 --name "우편함" --base dev --dry-run
   feature_open.sh --ticket LRM-612 --name "우편함" --base dev --slug mailbox --json
   feature_open.sh --project claude-config --name "리마인드 정확도" --slug remind-accuracy --type fix --dry-run
+  REPO=~/project/my-game feature_open.sh --ticket '#12' --name "성능" --base dev --slug perf --type fix --dry-run
 USAGE
 }
 die() { echo "$1" >&2; exit "${2:-2}"; }
@@ -83,13 +86,26 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$NAME" ] || die "--name 필요 — 예 feature_open.sh --ticket LRM-612 --name \"우편함\" --base dev"
 [ -f "$CFG_PROJECTS" ] || die "프로젝트 표 없음: $CFG_PROJECTS — LRM_FEATURE_PROJECTS 로 지정" 3
-# 프로젝트 행 고르기: --project > 티켓 형식에 맞는 첫 행 > 첫 행
-ROW=$(awk -F'\t' -v want="$PROJECT" -v t="$TICKET" '
+# 트래커는 티켓 형식으로 정함: GitHub 이슈(#n · owner/repo#n) → github, 그 밖의 티켓 → 프로젝트 행의 Jira 규칙
+TRACKER="" GH_NUM="" GH_GIVEN=""
+if [[ "$TICKET" =~ ^(([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#([0-9]+)$ ]]; then
+  TRACKER=github GH_NUM="${BASH_REMATCH[3]}" GH_GIVEN="${BASH_REMATCH[2]}"
+  # GitHub 이슈는 저장소가 여럿이라 추측하면 엉뚱한 저장소에 브랜치가 생김
+  [ -n "$PROJECT" ] || [ -n "${REPO:-}" ] || die "GitHub 이슈는 --project 나 REPO 가 필요 — REPO=<작업 저장소 경로> feature_open.sh … 로 다시 실행"
+elif [ -n "$TICKET" ]; then TRACKER=jira; fi
+# 프로젝트 행 고르기: --project > 티켓에 맞는 첫 행(Jira 는 ticket_re, GitHub 이슈는 REPO 와 같은 repo) > 첫 행(GitHub 이슈는 첫 행 대신 REPO 로 만든 행)
+ROW=$(awk -F'\t' -v want="$PROJECT" -v t="$TICKET" -v trk="$TRACKER" -v repo="${REPO%/}" -v home="$HOME" '
   /^#/ || NF < 7 { next }
   !first { first = $0 }
   want != "" { if ($1 == want) { print; exit } ; next }
+  trk == "github" { r = $2; sub(/^~/, home, r); if (r == repo && !hit) hit = $0; next }
   t != "" && $5 != "-" && t ~ $5 && !hit { hit = $0 }
-  END { if (want == "") print (hit != "" ? hit : first) }' "$CFG_PROJECTS")
+  END { if (want == "") print (hit != "" ? hit : (trk == "github" ? "" : first)) }' "$CFG_PROJECTS")
+if [ -z "$ROW" ] && [ "$TRACKER" = github ] && [ -z "$PROJECT" ]; then
+  # 표에 없는 저장소의 GitHub 이슈: 저장소 폴더 이름을 키로, 기준 브랜치는 --base 로 받음
+  R_NAME=$(basename "${REPO%/}")
+  ROW=$(printf '%s\t%s\t%s\toptional\t-\ttype\t-' "$(echo "$R_NAME" | tr 'A-Z' 'a-z')" "${REPO%/}" "$HOME/orca/workspaces/$R_NAME")
+fi
 [ -n "$ROW" ] || die "프로젝트 없음: $PROJECT — $(awk -F'\t' '!/^#/ && NF>=7 {printf "%s ", $1}' "$CFG_PROJECTS")중 하나, 또는 $CFG_PROJECTS 에 행 추가"
 IFS=$'\t' read -r P_KEY P_REPO P_WS P_TICKET P_TICKET_RE P_BRANCH P_BASE <<< "$ROW"
 CFG_REPO="${REPO:-${P_REPO/#\~/$HOME}}"
@@ -97,12 +113,24 @@ CFG_WS_ROOT="${WS_ROOT:-${P_WS/#\~/$HOME}}"
 BASE="${BASE:-$P_BASE}"
 case "$P_TICKET" in
   required) [ -n "$TICKET" ] || die "$P_KEY 프로젝트는 티켓 필요 — --ticket <티켓> 을 주거나 jira-issue 로 먼저 발급" ;;
-  none) [ -z "$TICKET" ] || die "$P_KEY 프로젝트는 Jira 를 쓰지 않음 — --ticket 빼고 다시 실행" ;;
+  none) [ -z "$TICKET" ] || [ "$TRACKER" = github ] || die "$P_KEY 프로젝트는 Jira 를 쓰지 않음 — --ticket 빼거나 GitHub 이슈(#번호)로 다시 실행" ;;
   optional) ;;
   *) die "$CFG_PROJECTS 의 $P_KEY ticket 칸 오류: $P_TICKET — required|optional|none" 3 ;;
 esac
-[ -z "$TICKET" ] || [ "$P_TICKET_RE" = - ] || [[ "$TICKET" =~ $P_TICKET_RE ]] || die "티켓 형식 오류: $TICKET — $P_KEY 프로젝트 형식 $P_TICKET_RE"
+[ "$TRACKER" != jira ] || [ "$P_TICKET_RE" = - ] || [[ "$TICKET" =~ $P_TICKET_RE ]] || die "티켓 형식 오류: $TICKET — $P_KEY 프로젝트 형식 $P_TICKET_RE"
 [ -n "$BASE" ] && [ "$BASE" != - ] || die "--base 필요 — $P_KEY 행에 base 칸이 없음"
+if [ "$TRACKER" = github ]; then
+  GH_REPO=$(git -C "$CFG_REPO" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##; s#/$##') || GH_REPO=""
+  [ -n "$GH_REPO" ] || die "GitHub 이슈인데 $CFG_REPO 의 origin 이 GitHub 이 아님 — REPO 로 작업 저장소를 지정" 3
+  if [ -n "$GH_GIVEN" ] && [ "$(echo "$GH_GIVEN" | tr 'A-Z' 'a-z')" != "$(echo "$GH_REPO" | tr 'A-Z' 'a-z')" ]; then
+    die "티켓 저장소 $GH_GIVEN 와 작업 저장소 $GH_REPO 가 다름 — REPO 나 --project 를 그 저장소로 지정"
+  fi
+  TICKET="$GH_REPO#$GH_NUM"
+  [[ "$TYPE" =~ ^(feat|fix)$ ]] || die "타입 오류: $TYPE — GitHub 이슈 작업은 feat|fix(전역 git-guard 작업 브랜치 접두사)"
+fi
+TRK=$(python3 "$HERE/tracker_of.py" "$CFG_REPO" 2>/dev/null | cut -d' ' -f1) || TRK=""
+[ -z "$TRACKER" ] || [ -z "$TRK" ] || [ "$TRK" = "$TRACKER" ] || echo "⚠️ 저장소 트래커는 $TRK 인데 티켓 형식은 $TRACKER — trackers.tsv 와 티켓을 확인" >&2
+EXT_REF="${TRACKER:-jira}-$TICKET"  # 작업판 epic 의 외부 참조(jira-LRM-1 · github-owner/repo#1)
 [[ "$TYPE" =~ ^($BRANCH_TYPES)$ ]] || die "타입 오류: $TYPE — $BRANCH_TYPES 중 하나"
 # 건너뛰기 항목 → label. 이름은 board/lib/board_flow.py 의 SKIP_ITEMS·SKIP_BUNDLES 와 같아야 함
 SKIP_LABELS="" SKIP_NAMES=""
@@ -120,7 +148,8 @@ if [ -n "$SKIP_ARG" ]; then
 fi
 NAMED=1; [ -n "$SLUG" ] || NAMED=0
 [ -n "$SLUG" ] || [ -n "$TICKET" ] || die "티켓 없는 기능은 --slug <영문 작업명> 필요(허브·브랜치 이름)"
-SLUG="${SLUG:-$(echo "$TICKET" | tr 'A-Z' 'a-z')}"
+if [ "$TRACKER" = github ]; then SLUG="${SLUG:-$(basename "$GH_REPO" | tr 'A-Z' 'a-z')-$GH_NUM}"
+else SLUG="${SLUG:-$(echo "$TICKET" | tr 'A-Z' 'a-z')}"; fi
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "slug 형식 오류: $SLUG — 영문 소문자·숫자·- 만"
 for c in bd orca jq git; do command -v "$c" >/dev/null 2>&1 || die "$c 없음 — 설치하거나 PATH 확인. 아무것도 만들지 않음" 3; done
 [ -f "$CFG_CREATE_HUB" ] || die "create_hub.sh 없음: $CFG_CREATE_HUB — LRM_CREATE_HUB 로 지정" 3
@@ -140,6 +169,10 @@ sprint_start() { # 스프린트 시작일. 오늘 날짜로 지어내지 않음:
 }
 KNOWN=$(cd "$CFG_BOARD" && bd list -t epic -l "$LABEL" --json 2>/dev/null | jq -r '[.[] | select(.status != "closed")][0].labels // [] | map(select(startswith("branch:")))[0] // "" | sub("^branch:"; "")' 2>/dev/null) || KNOWN=""
 if [ -n "$KNOWN" ]; then BRANCH="$KNOWN"
+elif [ "$TRACKER" = github ]; then
+  if [ "$LONG" = 1 ]; then BRANCH="feat/$SLUG"
+  elif [ "$NAMED" = 0 ]; then echo "⚠️ 영문 작업명 없음 — 브랜치를 $TYPE/$GH_NUM 으로 만듦. --slug 를 주면 $TYPE/$GH_NUM-<작업명>" >&2; BRANCH="$TYPE/$GH_NUM"
+  else BRANCH="$TYPE/$GH_NUM-$SLUG"; fi
 elif [ "$P_BRANCH" = type ]; then BRANCH="$TYPE/$SLUG"
 elif [ "$P_BRANCH" = feature ]; then BRANCH="feature/$SLUG"
 elif [ "$P_BRANCH" != sprint ]; then die "$CFG_PROJECTS 의 $P_KEY branch 칸 오류: $P_BRANCH — sprint|feature|type" 3
@@ -164,7 +197,7 @@ if [ -z "$EPIC" ]; then
   EPIC_STATE=new
   if [ "$DRY" = 1 ]; then EPIC="(생성 예정)"
   else
-    EPIC=$(cd "$CFG_BOARD" && bd create "[${TICKET:-$P_KEY}] $NAME" -t epic -l "$LABEL,project:$P_KEY,flow:v1,said:v1,stage:intake,branch:$BRANCH,repo:$CFG_REPO,base:$BASE_REF$SKIP_LABELS" ${TICKET:+--external-ref "jira-$TICKET"} \
+    EPIC=$(cd "$CFG_BOARD" && bd create "[${TICKET:-$P_KEY}] $NAME" -t epic -l "$LABEL,project:$P_KEY,flow:v1,said:v1,stage:intake,branch:$BRANCH,repo:$CFG_REPO,base:$BASE_REF$SKIP_LABELS" ${TICKET:+--external-ref "$EXT_REF"} \
       -d "$(printf -- '- 목표: %s\n- 확인 방법: %s\n- 범위 밖: %s\n- 기능 코디네이터 허브: %s\n- 통합 브랜치: %s%s' "$(oneline "$GOAL")" "$(oneline "$VERIFY")" "$(oneline "$OUT_OF")" "$HUB" "$BRANCH" "${SKIP_NAMES:+$(printf '\n- 건너뛰기: %s (열 때 사용자 지정)' "$SKIP_NAMES")}")" --json | jq -r '.id // empty') || true
     [ -n "$EPIC" ] || die "epic 생성 실패 — cd $CFG_BOARD && bd create ... 를 직접 실행해 오류 확인" 1
   fi

@@ -3,6 +3,7 @@
 # 가짜 Slack API(로컬 HTTP)만 사용하며 실제 Slack·토큰·네트워크·orca 는 쓰지 않음. 임시 폴더(mktemp -d) 안에서만 읽고 쓰며 종료 시 정리함.
 # 시나리오 P 반응 해석, Q 전달문(render 단위), S 대기 목록(--dry-run). 전송 경로(orca·보류)는 push.sh 가 맡음
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 export LRM_PUSH=off PYTHONDONTWRITEBYTECODE=1  # 폴러 끝의 메인 전달이 실제 orca 를 부르지 않게 함
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)

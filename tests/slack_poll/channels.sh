@@ -2,6 +2,7 @@
 # slack_poll.sh 채널 수집 검증: 채널 표의 채널마다 이력·스레드 답글·반응 수집, DM 열기 0건, 확인 답장·반응은 글이 온 채널,
 # 허용 명단 밖 글은 처리 없이 종류만 기록, 표 오류는 DM 폴백 없이 종료 코드 2. 가짜 Slack API(로컬 HTTP)만 쓰고 임시 폴더에서만 읽고 씀.
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 export LRM_PUSH=off  # 메인 전달은 다른 시험이 맡음. 확인 답장은 켜 둔 채 채널 확인
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)

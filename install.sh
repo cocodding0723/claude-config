@@ -253,6 +253,10 @@ subst_file() {
       case "$k" in ''|'#'*) continue ;; esac
       content=${content//"__${k}__"/$v}
     done < "$VALUES"
+    while IFS='=' read -r k _; do
+      case "$k" in ''|'#'*) continue ;; esac
+      content=${content//"__${k}__"/$(value_of "$k")}
+    done < "$VALUES_EXAMPLE"
   fi
   printf '%s' "$content" > "$out"
 }
@@ -263,10 +267,28 @@ check_values() {
   [ -f "$VALUES" ] || die "값 파일 없음: $VALUES. values.env.example 을 복사해 채운 뒤 다시 실행 (권한 600 권장)"
   while IFS='=' read -r k _; do
     case "$k" in ''|'#'*) continue ;; esac
-    v=$(grep -E "^${k}=" "$VALUES" | head -1 | cut -d= -f2- | tr -d '[:space:]')
-    [ -n "$v" ] || missing="$missing $k"
+    v=$(grep -E "^${k}=" "$VALUES" | head -1 | cut -d= -f2- | tr -d '[:space:]' || true)
+    [ -n "$v" ] || [ -n "$(example_default "$k")" ] || missing="$missing $k"
   done < "$VALUES_EXAMPLE"
   [ -z "$missing" ] || die "값 파일에 빈 키:$missing ($VALUES)"
+  check_choice CHAT slack discord
+  check_choice TRACKER jira github
+}
+
+# 예시에 값이 있는 키는 선택 키. 값 파일에서 비면 이 기본값을 씀
+example_default() { grep -E "^$1=" "$VALUES_EXAMPLE" | head -1 | cut -d= -f2- | tr -d '[:space:]' || true; }
+
+value_of() {
+  local v
+  v=$(grep -E "^$1=" "$VALUES" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '[:space:]' || true)
+  printf '%s' "${v:-$(example_default "$1")}"
+}
+
+# 택1 키: 허용값 밖이면 아무것도 바꾸기 전에 중단
+check_choice() {
+  local k="$1" v; shift
+  v=$(value_of "$k")
+  case " $* " in *" $v "*) ;; *) die "값 파일 $k=$v 는 허용값($*) 밖 ($VALUES)" ;; esac
 }
 
 do_copy() {
@@ -414,6 +436,17 @@ install_repo_hook() {
   N_LINK=$((N_LINK + 1)); log "LINK   저장소 commit-msg 훅 -> $dst"
 }
 
+# 저장소별 트래커 표를 처음 한 번만 만듦. 이후에는 사용자가 고친 표를 덮어쓰지 않음(값 파일과 같은 로컬 설정)
+seed_trackers() {
+  local src="$REPO/trackers.example.tsv" dst="$HOME/.config/claude-config/trackers.tsv"
+  [ -f "$src" ] || return 0
+  if [ -f "$dst" ]; then N_SKIP=$((N_SKIP + 1)); say "SKIP   ~/.config/claude-config/trackers.tsv (이미 있음, 덮어쓰지 않음)"; return; fi
+  if [ "$DRY" = 1 ]; then log "[dry-run] SEED   ~/.config/claude-config/trackers.tsv"; N_COPY=$((N_COPY + 1)); return; fi
+  mkdir -p "$(dirname "$dst")"
+  cp "$src" "$dst" && chmod 600 "$dst"
+  N_COPY=$((N_COPY + 1)); log "SEED   ~/.config/claude-config/trackers.tsv (저장소별 트래커 표. 필요하면 줄 추가)"
+}
+
 do_install() {
   validate
   guard_live_diff
@@ -430,6 +463,7 @@ do_install() {
   done < <(entries)
   apply_git_config
   install_repo_hook
+  seed_trackers
   log "---"
   log "요약: 링크 $N_LINK, 병합 $N_MERGE, 복사 $N_COPY, 건너뜀 $N_SKIP"
   if [ -n "$BACKUP" ]; then log "백업: $BACKUP (되돌리기: ./install.sh --restore $BACKUP)"; fi

@@ -2,6 +2,7 @@
 # slack_poll.sh 읽음 확인 반응(👀→✅) 검증. 가짜 Slack API(로컬 HTTP)만 사용하며 실제 Slack·토큰·네트워크는 쓰지 않음.
 # 임시 폴더(mktemp -d) 안에서만 읽고 쓰며 종료 시 정리함.
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 export LRM_PUSH=off  # 폴러 끝의 메인 전달(push)이 실제 orca 를 부르지 않게 함. push 는 push.sh 가 가짜 orca 로 시험
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)

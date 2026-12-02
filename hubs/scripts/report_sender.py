@@ -25,6 +25,7 @@ HTML 이 있는 보고는 첨부를 여기서 올리지 않고 derived 표시만
       LRM_LEDGER 장부(주제 제목용) · LRM_LEDGER_STATE ledger_sync 상태(진행 스레드 부모 ts) · LRM_REPORT_SENT 전송 기록(채널 조회) · LRM_REPORT_BUDGET_S 회차 시간 예산
 종료 코드: 0 성공(처리할 것 없음·busy 포함), 1 일부 전송 실패(재시도 대상), 2 설정·입력 오류·상태 파일 손상(전송 중단, 복구 안내 출력)
 """
+from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
@@ -47,6 +48,7 @@ import ask_open  # noqa: E402
 import board_cards  # noqa: E402
 import feature_board  # noqa: E402
 import hub_report  # noqa: E402
+import main_inbox  # noqa: E402
 import hub_status  # noqa: E402
 import ledger  # noqa: E402
 import request_origin  # noqa: E402
@@ -1370,6 +1372,10 @@ def warn_stop(conf: Conf, rep: dict, st: dict, why: str, permanent: "bool | None
            f"- 원인: {cause}\n- 조치: 보고를 고쳐 hub_report.py add 로 다시 기록")
     run_notify(conf, ["--tag", rep["hub"], "--kind", "warn", "--from", "report_sender", "--subject", rep["id"], "--state", "stopped"]
                + (["--thread", thread] if thread else []) + [msg], deadline)
+    try:  # 보낸 허브가 채팅을 안 봐도 알게 그 허브 받은 편지함에도 남김(main_inbox.py read --box <허브>)
+        main_inbox.append("other", msg, "report_sender", ref=rep["id"], box=rep["hub"])
+    except (OSError, ValueError) as e:
+        log(conf, f"전송 중단 허브 알림 실패 보고 {rep['id']}: {e}")
 
 
 def incident(kind: str, cause: str, **fields) -> None:

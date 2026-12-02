@@ -66,6 +66,20 @@ class TerminalAnswerTest(unittest.TestCase):
         self.assertEqual(by["200.1"], self.st.SLACK)
         self.assertEqual(by["300.1"], "")  # 답 뒤에 다시 물은 새 질문은 열어 둠
 
+    @unittest.skipUnless(os.path.exists("/usr/bin/python3"), "시스템 python 없음")
+    def test_cli_under_old_python_reexecs(self):
+        """셸에서 시스템 python(3.9)이 잡혀도 3.10 이상으로 다시 실행해 동작(11-19 TypeError 회귀)"""
+        self.card()
+        p = subprocess.run(["/usr/bin/python3", CLI, "D-0001", "승인", "--pick", "1", "--dry-run"], capture_output=True, text=True,
+                           env={**os.environ, "LRM_HUB_DIR": self.hub})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("미리 보기", p.stdout)
+
+    def test_discord_reaction_answer_named_discord(self):
+        rec = {"decision_id": "D-1", "kind": "decide", "parent_ts": "1572627312849985536", "type": "reaction", "action": "pick", "pick": 1, "source": "discord"}
+        by, _ = self.st.AnswerStore.judge([rec], set(), "D-1", "1572627312849985536")
+        self.assertEqual(self.st.SOURCE_NAME[by], "Discord")
+
     def test_record_writes_same_shape_with_terminal_source_and_closes(self):
         self.assertEqual(self.store.record(self.ans(self.st.TERMINAL), now=100), "")
         rec = json.loads(self.lines("slack-inbox.jsonl")[0])

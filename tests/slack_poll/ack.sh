@@ -2,6 +2,7 @@
 # slack_poll.sh 수신 확인 자동 답장 검증. 가짜 Slack API(로컬 HTTP)만 사용하며 실제 Slack·토큰·네트워크는 쓰지 않음.
 # 임시 폴더(mktemp -d) 안에서만 읽고 쓰며 종료 시 정리함. ACK_POLL=<경로> 로 변형 사본을 시험할 수 있음(변이 확인용).
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 export LRM_PUSH=off  # 폴러 끝의 메인 전달(push)이 실제 orca 를 부르지 않게 함. push 는 push.sh 가 가짜 orca 로 시험
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
@@ -301,7 +302,7 @@ replies ""
 VAR="$SB/poll-nowin.sh"
 sed 's/^ACK_WINDOW, ACK_MAX = 60, 3 /ACK_WINDOW, ACK_MAX = 0, 3 /' "$POLL" > "$VAR"
 cp "$(dirname "$POLL")/tls_ctx.py" "$(dirname "$POLL")/channel_table.py" "$SB/"  # 사본이 같은 폴더에서 공용 인증서 모듈·채널 표 모듈을 씀
-mkdir -p "$SB/lib" && cp "$(dirname "$POLL")/lib/py.sh" "$SB/lib/"  # 사본이 같은 폴더의 lib/py.sh 로 파이썬을 고름
+mkdir -p "$SB/lib" && cp "$(dirname "$POLL")/lib/py.sh" "$(dirname "$POLL")/lib/chat.sh" "$SB/lib/"  # 사본이 같은 폴더의 lib/ 로 파이썬·채팅을 고름
 if cmp -s "$POLL" "$VAR"; then ko "ⓜ 변형 사본 생성" "치환 실패(상수 선언이 바뀜)"; else
   H="$SB/hubM"; mkhub "$H"
   hist "$msgs"

@@ -11,6 +11,7 @@
 조용한 시간: LRM_STALL_QUIET(기본 22-8, 로컬 시)에는 카드를 보내지 않고 본 것으로도 적지 않음. 아침 첫 점검이 그때도 멈춰 있는 것만 한 장으로 보냄(11-19~20 밤 카드는 답까지 4시간 넘게 걸렸고 무응답이 14장).
 호출은 slack_socket.py 의 감시 루프가 주기적으로 함.
 """
+from __future__ import annotations
 import argparse
 import json
 import os

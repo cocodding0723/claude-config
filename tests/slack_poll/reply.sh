@@ -3,6 +3,7 @@
 # 가짜 Slack API(로컬 HTTP)만 사용하며 실제 Slack·토큰·네트워크·orca 는 쓰지 않음. 임시 폴더(mktemp -d) 안에서만 읽고 쓰며 종료 시 정리함.
 # 시나리오 R 스레드 글 해석(보낸 기록 모양별), T 전달문 문구, B 버튼·직접 입력 전달문
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 export LRM_PUSH=off PYTHONDONTWRITEBYTECODE=1
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)

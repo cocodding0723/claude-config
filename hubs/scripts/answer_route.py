@@ -14,6 +14,7 @@
 메인으로 샌 답을 그 결정을 올린 세션에 다시 보내기: answer_route.py redeliver [--dry-run] <결정 번호…>
 한 줄에 한 답(탭 구분): 대상|보냄|제외|실패, 결정 번호, 카드 ts, 작업 카드, 사유·본문. 종료 코드: 0 성공(제외 포함), 1 전달 실패 있음, 2 인자 오류
 """
+from __future__ import annotations
 import argparse
 import json
 import os

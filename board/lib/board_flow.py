@@ -12,6 +12,7 @@ board-claim(집기)과 board-stage(단계 옮기기)가 같이 씀. 규칙을 �
 건너뛰기(11-19 사용자 결정: 준비만): 사용자가 급한 일에서 이해(1)·계획(2)을 건너뛰게 한 기능은 label skip:understand·skip:plan 을 가짐.
 skip:plan 이 있으면 계획 승인 없이 구현 카드를 집음(작은 일과 같은 길). 검증·검수·병합 승인은 건너뛰지 못함.
 """
+from __future__ import annotations
 import hashlib
 import json
 import os
@@ -34,7 +35,7 @@ APPROVE_WORD = "승인"            # 계획 승인 카드의 1번 선택지는 �
 REVIEW_HEAD = "D-REVW"           # 검수 결정 번호 머리글자. D-PLAN 과 겹치지 않음. 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
 PASS_WORD = "통과"               # 검수 결정 카드의 1번 선택지는 이 말로 시작
 REVIEW_LABEL = "review:v1"       # 검수 단계로 넘어갈 때(board-done --epic) 붙음. 이 표시가 있는 기능만 통과 답을 Slack 기록과 대조
-USER_SOURCES = ("slack", "docsite")  # 사용자가 직접 누른 답만. 터미널 기록은 코디네이터가 쓸 수 있음
+USER_SOURCES = ("slack", "docsite", "discord")  # 사용자가 직접 낸 답만(discord 는 폴러만 씀). 터미널 기록은 코디네이터가 쓸 수 있음
 POLLED_TYPES = ("reaction", "thread_reply")  # 폴러가 Slack 에서 읽어 온 사용자 반응·카드 스레드 글(출처 칸 없이 기록됨)
 SENT_NAME, INBOX_NAME = "slack-sent.jsonl", "slack-inbox.jsonl"
 

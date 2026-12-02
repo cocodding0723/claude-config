@@ -2,6 +2,7 @@
 # 슬랙 반응·전달 변이 검증: 스크립트 사본에 결함을 하나씩 심고 해당 시험이 실패하는지 확인함.
 # 원본 작업 트리는 바꾸지 않고 임시 사본(mktemp -d)에서만 실행. ONLY="S1 S3" 처럼 일부만 실행 가능. 검출 못 한 변이가 있으면 종료 코드 1.
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 export PYTHONDONTWRITEBYTECODE=1
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd -P)

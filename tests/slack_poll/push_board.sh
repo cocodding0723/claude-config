@@ -2,6 +2,7 @@
 # slack_push.sh 작업판 경로(main-route=board) 검증: 터미널 전송 없이 메시지마다 작업판 카드 코멘트 + 데스크톱 알림 1회 + 읽음 표식.
 # 임시 작업판(bd init)·임시 허브 폴더(mktemp -d)만 쓰고, 가짜 orca·가짜 osascript 로 실제 터미널·알림을 부르지 않음.
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 SCRIPTS=${PUSH_SCRIPTS:-$HERE/../../hubs/scripts}
 PUSH="$SCRIPTS/slack_push.sh"

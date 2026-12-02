@@ -3,6 +3,7 @@
 # 임시 폴더(mktemp -d) 안에서만 읽고 쓰며 종료 시 정리함. 대기 시간은 축소해서 시험함(QUIET 2초·MAX 6초).
 # PUSH_SCRIPTS=<폴더> 를 주면 그 폴더의 slack_push.sh 로 시험함(변이 검증용).
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 SCRIPTS=${PUSH_SCRIPTS:-$HERE/../../hubs/scripts}

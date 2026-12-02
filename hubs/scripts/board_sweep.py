@@ -29,6 +29,7 @@ PR 번호·브랜치 조회는 실행당 전체 PR 목록 한 번(pr_list)으로
       BOARD_SWEEP_NOW 현재 시각 ISO(시험용)
 종료 코드: 0 정상(일부 규칙 실패 포함) · 2 인자·규칙 표 오류 · 3 bd 목록 조회 실패 · 4 다른 실행이 잠금 보유(건너뜀)
 """
+from __future__ import annotations
 import argparse
 import datetime as dt
 import fcntl

@@ -43,6 +43,7 @@ skills/doc-kit	.claude/skills/doc-kit	link
 skills/frontend-design	.claude/skills/frontend-design	link
 skills/i-have-adhd	.claude/skills/i-have-adhd	link
 skills/jira-issue	.claude/skills/jira-issue	link
+skills/github-issue	.claude/skills/github-issue	link
 skills/make-mistakes-impossible	.claude/skills/make-mistakes-impossible	link
 skills/make-shorts	.claude/skills/make-shorts	link
 skills/manage-issues	.claude/skills/manage-issues	link
@@ -127,6 +128,13 @@ hubs/scripts/channel_table.py	.config/lrm-hubs/channel_table.py	link
 hubs/scripts/slack_push.sh	.config/lrm-hubs/slack_push.sh	link
 hubs/scripts/slack_push.py	.config/lrm-hubs/slack_push.py	link
 hubs/scripts/lib/py.sh	.config/lrm-hubs/lib/py.sh	link
+hubs/scripts/lib/chat.sh	.config/lrm-hubs/lib/chat.sh	link
+hubs/scripts/tracker_of.py	.config/lrm-hubs/tracker_of.py	link
+hubs/scripts/discord_api.py	.config/lrm-hubs/discord_api.py	link
+hubs/scripts/discord_notify.py	.config/lrm-hubs/discord_notify.py	link
+hubs/scripts/discord_poll.py	.config/lrm-hubs/discord_poll.py	link
+hubs/scripts/discord_pending.py	.config/lrm-hubs/discord_pending.py	link
+hubs/scripts/discord_answers.py	.config/lrm-hubs/discord_answers.py	link
 hubs/scripts/panel_collect.sh	.config/lrm-hubs/panel_collect.sh	link
 hubs/scripts/panel_collect.py	.config/lrm-hubs/panel_collect.py	link
 hubs/scripts/board_cards.py	.config/lrm-hubs/board_cards.py	link

@@ -2,6 +2,7 @@
 # slack_poll.sh: slack-sent.jsonl 에 없는 봇 메시지(대기 목록·생존 경고·삭제된 메시지 자리)의 사용자 스레드 답글 수집 검증.
 # 11-17 대기 목록 스레드에 단 사용자 답이 inbox 에 안 들어온 사고의 회귀 시험. 가짜 Slack API(로컬 HTTP)만 쓰고 임시 폴더에서만 읽고 씀.
 set -uo pipefail
+export LRM_CHAT=slack  # 이 컴퓨터의 values.env CHAT(discord 등)과 무관하게 Slack 수집 경로를 시험
 export LRM_PUSH=off LRM_ACK=off  # 메인 전달·확인 답장은 다른 시험이 맡음
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)

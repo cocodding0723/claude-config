@@ -27,8 +27,9 @@
 - 모든 문서는 스킬로: 변경 해설·완료·설계·계획·계약·규약·명세·런북·결과 보고서 → `doc-kit`, PR 본문 → `create-pr`, QA → `qa-checklist`.
 - 선례·문체: `~/.claude/skills/doc-kit/references/sources.md`·`style.md`. 새 선례가 생기면 갱신.
 
-## Jira (회사 프로젝트)
-- 발급은 `jira-issue` 상세 양식(빈 칸은 `미확인`). 보고·결정·자료는 Slack, 진행 기록은 Jira 댓글과 Slack 둘 다.
+## 티켓 (Jira·GitHub Issue)
+- 발급처는 저장소마다: `~/.config/lrm-hubs/tracker_of.py <저장소 경로>` 가 `jira <키>` 면 `jira-issue`, `github` 면 `github-issue`(Issue + Project 보드). 표는 `~/.config/claude-config/trackers.tsv`, 표에 없으면 `values.env` 의 `TRACKER`.
+- 발급은 스킬 상세 양식(빈 칸은 `미확인`). 보고·결정·자료는 채팅(`values.env` 의 `CHAT`: Slack 또는 Discord), 진행 기록은 티켓 댓글과 채팅 둘 다.
 - 단계마다 댓글: 무엇 → 왜 → 결과 → 남은 일, 해시·PR 은 맨 아래. 팀원 누구나 읽는 말(내부 용어·AI 흔적 금지). 코드 변경 없이 닫아도 이유 댓글.
 
 ## Git
