@@ -38,7 +38,7 @@ Claude 작업자의 model·effort 는 역할별 표(`hubs/models.tsv`)에서 `~/
 ## 중앙 보고와 HUD
 
 - 착수 때 목표·기능 단위·담당·모델·완료 조건을 알린다. 차단·범위 변경·반복 실패는 즉시 보고한다.
-- 상태 확인은 `~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>]` 1회로 한다. 바뀐 섹션만 수 KB JSON 으로, 없으면 `unchanged` 한 줄. `orchestration check`·`bd show/comments`·`board-stage`·`gh pr view` 를 따로 반복하지 않는다. 대기는 `~/.config/lrm-hubs/hub_wait.sh <같은 digest 인자>` 1회를 Bash `run_in_background` 나 Monitor 로 건다. 작업자 메시지·카드·사용자 답(main_inbox)·PR/CI 변화가 생기거나 30분이 지나면 끝나며 바뀐 요약만 낸다. 대기 중 check·sleep·digest 를 턴으로 반복하지 않는다. 매 호출이 누적 대화를 다시 읽어 호출 수가 곧 비용이다(12-02 측정: 허브 턴 28.7%가 판단 없는 폴링, 비용 11.4%).
+- 상태 확인은 `~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>]` 1회로 한다. 바뀐 섹션만 수 KB JSON 으로, 없으면 `unchanged` 한 줄. `orchestration check`·`bd show/comments`·`board-stage`·`gh pr view` 를 따로 반복하지 않는다. 기다릴 일만 남으면 턴을 끝낸다. 작업자 보고와 주디봇·개발봇 알림(오케스트레이션 메시지)이 깨운다. sleep·while 셸 루프·`hub_wait.sh`·Monitor 감시·`/loop`(ScheduleWakeup) 로 계획 승인·받은 편지함·Discord 스레드를 주기 확인하지 않는다(12-02 사용자 결정). 매 호출이 누적 대화를 다시 읽어 호출 수가 곧 비용이다(12-02 측정: 허브 턴 28.7%가 판단 없는 폴링, 비용 11.4%).
 - 보고는 `완료/진행/차단 → 근거·마지막 관찰 시각 → 다음 행동` 순이다. Task 수를 기능 진척률로 오인하지 않는다. 테스트 성공, 화면 확인, QA 수용, 커밋을 구분한다.
 - 되돌리기 쉽고 추천이 분명한 결정은 `--reversible 쉬움 --tier auto` 로 올린다(`hub_report.py add`·`slack_notify.sh` 공통). 카드 없이 추천안으로 바로 진행하고, 사용자는 하루 2번 묶음 보고에서 되돌린다. 되돌리기 답이 오면 그 안으로 바꾼다. 되돌리기 보통이면 `--tier proceed`: 카드는 가지만 추천안으로 먼저 진행하고, 30분 안에 다른 답이 오면 되돌린다. 되돌리기 쉬움·보통 카드는 24시간 무응답이면 추천안으로 확정된다. 상한은 `hubs/decide_tiers.tsv`, 승인·병합·Jira·시트 번호는 항상 답을 기다린다.
 - HUD는 읽기 전용이다. 상태를 표시할 뿐 배정·승인·메시지 소비·완료 판정을 대신하지 않는다. 오류/오래된 관찰은 확인 불가로 보이며 워커 사망으로 해석하지 않는다.

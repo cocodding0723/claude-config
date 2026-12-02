@@ -41,7 +41,7 @@
 - 모델·effort 는 역할별 표 `hubs/models.tsv` 한 곳(12-02 사용자 결정). 작업자 기동 인자는 `~/.config/lrm-hubs/model_for.sh <역할> --args` 출력을 worker-start 에 그대로 붙인다. 전체 표는 `model_for.sh --list`.
 - 역할: coord(코디네이터) · build(구현) · review(독립 리뷰, `--author <구현 모델>` 로 같은 계열 제외) · qa(캡처·녹화·스모크) · doc(문서·보고서) · ops(감시·대기). 값은 표에만 둔다. Codex 작업자(비주얼 astra 등)는 이 표 밖.
 - 구현 올림(build → build-up)은 build 에 `--size large`(여러 계층·구조 변경) · `--fails <같은 카드 실패·검수 반려 수>`(2 이상) · `--reason "<사유>"` 를 줄 때만. stderr 의 `올림:` 한 줄을 decisions.tsv 에 남긴다.
-- 대기·감시는 세션을 띄우지 않고 `hub_wait.sh`(셸 루프)로 한다.
+- 대기·감시는 세션도 셸 루프도 쓰지 않는다. 턴을 끝내고 작업자 보고·주디봇·개발봇 알림(오케스트레이션 메시지)으로 깬다(12-02).
 - 끝난 워커는 결과 보관 확인 뒤 바로 닫는다. 몇 시간 노는 워커를 띄워 두지 않는다.
 - 메인 보고는 3줄 이내, 같은 내용 재전송 금지.
 - 메인 터미널 입력창에는 `orca terminal send` 로 보고하지 않는다. SendMessage(to: loverevolutionmaker-*) 또는 main_inbox.py 로 보낸다(훅이 막음, 11-16). 허브끼리·워커 전달은 그대로.
