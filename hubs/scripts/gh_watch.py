@@ -85,6 +85,8 @@ def load_conf():
             conf[k] = max(1, int(v)) if v else d
         except ValueError:
             conf[k] = d
+    # PR 병합 때 pr_merged_cleanup.sh --apply 를 뒤에서 실행. 0 이면 끔(정수 조절값과 달리 0 을 허용해야 해 따로 읽음)
+    conf["merged_cleanup"] = (os.environ.get("GH_WATCH_MERGED_CLEANUP") or raw.get("GH_WATCH_MERGED_CLEANUP") or "1") != "0"
     repos = os.environ.get("PANEL_GH_REPOS")
     if repos is None:
         repos = read_kv(PANEL_CONF).get("PANEL_GH_REPOS", "")
