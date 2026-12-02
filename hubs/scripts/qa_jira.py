@@ -7,10 +7,26 @@ import base64
 import datetime
 import json
 import mimetypes
+import os
+import ssl
+import urllib.parse
 import urllib.request
 import uuid
 
 TIMEOUT_S = 30
+SYSTEM_CA = "/etc/ssl/cert.pem"
+
+
+def _tls_context():
+    """python.org 설치본은 인증서 목록이 비어 CERTIFICATE_VERIFY_FAILED. 기본 경로가 비면 macOS 시스템 목록 사용"""
+    paths = ssl.get_default_verify_paths()
+    if not (paths.cafile and os.path.exists(paths.cafile)) and os.path.exists(SYSTEM_CA):
+        return ssl.create_default_context(cafile=SYSTEM_CA)
+    return ssl.create_default_context()
+
+
+def _open(req, timeout):
+    return urllib.request.urlopen(req, timeout=timeout, context=_tls_context())
 
 
 class JiraError(Exception):
@@ -18,7 +34,7 @@ class JiraError(Exception):
 
 
 class Jira:
-    def __init__(self, conf: dict, email: str, token: str, opener=urllib.request.urlopen) -> None:
+    def __init__(self, conf: dict, email: str, token: str, opener=_open) -> None:
         self.conf, self.opener = conf, opener
         self.auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode() if email and token else ""
 
@@ -69,6 +85,12 @@ class Jira:
 
     def comment(self, key: str, text: str) -> None:
         self._call(f"/rest/api/2/issue/{key}/comment", json.dumps({"body": text}).encode(), "application/json")
+
+    def search(self, jql: str, fields: str, expand: str = "", limit: int = 100) -> list:
+        """JQL 검색 결과 이슈 목록(한 페이지). v2 /search 는 폐지돼 v3 /search/jql 사용"""
+        query = urllib.parse.urlencode({k: v for k, v in (("jql", jql), ("fields", fields), ("expand", expand),
+                                                          ("maxResults", str(limit))) if v})
+        return self._call(f"/rest/api/3/search/jql?{query}", None, "application/json").get("issues") or []
 
     def transition(self, key: str, name: str) -> None:
         """이름으로 상태 전환. 전환 id 는 워크플로마다 달라 매번 조회함"""
