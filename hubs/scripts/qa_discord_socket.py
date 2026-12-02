@@ -15,6 +15,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import qa_discord  # noqa: E402
+import qa_choice  # noqa: E402
 import qa_media  # noqa: E402
 import qa_relay  # noqa: E402
 
@@ -42,6 +43,9 @@ def load_env(path: str) -> dict:
 
 def dispatch(bot, api, it: dict) -> None:
     """응답을 먼저 보내고 후속 작업 실행. 응답이 3초를 넘기면 Discord 가 '상호작용 실패'를 띄움"""
+    if qa_choice.is_choice(it):
+        choose(api, it)
+        return
     try:
         reply, after = bot.handle(it)
     except Exception as err:  # 수신기는 어떤 입력에도 죽지 않음
@@ -58,6 +62,22 @@ def dispatch(bot, api, it: dict) -> None:
         except Exception as err:
             log(f"QA 후속 작업 예외 {type(err).__name__}")
         kick_fix()
+
+
+def choose(api, it: dict) -> None:
+    """감독님 선택 카드 클릭: 카드 갱신 응답 후 맡은 코디네이터로 선택 전달"""
+    env = load_env(os.path.join(DIR, "discord-bot.env"))
+    th = str(it.get("channel_id", ""))
+
+    def relay(question, label, who, link):
+        text = f"[선택 카드 응답]\n질문: {question}\n선택: {label}"
+        if not qa_relay.relay(DIR, th, who, text, link, [], log):
+            log(f"선택 전달 실패 — 스레드 {th} 경로 없음")
+    try:
+        reply = qa_choice.handle(it, env.get("DIRECTOR_ID", ""), relay)
+        api.call("POST", f"/interactions/{it['id']}/{it['token']}/callback", reply)
+    except Exception as err:
+        log(f"선택 처리 예외 {type(err).__name__}")
 
 
 def kick_fix() -> None:

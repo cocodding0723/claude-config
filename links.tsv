@@ -204,6 +204,7 @@ hubs/scripts/qa_policy.py	.config/lrm-hubs/qa_policy.py	link
 hubs/scripts/qa_relay.py	.config/lrm-hubs/qa_relay.py	link
 hubs/scripts/qa_media.py	.config/lrm-hubs/qa_media.py	link
 hubs/scripts/qa_thread_post.py	.config/lrm-hubs/qa_thread_post.py	link
+hubs/scripts/qa_choice.py	.config/lrm-hubs/qa_choice.py	link
 hubs/scripts/qa_fix.py	.config/lrm-hubs/qa_fix.py	link
 hubs/scripts/qa_notify.py	.config/lrm-hubs/qa_notify.py	link
 hubs/qa-fix-policy.tsv	.config/lrm-hubs/qa-fix-policy.tsv	link
