@@ -1,9 +1,11 @@
 # Sentry 자동 수정 정책 표 예시. sentry_poll.py(새 오류 읽기·발급·알림·큐)와 Sentry 전용 qa_fix.py(수정 시작)가 같은 표를 읽음
 # 쓰려면 ~/.config/lrm-hubs/sentry/sentry-autofix.tsv 로 복사(런북 hubs/docs/sentry-autofix-runbook.md). 형식: 키<TAB>값<TAB>설명. 같은 키 반복 = 목록
-# 토큰은 여기 두지 않음: Sentry 는 ~/.config/lrm-hubs/sentry-auth.env 의 SENTRY_AUTH_TOKEN, Discord 는 discord-bot.env 의 DISCORD_BOT_TOKEN
+# 토큰은 여기 두지 않음: Sentry 는 sentry CLI 자체 인증(기본) 또는 ~/.config/lrm-hubs/sentry-auth.env 의 SENTRY_AUTH_TOKEN, Discord 는 discord-bot.env 의 DISCORD_BOT_TOKEN
 # ---- sentry_poll.py ----
 mode	off	off(아무것도 안 함) · dry(Sentry 만 읽고 보냈다면 기록) · on(발급·알림·큐·수정 시작). 값이 이상하면 off
-sentry_api	https://sentry.io	Sentry 주소(https). EU 지역 조직이면 https://de.sentry.io
+sentry_transport	cli	Sentry 읽기 방식. cli(인증된 sentry CLI 의 sentry api, 토큰 파일을 열지 않음) · token(sentry-auth.env 의 사용자 토큰)
+sentry_cli	~/.local/bin/sentry	sentry CLI 절대 경로(launchd 의 짧은 PATH 대비). cli 방식에서만 씀
+sentry_api	https://sentry.io	Sentry 주소(https). token 방식에서만 씀. EU 지역 조직이면 https://de.sentry.io
 sentry_org	vittgen	조직 슬러그
 sentry_project	alladrift	프로젝트 슬러그나 ID. 조직 이슈 API 의 project 값
 sentry_limit	100	한 번에 읽는 미해결 이슈 수(처음 본 순, API 상한 100)
@@ -28,7 +30,8 @@ summary_max	500	알림에 싣는 수정 요약 글자 상한
 images_max	4	스레드에 올리는 전/후 이미지 개수 상한
 hubs_open_max	2	동시에 열려 있는 Sentry 수정 허브 상한(건). QA 몫과 따로 셈
 feature_script	~/.config/lrm-hubs/feature_open.sh	수정 작업을 여는 기능 코디네이터 스크립트
-project	alladrift	feature_projects.tsv 의 프로젝트 키(--project). 그 표에 AllAdrift 행이 있어야 함
+project	-	feature_projects.tsv 의 프로젝트 키(--project). '-' 는 --project 없이 아래 repo 를 REPO 환경으로 넘김(QA 봇 AllAdrift 정책과 같은 방식)
+repo	~/project/AllAdrift	수정할 게임 저장소(feature_open.sh 의 REPO)
 base	dev	수정 브랜치의 기준(--base)
 type	fix	브랜치 타입(--type)
 ticket_tpl	#{num}	feature_open.sh 에 넘길 티켓 형식. GitHub 키 AA-12 → #12
