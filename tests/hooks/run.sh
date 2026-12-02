@@ -1090,5 +1090,12 @@ out=$(ss compact "$SB/cws/coord-other-hub" X=1)
 echo "$out" | grep -q 'coord-other-hub' && ! echo "$out" | grep -q 'lrm-fake1' && ok "그 밖의 허브: 이름과 재독 안내만" || ko "일반 허브" "$out"
 [ -z "$(ss startup "$SB/cws/coord-feat-x-hub" X=1)" ] && [ -z "$(ss compact "$R" X=1)" ] && ok "compact 아니거나 허브 아니면 출력 없음" || ko "비대상" "출력이 있음"
 
+# ---- big-output ----
+bo() { jq -cn --arg o "$1" '{session_id:"bo",tool_input:{command:"cat big.log"},tool_response:{stdout:$o,stderr:""}}' | HOME="$SB/home" CLAUDE_HOOKS_STATE="$SB/bostate" bash "$H/big-output.sh"; }
+out=$(bo "$(head -c 30000 /dev/zero | tr '\0' a)")
+echo "$out" | jq -e '.hookSpecificOutput.additionalContext | test("출력 29 KB")' >/dev/null && ok "big-output: 20KB 초과 안내(차단 아님)" || ko "big-output 안내" "$out"
+grep -q $'\tbo\t29\tcat big.log' "$SB/bostate/logs/big-output.tsv" 2>/dev/null && ok "big-output: 기록 한 줄" || ko "big-output 기록" "$(cat "$SB/bostate/logs/big-output.tsv" 2>&1)"
+[ -z "$(bo small)" ] && ok "big-output: 작은 출력은 조용히" || ko "big-output 작은 출력" "출력 있음"
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

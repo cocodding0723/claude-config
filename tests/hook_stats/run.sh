@@ -21,6 +21,7 @@ IN=2026-11-19T00:00:00Z; OUT=2026-10-01T00:00:00Z   # NOW(2026-11-20 무렵) 기
   deny $OUT Bash "기간 밖 거부"
   jq -cn --arg ts $IN '{type:"user",timestamp:$ts,message:{content:[{type:"tool_result",is_error:false,content:"PreToolUse:Bash hook error: 출력에 인용된 글"}]}}'
   jq -cn --arg ts $IN '{type:"user",timestamp:$ts,message:{content:[{type:"tool_result",is_error:true,content:"보통 오류: PreToolUse:Bash hook error: 중간에 나온 글"}]}}'
+  jq -cn --arg ts $IN --arg o "$(head -c 21000 /dev/zero | tr '\0' a)" '{type:"user",timestamp:$ts,message:{content:[{type:"tool_result",is_error:false,content:$o}]}}'
   echo '{깨진 줄'
 } > "$SB/p1/a/s1.jsonl"
 { use $IN; deny $IN Bash "[find-wide] find 의 검색 대상 '~' 은 루트·홈 전체입니다 — 대신: rg"
@@ -34,6 +35,7 @@ chk "기간 안 도구 호출만 셈" '[ "$(jq .calls <<<"$J")" = 4 ]' "$(jq .ca
 chk "훅 거부만 셈(성공 출력·보통 오류·기간 밖·오래된 파일 제외)" '[ "$(jq .denies <<<"$J")" = 6 ]' "$(jq -c .reasons <<<"$J")"
 chk "같은 사유는 번호가 달라도 한 묶음, 많은 순" '[ "$(jq -r ".reasons[0] | \"\(.reason)|\(.count)\"" <<<"$J")" = "Jira 상태 변경는 사용자 승인 뒤에만|3" ]' "$(jq -c '.reasons[0]' <<<"$J")"
 chk "사유 코드가 있으면 코드로 묶음(첫 안내·반복 안내 함께)" '[ "$(jq -c "[.reasons[] | select(.reason == \"find-wide\") | .count, .coded]" <<<"$J")" = "[2,true]" ]' "$(jq -c .reasons <<<"$J")"
+chk "20KB 넘는 도구 결과 수" '[ "$(jq .big_outputs <<<"$J")" = 1 ]' "$(jq .big_outputs <<<"$J")"
 chk "사유별 도구 이름 모음" '[ "$(jq -c ".reasons[0].tools" <<<"$J")" = "[\"Bash\",\"mcp__x__y\"]" ]'
 chk "거부 있는 세션 수·비율" '[ "$(jq -c "[.sessions_with_deny,.rate_pct]" <<<"$J")" = "[2,150.0]" ]' "$(jq -c '[.sessions_with_deny,.rate_pct]' <<<"$J")"
 T=$(python3 "$HS" --days 7 --top 1)
