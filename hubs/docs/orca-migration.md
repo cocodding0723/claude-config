@@ -104,3 +104,11 @@ ghwatch: 이벤트가 오면 폴링은 필요 없지만 panel·doc_browser 가 �
 6. ghwatch 는 위 precheck 자동화 1회 실행 확인 뒤 같은 방법으로 내린다.
 
 되돌리기: `orca automations delete --id <id>`(또는 `--disabled`), launchd 는 5절과 같다.
+
+## 8. 묶음 C 결과 (2026-12-02)
+
+- 표: `hubs/bot_automations.d/c-cleanup.tsv`. 등록: `hubs/scripts/bot_automations.sh --apply --table hubs/bot_automations.d/c-cleanup.tsv`. 6칸 = precheck. 등록된 자동화의 제한 초는 패널 50·DB gc 30·나머지 300(표 재등록 시 600).
+- 자동화(통합 봇, 실행 위치 = 봇 폴더): 정리 패널 수집(매분)·정리 작업판 정리·정리 워커 창·정리 작업 공간(`*/30`)·정리 작업판 DB gc(매일 04:30, nohup 백그라운드).
+- 건너뛴 실행(`skipped_precheck`)은 실행 기록에만 남고 봇 채팅에는 안 쌓인다 → "운영 정리" 봇 불필요.
+- panelcollect 의 WatchPaths(작업판 변경 즉시 수집)는 사라지고 1분 주기만 남는다.
+- 되돌리기: `orca automations delete --id <id>` 뒤 5절 launchd 복원.
