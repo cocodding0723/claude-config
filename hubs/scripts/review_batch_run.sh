@@ -1,5 +1,5 @@
 #!/bin/bash
-# 모아 받기 검수 정기 실행(launchd 18:00). 답 처리 → 모아 올리기. 실패·고칠 점은 경고 보고로 알림(로그만 남으면 아무도 모름)
+# 모아 받기 검수 정기 실행(Orca 자동화 18:00, 예전 launchd). 답 처리 → 모아 올리기. 실패·고칠 점은 경고 보고로 알림(로그만 남으면 아무도 모름)
 set -u
 BOARD_DONE="${LRM_BOARD_DONE:-$HOME/orca/board/bin/board-done}"
 HUB_REPORT="${LRM_HUB_REPORT:-$HOME/.config/lrm-hubs/hub_report.py}"
@@ -10,7 +10,10 @@ PY="${LRM_PYTHON3:-python3}"
 if ! mkdir "$LOCK" 2>/dev/null; then echo "다른 실행 중($LOCK) — 건너뜀"; exit 0; fi
 trap 'rmdir "$LOCK"' EXIT
 
+# 경고는 표준 출력 '경고:' 줄로. Orca 자동화 봇이 읽어 채팅에 올림. LRM_REVIEW_WARN=hub_report 면 예전처럼 outbox 보고
 warn() {
+  echo "경고: $1"
+  [ "${LRM_REVIEW_WARN:-}" = hub_report ] || return 0
   "$PY" "$HUB_REPORT" add --auto --hub main --task 없음 --kind warn --text "$1" >/dev/null 2>&1 \
     || echo "경고 보고 실패: $1" >&2
 }

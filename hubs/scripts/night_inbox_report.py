@@ -2,7 +2,7 @@
 """아침 결재함 보고: 밤사이 night-ask.sh 가 막고 적어 둔 확인 요청(night-inbox.jsonl)을 묶어 보고 1건으로 올림.
 
 보낸 기록은 night-inbox/<YYYYMMDD-HHMM>.jsonl 로 옮겨 다음 회차에 다시 보내지 않음. 비어 있으면 아무것도 안 함.
-보고는 hub_report.py add --auto(main 허브, info) 로 올리고 옮긴 파일을 첨부함. 보고 실패면 옮기지 않음(다음 회차 재시도).
+보고는 hub_report.py add --auto(main 허브, info) 로 올리고 옮긴 파일을 첨부함. --out 이면 hub_report 대신 파일에 씀(Orca 봇이 항목으로 올림). 보고 실패면 옮기지 않음(다음 회차 재시도).
 
 환경: LRM_HUB_DIR 작업 폴더 · LRM_NIGHT_INBOX 결재함 · LRM_HUB_REPORT hub_report.py 경로 · LRM_PYTHON3 실행기
 종료 코드: 0 성공(빈 결재함 포함), 1 보고·파일 실패, 2 인자 오류
@@ -49,8 +49,11 @@ def summary(rows):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="보고·파일 이동 없이 본문만 출력")
+    ap.add_argument("--out", metavar="FILE", help="hub_report 대신 FILE 에 본문·보관 경로를 씀(빈 결재함이면 FILE 없음). Orca 자동화용")
     a = ap.parse_args()
     inbox, done_dir, report = paths()
+    if a.out and os.path.exists(a.out):
+        os.remove(a.out)
     if not os.path.isfile(inbox) or os.path.getsize(inbox) == 0:
         return 0
     rows = load(inbox)
@@ -63,6 +66,12 @@ def main():
     os.makedirs(done_dir, exist_ok=True)
     moved = os.path.join(done_dir, datetime.datetime.now().strftime("%Y%m%d-%H%M") + ".jsonl")
     os.replace(inbox, moved)  # 옮긴 뒤 보고: 보고 중 새로 쌓인 줄은 새 결재함에 남음
+    if a.out:
+        with open(a.out + ".tmp", "w", encoding="utf-8") as f:
+            f.write(f"{text}\n- 목록: {moved}\n")
+        os.replace(a.out + ".tmp", a.out)
+        print(f"기록 {len(rows)}건 → {a.out}")
+        return 0
     py = os.environ.get("LRM_PYTHON3") or sys.executable
     r = subprocess.run([py, report, "add", "--auto", "--hub", "main", "--task", "없음", "--kind", "info",
                         "--text", text, "--file", moved], capture_output=True, text=True)
