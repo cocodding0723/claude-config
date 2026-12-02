@@ -81,6 +81,7 @@ def relay(root: str, thread: str, author: str, text: str, link: str, files: list
     """경로가 있는 스레드 글이면 코디네이터로 보냄. 보냈으면 True"""
     route = Routes(root).get(thread)
     if not route:
+        log(f"전달 안 함 — 스레드 {thread} 에 담당 코디네이터 경로 없음(qa_relay.py --set 으로 연결)")
         return False
     term = find_terminal(route["hub"])
     if not term:

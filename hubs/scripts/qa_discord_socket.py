@@ -162,6 +162,14 @@ def main() -> int:
         log("연결됨")
 
     @client.event
+    async def on_disconnect():
+        log("연결 끊김 — 자동 재연결 대기")
+
+    @client.event
+    async def on_resumed():
+        log("연결 재개")
+
+    @client.event
     async def on_socket_raw_receive(raw):
         try:
             msg = json.loads(raw)
