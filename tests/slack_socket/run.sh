@@ -249,6 +249,16 @@ grep -q '"kind":"question"' "$SB/s30/hub/hub-inbox/main.jsonl" && grep -q '결�
 [ "$(grep -c '"state": "main"' "$SB/s30/hub/answer-delivery.jsonl")" = 1 ] && ok "질문은 전달 기록(answer-delivery)을 남기지 않음" || ko "질문 전달 기록" "$(cat "$SB/s30/hub/answer-delivery.jsonl")"
 stop s30
 
+# 멈춤 버튼: 답 아님(claim 없음·버튼 유지), decide-tier.jsonl 에 hold 기록, 작업자에게 기다리라고 전달. 이어서 버튼을 누르면 정상 답
+mkdir -p "$SB/s35/hub"; printf 'MAIN_TERMINAL=term-main\n' > "$SB/s35/hub/main.env"
+start s35 "{\"events\":[$(act 0.4 h1 $ME hold 'D-T1|hold' '내가 볼게(멈춤)'),$(act 1.4 h2 $ME pick_2 'D-T1|2' '2. B 안')],\"history\":[$MSG]}" LRM_ORCA="$SB/fake_orca.sh" LRM_PUSH_MAIN=/fake/main FAKE_ORCA_LOG="$SB/s35/orca.calls"
+waitfor s35 out '결정 D-T1 멈춤 받음' 4 && waitfor s35 out '결정 D-T1 버튼 답 기록' 4 && sleep 0.5
+grep -m1 'web chat_update' "$SB/s35/calls" | grep -q '⏸ 멈춤' && grep -m1 'web chat_update' "$SB/s35/calls" | grep -q '"type": "actions"' && ok "멈춤 → 카드에 '⏸ 멈춤' 한 줄, 버튼 유지" || ko "멈춤 카드" "$(grep -m1 'web chat_update' "$SB/s35/calls" | cut -c1-200)"
+grep -q '"kind": "hold", "decision_id": "D-T1"' "$SB/s35/hub/decide-tier.jsonl" && ok "멈춤 기록(decide-tier.jsonl hold)" || ko "멈춤 기록" "$(cat "$SB/s35/hub/decide-tier.jsonl" 2>/dev/null)"
+grep -q '결정 D-T1 멈춤: 사용자가' "$SB/s35/hub/hub-inbox/main.jsonl" && [ "$(grep -c '"type": "button"' "$SB/s35/hub/slack-inbox.jsonl")" = 1 ] && grep -q '"pick": 2' "$SB/s35/hub/slack-inbox.jsonl" \
+  && ok "멈춤은 작업자 쪽에 전달되고 답으로 치지 않음 — 뒤이은 버튼이 첫 답" || ko "멈춤 전달" "$(cut -c1-200 "$SB/s35/hub/hub-inbox/main.jsonl" 2>/dev/null)"
+stop s35
+
 # 작업 스레드 안의 카드: 스레드 답글은 채널 이력(conversations.history)에 안 나옴. 카드 원문을 스레드에서 읽어야 직접 입력 뒤에도 본문이 남음
 TMSG='{"ts":"1794383300.000200","thread_ts":"1794383300.000100","text":"주제","attachments":[{"color":"#F2994A","blocks":[{"type":"section","text":{"type":"mrkdwn","text":"*스레드 결정*\n스레드 배경"}},{"type":"actions","block_id":"lrm_decide:D-T7","elements":[]}]}]}'
 tact() { MSG="$TMSG" act "$1" "$2" "$3" "$4" "$5" "$6" | sed 's/D-T1/D-T7/g'; }
