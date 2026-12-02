@@ -9,6 +9,7 @@ PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/bdone-test.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
+export BOARD_VERIFY=off  # 자가 검증 게이트는 아래 전용 시험에서만 켬
 export BOARD_DIR="$SB/board" LRM_HUB_DIR="$SB/hub" BD_LAST_TOUCHED_FALLBACK=0
 mkdir -p "$SB/hub"
 mkdir -p "$BOARD_DIR" "$SB/ev" && cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1 \
@@ -534,5 +535,29 @@ for x in $m; do case ",$(labs "$x")," in *,review:batched,*) :;; *) ko "나눠 �
 
 # 검수 판정 json 의 위험 영역 상위 모델·1차 모델 기록(함수 단위)
 python3 -B "$REPO/tests/board_done/test_review_meta.py" >"$SB/out" 2>&1 && ok "검수 판정: 위험 영역 상위 모델·1차 모델 기록" || ko "검수 판정 함수 시험" "$(tail -5 "$SB/out")"
+
+# 자가 검증(board-verify): 같은 게이트 판정, 불합격이면 만들 명령, 통과면 verified 기록
+VERIFY="$REPO/board/bin/board-verify"
+comments() { bd comments "$1" --json | python3 -c 'import json,sys;print("\n".join(c.get("text","") for c in json.load(sys.stdin) or []))'; }
+v=$(new_card "자가 검증"); claim "$v" w1
+expect "verify: 증거 없으면 6" 6 "$VERIFY" "$v" w1
+grep -q "만들기: cd $GR && board-run compile --card $v --actor w1 -- <컴파일 명령>" "$SB/out" && ok "verify: 부족한 증거마다 만들 명령 출력" || ko "verify: 만들 명령" "$(cat "$SB/out")"
+grep -q "board-run editmode --result" "$SB/out" && ok "verify: editmode 명령에 --result" || ko "verify: editmode 명령" "$(cat "$SB/out")"
+comments "$v" | grep -q '^verified:' && ko "verify: 불합격은 기록 안 함" || ok "verify: 불합격은 기록 안 함"
+good_compile "$SB/ev/v.log"; ev "$v" "compile=$SB/ev/v.log"; good_xml "$SB/ev/v.xml"; ev "$v" "editmode=$SB/ev/v.xml"
+expect "verify: 통과 0" 0 "$VERIFY" "$v" w1
+comments "$v" | grep -q "^verified: $HEAD_W tree=" && ok "verify: 브랜치 끝 해시로 기록" || ko "verify: 기록" "$(comments "$v")"
+[ "$(status "$v")" = in_progress ] && ok "verify: 닫지 않음" || ko "verify: 닫지 않음" "$(status "$v")"
+g=$(new_card "검증 게이트"); claim "$g" w1; good_compile "$SB/ev/g.log"; ev "$g" "compile=$SB/ev/g.log"; good_xml "$SB/ev/g.xml"; ev "$g" "editmode=$SB/ev/g.xml"
+expect "게이트: 검증 기록 없으면 dry-run 도 6" 6 env -u BOARD_VERIFY "$BIN" "$g" w1 --dry-run
+grep -q "board-verify $g w1" "$SB/out" && ok "게이트: 조치에 board-verify 명령" || ko "게이트: 조치" "$(cat "$SB/out")"
+bd comments add "$g" "verified: 0000000000000 tree=x" >/dev/null
+expect "게이트: 다른 커밋 기록은 6" 6 env -u BOARD_VERIFY "$BIN" "$g" w1
+expect "게이트: BOARD_VERIFY=off 우회 0" 0 "$BIN" "$g" w1 --dry-run
+grep -q '"verify_skip"' "$BOARD_DIR/incidents.jsonl" && ok "게이트: 우회는 사건 기록" || ko "게이트: 우회 사건"
+env -u BOARD_VERIFY "$VERIFY" "$g" w1 >/dev/null 2>&1
+expect "게이트: 검증 뒤 닫힘 0" 0 env -u BOARD_VERIFY "$BIN" "$g" w1
+expect "verify: 인자 없으면 2" 2 "$VERIFY"
+expect "verify: --help 0" 0 "$VERIFY" --help
 
 echo "통과 $PASS, 실패 $FAIL"; [ "$FAIL" = 0 ]
