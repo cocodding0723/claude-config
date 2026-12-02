@@ -378,5 +378,11 @@ for k in ("StandardOutPath", "StandardErrorPath"):
     assert posixpath.dirname(rel) in parents, "%s 의 부모 %s 는 설치 대상이 아님" % (k, posixpath.dirname(rel))
 PY
 
+# ---- Confluence 칸 기록 ----
+python3 "$HERE/confluence_test.py" > "$D/conf.out" 2>&1 && ok "Confluence 단위 시험(생성·교체·건너뜀·충돌)" || ko "Confluence 단위" "$(tail -3 "$D/conf.out")"
+reset; LRM_SCRUM_CONFLUENCE=on LRM_CONFLUENCE_EMAIL= post --date $WK --dry-run
+grep -q "Confluence 미리보기 생략: CONFLUENCE_EMAIL 없음" "$D/out" && ok "dry-run: 설정 누락이면 미리보기 생략 사유 출력" || ko "dry-run 설정 누락"
+reset; LRM_SCRUM_CONFLUENCE=on LRM_CONFLUENCE_EMAIL=e LRM_CONFLUENCE_TOKEN=t LRM_CONFLUENCE_URL=http://127.0.0.1:9 post --date $WK; rc=$?
+[ $rc = 0 ] && [ "$(sent)" = 1 ] && grep -q "Confluence 기록 실패" "$D/err" && ok "Confluence 실패해도 Slack 발송·종료 코드 그대로" || ko "Confluence 실패 격리" "rc=$rc $(sent)"
 echo "---- PASS $PASS / FAIL $FAIL"
 [ "$FAIL" = 0 ]
