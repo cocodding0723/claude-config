@@ -28,6 +28,7 @@ import time
 from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 복사·링크 설치에서도 같은 폴더의 ledger 를 찾음
+import bot_chat  # noqa: E402
 import ledger  # noqa: E402
 import main_inbox  # noqa: E402
 import main_terminal as mt  # noqa: E402
@@ -464,9 +465,12 @@ BOT_HEAD = "bot:"  # 머리말 표 대상이 이 머리로 시작하면 Orca 봇
 BOT_SEND_S = 30
 
 
-def send_bot(run, target: str, text: str, rid: str) -> str:
-    """Orca 봇의 새 채팅에 접수 한 줄을 보내 깨움. 성공 ''. 실패는 원인 한 줄"""
-    rc, _ = run(["orchestration", "send", "--to", target, "--chat", "new", "--type", "handoff", "--subject", f"[접수 #{rid}]", "--body", text, "--json"], BOT_SEND_S)
+BOT_CHAT_HUB = "접수"  # 접수 경로가 이어 쓰는 봇 대화방 이름(제목 '[허브 접수]')
+
+
+def send_bot(run, target: str, text: str, rid: str, state: str = "") -> str:
+    """Orca 봇의 접수 대화방에 한 줄을 보내 깨움. 대화방은 bot_chat 이 찾아 이어 씀(없을 때만 새로). 성공 ''. 실패는 원인 한 줄"""
+    rc, _ = bot_chat.send(run, BOT_CHAT_HUB, f"[접수 #{rid}]", text, bot=target[len(BOT_HEAD):], path=state)
     if rc == 0:
         return ""
     return "봇 전송 시간 초과·도착 여부 불명(재전송 안 함)" if rc is None else f"봇 전송 실패(종료 {rc}) — orca bot list 로 {target} 확인"
@@ -515,7 +519,8 @@ def deliver(conf: Conf, now: float, run=None, dry: bool = False) -> dict:
                             continue
                         st[rid] = {"st": ST_SENDING, "hub": hub, "at": int(now)}
                         save_sent(conf.sent, st)
-                        why = send_bot(run, hub, line_for(rid, e.get("text") or "", bool(e.get("files")), str(e.get("ts") or "")), rid)
+                        why = send_bot(run, hub, line_for(rid, e.get("text") or "", bool(e.get("files")), str(e.get("ts") or "")), rid,
+                                       os.path.join(os.path.dirname(os.path.abspath(conf.sent)), bot_chat.STATE_NAME))
                         if not why:
                             st[rid] = {"st": ST_SENT, "hub": hub, "at": int(now)}
                             out["sent"].append(rid)

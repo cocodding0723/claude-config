@@ -86,6 +86,8 @@ bd list --status blocked                         # 막힌 카드
 | 기능 판별 못 한 Slack 피드백 | `bd list --label feedback:triage` |
 | 허브 터미널 상태(진단 요청 때만) | `bash scripts/patrol.sh` |
 
+긴 현황 점검·작업 공간 정리는 메인이 붙잡지 않고 Ops 봇에 넘긴다: `~/.config/lrm-hubs/bot_chat.py send --hub main --subject '<일>' --body '<범위·완료 기준>'`(같은 대화방에 이어 붙음).
+
 패널 맨 위 ⚠️ 는 수집기가 멈췄다는 뜻이다(`$HUB_SCRIPTS/docs/panel.md`).
 
 ## 하지 않는 것

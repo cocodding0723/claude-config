@@ -63,6 +63,17 @@ python3 <skill-root>/scripts/hud.py --run <run_id> --worktree <path> --watch
 
 Codex 기본 상태줄은 설치된 `codex-hud` 스킬로 설정한다. Claude 전용 TSX mod를 Codex에 복사하지 않는다. 상세 파일 탐색·변경 비교는 Orca의 기존 파일·diff 화면을 사용한다. 편집 단위 Replay Theater와 Git 커밋 이력은 다르다.
 
+## 넘기기 (Ops 봇)
+
+판단 없이 기다리거나 반복하는 일은 코디네이터 턴을 쓰지 않고 Ops 봇에 넘긴다. 코디네이터 턴은 누적 대화를 다시 읽어 비싸고, 봇은 따로 깨어 결과만 돌려준다.
+
+- 넘길 일: 오래 기다리는 일(CI 대기·외부 응답), 운영 정리(병합된 작업 공간 정리·상태 점검), 사용자 승인 대기 추적.
+- 넘기지 않을 일: 설계·리뷰 판정·수용·사용자 결정 전달.
+- 명령: `~/.config/lrm-hubs/bot_chat.py send --hub <허브> --subject '<일>' --body '<범위·완료 기준·결과 받을 곳>'`. 내부는 `orca orchestration send --to bot:Ops --type handoff` 이고, 같은 허브는 기존 대화방(`--chat <id>`)에 이어 붙는다. 대화방 id 는 `~/.config/lrm-hubs/bot-chats.json`, 조회는 `bot_chat.py get --hub <허브>`.
+- PR·CI 대기는 `orca automations watch-pr <owner/repo#n> --bot Ops --prompt '<다음 단계·완료 기준>' --runs-in chat:<bot_chat.py get 값>` 로 봇에 맡기고 코디네이터는 기다리지 않는다(CI 끝·충돌·병합·리뷰 중 첫 사건에 1회 실행).
+- PR 충돌(`pr_conflicted`)·리뷰 댓글(`review_comment`)은 봇이 담당 허브 코디네이터에게 handoff 로 넘긴다(등록 목록 `hubs/bot_automations.tsv`). 받은 코디네이터가 고칠 작업을 배정한다.
+- 본문에 범위(PR·카드·작업 공간)와 완료 기준(무엇이 되면 끝인지·실패하면 무엇을 보고할지)을 꼭 넣는다.
+
 ## 인계 (컨텍스트 30만)
 
 `ctx-handoff` 훅이 세션 컨텍스트 약 30만 토큰에서 1회 안내한다(차단 아님). 진행 중 기능 단위는 끝까지 하고, 그다음 인계 문서를 쓰고 새 세션으로 넘긴다. 30만을 넘으면 호출마다 다시 읽는 양이 커져 새 세션이 더 싸다(12-02 측정: 추가 약 15% 절감).
