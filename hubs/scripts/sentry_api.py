@@ -1,12 +1,14 @@
 """Sentry 읽기 어댑터: 프로젝트의 미해결 이슈 목록과 이슈별 최신 이벤트 요약. 쓰기 호출 없음.
 
 조직 이슈 API(GET /api/0/organizations/<org>/issues/?project=…)를 씀. 프로젝트 이슈 API 는 폐기 방향이라 쓰지 않음.
-토큰은 호출자가 넘김(이 모듈은 환경 파일을 읽지 않음). 실패는 SentryError(종류·HTTP 코드만). 주소·응답 본문·토큰은 오류에 싣지 않음.
+전송 두 가지: Cli(인증된 sentry CLI 의 `sentry api`, 기본) · Http(호출자가 넘긴 토큰). Cli 는 CLI 자체 인증을 써 이 모듈이 토큰을 보지 않음.
+실패는 SentryError(종류·HTTP 코드·종료 코드만). 주소·응답 본문·토큰·CLI stderr 는 오류에 싣지 않음.
 응답 값(제목·메시지·스택)은 게임 클라이언트가 보낸 데이터라 글로만 씀.
 """
 from __future__ import annotations
 
 import json
+import subprocess
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -71,31 +73,17 @@ def _frames(entries: list, lines: int) -> list:
     return []
 
 
-class Sentry:
-    """base: https 주소(예 https://sentry.io). org·project: 슬러그나 ID. opener: 시험용 주입점(urlopen 형식)"""
+class Http:
+    """토큰 전송. base: https 주소(예 https://sentry.io). opener: 시험용 주입점(urlopen 형식)"""
 
-    def __init__(self, base: str, org: str, project: str, token: str, limit: int, opener=None) -> None:
+    def __init__(self, base: str, token: str, opener=None) -> None:
         if not base.startswith("https://"):
             raise SentryError("주소가 https 아님")
-        self.base, self.org, self.project, self.token, self.limit = base.rstrip("/"), org, project, token, limit
-        self.opener = opener or _open
+        self.base, self.token, self.opener = base.rstrip("/"), token, opener or _open
 
-    def issues(self) -> list:
-        """미해결 이슈를 처음 본 시각 최신순으로 한 쪽(limit 개)"""
-        q = urllib.parse.urlencode({"project": self.project, "query": "is:unresolved", "sort": "new", "limit": self.limit})
-        data = self._get(f"/api/0/organizations/{_seg(self.org)}/issues/?{q}")
-        if not isinstance(data, list):
-            raise SentryError("응답 형식 오류")
-        return [Issue.parse(d) for d in data if isinstance(d, dict) and d.get("id")]
-
-    def latest(self, issue_id: str, lines: int) -> Event:
-        data = self._get(f"/api/0/organizations/{_seg(self.org)}/issues/{_seg(issue_id)}/events/latest/")
-        if not isinstance(data, dict):
-            raise SentryError("응답 형식 오류")
-        return Event.parse(data, lines)
-
-    def _get(self, path: str):
-        req = urllib.request.Request(self.base + path, method="GET")
+    def get(self, path: str):
+        """path: /api/0/ 기준 상대 경로"""
+        req = urllib.request.Request(f"{self.base}/api/0/{path}", method="GET")
         req.add_header("Authorization", f"Bearer {self.token}")
         req.add_header("Accept", "application/json")
         try:
@@ -103,10 +91,51 @@ class Sentry:
                 raw = res.read()
         except Exception as err:
             raise SentryError(f"{type(err).__name__} {getattr(err, 'code', '')}".strip()) from None
-        try:
-            return json.loads(raw or b"null")
-        except ValueError:
-            raise SentryError("응답 해석 실패") from None
+        return _parse(raw)
+
+
+class Cli:
+    """sentry CLI 전송(`sentry api <경로>`). path 는 실행 파일 절대 경로(launchd 의 짧은 PATH 대비)"""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    def get(self, path: str):
+        try:  # stderr 에 요청 정보가 섞일 수 있어 버리고 종료 코드만 씀
+            res = subprocess.run([self.path, "api", path], capture_output=True, timeout=TIMEOUT_S, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            raise SentryError(type(err).__name__) from None
+        if res.returncode != 0:
+            raise SentryError(f"sentry 종료 {res.returncode}")
+        return _parse(res.stdout)
+
+
+class Sentry:
+    """transport: Http·Cli 처럼 get(경로)→JSON 을 가진 객체. org·project: 슬러그나 ID"""
+
+    def __init__(self, transport, org: str, project: str, limit: int) -> None:
+        self.transport, self.org, self.project, self.limit = transport, org, project, limit
+
+    def issues(self) -> list:
+        """미해결 이슈를 처음 본 시각 최신순으로 한 쪽(limit 개)"""
+        q = urllib.parse.urlencode({"project": self.project, "query": "is:unresolved", "sort": "new", "limit": self.limit})
+        data = self.transport.get(f"organizations/{_seg(self.org)}/issues/?{q}")
+        if not isinstance(data, list):
+            raise SentryError("응답 형식 오류")
+        return [Issue.parse(d) for d in data if isinstance(d, dict) and d.get("id")]
+
+    def latest(self, issue_id: str, lines: int) -> Event:
+        data = self.transport.get(f"organizations/{_seg(self.org)}/issues/{_seg(issue_id)}/events/latest/")
+        if not isinstance(data, dict):
+            raise SentryError("응답 형식 오류")
+        return Event.parse(data, lines)
+
+
+def _parse(raw: bytes):
+    try:
+        return json.loads(raw or b"null")
+    except ValueError:
+        raise SentryError("응답 해석 실패") from None
 
 
 def _seg(value: str) -> str:
