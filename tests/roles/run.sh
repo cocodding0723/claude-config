@@ -24,7 +24,7 @@ require(len(role) + len(common) <= 7000,
         f"두 역할 합계 {len(role) + len(common)}자 / 상한 7000자")
 for text, phrases in (
     (common, (
-        "① 계획 컨펌 1회 ② 최종 결과 검수 ③ dev/main 병합·라이브·강제 push",
+        "① 최종 결과 검수 ② PR ready·dev/main 병합·라이브·강제 push", "계획·구조안은 묻지 않고 기록으로 보낸 뒤 진행",
         "decisions.tsv", "구현자와 다른 모델 검수", "board-claim <카드> <이름>",
         "board-merge <카드> <작업자>", "git merge·bd close 직접 금지",
         "board-merge-check", "AI 흔적 금지", "Co-Authored-By·Generated with",
@@ -57,6 +57,7 @@ require("--kind info" in plan_line and "--decision-id" not in plan_line and "답
         and "board-stage {{EPIC}} build" in plan_line,
         "계획은 기록 보고로만 올리고 바로 구현으로(12-02, 승인 카드 없음)")
 require("계획 컨펌 1회" not in role and "재승인" not in role, "기능 역할에 계획 승인·재승인 대기 없음")
+require("컨펌" not in common, "일반 허브 공통 규칙에도 계획 컨펌·재컨펌 없음(12-02)")
 understand_line = next((ln for ln in role.splitlines() if ln.startswith("- 이해:")), "")
 require("--kind info" in understand_line and "바로 설계" in understand_line and "이해 확인 대기" not in role,
         "이해 정리도 기록 보고로만 올리고 바로 설계로(12-02, 이해 확인 대기 없음)")

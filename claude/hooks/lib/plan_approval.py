@@ -1,4 +1,5 @@
-"""계획 승인 기록 조회(사용자 11-16 "전부 추천대로"). 계획서 컨펌 1회가 그 계획서에 적힌 티켓 발급·draft PR 생성·Jira 상태 전환을 함께 승인.
+"""묶음 승인 기록 조회(사용자 11-16 "전부 추천대로"). 사용자 승인 1회가 기록에 적힌 draft PR 생성·Jira 상태 전환을 함께 승인.
+12-02 부터 계획서 컨펌은 없고, 사용자가 여러 건을 묶어 승인할 때만 메인이 씀. 파일 이름·plan_id 는 옛 이름 그대로.
 기록: <허브 폴더>/plan-approvals/<plan_id>.json =
   {plan_id, approved_at, approver_quote, source:{slack_ts}, tickets:[{summary}], prs:[{repo, branch} | {repo, branch_glob, base, draft:true}], jira_transitions:[{key, to}]}
   prs 의 branch_glob 은 상시 승인(예: sprint-*/fix-lrm-*). draft 생성만 덮고 base 를 적으면 PR --base 가 같아야 함.

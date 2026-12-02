@@ -120,7 +120,7 @@ def main():
         if rec:
             delegation.note(rec, did, f"Jira {key} 상태 변경({args[1] or '대상 미상'})", proj)
             return
-        res = ("deny", f"Jira {what}는 사용자 승인 뒤에만(사용자 11-16) — 계획서에 추가한 뒤 컨펌(plan-approvals/<plan-id>.json 의 {field} 기록) "
+        res = ("deny", f"Jira {what}는 사용자 승인 뒤에만(사용자 11-16) — 사용자 묶음 승인(메인이 plan-approvals/<plan-id>.json 의 {field} 기록) "
                f"또는 결정 카드 {did} 의 1번 답 필요.{hint} 예: " + CARD.format(did=did, what=what, title=title))
     except pg.Unknown as e:
         res = ("ask", f"Jira 승인 판정 불가: {e}. 사용자 승인된 작업인지 확인 필요")

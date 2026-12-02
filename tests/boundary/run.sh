@@ -9,7 +9,8 @@ COMMON="$REPO/skills/orca-hub-create/references/common-rules.txt.tmpl"
 ROLES=$(ls "$REPO"/hubs/roles/role-*.txt "$REPO"/hubs/roles/role-*.tmpl)
 
 DETAIL="$REPO/skills/orca-hub-create/references/rules-detail.md"
-grep -q '^1\. 승인 경계: 사용자 직접 = dev/main 병합' "$COMMON" && grep -q '계획서 컨펌 1회' "$COMMON" && ok "짧은 공통 규칙에 승인 경계·계획 승인" || ko "공통 규칙" "1번 승인 경계·계획 승인 없음"
+grep -q '^1\. 승인 경계: 사용자 직접 = dev/main 병합' "$COMMON" && grep -q '계획·구조안은 묻지 않고 기록으로' "$COMMON" && ! grep -q '컨펌' "$COMMON" \
+  && ok "짧은 공통 규칙에 승인 경계·계획 컨펌 없음(12-02)" || ko "공통 규칙" "1번 승인 경계 없음 또는 계획 컨펌 문장 남음"
 head -3 "$COMMON" | grep -q '사용자 손을 덜 탄다' && head -3 "$COMMON" | grep -q '속도보다 완성도' && ok "공통 규칙 맨 위 3줄에 접점 최소·완성도 원칙" || ko "공통 규칙 원칙" "맨 위 3줄에 없음"
 grep -q '^## 승인 경계' "$DETAIL" && grep -q 'hub_report.py decide` Slack 카드' "$DETAIL" && ok "세부 규칙에 승인 경계 절·decide 카드 한 줄" || ko "세부 규칙" "절 없음"
 grep -qE '선발급\(중복|draft 로 게시\(11-13 D-PRDRAFT2\)' "$COMMON" "$REPO/skills/orca-hub-create/SKILL.md" && ko "낡은 선발급·draft 무승인 문장 남음" || ok "낡은 선발급·draft 무승인 문장 없음"
