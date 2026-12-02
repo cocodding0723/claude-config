@@ -203,9 +203,9 @@ waitfor sl2 out '잠금 재시도 2회 초과, 주기 수집에 맡김' 4
 sleep 0.6
 [ "$(wc -l < "$SB/sl2/hub/poll.calls" | tr -d ' ')" = 3 ] && [ "$(count sl2 out '잠금 재시도 2회 초과')" = 1 ] && ok "상한 초과 → 포기·로그 1줄, 더는 재시도 안 함(수집 3회)" || ko "재시도 상한" "수집 $(wc -l < "$SB/sl2/hub/poll.calls" 2>/dev/null | tr -d ' ')회"
 stop sl2
-# 재시도 대기 중 새 이벤트: 기존 대기를 대체해 수집이 누적되지 않음. 시작 수집(잠금) 0.1초 뒤 0.5초에 DM → 이후 잠금 풀림
-start sl3 "{\"events\":[$(ev 0.5 e1 message $ME im)]}" FAKE_POLL_LOCKED_N=3 LRM_SOCKET_RETRY_S=0.6
-waitfor sl3 out 'DM → 수집 rc=0 \{"ok":1\}' 6
+# 재시도 대기 중 새 이벤트: 기존 대기를 대체해 수집이 누적되지 않음. 시작 수집(잠금) 0.1초 뒤 0.5초에 채널글 → 이후 잠금 풀림
+start sl3 "{\"events\":[$(ev 0.5 e1 message $ME channel)]}" FAKE_POLL_LOCKED_N=3 LRM_SOCKET_RETRY_S=0.6
+waitfor sl3 out '채널글 → 수집 rc=0 \{"ok":1\}' 6
 sleep 1.5
 [ "$(wc -l < "$SB/sl3/hub/poll.calls" | tr -d ' ')" -le 5 ] && [ "$(count sl3 out '수집 rc=0 \{"ok":1\}')" = 1 ] && ok "재시도 대기 중 새 이벤트는 대기를 대체(타이머 1개, 성공 1회)" || ko "재시도·이벤트 합침" "수집 $(wc -l < "$SB/sl3/hub/poll.calls" | tr -d ' ')회 $(grep -c '수집' "$SB/sl3/out")줄"
 stop sl3
@@ -217,9 +217,9 @@ sleep 0.8
 stop sl4
 
 # 수집 실행 중 새 이벤트가 이미 수집을 예약했으면 잠금 응답 뒤 재시도를 예약하지 않음(예약하면 이벤트 수집이 재시도 간격만큼 밀림).
-# 묶음 1초·수집 0.8초·재시도 간격 3초: 시작 수집(1.0~1.8초) 중 1.3초에 DM → 이벤트 수집은 2.3초. 재시도가 대체하면 'DM' 수집이 4.8초 이후라 시간 초과
-start sl5 "{\"events\":[$(ev 1.3 e1 message $ME im)]}" FAKE_POLL_LOCKED_N=1 FAKE_POLL_SLEEP=0.8 LRM_SOCKET_DEBOUNCE_S=1.0 LRM_SOCKET_RETRY_S=3.0
-waitfor sl5 out 'DM → 수집 rc=0 \{"ok":1\}' 4 && [ "$(wc -l < "$SB/sl5/hub/poll.calls" | tr -d ' ')" = 2 ] && ok "수집 실행 중 새 이벤트가 있으면 재시도 예약 안 함(이벤트 수집이 간격에 안 밀림)" || ko "실행 중 이벤트·재시도" "수집 $(wc -l < "$SB/sl5/hub/poll.calls" 2>/dev/null | tr -d ' ')회 $(grep -c '수집' "$SB/sl5/out")줄"
+# 묶음 1초·수집 0.8초·재시도 간격 3초: 시작 수집(1.0~1.8초) 중 1.3초에 채널글 → 이벤트 수집은 2.3초. 재시도가 대체하면 '채널글' 수집이 4.8초 이후라 시간 초과
+start sl5 "{\"events\":[$(ev 1.3 e1 message $ME channel)]}" FAKE_POLL_LOCKED_N=1 FAKE_POLL_SLEEP=0.8 LRM_SOCKET_DEBOUNCE_S=1.0 LRM_SOCKET_RETRY_S=3.0
+waitfor sl5 out '채널글 → 수집 rc=0 \{"ok":1\}' 4 && [ "$(wc -l < "$SB/sl5/hub/poll.calls" | tr -d ' ')" = 2 ] && ok "수집 실행 중 새 이벤트가 있으면 재시도 예약 안 함(이벤트 수집이 간격에 안 밀림)" || ko "실행 중 이벤트·재시도" "수집 $(wc -l < "$SB/sl5/hub/poll.calls" 2>/dev/null | tr -d ' ')회 $(grep -c '수집' "$SB/sl5/out")줄"
 stop sl5
 # 재시도 0 = 끔: 잠금이어도 재시도 없이 포기
 start sl6 '{}' FAKE_POLL_LOCKED_N=99 LRM_SOCKET_RETRY_MAX=0
