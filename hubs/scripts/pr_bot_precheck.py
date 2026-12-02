@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""PR 봇 예약 실행의 사전 검사(orca automations --precheck). GitHub connector 없이 gh 로 내 열린 PR 을 보고,
-지난 검사 뒤 새로 생긴 일(CI 실패·충돌·리뷰/댓글 증가·검사 경고)이 있을 때만 종료 0 → 봇이 깨어남. 없으면 종료 1 → 이번 회차 건너뜀(토큰 0).
+"""PR 봇 예약 실행의 사전 검사(orca automations --precheck). GitHub connector 없이 gh 로 열린 PR 전부(작성자 무관)와
+dev 브랜치 최신 커밋 CI 를 보고, 지난 검사 뒤 새로 생긴 일(CI 실패·충돌·리뷰/댓글 증가·검사 경고)이 있을 때만 종료 0 → 봇이 깨어남. 없으면 종료 1 → 이번 회차 건너뜀(토큰 0).
 깨어날 일은 할 일 파일(JSON)에 남기고 봇은 그 파일만 읽음. 같은 상태는 한 번만 알림(상태 파일).
 
 사용: pr_bot_precheck.py [--repo owner/repo ...] [--state 파일] [--out 파일]
@@ -21,11 +21,12 @@ WARN_LEVELS = {"warning", "failure"}
 SKIP_RUN = {"cancelled", "skipped"}
 # 러너 소음. (path 와 같음, 메시지 포함 문구) 중 하나라도 맞으면 제외
 NOISE = [("path", ".github"), ("msg", "Node.js 20 is deprecated"), ("msg", "is deprecated. The following actions")]
-FIELDS = "number,title,url,headRefName,headRefOid,mergeable,statusCheckRollup,reviews,comments"
+FIELDS = "number,title,url,author,headRefName,headRefOid,mergeable,statusCheckRollup,reviews,comments"
+DEV = os.environ.get("LRM_PR_BOT_DEV", "dev")
 
 
 def open_prs(repo):
-    out = subprocess.run([os.environ.get("LRM_GH", "gh"), "pr", "list", "-R", repo, "--author", "@me", "--state", "open",
+    out = subprocess.run([os.environ.get("LRM_GH", "gh"), "pr", "list", "-R", repo, "--state", "open",
                           "--json", FIELDS, "--limit", "50"], capture_output=True, text=True, timeout=60)
     if out.returncode:
         raise RuntimeError(out.stderr.strip()[:200])
@@ -89,9 +90,31 @@ def warnings(runs, fetch):
     return sorted(keys)
 
 
-def fetch_warnings(repo, sha):
-    runs = gh_json(f"repos/{repo}/commits/{sha}/check-runs?per_page=100").get("check_runs")
+def commit_runs(repo, sha):
+    return gh_json(f"repos/{repo}/commits/{sha}/check-runs?per_page=100").get("check_runs")
+
+
+def fetch_warnings(repo, sha, runs=None):
+    runs = commit_runs(repo, sha) if runs is None else runs
     return warnings(runs, lambda rid: gh_json(f"repos/{repo}/check-runs/{rid}/annotations?per_page=100"))
+
+
+def dev_signals(sha, runs, fetch):
+    """dev 최신 커밋 신호. PR 신호와 같은 모양(충돌·댓글 없음)"""
+    failed = sorted(r["name"] for r in latest_runs(runs) if (r.get("conclusion") or "").upper() in FAIL)
+    return {"head": sha[:12], "conflict": False, "failed": failed, "talk": 0, "warns": warnings(runs, fetch)}
+
+
+def dev_todo(repo):
+    """(키, 신호, sha). dev 브랜치 없으면 None"""
+    try:
+        sha = gh_json(f"repos/{repo}/commits/{DEV}")["sha"]
+    except RuntimeError as e:
+        if "404" in str(e) or "No commit found" in str(e):
+            return None
+        raise
+    fetch = lambda rid: gh_json(f"repos/{repo}/check-runs/{rid}/annotations?per_page=100")  # noqa: E731
+    return f"{repo}@{DEV}", dev_signals(sha, commit_runs(repo, sha), fetch), sha
 
 
 def is_bot(author):
@@ -140,7 +163,6 @@ def main(argv=None):
         state = json.load(open(a.state))
     except (OSError, ValueError):
         state = {}
-    first = not state
     todo, new_state = [], {}
     for repo in a.repo or DEF_REPOS:
         try:
@@ -157,9 +179,25 @@ def main(argv=None):
                 print(f"경고 조회 실패 {key}: {e}", file=sys.stderr)
                 cur["warns"] = (state.get(key) or {}).get("warns") or []
             new_state[key] = cur
-            items = [] if first else news(state.get(key), cur)  # 첫 실행은 기준선만 저장(옛 일로 깨우지 않음)
+            # 첫 실행·처음 보는 키는 기준선만 저장(도입 직후 옛 일로 몰아 깨우지 않음)
+            items = news(state[key], cur) if key in state else []
             if items:
-                todo.append({"pr": key, "title": pr["title"], "url": pr["url"], "branch": pr["headRefName"], "new": items})
+                todo.append({"pr": key, "author": (pr.get("author") or {}).get("login"), "title": pr["title"],
+                             "url": pr["url"], "branch": pr["headRefName"], "new": items})
+        try:
+            dev = dev_todo(repo.strip())
+        except Exception as e:  # dev 조회 실패는 이전 상태 유지
+            print(f"dev 조회 실패 {repo}: {e}", file=sys.stderr)
+            dev = None
+            old = state.get(f"{repo}@{DEV}")
+            if old:
+                new_state[f"{repo}@{DEV}"] = old
+        if dev:
+            key, cur, sha = dev
+            new_state[key] = cur
+            items = news(state[key], cur) if key in state else []
+            if items:
+                todo.append({"pr": key, "branch": DEV, "sha": sha, "new": items})
     tmp = a.state + ".tmp"
     json.dump(new_state, open(tmp, "w"), ensure_ascii=False)
     os.replace(tmp, a.state)
