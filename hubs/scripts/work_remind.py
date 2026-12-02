@@ -2,6 +2,7 @@
 """남은 작업 리마인드. launchd(ai.lrm.workremind)가 30분마다 work_remind.sh 로 호출해 Slack DM 에 글 한 건을 올림.
 
 글 순서: 내 차례(답을 기다리는 결정, 검수 대기 기능) → 정리만 남음(이미 통과 답을 냈거나 PR 이 병합된 기능) → 진행 중(열린 기능의 단계·카드 수) → 멈춘 것(오래 갱신 없는 진행 중 카드).
+기능 보고가 봇으로 가면(values.env FEATURE_BOT, 12-02 개발봇) 기능 epic·그 카드는 봇이 챙기므로 검수·진행·멈춤 칸에서 뺌. 이미 보낸 결정 카드는 그대로 셈.
 작업판 표시만 보면 실제와 어긋남(11-19: 병합된 기능이 진행 중으로, 통과 답을 낸 기능이 검수 대기로 뜸). 그래서 기능마다 PR 상태(gh)와 카드에 적힌 통과 답을 함께 봄.
 보내는 조건: 내 차례가 한 건이라도 있으면 회차마다 다시 알림. 없으면 내용이 바뀐 회차에만 보냄. 남은 것이 없으면 보내지 않음.
 새 글을 올린 뒤 앞 리마인드는 한 줄로 줄여 DM 에 옛 목록이 쌓이지 않게 함(줄이기 실패는 무시).
@@ -13,7 +14,7 @@
 환경: BOARD_DIR 작업판(기본 ~/orca/board) · BOARD_BD bd 실행 파일 · LRM_HUB_DIR 설정 폴더(기본 ~/.config/lrm-hubs)
       LRM_REMIND_NOTIFY 전송 스크립트(기본 같은 폴더 slack_notify.sh) · LRM_REMIND_STATE 상태 파일(기본 <설정 폴더>/work-remind.json)
       LRM_REMIND_STALL_HOURS 멈춤으로 볼 시간(기본 24) · LRM_REMIND_QUIET 보내지 않을 시간대 '시작-끝'(예 23-8, 기본 없음)
-      LRM_REMIND_GH gh 실행 파일(기본 gh, off 면 PR 상태를 보지 않음)
+      LRM_REMIND_GH gh 실행 파일(기본 gh, off 면 PR 상태를 보지 않음) · LRM_FEATURE_BOT FEATURE_BOT 재정의(빈 값 = 끔)
 종료 코드: 0 보냄·보낼 것 없음·조용한 시간 · 3 작업판 조회 실패 · 4 전송 실패
 """
 import argparse
@@ -28,6 +29,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import answer_store  # noqa: E402
+import local_values  # noqa: E402
 import pending_judge  # noqa: E402
 from pr_index import PrIndex, PrMatches, TICKET, REPO_HEAD  # noqa: E402
 
@@ -128,6 +130,28 @@ def all_merged(prs) -> bool:
     return bool(prs) and isinstance(prs, PrMatches) and prs.branch_matched and all(state == "MERGED" for _, state in prs)
 
 
+def feature_kids(e: dict, cards: list) -> list:
+    """기능 epic 의 하위(번호 머리)·같은 기능 라벨 카드"""
+    labels = {x for x in e.get("labels") or [] if x.startswith(FEATURE_HEAD)}
+    return [c for c in cards if c.get("issue_type") != "epic" and
+            (str(c.get("id") or "").startswith(e["id"] + ".") or labels.intersection(c.get("labels") or []))]
+
+
+def is_feature(c: dict) -> bool:
+    return c.get("issue_type") == "epic" and any(x.startswith(FEATURE_HEAD) for x in c.get("labels") or [])
+
+
+def own_cards(cards: list, bot: str) -> list:
+    """봇이 기능을 챙기면(bot) 기능 epic·그 카드를 뺀 나머지. 아니면 그대로"""
+    if not bot:
+        return cards
+    drop = set()
+    for e in filter(is_feature, cards):
+        drop.add(e.get("id"))
+        drop.update(c.get("id") for c in feature_kids(e, cards))
+    return [c for c in cards if c.get("id") not in drop]
+
+
 def features(cards: list, flow=None, prs_of=None) -> list:
     """남은 기능의 단계와 하위·같은 기능 라벨 카드 진행.
     검수를 통과하고 반영 중인 기능은 카드가 닫혀 있어도 남은 일(PR·병합)"""
@@ -135,11 +159,9 @@ def features(cards: list, flow=None, prs_of=None) -> list:
     closed = {c.get("id") for c in cards if c.get("status") == "closed"}
     for e in cards:
         labels = e.get("labels") or []
-        if e.get("issue_type") != "epic" or not any(x.startswith(FEATURE_HEAD) for x in labels):
+        if not is_feature(e):
             continue
-        feature_labels = {x for x in labels if x.startswith(FEATURE_HEAD)}
-        kids = [c for c in cards if c.get("issue_type") != "epic" and
-                (str(c.get("id") or "").startswith(e["id"] + ".") or feature_labels.intersection(c.get("labels") or []))]
+        kids = feature_kids(e, cards)
         remaining = sum(c.get("status") != "closed" for c in kids)
         idle = idle_ready(kids, closed)
         prs = prs_of(e) if prs_of else None
@@ -343,6 +365,7 @@ def main(argv=None) -> int:
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as e:
         print(f"실패: {e}", file=sys.stderr)
         return 3
+    cards = own_cards(cards, local_values.get("FEATURE_BOT", env="LRM_FEATURE_BOT"))
     rules = pending_judge.load_rules([hub, os.path.join(HERE, "..")], warn=lambda m: None)
     decisions = waiting(answer_store.AnswerStore(hub).cards(), rules, now)
     board = os.path.expanduser(os.environ.get("BOARD_DIR") or "~/orca/board")

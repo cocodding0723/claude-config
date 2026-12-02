@@ -89,6 +89,13 @@ class BoardTest(unittest.TestCase):
         got = wr.stalled(self.cards, NOW, hours=24)
         self.assertEqual([(s["name"], s["days"]) for s in got], [("초상화 뒤바뀜 — 원인 조사", 2)])
 
+    def test_bot_takes_feature_cards_out_of_remind(self):
+        """기능 보고가 봇으로 가면(FEATURE_BOT) 기능 epic·하위·같은 라벨 카드는 봇 몫. 기능 아닌 epic 과 그 카드는 남음"""
+        self.cards.append(card("t-x9", "in_progress", labels=["feature:flame"], updated=NOW - 50 * HOUR))
+        left = [c["id"] for c in wr.own_cards(self.cards, "개발봇")]
+        self.assertEqual(left, ["t-e4", "t-e4.1"])
+        self.assertEqual(wr.own_cards(self.cards, ""), self.cards)
+
 
 class BuildTest(unittest.TestCase):
     def build(self, **over):
