@@ -291,6 +291,21 @@ class OnFlow(Base):
         self.assertEqual(len(self.gh.creates()), 1)
         self.assertEqual(self.queue()[0]["key"], "AA-42")
 
+    def test_discord_post_and_thread_name_neutralize_markdown_and_urls(self):
+        self.set_policy(title_max="200")
+        self.sentry.issues[0]["title"] = "**굵게** __밑줄__ ||가림|| ~~취소~~ > 인용 `코드` # 제목 \\* <#123> https://evil.test/x"
+        self.sentry.events["4"] = ev = event()
+        ev["tags"][1]["value"] = "1.0`**"
+        self.go(NOW + 300)
+        post, name = self.dc.calls[0][2]["content"], self.dc.calls[1][2]["name"]
+        self.assertNotRegex(re.sub(r"\\.", "", post), r"[*_~|>`#\\]")  # 탈출되지 않은 기호 없음
+        self.assertIn("\\*\\*굵게\\*\\*", post)
+        self.assertIn("1.0\\`\\*\\*", post)
+        self.assertNotRegex(name, r"[*_~|>`#\\]")
+        for text in (post, name):
+            self.assertNotIn("https://", text)
+            self.assertIn("evil.test/x", text)
+
     def test_title_max_comes_from_policy(self):
         self.set_policy(title_max="20")
         self.go(NOW + 300)

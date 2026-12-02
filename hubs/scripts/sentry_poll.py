@@ -10,6 +10,7 @@
 중간 실패는 그 단계에서 멈추고 다음 실행이 남은 단계만 이음(발급을 되풀이하지 않음).
 수준(levels)·환경(environments)이 안 맞으면 filtered 로 기록만 함. 하루 상한(daily_max)은 새 발급(dry 는 would_send)만 셈.
 정책 값(전송·조직·프로젝트·수준·환경·채널·상한·제목 길이·저장소·label)은 정책 표 한 곳.
+Discord 글·스레드 이름에 넣는 Sentry 값은 멘션·링크·마크다운·URL 자동 임베드를 무력화함.
 Sentry 읽기 전송은 정책 표 sentry_transport: cli(기본, 인증된 sentry CLI. 토큰 파일을 열지 않음) | token(환경 파일의 토큰). 토큰은 출력·기록하지 않음.
 push·PR 생성은 하지 않음. qa_fix 가 여는 수정 작업의 승인 조건은 정책 표 문구(goal_tpl·out_tpl)가 정함.
 
@@ -26,6 +27,7 @@ import datetime
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -49,6 +51,8 @@ ISSUED, POSTED, THREADED, LINKED, QUEUED = "issued", "posted", "threaded", "link
 STEPS = (ISSUED, POSTED, THREADED, LINKED, QUEUED)
 # Discord API 한도: 글 2000자, 스레드 이름 100자, 자동 보관 분(60·1440·4320·10080 중 하나)
 MSG_MAX, NAME_MAX, ARCHIVE_MIN = 2000, 100, 10080
+# Discord 마크다운 기호(굵게·기울임·밑줄·취소선·가림·인용·코드·제목·탈출 문자)와 URL 의 '//' 앞
+MD_RE, URL_RE = re.compile(r"([\\*_~|>`#])"), re.compile(r"(?i)\b([a-z][a-z0-9+.-]*):(?=//)")
 QA_FIX = os.path.join(HERE, "qa_fix.py")
 CLI, TOKEN = "cli", "token"
 # 정책 표에 없을 때의 값. sentry CLI 는 launchd 의 짧은 PATH 에서도 찾도록 절대 경로
@@ -131,6 +135,16 @@ class Ports:
 def plain(text: str, limit: int) -> str:
     """Sentry 값(클라이언트가 보낸 데이터)의 멘션·링크 문법을 무력화. GitHub·Discord 모두 @ 로 사람을 부름"""
     return qa_notify.plain(text, limit)
+
+
+def inert(text: str, limit: int) -> str:
+    """Discord 글에 넣는 Sentry 값. plain + URL 자동 링크·임베드를 끊고 마크다운 기호를 \\ 로 탈출"""
+    return MD_RE.sub(r"\\\1", URL_RE.sub("\\1:\u200b", plain(text, limit)))
+
+
+def label(text: str, limit: int) -> str:
+    """Discord 스레드 이름. 이름에서는 \\ 가 글자로 보이므로 마크다운 기호를 지움"""
+    return " ".join(MD_RE.sub("", URL_RE.sub("\\1:\u200b", plain(text, limit))).split())[:limit]
 
 
 def fenced(lines: list) -> list:
@@ -325,12 +339,14 @@ class Round:
             self.write(step, sid, rec["key"])
 
     def do(self, step: str, sid: str, rec: dict) -> None:
+        tmax = self.pol.title_max
         if step == POSTED:
             rec["channel"] = rec.get("channel") or self.channel
-            release = rec.get("release") or "버전 미확인"
-            rec["msg"] = self.chat.post(rec["channel"], f"🔴 Sentry {rec['short']} · {rec['level']} · {release}\n{rec['title']}")
+            short, level, title = (inert(rec[k], tmax) for k in ("short", "level", "title"))
+            release = inert(rec.get("release"), tmax) or "버전 미확인"
+            rec["msg"] = self.chat.post(rec["channel"], f"🔴 Sentry {short} · {level} · {release}\n{title}")
         elif step == THREADED:
-            rec["thread"] = self.chat.thread(rec["channel"], rec["msg"], f"Sentry {rec['short']} {rec['title']}")
+            rec["thread"] = self.chat.thread(rec["channel"], rec["msg"], label(f"Sentry {rec['short']} {rec['title']}", NAME_MAX))
         elif step == LINKED:
             self.chat.post(rec["thread"], f"GitHub 이슈 {rec['key']} 발급: {rec['link']}\n수정 작업이 시작되면 진행·결과를 이 스레드에 남김")
         elif step == QUEUED:
