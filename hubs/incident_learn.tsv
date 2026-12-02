@@ -1,0 +1,16 @@
+# 반복 문제 자동 학습(hubs/scripts/incident_learn.py) 규칙 표. 형식: 키<TAB>값<TAB>설명. 코드에 숫자·경로를 두지 않고 여기서만 바꿈
+days	7	이 기간(일) 안의 기록만 셈
+recent_days	1	이 기간(일) 안에 한 번도 안 난 원인은 이미 고쳐진 것으로 보고 뺌
+min_count	3	이 횟수 이상 반복되면 개선 후보
+top	3	결정 카드 한 장에 싣는 후보 수
+repropose_ratio	2	이미 올린 후보는 횟수가 이 배수 이상 늘었을 때만 다시 올림
+incidents	~/orca/board/incidents.jsonl	사건 기록(board-incident·report_sender·board-merge 가 씀)
+unity_logs	~/Library/Logs/Unity/Editor.log,/tmp/*/editor.log,/tmp/*/*.log	Unity 에디터 로그(쉼표 구분 glob). 컴파일 오류(error CS…)를 셈
+unity_error_re	error (CS[0-9]+)	Unity 로그에서 셀 오류 정규식. 첫 묶음을 원인 키로 씀
+ignore_re	fake:|시험	원인에 이 정규식이 맞으면 셈에서 뺌(시험이 남긴 가짜 기록)
+hook_stats	on	보호 훅 거부(hook_stats.py --json)도 셈. off 면 뺌
+state	~/orca/board/.incident-learn.json	올린 후보와 그때 횟수(다시 올림 판단)
+board_dir	~/orca/board	개선 카드를 만들 작업판
+card_label	kind:improve	개선 카드 종류 라벨
+key_label_prefix	learn:	원인별 카드를 찾는 라벨 접두(learn:<해시>)
+hub	incident-learn	결정 카드를 보내는 허브

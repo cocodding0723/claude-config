@@ -3,3 +3,4 @@ merge-batch	merge_batch.py 묶음 병합 결과
 stall-watch	stall_watch.py 멈춘 세션 감시
 gh-watch	gh-watch PR·CI 감시
 ci-hub	CI 실패 알림
+incident-learn	incident_learn.py 반복 문제 개선 제안
