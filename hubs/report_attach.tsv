@@ -2,3 +2,6 @@
 # 종류<TAB>on|off. 원본 HTML 은 늘 올림. 12-02 문서 1개가 html·pdf·png 3개로 가서 pdf 는 끔(필요하면 on)
 preview	on
 pdf	off
+# state: 기능 상태 문서(hubs/state_doc.tsv). on 이면 hub_report --state-doc 가 최신판 1개를 붙이고, 최종 결정(검수·병합 준비) 카드는 상태 문서 첨부 필수.
+# off 면 둘 다 끔. 12-02 사용자: 중간보고·최종 결정 때 문서가 부족함 → 보고마다 새 문서 대신 살아 있는 문서 1개
+state	on
