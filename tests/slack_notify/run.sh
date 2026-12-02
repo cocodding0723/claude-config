@@ -1007,6 +1007,10 @@ run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COL
 [ "$RC" = 2 ] && nocall && ok "V 되돌리기 값 없는 auto → 거부" || ko "V 되돌리기 없음" "rc=$RC"
 run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR3 --reversible 쉬움 "버튼 색 3$TBODY"
 [ "$RC" = 0 ] && posted && [ "$(payload '.attachments[0].blocks[1].block_id')" = "lrm_decide:D-COLOR3" ] && ok "V --tier 없으면 기존대로 카드 전송" || ko "V 기본 block" "rc=$RC"
+run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR4 --reversible 쉬움 --needs-user "버튼 색 4$TBODY"
+[ "$RC" = 0 ] && posted && ok "V --needs-user 카드 전송" || ko "V --needs-user" "rc=$RC $(cat "$SB/err")"
+run_n --kind progress --needs-user "진행"
+[ "$RC" = 2 ] && grep -q 'needs-user' "$SB/err" && ok "V --needs-user 는 --options 카드에만" || ko "V --needs-user 단독" "rc=$RC"
 LRM_REVERT_ROWS='[{"decision_id":"D-COLOR1","line":"버튼 색","options":{"2":"빨강"}},{"decision_id":"D-FONT1","line":"글꼴","options":{"1":"고딕","3":"명조"}}]' run_n --kind progress "자동 진행한 결정 2건"
 [ "$RC" = 0 ] && [ "$(payload '[.attachments[0].blocks[] | select(.type=="actions") | .block_id] | join(",")')" = "lrm_decide:D-COLOR1,lrm_decide:D-FONT1" ] \
   && [ "$(payload '.attachments[0].blocks[2].elements[1].value')" = "D-FONT1|3" ] && ok "V 묶음 보고: 줄마다 되돌리기 버튼(값은 결정 카드 버튼과 같은 꼴)" || ko "V 묶음 버튼" "rc=$RC $(cat "$LOG/post.json")"

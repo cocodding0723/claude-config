@@ -1,16 +1,22 @@
-"""작업판 관문(계획 승인 D-PLAN·검수 D-REVW)의 기간 위임 적용. 위임 판정은 claude/hooks/lib/delegation.py 한 곳.
-위임 모듈을 못 찾거나 위임이 없으면 False(기존 관문 그대로)."""
+"""작업판 관문(계획 승인 D-PLAN·검수 D-REVW·이해 확인 D-UNDR)의 기간 위임·자율주행 적용. 위임 판정은 claude/hooks/lib/delegation.py,
+자율주행 범위는 hubs/decide_tiers.tsv(decide_tier.autopilot_covers) 한 곳. 모듈을 못 찾거나 위임이 없으면 False(기존 관문 그대로)."""
 import os
 import subprocess
 import sys
 
 _LIB = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "claude", "hooks", "lib")
+_HUBS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "hubs", "scripts")
 sys.path.insert(0, _LIB)
 try:
     import auto_ready
     import delegation
 except ImportError:  # 설치 위치가 달라 훅 모듈이 없으면 위임 없이 동작
     delegation = None
+sys.path.insert(0, _HUBS)
+try:
+    import decide_tier
+except ImportError:  # 표 판정이 없으면 자율주행 없이 동작
+    decide_tier = None
 
 BASES = ("origin/dev", "origin/main")
 GIT_TIMEOUT = 10
@@ -46,6 +52,18 @@ def delegated(kind, projects, did, title, ws="", hub=None):
     if rec is None:
         return False
     if rec["cond"] != "any" and not delegation.evidence_ok(evidence(ws)):
+        return False
+    delegation.note(rec, did, title, names[0] if names else "", hub)
+    return True
+
+
+def autopilot(projects, did, title, hub=None):
+    """자율주행이 켜졌고 그 결정이 표의 자율주행 범위면 묶음 보고에 남기고 True. 판정은 작업판 관문이 함(계획을 쓴 작업자가 아님)"""
+    if delegation is None or decide_tier is None or not decide_tier.autopilot_covers(did, ""):
+        return False
+    names = [p for p in projects if p]
+    rec = delegation.active(delegation.AUTOPILOT, names, hub)
+    if rec is None:
         return False
     delegation.note(rec, did, title, names[0] if names else "", hub)
     return True

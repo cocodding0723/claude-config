@@ -38,6 +38,7 @@ usage() {
   --reversible (--options 선택) 되돌리기 난이도 쉬움|보통|어려움
   --tier       (--options 선택) 결정 등급 auto|proceed|block(기본 block). proceed 는 카드를 보내되 추천안으로 먼저 진행(30분 안 다른 답 = 되돌림). auto 는 카드 없이 추천안 진행으로 기록하고 'auto 번호 추천' 출력.
                허용 상한은 hubs/decide_tiers.tsv(되돌리기 값·결정 번호). 넘으면 미전송·종료 코드 2
+  --needs-user (--options 선택) 범위·요구 해석이 갈려 사용자가 정해야 하는 카드. 자율주행(board-delegate autopilot) 중에도 자동 진행하지 않음
   --seq        (--options 선택) 순번/전체(예 3/9)
   --todo-id    (--kind todo 전용) 할 일 번호 T-영문·숫자 1~16자. 본문에 답 줄이 없으면 완료 안내 줄을 붙임
   --alive      주제(첫 줄) 아래에 봇 생존 줄('봇: 연결됨 · 마지막 수신 N분 전', bot_alive.py)을 넣음. 정기 점검·진행 메시지용
@@ -78,7 +79,7 @@ FROM="" SUBJECT="" STATE="" DEDUP_RID=""
 TAG="" TITLE="" THREAD="" UPDATE="" KIND="" NOCHECK=0 ALIVE=0CHOICES="" CHOICES_SET=0 EMOJISET=custom
 # 번호 카드 인자. 값 검증은 FORM_PY opts 가 함. *_SET 은 빈 값으로 준 경우도 '준 것'으로 보기 위함
 TIER=""
-OPTIONS="" OPT_SET=0 RECOMMEND="" REC_SET=0 REVERSIBLE="" REV_SET=0 DECISION_ID="" DID_SET=0 SEQ="" SEQ_SET=0 TODO_ID="" TID_SET=0
+NEEDS_USER=0 OPTIONS="" OPT_SET=0 RECOMMEND="" REC_SET=0 REVERSIBLE="" REV_SET=0 DECISION_ID="" DID_SET=0 SEQ="" SEQ_SET=0 TODO_ID="" TID_SET=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
@@ -95,6 +96,7 @@ while [ $# -gt 0 ]; do
     --recommend) [ $# -ge 2 ] || die "--recommend 값 필요 — 선택지 번호"; RECOMMEND="$2" REC_SET=1; shift 2 ;;
     --reversible) [ $# -ge 2 ] || die "--reversible 값 필요 — 쉬움|보통|어려움"; REVERSIBLE="$2" REV_SET=1; shift 2 ;;
     --tier) [ $# -ge 2 ] || die "--tier 값 필요 — auto|proceed|block"; TIER="$2"; shift 2 ;;
+    --needs-user) NEEDS_USER=1; shift ;;
     --decision-id) [ $# -ge 2 ] || die "--decision-id 값 필요 — 예 D-0001"; DECISION_ID="$2" DID_SET=1; shift 2 ;;
     --seq) [ $# -ge 2 ] || die "--seq 값 필요 — 예 3/9"; SEQ="$2" SEQ_SET=1; shift 2 ;;
     --todo-id) [ $# -ge 2 ] || die "--todo-id 값 필요 — 예 T-0001"; TODO_ID="$2" TID_SET=1; shift 2 ;;
@@ -700,11 +702,12 @@ fi
 
 [ -n "$TITLE" ] || TITLE="${MSG%%$'\n'*}"
 # 결정 등급: 상한 검사(표 한 곳)와 auto 기록은 decide_tier.py. auto 면 카드 없이 끝냄. 도구가 없으면 block 만 허용
-if [ -n "$TIER" ] && [ "$OPT_SET" = 0 ]; then die "--tier 는 --options 카드와만 사용 — --options 를 함께 지정"; fi
+if { [ -n "$TIER" ] || [ "$NEEDS_USER" = 1 ]; } && [ "$OPT_SET" = 0 ]; then die "--tier·--needs-user 는 --options 카드와만 사용 — --options 를 함께 지정"; fi
 if [ "$OPT_SET" = 1 ] && [ "$KIND" = decide ]; then
   DT="$(dirname "$HR")/decide_tier.py"
   if [ -f "$DT" ]; then
-    TOUT="$("$PY" -I "$DT" gate --tier "${TIER:-block}" --card-json "$CARD_JSON" --title "${1%%$'\n'*}" --tag "$TAG" --hub-dir "$DIR")" || exit $?
+    TOUT="$("$PY" -I "$DT" gate --tier "${TIER:-block}" --card-json "$CARD_JSON" --title "${1%%$'\n'*}" --tag "$TAG" --hub-dir "$DIR" \
+      $([ "$NEEDS_USER" = 1 ] && echo --needs-user))" || exit $?
     case "$TOUT" in auto\ *) echo "$TOUT"; exit 0 ;; esac
   elif [ "${TIER:-block}" != block ]; then
     die "결정 등급 도구 없음: decide_tier.py — --tier 를 빼고 보내세요"

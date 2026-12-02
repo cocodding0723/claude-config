@@ -4,7 +4,9 @@
    (user_approval 방식). 원장 쓰기·board-delegate 실행은 모든 세션에서 훅(plan_write_guard)이 거부.
 2. Slack: 메인이 <허브>/delegations/<id>.json 에 사용자 답 원문 인용을 기록. slack-inbox.jsonl 의 그 ts 답 본문에 인용이 들어 있고,
    인용에 '위임' 이 있고, 만료가 그 답 시각부터 24시간 안이어야 인정(plan_approval 방식). 폴더 쓰기는 메인만.
-병합은 위임 불가(KINDS 에 없음, board-delegate 도 거부). 만료 필수, 기록 시각부터 최대 24시간.
+병합은 위임 불가(KINDS 에 없음, board-delegate 도 거부). 만료 필수, 기록 시각부터 최대 24시간(autopilot 은 7일).
+autopilot(자율주행, 12-02): 중간 관문(계획 승인·이해 확인·되돌리기 쉬움/보통 카드)을 사람 없이 통과. 범위는 hubs/decide_tiers.tsv 의 autopilot 줄.
+조건 근거가 생기기 전(계획 단계)에 쓰여 조건은 any 만. 최종 검수·병합·Jira·시트는 범위 밖이라 그대로 사람에게 감.
 같은 (종류, 프로젝트) 는 가장 최근 기록이 기준: 취소(revoke) 기록이 뒤에 있으면 꺼짐.
 조건: checks = 위험·화면 파일 없음 + 검사 통과 근거(auto_ready 규칙), any = 조건 없음. 근거를 못 주는 호출처는 checks 위임으로 통과하지 않음."""
 import datetime
@@ -24,9 +26,13 @@ LEDGER = "delegations.jsonl"
 DIR = "delegations"
 CMD = "board-delegate"
 # 종류 → 결정 번호 머리. 병합(D-MRG·D-PR)은 일부러 없음
-KINDS = {"sheet": "D-SHEET", "review": "D-REVW", "plan": "D-PLAN", "jira": "D-JST"}
+KINDS = {"sheet": "D-SHEET", "review": "D-REVW", "plan": "D-PLAN", "jira": "D-JST", "autopilot": "decide_tiers.tsv autopilot 줄"}
 CONDS = ("checks", "any")
+AUTOPILOT = "autopilot"
 MAX_SPAN = datetime.timedelta(hours=24)
+# 자율주행은 기능 하나(보통 며칠)를 맡기는 설정이라 24시간이면 매일 다시 켜야 함. 범위가 중간 관문뿐이라 상한만 늘림
+SPAN = {AUTOPILOT: datetime.timedelta(days=7)}
+ONLY_COND = {AUTOPILOT: "any"}
 SLACK_WORD = "위임"
 REPORT_LOG = "decide-tier.jsonl"  # decide_tier 묶음 보고 원본
 REPORT_KIND = "delegated"
@@ -51,7 +57,9 @@ def _shape_ok(rec):
     if rec.get("op") == "revoke":
         return True
     until = _epoch(rec.get("until"))
-    return rec.get("cond") in CONDS and until is not None and 0 < until - rec["at_ts"] <= MAX_SPAN.total_seconds()
+    if rec.get("cond") not in CONDS or rec.get("cond") != ONLY_COND.get(rec["kind"], rec.get("cond")):
+        return False
+    return until is not None and 0 < until - rec["at_ts"] <= SPAN.get(rec["kind"], MAX_SPAN).total_seconds()
 
 
 def terminal_verified(rec):

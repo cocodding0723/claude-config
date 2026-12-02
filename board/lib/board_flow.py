@@ -325,7 +325,8 @@ def understand_block(epic: "dict | None", target: str, hub_dir: str) -> str:
             or order(st) < gate or (now is not None and order(now) >= gate) or "understand" in skips(epic)):
         return ""
     did = understand_id(str(epic.get("id") or ""))
-    if understood(hub_dir, did):
+    if understood(hub_dir, did) or board_delegation.autopilot([feature_hub(epic), feature_name(epic)], did,
+                                                              f"이해 확인: {feature_name(epic) or epic['id']}", hub_dir):
         return ""
     return (f"큰 기능 {epic['id']} 의 이해 확인 결정 카드 {did} 에 사용자의 1번('{CONFIRM_WORD}') 답이 Slack 기록에 없음 — "
             f"카드에 사용자가 1번을 누른 뒤 다시 실행. 급한 일이면 사용자가 이해를 건너뛰게 함(board-skip)")
@@ -657,7 +658,9 @@ def approval(hub_dir: str, epic: "dict | None"):
     """계획 승인 조회 함수(결정 번호 -> bool): Slack·문서 사이트 답, 또는 코디네이터 창에 직접 친 승인·건너뛰기"""
     return lambda did: (plan_approved(hub_dir, did) or typed_approval(hub_dir, did, epic)
                         or board_delegation.delegated("plan", [feature_hub(epic), feature_name(epic)], did,
-                                                      f"계획 승인: {feature_name(epic) or (epic or {}).get('id', '')}", coordinator_ws(epic), hub_dir))
+                                                      f"계획 승인: {feature_name(epic) or (epic or {}).get('id', '')}", coordinator_ws(epic), hub_dir)
+                        or board_delegation.autopilot([feature_hub(epic), feature_name(epic)], did,
+                                                      f"계획 승인: {feature_name(epic) or (epic or {}).get('id', '')}", hub_dir))
 
 
 def by_user(rec: dict) -> bool:

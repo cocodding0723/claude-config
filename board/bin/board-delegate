@@ -8,26 +8,34 @@ import os
 import re
 import sys
 
-KINDS = ("sheet", "review", "plan", "jira")  # delegation.KINDS 와 같음. 병합은 위임 불가
+KINDS = ("sheet", "review", "plan", "jira", "autopilot")  # delegation.KINDS 와 같음. 병합은 위임 불가
 CONDS = ("checks", "any")
 MAX_H = 24
+SPAN_H = {"autopilot": 24 * 7}  # delegation.SPAN 과 같음
+ONLY_COND = {"autopilot": "any"}  # delegation.ONLY_COND 와 같음
 EPILOG = """\
 사용(Claude Code 프롬프트에서):
   ! ~/orca/board/bin/board-delegate LRM review 18:00 "오늘 18시까지 LRM 검수는 검사 통과면 자동 승인"
   ! ~/orca/board/bin/board-delegate --cond any LRM jira 18시 "오늘 18시까지 지라 상태 변경은 알아서"
+  ! ~/orca/board/bin/board-delegate feat-mail autopilot 7d "우편함 기능은 최종 검수 전까지 자율주행"
   ! ~/orca/board/bin/board-delegate --revoke LRM review "검수 위임 취소"
-종류: sheet(시트 반영) · review(검수 D-REVW) · plan(계획 승인 D-PLAN) · jira(Jira 상태 변경 D-JST). 병합은 위임 불가.
+종류: sheet(시트 반영) · review(검수 D-REVW) · plan(계획 승인 D-PLAN) · jira(Jira 상태 변경 D-JST) · autopilot(자율주행). 병합은 위임 불가.
+autopilot: 계획 승인·이해 확인·되돌리기 쉬움/보통 결정을 사람 없이 통과(범위는 hubs/decide_tiers.tsv autopilot 줄).
+  최종 검수·병합·ready·Jira·시트·되돌리기 어려움·--needs-user 카드는 그대로 사람에게 감. 조건은 any 만, 만료 최대 7일.
 프로젝트: 작업판 기능 허브 이름(feat-…)·기능 이름, Jira 키 머리(LRM), 결정 카드 허브 태그. * 는 모든 프로젝트.
 조건: checks(기본) = 위험·화면 파일 없음 + 검사 통과. any = 조건 없음.
-만료: HH:MM·N시(오늘, 지났으면 거부) 또는 ISO 8601. 지금부터 24시간 안이어야 함.
+만료: HH:MM·N시(오늘, 지났으면 거부)·Nd·N일(지금부터 N일) 또는 ISO 8601. 지금부터 24시간(autopilot 7일) 안이어야 함.
 종료: 0 기록 / 2 사용법·세션 밖 실행·병합 위임·만료 오류 / 3 기록 실패
 환경: LRM_HUB_DIR(기본 ~/.config/lrm-hubs)
 """
 
 
-def deadline(text, now):
+def deadline(text, now, max_h=MAX_H):
     m = re.fullmatch(r"(\d{1,2})(?::(\d{2})|시)", text.strip())
-    if m:
+    days = re.fullmatch(r"(\d{1,2})(?:d|일)", text.strip())
+    if days:
+        t = now + datetime.timedelta(days=int(days.group(1)))
+    elif m:
         t = now.replace(hour=int(m.group(1)), minute=int(m.group(2) or 0), second=0, microsecond=0)
     else:
         try:
@@ -36,7 +44,7 @@ def deadline(text, now):
             return None
         if t.tzinfo is None:
             t = t.astimezone()
-    return t if datetime.timedelta(0) < t - now <= datetime.timedelta(hours=MAX_H) else None
+    return t if datetime.timedelta(0) < t - now <= datetime.timedelta(hours=max_h) else None
 
 
 def fail(msg, code=2):
@@ -49,7 +57,7 @@ def main():
     ap = argparse.ArgumentParser(prog="board-delegate", description="사용자 기간 위임 기록(조건 통과 시 자동 승인).",
                                  epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--revoke", action="store_true", help="그 종류·프로젝트 위임 취소")
-    ap.add_argument("--cond", default="checks", help="checks|any")
+    ap.add_argument("--cond", default="", help="checks(기본)|any. autopilot 은 any 만")
     ap.add_argument("project")
     ap.add_argument("kind")
     ap.add_argument("rest", nargs="+", help="<만료> <원문> 또는 --revoke 면 <원문>")
@@ -59,6 +67,9 @@ def main():
         sys.exit(0 if e.code == 0 else 2)
     if a.kind not in KINDS:
         fail(f"거부: 종류 {a.kind!r} 위임 불가(병합은 늘 건별 승인). 조치: {'|'.join(KINDS)} 중 하나")
+    a.cond = a.cond or ONLY_COND.get(a.kind, "checks")
+    if a.cond != ONLY_COND.get(a.kind, a.cond):
+        fail(f"거부: {a.kind} 의 조건은 {ONLY_COND[a.kind]} 만. 조치: --cond 를 빼고 실행")
     if a.cond not in CONDS:
         fail(f"거부: 조건 {a.cond!r}. 조치: {'|'.join(CONDS)}")
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
@@ -74,9 +85,10 @@ def main():
     else:
         if len(a.rest) != 2 or not a.rest[1].strip():
             fail("거부: <만료> <원문> 필요")
-        t = deadline(a.rest[0], now)
+        max_h = SPAN_H.get(a.kind, MAX_H)
+        t = deadline(a.rest[0], now, max_h)
         if t is None:
-            fail(f"거부: 만료 {a.rest[0]!r} 가 지금부터 {MAX_H}시간 안의 미래가 아님. 조치: 18:00·18시·ISO 8601")
+            fail(f"거부: 만료 {a.rest[0]!r} 가 지금부터 {max_h}시간 안의 미래가 아님. 조치: 18:00·18시·7d·ISO 8601")
         rec.update(until=t.isoformat(timespec="seconds"), text=a.rest[1])
     hub = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
     try:
