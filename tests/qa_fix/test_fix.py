@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../hubs/scripts"))
@@ -38,6 +39,10 @@ class Fix(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "qa"))
         self.launched = []
         self.pol = qa_policy.Policy(POLICY)
+        self.ws = tempfile.mkdtemp()  # 허브 작업 공간 상위(WS_ROOT). 실제 workspaces 를 보지 않음
+        env = unittest.mock.patch.dict(os.environ, {"WS_ROOT": self.ws})
+        env.start()
+        self.addCleanup(env.stop)
 
     def queue(self, *rows):
         with open(os.path.join(self.root, "qa", "fix-queue.jsonl"), "a", encoding="utf-8") as f:
@@ -215,6 +220,153 @@ class Fix(unittest.TestCase):
         self.assertEqual(self.events("failed", "started"), [("failed", "LRM-1"), ("started", "LRM-2")])
         self.assertIn("제한 시간", self.log()[1]["reason"])
 
+    def test_timeout_counts_as_open_hub_until_closed(self):
+        """결함: 시간 초과 때 허브가 이미 생겼어도 failed 로만 남아 동시 허브 수에 안 잡혔음"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        keys = [f"LRM-{i}" for i in range(1, cap + 2)]
+        self.queue(*[row(k) for k in keys])
+
+        def slow(job):
+            raise subprocess.TimeoutExpired("feature_open", job["timeout_s"])
+        res = self.go(launch=slow)
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        timed = [r for r in self.log() if r["event"] == "failed"]
+        self.assertEqual(len(timed), cap)
+        self.assertEqual(timed[0]["hub"], "coord-feat-qa-fix-lrm-1-hub")  # feature_open 이 만드는 허브 이름
+        qa_fix.close_hub(self.root, "coord-feat-qa-fix-lrm-1-hub", NOW)
+        self.assertEqual(self.events("closed"), [("closed", "LRM-1")])
+        self.go(launch=lambda job: started(f"coord-feat-qa-fix-{job['key'].lower()}-hub"))
+        self.assertEqual(len(self.events("started")), 1)  # 닫힌 1개만큼 자리가 남
+
+    def test_closed_before_retry_keeps_retry_hub_open(self):
+        """결함: 시간 초과 → closed → 재시도 started 순서에서 키 집합 뺄셈이 나중 started 를 지워 상한을 넘겼음"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(row("LRM-1"))
+        self.go(launch=lambda job: (_ for _ in ()).throw(subprocess.TimeoutExpired("c", 1)))
+        qa_fix.close(self.root, "LRM-1", NOW + 60)
+        self.go(now=NOW + 120)
+        self.assertEqual(self.events("started"), [("started", "LRM-1")])
+        self.queue(*[row(f"LRM-{i}") for i in range(2, cap + 3)])
+        res = self.go(now=NOW + 180)
+        self.assertEqual(len(self.events("started")), cap)
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        self.assertIn("LRM-1", res["open"])
+
+    def test_timeout_hold_expires(self):
+        """결함: 허브가 안 생긴 시간 초과가 자리를 영구 점유해 날이 바뀌어도 상한 정지만 반복했음"""
+        cap, hold = self.n("hubs_open_max"), self.n("timeout_hold_hours") * 3600
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, cap + 1)])
+        self.go(launch=lambda job: (_ for _ in ()).throw(subprocess.TimeoutExpired("c", 1)))
+        self.queue(row("LRM-9"))
+        res = self.go(now=NOW + hold - 60)
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        self.assertEqual(res["open"], [f"LRM-{i}" for i in range(1, cap + 1)])
+        self.go(now=NOW + hold + 60)
+        self.assertIn(("started", "LRM-1"), self.events("started"))  # 점유가 풀려 재시도 착수
+        qa_fix.close_hub(self.root, "coord-feat-qa-fix-lrm-1-hub", NOW + hold + 120)  # 만료 뒤에도 허브 종료 기록은 남김
+        self.assertIn(("closed", "LRM-1"), self.events("closed"))
+
+    def timeouts_then_expire(self):
+        """상한만큼 시간 초과를 남기고 점유 시간이 지난 시각을 돌려줌"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, cap + 1)])
+        self.go(launch=lambda job: (_ for _ in ()).throw(subprocess.TimeoutExpired("c", 1)))
+        self.queue(row("LRM-9"))
+        return NOW + self.n("timeout_hold_hours") * 3600 + 60
+
+    def test_timeout_hold_keeps_existing_hub(self):
+        """결함1: 점유 시간만 지나면 실제로 생긴 허브도 빠져 동시 상한을 넘겨 착수했음"""
+        later = self.timeouts_then_expire()
+        for i in range(1, self.n("hubs_open_max") + 1):
+            os.makedirs(os.path.join(self.ws, f"coord-feat-qa-fix-lrm-{i}-hub"))
+        res = self.go(now=later)
+        self.assertEqual(self.events("started"), [])
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        os.rmdir(os.path.join(self.ws, "coord-feat-qa-fix-lrm-1-hub"))
+        self.go(now=later)
+        self.assertEqual(self.events("started"), [("started", "LRM-1")])  # 실제로 없는 것만 빠짐
+
+    def test_timeout_hold_kept_when_ws_root_unknown(self):
+        later = self.timeouts_then_expire()
+        with unittest.mock.patch.dict(os.environ, {"WS_ROOT": ""}), unittest.mock.patch.object(qa_fix, "PROJECTS", "/nope"):
+            res = self.go(now=later)
+        self.assertEqual(res["stopped"], "동시 허브 상한 도달")
+        with unittest.mock.patch.dict(os.environ, {"WS_ROOT": os.path.join(self.ws, "없음")}):
+            self.assertEqual(self.go(now=later)["stopped"], "동시 허브 상한 도달")  # 상위 폴더가 없어도 확인 못 함
+        self.assertEqual(self.events("started"), [])
+
+    def test_ws_root_from_project_table(self):
+        d = tempfile.mkdtemp()
+        tsv = os.path.join(d, "fp.tsv")
+        with open(tsv, "w", encoding="utf-8") as f:
+            f.write(f"#key\trepo\tws_root\tt\tre\tb\tbase\n{self.pol.text('project')}\t~/r\t{self.ws}\trequired\t-\tsprint\tdev\n")
+        with unittest.mock.patch.dict(os.environ, {"WS_ROOT": ""}), unittest.mock.patch.object(qa_fix, "PROJECTS", tsv):
+            self.assertEqual(qa_fix.Policy(POLICY).ws_root(), self.ws)
+
+    def test_stop_open_list_is_current(self):
+        """결함2: 정지 때 닫을 대상이 회차 시작 기록이라 이번 회차 착수가 빠졌음"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, cap + 2)])
+        res = self.go()
+        self.assertEqual(res["open"], [f"LRM-{i}" for i in range(1, cap + 1)])
+
+    def test_retry_success_counts_once(self):
+        """결함2: 시간 초과 티켓이 같은 회차 재시도로 열리면 2개로 세어 자리가 하나 덜 났음"""
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(row("LRM-1"))
+        self.go(launch=lambda job: (_ for _ in ()).throw(subprocess.TimeoutExpired("c", 1)))
+        self.queue(*[row(f"LRM-{i}") for i in range(2, cap + 2)])
+        res = self.go(now=NOW + 60)
+        self.assertEqual(len(self.events("started")), cap)
+        self.assertEqual(res["open"], [f"LRM-{i}" for i in range(1, cap + 1)])
+
+    def test_stop_notify_off_by_default_then_once_a_day(self):
+        calls = []
+
+        class N:
+            def started(self, row):
+                pass
+
+            def stopped(self, row, why, note):
+                calls.append((row["key"], why, note))
+        cap = self.n("hubs_open_max")
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, cap + 2)])
+        self.assertEqual(self.pol.text("stop_notify"), "off")
+        self.go(notify=N())
+        self.assertEqual(calls, [])
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "p.tsv")
+        with open(POLICY, encoding="utf-8") as f:
+            text = f.read().replace("stop_notify\toff", "stop_notify\ton")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text)
+        for t in (NOW, NOW + 600, NOW + DAY):
+            qa_fix.run(self.root, self.mode, p, t, self.fake_launch, N())
+        self.assertEqual(len(calls), 2)  # 같은 사유는 하루 1회
+        key, why, note = calls[0]
+        self.assertEqual((key, why), (f"LRM-{cap + 1}", "동시 허브 상한 도달"))
+        self.assertIn("LRM-1", note)
+        self.assertEqual(len(self.events("stop_notified")), 2)
+
+    def test_hub_name_rule_is_shared_with_feature_scripts(self):
+        lib = os.path.join(HERE, "../../hubs/scripts/lib/hub_name.sh")
+        out = subprocess.run(["bash", "-c", '. "$1"; hub_name qa-fix-lrm-7', "_", lib], capture_output=True, text=True).stdout
+        self.assertEqual(out, qa_fix.hub_name(qa_fix.Policy(POLICY), "LRM-7"))
+        for sh in ("feature_open.sh", "feature_close.sh"):
+            with open(os.path.join(HERE, "../../hubs/scripts", sh), encoding="utf-8") as f:
+                self.assertNotIn("-hub\"", f.read(), sh)  # 허브 이름을 직접 조립하지 않음
+
+    def test_open_hubs_ignores_broken_at(self):
+        past = [{"event": "started", "key": "LRM-1", "mode": "on", "at": "x"}, {"event": "closed", "key": "LRM-1", "at": 5}]
+        self.assertEqual(qa_fix.open_hubs(past, NOW, 1), [])
+
     def test_launch_error_logs_type_only(self):
         self.set_mode("on")
         self.queue(row("LRM-1"))
@@ -258,7 +410,7 @@ class Fix(unittest.TestCase):
             def started(self, row):
                 calls.append(("started", row["key"]))
 
-            def failed(self, row, kind):
+            def failed(self, row, kind, note=""):
                 calls.append(("failed", row["key"], kind))
 
             def excluded(self, row, why):
@@ -276,7 +428,8 @@ class Fix(unittest.TestCase):
         self.assertEqual(calls, [])
         self.set_mode("on")
         self.go(launch=launch, notify=N())
-        self.assertEqual(calls, [("started", "LRM-1"), ("failed", "LRM-2", "제한 시간 초과"), ("failed", "LRM-3", "환경 오류")])
+        self.assertEqual(calls, [("started", "LRM-1"), ("failed", "LRM-2", "제한 시간 초과"), ("failed", "LRM-3", "환경 오류"),
+                                 ("excluded", "LRM-4", "영역 서버")])  # dry 의 excluded 는 on 알림을 막지 않음
         calls.clear()
         self.root = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.root, "qa"))
@@ -304,6 +457,81 @@ class Fix(unittest.TestCase):
         self.assertEqual(self.events("excluded"), [("excluded", "LRM-1"), ("excluded", "LRM-2")])
         self.go()
         self.assertEqual(len(self.events("excluded")), 2)
+
+    def test_outside_allow_scope_is_excluded_with_notice(self):
+        calls = []
+
+        class N:
+            def started(self, row): pass
+            def failed(self, row, why, note=""): pass
+            def excluded(self, row, why): calls.append((row["key"], why))
+
+        self.set_mode("on")
+        cap = self.n("allow_max_files")
+        self.queue(row("LRM-1", area="기타"), row("LRM-2", symptoms=("block", "crash")), row("LRM-3", symptoms=()),
+                   row("LRM-4", area=""), dict(row("LRM-5"), files=cap + 1), dict(row("LRM-6"), files=cap), row("LRM-7", symptoms=("text",)))
+        self.go(notify=N())
+        self.assertEqual([j["key"] for j in self.launched], ["LRM-6", "LRM-7"])
+        self.assertEqual([k for k, _ in calls], ["LRM-1", "LRM-2", "LRM-3", "LRM-4", "LRM-5"])
+        self.assertEqual(calls[0][1], "허용 밖 영역 기타")
+        self.assertEqual(calls[1][1], "허용 밖 증상 crash")
+        self.assertIn("상한 초과", calls[4][1])
+
+    def test_max_files_must_be_int(self):
+        """결함: files 가 정수가 아니면("12"·12.0·목록·참거짓) 상한 검사를 건너뛰어 통과했음"""
+        self.set_mode("on")
+        cap = self.n("allow_max_files")
+        self.queue(dict(row("LRM-1"), files=str(cap + 7)), dict(row("LRM-2"), files=float(cap)), dict(row("LRM-3"), files=["a"]),
+                   dict(row("LRM-4"), files=True), dict(row("LRM-5"), files=-1), row("LRM-6"))
+        self.go()
+        self.assertEqual([j["key"] for j in self.launched], ["LRM-6"])  # files 없음은 판정 불가라 통과(착수 지시의 상한이 막음)
+        reasons = [r["reason"] for r in self.log() if r["event"] == "excluded"]
+        self.assertEqual(len(reasons), 5)
+        self.assertTrue(all("파일 수 형식" in r for r in reasons), reasons)
+
+    def test_dry_excluded_rejudged_and_notified_in_on(self):
+        """결함: dry 의 excluded 기록이 on 의 재판정·사람 확인 알림을 막았음. 같은 모드 기록만 봄"""
+        calls = []
+
+        class N:
+            def started(self, row): pass
+            def failed(self, row, why, note=""): pass
+            def excluded(self, row, why): calls.append(row["key"])
+
+        self.set_mode("dry")
+        self.queue(row("LRM-1", area="서버"), row("LRM-2", area="기타"))
+        self.go()
+        self.set_mode("on")
+        self.go(notify=N())
+        self.assertEqual(calls, ["LRM-1", "LRM-2"])
+        self.go(notify=N())
+        self.assertEqual(calls, ["LRM-1", "LRM-2"])  # on 에서 한 번 알린 뒤에는 다시 알리지 않음
+        self.assertEqual([r["mode"] for r in self.log() if r["event"] == "excluded"], ["dry", "dry", "on", "on"])
+
+    def test_empty_allow_list_blocks_all(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "p.tsv")
+        with open(POLICY, encoding="utf-8") as f:
+            kept = [ln for ln in f if not ln.startswith("allow_area")]
+        with open(p, "w", encoding="utf-8") as f:
+            f.writelines(kept)
+        self.set_mode("on")
+        self.queue(row("LRM-1"))
+        qa_fix.run(self.root, self.mode, p, NOW, self.fake_launch)
+        self.assertEqual(self.launched, [])
+        self.assertEqual(self.events("excluded"), [("excluded", "LRM-1")])
+
+    def test_max_files_goes_into_goal(self):
+        args = qa_fix.build_args(qa_fix.Policy(POLICY), "LRM-1")
+        goal = args[args.index("--goal") + 1]
+        self.assertIn(f"{self.n('allow_max_files')}개 이하", goal)
+
+    def test_three_open_hubs_cap(self):
+        self.assertEqual(self.n("hubs_open_max"), 3)
+        self.set_mode("on")
+        self.queue(*[row(f"LRM-{i}") for i in range(1, 6)])
+        self.go()
+        self.assertEqual([j["key"] for j in self.launched], ["LRM-1", "LRM-2", "LRM-3"])
 
     def test_bad_key_and_broken_lines_skipped(self):
         self.set_mode("on")
@@ -335,7 +563,9 @@ class Fix(unittest.TestCase):
         p = os.path.join(d, "p.tsv")
         rows = {"daily_max": "1", "retry_max": "0", "timeout_min": "3", "summary_max": "9", "images_max": "1", "hubs_open_max": "7",
                 "feature_script": "/s/fo.sh", "project": "pj", "base": "bs", "type": "chore", "name_tpl": "N {key}",
-                "slug_tpl": "s-{key_lower}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A"}
+                "slug_tpl": "s-{key_lower}", "goal_tpl": "G {key}", "verify_tpl": "V", "out_tpl": "O", "exclude_area": "A",
+                "allow_area": "매점", "allow_symptom": "block", "allow_max_files": "2", "timeout_hold_hours": "1", "timeout_note": "T", "timeout_reason": "TO", "bad_files_reason": "BF",
+                "stop_notify": "off", "stop_note": "S"}
         with open(p, "w", encoding="utf-8") as f:
             f.write("# c\n" + "".join(f"{k}\t{v}\t\n" for k, v in rows.items()))
         self.set_mode("on")
@@ -357,6 +587,45 @@ class Fix(unittest.TestCase):
             f.write("daily_max\tfive\t\n")
         with self.assertRaises(qa_policy.PolicyError):
             qa_fix.run(self.root, self.mode, p, NOW)
+
+    def test_close_hub_records_only_matching_open_tickets(self):
+        self.set_mode("on")
+        self.queue(row("LRM-1"), row("LRM-2"))
+        hubs = iter(["coord-a-hub", "coord-b-hub"])
+        self.go(launch=lambda job: started(next(hubs)))
+        qa_fix.close_hub(self.root, "coord-a-hub", NOW)
+        qa_fix.close_hub(self.root, "coord-a-hub", NOW)
+        self.assertEqual(self.events("closed"), [("closed", "LRM-1")])
+
+    def test_close_hub_without_match_touches_nothing(self):
+        root = tempfile.mkdtemp()
+        res = qa_fix.close_hub(root, "coord-feat-mail-hub", NOW)
+        self.assertEqual(res["items"], [])
+        self.assertEqual(os.listdir(root), [])
+
+    def test_off_main_does_nothing(self):
+        env = dict(os.environ)
+        root = tempfile.mkdtemp()
+        os.environ.update(LRM_HUB_DIR=root, LRM_QA_FIX_MODE=os.path.join(root, "none"), LRM_QA_FIX_POLICY="/nope")
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(qa_fix.main([]), 0)
+            self.assertEqual(json.loads(out.getvalue())["mode"], "off")
+            self.assertEqual(os.listdir(root), [])
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+
+    def test_launchd_plist_runs_runner_every_10_min_and_is_archived(self):
+        import plistlib
+        with open(os.path.join(HERE, "../../hubs/launchd/ai.lrm.qafix.plist"), "rb") as f:
+            p = plistlib.load(f)
+        self.assertEqual(p["StartInterval"], 600)
+        self.assertTrue(p["ProgramArguments"][-1].endswith("/qa_fix.py"))
+        with open(os.path.join(HERE, "../../links.tsv"), encoding="utf-8") as f:
+            dst = [ln.split("\t")[1] for ln in f if ln.startswith("hubs/launchd/ai.lrm.qafix.plist\t")]
+        self.assertEqual(dst, [".config/lrm-hubs/ai.lrm.qafix.plist"])  # LaunchAgents 밖: 설치해도 적재 안 됨
 
     def test_main_exit_codes_and_close(self):
         env = dict(os.environ)

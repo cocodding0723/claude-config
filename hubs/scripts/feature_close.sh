@@ -8,12 +8,14 @@ while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T" ;; *) SR
 HERE=$(cd "$(dirname "$SRC")" && pwd -P)
 . "$HERE/lib/py.sh"
 . "$HERE/lib/closed_hubs.sh"
+. "$HERE/lib/hub_name.sh"
 CFG_REPO="${REPO:-$HOME/orca/LoveRevolutionMaker}"
 CFG_WS_ROOT="${WS_ROOT:-$HOME/orca/workspaces/LoveRevolutionMaker}"
 CFG_BOARD="${LRM_BOARD:-$HOME/orca/board}"
 CFG_RELEASE="${LRM_RELEASE_WS:-$HERE/release_ws.sh}"
 CFG_GC="${LRM_WS_GC:-$HERE/ws_gc.sh}"
 CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 스레드에 마무리 보고를 예약하는 CLI
+CFG_QA_FIX="${LRM_QA_FIX:-$HERE/qa_fix.py}"   # QA 수정 허브면 closed 기록(동시 허브 수에서 뺌)
 
 usage() {
   cat <<'USAGE'
@@ -62,10 +64,11 @@ done
 for c in bd orca jq git; do command -v "$c" >/dev/null 2>&1 || die "$c 없음 — 설치하거나 PATH 확인. 아무것도 바꾸지 않음" 3; done
 
 BRANCH="feature/$SLUG"
-HUB="$CFG_WS_ROOT/coord-feat-${SLUG}-hub"
+HUB_NAME=$(hub_name "$SLUG")
+HUB="$CFG_WS_ROOT/$HUB_NAME"
 LABEL="feature:$SLUG"
 WT=$(orca worktree list --limit 1000 --json 2>/dev/null) || die "orca worktree list 실패 — Orca 실행 여부 확인(orca status). 아무것도 바꾸지 않음" 3
-FOUND=$(echo "$WT" | jq -c --arg n "coord-feat-${SLUG}-hub" '[.result.worktrees[]? | select((.path | split("/") | last) == $n) | .path]')
+FOUND=$(echo "$WT" | jq -c --arg n "$HUB_NAME" '[.result.worktrees[]? | select((.path | split("/") | last) == $n) | .path]')
 case "$(echo "$FOUND" | jq length)" in
   0) ;;
   1) HUB=$(echo "$FOUND" | jq -r '.[0]') ;;
@@ -162,6 +165,13 @@ if [ -n "$EPIC" ] && [ "$EPIC_STATUS" != closed ]; then
   if [ -n "$RESULT" ] && [ ! -f "$RESULT" ]; then echo "⚠️ 결과 문서 없음: $RESULT — 문서 없이 한 줄만 보고" >&2; RESULT=""; fi
   [ -n "$RESULT" ] && CLOSE_ARGS+=(--file "$RESULT")
   run thread "기능 스레드 마무리 보고 예약${RESULT:+ (결과 문서 $(basename "$RESULT"))}" python3 "$CFG_HUB_REPORT" "${CLOSE_ARGS[@]}" || :
+fi
+
+# 4-1 QA 수정 허브 종료 기록. 허브 이름으로 started 기록을 찾으므로 일반 기능 허브는 무동작.
+# 허브 폴더가 이미 지워진 재실행에도 slug 로 만든 이름으로 부름(안 부르면 동시 허브 상한이 영구히 줄어듦).
+# 실패는 FAIL=1 → 마무리 목록 등록을 미루고 종료 1. 재실행이 다시 기록함(기록은 반복해도 같은 결과)
+if [ -f "$CFG_QA_FIX" ]; then
+  run qa_fix "QA 수정 허브 종료 기록" "$PY" -I "$CFG_QA_FIX" --close-hub "$HUB_NAME" || FAIL=1
 fi
 
 # 5 epic 닫기

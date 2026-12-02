@@ -59,16 +59,21 @@ class Notifier:
         self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 수정 담당이 배정됨 — 계획 승인·검수를 거쳐 draft PR 로 알림")
         self.comment(row["key"], "자동 수정 시작 — 수정 담당(기능 코디네이터)이 배정됨. 계획 승인·검수를 거침")
 
-    def failed(self, row: dict, kind: str) -> None:
-        """kind: 사유 종류(제한 시간 초과·예외 이름 등). 상세는 호출자가 로그에만 남김"""
+    def failed(self, row: dict, kind: str, note: str = "") -> None:
+        """kind: 사유 종류(제한 시간 초과·예외 이름 등). 상세는 호출자가 로그에만 남김. note: 정책 표의 조치 문구(timeout_note)"""
         k = clean(kind, 60) or "알 수 없음"
-        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 자동 수정 실패 ({k}) — 사람이 확인 필요")
-        self.comment(row["key"], f"자동 수정 실패 ({k}) — 사람 확인 필요")
+        tail = f"\n{clean(note, self.summary_max)}" if note else ""
+        self.post(row, f"<@{row.get('reporter', '')}> {row['key']} 자동 수정 실패 ({k}) — 사람이 확인 필요{tail}")
+        self.comment(row["key"], f"자동 수정 실패 ({k}) — 사람 확인 필요{tail}")
 
     def excluded(self, row: dict, why: str) -> None:
         w = clean(why, 60)
         self.post(row, f"{row['key']} 자동 수정 대상 아님 ({w}) — 사람 확인 필요")
         self.comment(row["key"], f"자동 수정 대상 아님 ({w}) — 사람 확인 필요")
+
+    def stopped(self, row: dict, why: str, note: str) -> None:
+        """상한 정지로 기다리는 티켓 스레드에 알림. note 는 정책 표 문구(stop_note). Jira 댓글은 남기지 않음(착수 전 상태)"""
+        self.post(row, f"{row['key']} {clean(note, self.summary_max) or clean(why, 60)}")
 
     def post(self, row: dict, text: str) -> None:
         if not (row.get("channel") and row.get("ts")):

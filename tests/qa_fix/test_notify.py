@@ -119,11 +119,26 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("제한 시간 초과", self.jira.comments[0][1])
         self.assertEqual(self.web.named("files_upload_v2"), [])
 
+    def test_failed_note_carries_close_command(self):
+        n = self.make()
+        note = POLICY.text("timeout_note").format(key="LRM-9", hours=POLICY.num("timeout_hold_hours"))
+        n.failed(ROW, "제한 시간 초과", note)
+        self.assertIn("qa_fix.py --close LRM-9", self.web.named("chat_postMessage")[0]["text"])
+        self.assertIn("qa_fix.py --close LRM-9", self.jira.comments[0][1])
+
     def test_excluded_notice(self):
         n = self.make()
         n.excluded(ROW, "증상 currency")
         self.assertIn("사람 확인 필요", self.web.named("chat_postMessage")[0]["text"])
         self.assertIn("사람 확인 필요", self.jira.comments[0][1])
+
+    def test_stopped_posts_policy_note_in_thread_only(self):
+        n = self.make()
+        n.stopped(ROW, "동시 허브 상한 도달", POLICY.text("stop_note").format(reason="동시 허브 상한 도달", keys="LRM-1, <@U1>"))
+        text = self.web.named("chat_postMessage")[0]["text"]
+        self.assertIn("LRM-1", text)
+        self.assertNotIn("<@U1>", text)  # 문구 안 멘션 무력화
+        self.assertEqual(self.jira.comments, [])
 
     def test_slack_failure_logs_kind_and_still_comments(self):
         n = self.make(web=Web(fail="chat_postMessage"))
