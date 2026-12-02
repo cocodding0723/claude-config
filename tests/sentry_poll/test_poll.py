@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """sentry_poll.py 시험: 모드(off·dry·on)·첫 실행 기준점·같은 이슈 중복 0건·표식 검색·수준·환경 거름·하루 상한·중간 실패 재개·토큰 비노출·push·PR 호출 없음
-·Discord 마크다운·URL 무력화·제목 길이 정책·qa_fix 에 알림 설정(LRM_QA_CONF) 전달.
+·Discord 마크다운·URL 무력화·제목 길이 정책·qa_fix 에 알림 설정(LRM_QA_CONF) 전달·닫힌 이슈 슬롯 반납·스레드 대상 오류별 메시지.
 가짜 Sentry(HTTP)·Discord(REST)·gh·qa_fix 를 씀. qa_fix 는 실제 스크립트를 dry 로도 한 번 돌려 큐 형식을 확인함."""
 import contextlib
 import datetime
@@ -101,7 +101,7 @@ class FakeGh:
 
 class FakeDiscord:
     def __init__(self):
-        self.calls, self.fail_on, self.tokens = [], "", []
+        self.calls, self.fail_on, self.tokens, self.gets, self.types = [], "", [], [], {}
 
     def __call__(self, token):
         self.tokens.append(token)
@@ -110,6 +110,9 @@ class FakeDiscord:
     def call(self, method, path, body=None):
         if self.fail_on and path.endswith(self.fail_on):
             raise qa_discord.ApiError("HTTPError 500")
+        if method == "GET":  # 채널 종류 조회는 글 ID 를 바꾸지 않게 따로 셈
+            self.gets.append(path)
+            return {"id": path.rsplit("/", 1)[-1], "type": self.types.get(path.rsplit("/", 1)[-1], 0)}
         self.calls.append((method, path, body))
         return {"id": f"m{len(self.calls)}"}
 
@@ -502,3 +505,96 @@ class Safety(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Release(Base):
+    """started 인데 안 닫힌 Sentry 티켓의 GitHub 이슈가 닫히면 qa_fix.py --close 로 슬롯 반납"""
+
+    def setUp(self):
+        super().setUp()
+        self.baseline()
+        self.sentry.issues.insert(0, issue(4))
+        self.closes = []
+        self.go(NOW + 300)  # AA-42 발급
+
+    def fix_log(self, *rows):
+        os.makedirs(os.path.join(self.root, "qa"), exist_ok=True)
+        with open(os.path.join(self.root, "qa", "fix-log.jsonl"), "a", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+
+    def go_close(self, state, now=NOW + 600, rc=""):
+        def gh(args, stdin=""):
+            if args[1:3] == ["issue", "view"]:
+                self.gh.calls.append((args, stdin))
+                return json.dumps({"state": state})
+            return self.gh(args, stdin)
+        ports = sentry_poll.Ports(opener=self.sentry, discord=self.dc, gh=gh, fix=self.fake_fix,
+                                  close=lambda root, pol, key, t: self.closes.append((root, pol, key, t)) or rc)
+        return sentry_poll.run(self.root, self.policy, self.auth, self.discord, now, ports)
+
+    def test_closed_issue_releases_slot_before_fix(self):
+        self.fix_log({"event": "started", "key": "AA-42", "mode": "on"}, {"event": "started", "key": "AA-7", "mode": "on"})
+        out = self.go_close("CLOSED")
+        self.assertEqual(self.closes, [(self.root, self.policy, "AA-42", 60)])  # 이 실행기가 발급하지 않은 AA-7 은 건드리지 않음
+        self.assertEqual([i["event"] for i in out["items"]], ["released", "fix"])
+        view, = [a for a, _ in self.gh.calls if a[1:3] == ["issue", "view"]]
+        self.assertEqual(view[3:], ["42", "-R", "org/game", "--json", "state"])
+
+    def test_open_or_already_closed_issue_is_left(self):
+        self.fix_log({"event": "started", "key": "AA-42", "mode": "on"})
+        self.go_close("OPEN")
+        self.fix_log({"event": "closed", "key": "AA-42"})
+        out = self.go_close("CLOSED", NOW + 900)
+        self.assertEqual(self.closes, [])
+        self.assertEqual([i["event"] for i in out["items"]], ["fix"])
+
+    def test_close_failure_is_logged_and_retried(self):
+        self.fix_log({"event": "started", "key": "AA-42", "mode": "on"})
+        out = self.go_close("CLOSED", rc="종료 1")
+        self.assertEqual(out["items"][0], {"event": "failed", "sentry": "4", "key": "AA-42", "stage": "reap", "reason": "종료 1"})
+        self.go_close("CLOSED", NOW + 900)
+        self.assertEqual(len(self.closes), 2)
+
+    def test_real_qa_fix_close_frees_slot(self):
+        """실제 qa_fix.py --close 를 같은 환경으로 실행해 closed 가 기록되는지"""
+        self.fix_log({"event": "started", "key": "AA-42", "mode": "on"})
+        self.assertEqual(sentry_poll.run_close(self.root, self.policy, "AA-42", 30), "")
+        with open(os.path.join(self.root, "qa", "fix-log.jsonl"), encoding="utf-8") as f:
+            rows = [json.loads(ln) for ln in f]
+        self.assertEqual((rows[-1]["event"], rows[-1]["key"]), ("closed", "AA-42"))
+
+
+class ThreadTarget(Base):
+    """보고 대상이 스레드(type 11·12)면 새 스레드 없이 그 안에 오류별 메시지를 쓰고 그 메시지에 답글로 이음"""
+
+    def setUp(self):
+        super().setUp()
+        self.baseline()
+        self.sentry.issues.insert(0, issue(4))
+
+    def test_thread_target_posts_message_and_replies(self):
+        for kind in (11, 12):
+            with self.subTest(kind=kind):
+                self.reset(kind)
+                out = self.go(NOW + 300)
+                self.assertEqual([i["event"] for i in out["items"]], ["issued", "posted", "threaded", "linked", "queued", "fix"])
+                self.assertEqual([c[1] for c in self.dc.calls], ["/channels/C-SENTRY/messages"] * 2)  # 스레드 생성 없음
+                self.assertEqual(self.dc.calls[1][2]["message_reference"]["message_id"], "m1")
+                row = self.queue()[-1]
+                self.assertEqual((row["channel"], row["reply"]), ("C-SENTRY", "m1"))
+
+    def reset(self, kind):
+        self.dc.calls.clear()
+        self.dc.types = {"C-SENTRY": kind}
+        st = self.state()
+        st["on"] = {}
+        with open(os.path.join(self.root, "poll", "state.json"), "w", encoding="utf-8") as f:
+            json.dump(st, f)
+        self.gh.found = {}
+
+    def test_text_channel_keeps_thread_per_error(self):
+        self.go(NOW + 300)
+        self.assertEqual(self.dc.gets, ["/channels/C-SENTRY"])
+        self.assertNotIn("reply", self.queue()[0])
+        self.assertNotIn("message_reference", self.dc.calls[2][2])

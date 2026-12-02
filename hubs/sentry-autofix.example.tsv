@@ -13,7 +13,7 @@ stack_lines	8	GitHub 이슈 본문에 싣는 스택 위쪽 줄 수
 levels	error	처리할 수준. 없으면 모든 수준. 다른 수준은 기록만 함
 levels	fatal	처리할 수준
 # environments	development	처리할 환경(Sentry environment 태그). 줄을 지우면 모든 환경. 여러 줄이면 목록
-# channel	<채널 ID>	알림 채널. 줄이 없으면 discord-bot.env 의 QA_CHANNEL. Sentry 전용 채널을 만들면 여기만 바꿈
+# channel	<채널 ID>	알림 자리. 줄이 없으면 discord-bot.env 의 QA_CHANNEL. 채널이면 오류마다 스레드, 스레드(종류 11·12)면 그 안에 오류별 메시지를 쓰고 그 메시지 답글로 진행을 이음
 daily_max	3	하루 상한(건). sentry_poll 은 새 발급 수, qa_fix 는 수정 시작 수. QA 몫과 따로 셈
 poll_sec	300	읽기 주기(초). hubs/launchd/ai.lrm.sentrypoll.plist 의 StartInterval 과 같게 둠
 fix_timeout_min	30	sentry_poll 이 부르는 qa_fix.py 1회차 제한 시간(분)
@@ -30,7 +30,7 @@ retry_max	1	같은 티켓 재시도 상한(회). 첫 시도는 세지 않음
 timeout_min	10	기능 코디네이터 열기(feature_open.sh) 1건 제한 시간(분)
 summary_max	500	알림에 싣는 수정 요약 글자 상한
 images_max	4	스레드에 올리는 전/후 이미지 개수 상한
-hubs_open_max	2	동시에 열려 있는 Sentry 수정 허브 상한(건). QA 몫과 따로 셈
+hubs_open_max	2	동시에 열려 있는 Sentry 수정 허브 상한(건). QA 몫과 따로 셈. GitHub 이슈가 닫히면 sentry_poll 이 다음 회차에 qa_fix.py --close 로 반납
 feature_script	~/.config/lrm-hubs/feature_open.sh	수정 작업을 여는 기능 코디네이터 스크립트
 project	-	feature_projects.tsv 의 프로젝트 키(--project). '-' 는 --project 없이 아래 repo 를 REPO 환경으로 넘김(QA 봇 AllAdrift 정책과 같은 방식)
 repo	~/project/AllAdrift	수정할 게임 저장소(feature_open.sh 의 REPO)

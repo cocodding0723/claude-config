@@ -10,6 +10,8 @@
 중간 실패는 그 단계에서 멈추고 다음 실행이 남은 단계만 이음(발급을 되풀이하지 않음).
 수준(levels)·환경(environments)이 안 맞으면 filtered 로 기록만 함. 하루 상한(daily_max)은 새 발급(dry 는 would_send)만 셈.
 정책 값(전송·조직·프로젝트·수준·환경·채널·상한·제목 길이·저장소·label·알림 설정)은 정책 표 한 곳.
+알림 자리(channel)가 채널이면 오류마다 스레드, 스레드(종류 11·12)면 그 안에 오류별 메시지를 쓰고 링크·진행을 그 메시지 답글로 이음(큐 줄 reply).
+슬롯 반납: on 회차마다 qa_fix 가 started 로 쥔 이 실행기 티켓의 GitHub 이슈가 닫혔으면 qa_fix.py --close 를 같은 환경으로 실행.
 Discord 글·스레드 이름에 넣는 Sentry 값은 멘션·링크·마크다운·URL 자동 임베드를 무력화함.
 Sentry 읽기 전송은 정책 표 sentry_transport: cli(기본, 인증된 sentry CLI. 토큰 파일을 열지 않음) | token(환경 파일의 토큰). 토큰은 출력·기록하지 않음.
 push·PR 생성은 하지 않음. qa_fix 가 여는 수정 작업의 승인 조건은 정책 표 문구(goal_tpl·out_tpl)가 정함.
@@ -52,6 +54,10 @@ ISSUED, POSTED, THREADED, LINKED, QUEUED = "issued", "posted", "threaded", "link
 STEPS = (ISSUED, POSTED, THREADED, LINKED, QUEUED)
 # Discord API 한도: 글 2000자, 스레드 이름 100자, 자동 보관 분(60·1440·4320·10080 중 하나)
 MSG_MAX, NAME_MAX, ARCHIVE_MIN = 2000, 100, 10080
+# Discord 채널 종류 중 스레드(공개·비공개). 보고 대상이 스레드면 그 안에 오류별 메시지를 씀
+THREAD_TYPES = (11, 12)
+# qa_fix 수정 기록(작업 폴더 기준)과 이벤트. started 인데 closed 가 없으면 동시 허브 슬롯을 쥔 상태
+FIX_LOG, FIX_STARTED, FIX_CLOSED = os.path.join("qa", "fix-log.jsonl"), "started", "closed"
 # Discord 마크다운 기호(굵게·기울임·밑줄·취소선·가림·인용·코드·제목·탈출 문자)와 URL 의 '//' 앞
 MD_RE, URL_RE = re.compile(r"([\\*_~|>`#])"), re.compile(r"(?i)\b([a-z][a-z0-9+.-]*):(?=//)")
 QA_FIX = os.path.join(HERE, "qa_fix.py")
@@ -100,8 +106,15 @@ class Chat:
     def __init__(self, api) -> None:
         self.api = api
 
-    def post(self, channel: str, text: str) -> str:
-        return str(self.api.call("POST", f"/channels/{channel}/messages", {"content": text[:MSG_MAX], "allowed_mentions": {"parse": []}})["id"])
+    def post(self, channel: str, text: str, reply: str = "") -> str:
+        """reply: 답글로 이을 메시지 ID(스레드 대상에서 오류별 메시지 기준으로 진행을 남김)"""
+        data = {"content": text[:MSG_MAX], "allowed_mentions": {"parse": []}}
+        if reply:
+            data["message_reference"] = {"message_id": reply, "fail_if_not_exists": False}
+        return str(self.api.call("POST", f"/channels/{channel}/messages", data)["id"])
+
+    def is_thread(self, channel: str) -> bool:
+        return (self.api.call("GET", f"/channels/{channel}") or {}).get("type") in THREAD_TYPES
 
     def thread(self, channel: str, msg: str, name: str) -> str:
         return str(self.api.call("POST", f"/channels/{channel}/messages/{msg}/threads",
@@ -131,6 +144,17 @@ def run_fix(root: str, policy_path: str, timeout_s: int, conf: str = "") -> dict
     return {"error": f"종료 {res.returncode}", **({"notify": notify} if notify else {})}
 
 
+def run_close(root: str, policy_path: str, key: str, timeout_s: int) -> str:
+    """qa_fix.py --close 를 run_fix 와 같은 환경으로 실행. 실패는 종류만, 성공은 ''"""
+    env = {k: v for k, v in os.environ.items() if k != "LRM_QA_FIX_MODE"}
+    env.update(LRM_HUB_DIR=root, LRM_QA_FIX_POLICY=policy_path)
+    try:
+        res = subprocess.run([sys.executable, "-I", QA_FIX, "--close", key], capture_output=True, text=True, timeout=timeout_s, env=env)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return type(err).__name__
+    return "" if res.returncode == 0 else f"종료 {res.returncode}"
+
+
 @dataclass
 class Ports:
     """바깥 호출 주입점. 시험은 가짜로 바꿈"""
@@ -138,6 +162,7 @@ class Ports:
     discord: object = qa_discord.Rest  # 토큰 → call(method, path, body)
     gh: object = None  # gh 실행(qa_github 의 run 형식). None 이면 실제 gh
     fix: object = run_fix
+    close: object = run_close
 
 
 def plain(text: str, limit: int) -> str:
@@ -188,9 +213,9 @@ class Round:
     """회차 1번. 상태(state.json)·기록(log.jsonl)은 작업 폴더 poll/ 아래. 잠금으로 겹친 실행을 막음"""
 
     def __init__(self, root: str, pol: Policy, policy_path: str, now: float, sentry, tracker=None, chat=None, channel: str = "",
-                 fix=None) -> None:
+                 fix=None, close=None) -> None:
         self.root, self.pol, self.policy_path, self.now = root, pol, policy_path, now
-        self.sentry, self.tracker, self.chat, self.channel, self.fix = sentry, tracker, chat, channel, fix
+        self.sentry, self.tracker, self.chat, self.channel, self.fix, self.close = sentry, tracker, chat, channel, fix, close
         self.mode, self.dir = pol.mode, os.path.join(root, POLL_DIR)
         self.day = datetime.date.fromtimestamp(now).isoformat()
         self.out = {"mode": self.mode, "items": [], "stopped": ""}
@@ -206,6 +231,8 @@ class Round:
             self.st = self.load()
             first = "baseline_at" not in self.st
             self.loop()
+            if self.mode == ON and self.close and not first:  # 닫힌 이슈의 허브 슬롯을 먼저 돌려받아 새 수정이 막히지 않게
+                self.reap()
             if self.mode == ON and self.fix and not first:  # 첫 실행은 기준점 기록만
                 res = self.fix(self.root, self.policy_path, self.pol.fix_timeout_min * 60, self.pol.qa_conf)
                 self.out["fix"] = res
@@ -239,6 +266,42 @@ class Round:
         with open(os.path.join(self.dir, LOG), "a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
         self.out["items"].append({k: v for k, v in row.items() if k in ("event", "sentry", "key", "stage", "reason", "count", "notify") and v != ""})
+
+    def reap(self) -> None:
+        """qa_fix 가 started 로 쥔 Sentry 티켓 중 GitHub 이슈가 닫힌 것을 qa_fix.py --close 로 반납. 실패는 다음 회차가 다시 봄"""
+        rows = []
+        try:
+            with open(os.path.join(self.root, FIX_LOG), encoding="utf-8") as f:
+                for ln in f:
+                    try:
+                        rows.append(json.loads(ln))
+                    except ValueError:
+                        continue
+        except FileNotFoundError:
+            return
+        rows = [r for r in rows if isinstance(r, dict)]
+        held = {r.get("key") for r in rows if r.get("event") == FIX_STARTED and r.get("mode") == ON}
+        held -= {r.get("key") for r in rows if r.get("event") == FIX_CLOSED}
+        ours = {rec["key"]: sid for sid, rec in self.st.get(ON, {}).items() if rec.get("key")}
+        for key in sorted(k for k in held if k in ours):
+            try:
+                closed = self.closed(key)
+            except qa_core.TrackerError as err:
+                self.write("failed", ours[key], key, stage="reap", reason=str(err))
+                continue
+            if not closed:
+                continue
+            why = self.close(self.root, self.policy_path, key, self.pol.fix_timeout_min * 60)
+            self.write("failed" if why else "released", ours[key], key, **({"stage": "reap", "reason": why} if why else {}))
+
+    def closed(self, key: str) -> bool:
+        """GitHub 이슈가 닫혔는지(qa_github 은 상태 조회가 없어 같은 gh 실행 주입점으로 읽음)"""
+        t = self.tracker
+        try:
+            d = json.loads(t.run(["gh", "issue", "view", t._num(key), "-R", t.conf["repo"], "--json", "state"]) or "{}")
+        except ValueError:
+            raise qa_core.TrackerError("상태 응답 해석 실패") from None
+        return isinstance(d, dict) and str(d.get("state", "")).upper() == "CLOSED"
 
     # ---- 회차 ----
 
@@ -351,16 +414,27 @@ class Round:
         tmax = self.pol.title_max
         if step == POSTED:
             rec["channel"] = rec.get("channel") or self.channel
+            if "in_thread" not in rec:
+                rec["in_thread"] = self.chat.is_thread(rec["channel"])
+                self.save()
             short, level, title = (inert(rec[k], tmax) for k in ("short", "level", "title"))
             release = inert(rec.get("release"), tmax) or "버전 미확인"
             rec["msg"] = self.chat.post(rec["channel"], f"🔴 Sentry {short} · {level} · {release}\n{title}")
         elif step == THREADED:
-            rec["thread"] = self.chat.thread(rec["channel"], rec["msg"], label(f"Sentry {rec['short']} {rec['title']}", NAME_MAX))
+            if rec.get("in_thread"):  # 스레드 안에 스레드를 못 만듦. 그 스레드가 곧 보고 자리
+                rec["thread"] = rec["channel"]
+            else:
+                rec["thread"] = self.chat.thread(rec["channel"], rec["msg"], label(f"Sentry {rec['short']} {rec['title']}", NAME_MAX))
         elif step == LINKED:
-            self.chat.post(rec["thread"], f"GitHub 이슈 {rec['key']} 발급: {rec['link']}\n수정 작업이 시작되면 진행·결과를 이 스레드에 남김")
+            where = f"{rec['short']} 오류 메시지의 답글" if rec.get("in_thread") else "이 스레드"
+            self.chat.post(rec["thread"], f"GitHub 이슈 {rec['key']} 발급: {rec['link']}\n수정 작업이 시작되면 진행·결과를 {where}로 남김",
+                           rec["msg"] if rec.get("in_thread") else "")
         elif step == QUEUED:
-            qa_core.Store(self.root).enqueue({"key": rec["key"], "chat": "discord", "channel": rec["thread"], "source": "sentry",
-                                              "sentry": sid, "symptoms": [], "area": "", "reporter": "", "at": int(self.now)})
+            row = {"key": rec["key"], "chat": "discord", "channel": rec["thread"], "source": "sentry",
+                   "sentry": sid, "symptoms": [], "area": "", "reporter": "", "at": int(self.now)}
+            if rec.get("in_thread"):
+                row["reply"] = rec["msg"]  # 스레드 대상: 결과를 오류별 메시지 기준으로 잇는 근거
+            qa_core.Store(self.root).enqueue(row)
 
 
 def read_env(path: str, keys: tuple) -> dict:
@@ -398,7 +472,7 @@ def run(root: str, policy_path: str, auth_path: str, discord_path: str, now: flo
         raise SetupError(f"알림 채널 없음 — 정책 표 channel 이나 {discord_path} 의 QA_CHANNEL 확인")
     tracker = qa_core.make_tracker({"tracker": "github", "github": pol.github}, {}, run=ports.gh)
     chat = Chat(ports.discord(env["DISCORD_BOT_TOKEN"]))
-    return Round(root, pol, policy_path, now, sentry, tracker, chat, channel, ports.fix).run()
+    return Round(root, pol, policy_path, now, sentry, tracker, chat, channel, ports.fix, ports.close).run()
 
 
 def main(argv=None, ports: Ports = None) -> int:
