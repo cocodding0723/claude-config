@@ -10,7 +10,7 @@
 | 2 | 착수 전 현재 상태 도식 + 현재 화면 캡처를 기능 스레드에 기록으로 올리고 바로 설계(12-02 부터 확인 대기 없음) | 기능 코디네이터 | Slack 봇, `doc-kit` |
 | 3 | 계획서(`plan.md` 양식, `plan_check.py` 통과)를 기능 스레드에 기록으로 올리고 바로 구현(12-02 부터 컨펌 없음) | 기능 코디네이터 | `jira-issue` |
 | 4 | (필요할 때만) 워커 워크스페이스 + 호스트 선택. 같은 코드에 묶인 일은 코디네이터가 직접 | 허브 | `create_worker_ws.sh`, `pick_host.sh` |
-| 5 | 구조 영향 → 구조안 승인 | 기능 코디네이터 → 작업판 결정 카드 → 사용자 | `doc-kit` + `check.py`, `board-ask` |
+| 5 | 구조 영향 → 구조안을 기능 스레드에 기록으로 올리고 바로 진행(12-02 부터 승인 없음) | 기능 코디네이터 | `doc-kit` + `check.py`, `hub_report.py add --kind info` |
 | 6 | 구현 | 워커 | `orca-coordinator` 배정, 모델 라우팅(common-rules) |
 | 7 | 코드 정리 | 워커 | `pretty-code`, `csharp-readable-layout`, `comment-lint` |
 | 8 | 독립 리뷰(다른 모델) | 허브 | `code-review`, `blast-radius` |
