@@ -304,6 +304,11 @@ hubs/jira_free_transitions.tsv	.config/lrm-hubs/jira_free_transitions.tsv	link
 hubs/jira_evidence.tsv	.config/lrm-hubs/jira_evidence.tsv	link
 hubs/scripts/hook_stats.py	.config/lrm-hubs/hook_stats.py	link
 hubs/launchd/ai.lrm.hookstats.plist	Library/LaunchAgents/ai.lrm.hookstats.plist	copy
+hubs/scripts/event_collect.py	.config/lrm-hubs/event_collect.py	link
+hubs/scripts/session_events.py	.config/lrm-hubs/session_events.py	link
+hubs/scripts/metrics.py	.config/lrm-hubs/metrics.py	link
+hubs/scripts/weekly_report.py	.config/lrm-hubs/weekly_report.py	link
+hubs/token_prices.tsv	.config/lrm-hubs/token_prices.tsv	link
 hubs/feature_projects.tsv	.config/lrm-hubs/feature_projects.tsv	link
 hubs/scripts/doc_archive.py	.config/lrm-hubs/doc_archive.py	link
 hubs/docs/doc-archive.md	.config/lrm-hubs/docs/doc-archive.md	link
