@@ -38,6 +38,14 @@ def is_deploy(it: dict) -> bool:
     return (it.get("type") == 2 and data.get("name") in NAMES) or (it.get("type") == 3 and str(data.get("custom_id", "")).startswith(PREFIX))
 
 
+def channel() -> str:
+    """배포를 받는 채널(설정 channel). 비면 제한 없음"""
+    try:
+        return str(qa_deploy.load_conf().get("channel") or "")
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
 def deny() -> dict:
     return {"type": REPLY, "data": {"content": "배포는 사용자·감독님만 할 수 있습니다.", "flags": EPHEMERAL}}
 
@@ -61,6 +69,9 @@ def handle(it: dict, env: dict, api, log):
     if str(who.get("id", "")) not in allowed(env):
         return deny(), None
     data = it.get("data") or {}
+    only = channel()
+    if only and str(it.get("channel_id", "")) != only:
+        return {"type": REPLY, "data": {"content": f"배포는 <#{only}> 에서", "flags": EPHEMERAL}}, None
     if it.get("type") == 2:
         branch = next((o.get("value") for o in data.get("options") or [] if o.get("name") == "원천"), None) or "dev"
 

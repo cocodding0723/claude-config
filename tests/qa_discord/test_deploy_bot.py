@@ -60,6 +60,12 @@ class DeployBot(unittest.TestCase):
         self.assertIn("--preview", args)
 
 
+    def test_other_channel_only_gets_notice(self):
+        with mock.patch.object(qa_deploy, "load_conf", return_value={"channel": "777"}):
+            reply, after = d.handle(cmd("1"), ENV, None, print)
+        self.assertEqual((reply["data"]["content"], after), ("배포는 <#777> 에서", None))
+
+
 class Version(unittest.TestCase):
     def test_next_version_rules(self):
         self.assertEqual(qa_deploy.next_version("0.1.3", ["v0.1.2", "v0.1.3"]), "0.1.4")
