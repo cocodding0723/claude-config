@@ -5,8 +5,11 @@
 #       unity_slot.sh release <슬롯번호>
 #       unity_slot.sh status
 set -u
+# 설치본은 ~/.config/lrm-hubs 의 링크. 형제 파일은 링크를 푼 원본 폴더에서 찾음(unity_res.py 가 설치 목록에 없어 allow 실패 → 자리 1 고정이던 원인, 12-02)
+SRC="$0"; while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T" ;; *) SRC="$(dirname "$SRC")/$T" ;; esac; done
+HERE=$(cd "$(dirname "$SRC")" && pwd -P)
 ROOT="${LRM_UNITY_SLOT_DIR:-/tmp/lrm-unity-slots}"
-RES="${LRM_UNITY_RES:-$(cd "$(dirname "$0")" && pwd)/unity_res.py}"
+RES="${LRM_UNITY_RES:-$HERE/unity_res.py}"
 # 자리 번호 범위. 고정값이 없으면 동적 상한(unity_res.py SLOT_MAX)
 CAP="${LRM_UNITY_SLOTS:-4}"
 mkdir -p "$ROOT/queue"
@@ -39,7 +42,7 @@ case "${1:-}" in
       [ -f "$ticket" ] || { echo "오류: 소유 pid $owner 종료로 대기표 회수. 다시 실행" >&2; exit 3; }
       first=$(python3 "$RES" pick "$ROOT/queue" 2>/dev/null) || first=$(ls "$ROOT/queue" | sort | head -1)
       used=$(ls -d "$ROOT"/slot-* 2>/dev/null | wc -l | tr -d ' ')
-      MAX=$(python3 "$RES" allow "$used" 2>/dev/null) || MAX=1
+      MAX=$(python3 "$RES" allow "$used" 2>"$ROOT/allow.err") || { MAX=1; echo "경고: 자리 계산 실패로 1개만 허용($(head -1 "$ROOT/allow.err")). 조치: $RES 확인" >&2; }
       if [ "$ROOT/queue/$first" = "$ticket" ] && [ "$used" -lt "$MAX" ]; then
         for i in $(seq 1 "$CAP"); do
           if mkdir "$ROOT/slot-$i" 2>/dev/null; then

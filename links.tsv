@@ -156,6 +156,7 @@ hubs/scrum-share.example.md	.config/lrm-hubs/scrum-share.example.md	link
 hubs/scripts/set_main_terminal.sh	.config/lrm-hubs/set_main_terminal.sh	link
 hubs/scripts/unity_slot.sh	.config/lrm-hubs/unity_slot.sh	link
 hubs/scripts/unity-run	.config/lrm-hubs/unity-run	link
+hubs/scripts/unity_res.py	.config/lrm-hubs/unity_res.py	link
 hubs/scripts/feature_open.sh	.config/lrm-hubs/feature_open.sh	link
 hubs/scripts/feature_close.sh	.config/lrm-hubs/feature_close.sh	link
 hubs/scripts/feature_project.sh	.config/lrm-hubs/feature_project.sh	link
@@ -278,6 +279,7 @@ board/bin/board-size	orca/board/bin/board-size	link
 board/lib/board_size.py	orca/board/lib/board_size.py	link
 board/size_rules.tsv	orca/board/size_rules.tsv	link
 board/lib/board_scope.py	orca/board/lib/board_scope.py	link
+board/lib/board_caps.py	orca/board/lib/board_caps.py	link
 board/bin/board-merge-check	orca/board/bin/board-merge-check	link
 board/bin/board-merge	orca/board/bin/board-merge	link
 board/bin/board-run	orca/board/bin/board-run	link

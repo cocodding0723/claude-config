@@ -49,7 +49,12 @@ class AllowTest(unittest.TestCase):
     def test_pressure_keeps_running(self):
         # 압박 중엔 늘리지 않지만 실행 중 자리는 유지
         self.assertEqual(ur.allowed(3, self.SNAP, 1000, ur.SWAP_PAGES_MAX + 1), 3)
-        self.assertEqual(ur.allowed(2, {**self.SNAP, "load": 19}, 1000, 0), 2)
+        self.assertEqual(ur.allowed(2, {**self.SNAP, "load": 37}, 1000, 0), 2)
+
+    def test_load_below_core_ratio_not_pressure(self):
+        # 12-02 실측: 18코어·부하 15.5·남은 26.8GB·누적 스왑 4,546만(최근 증가 0) → 자리 3
+        snap = {"avail_mb": 27443, "swapouts": 45461356, "load": 15.5, "cores": 18}
+        self.assertEqual(ur.allowed(0, snap, ur.EST_DEFAULT_MB, 0), 3)
 
     def test_estimate_median(self):
         with tempfile.TemporaryDirectory() as d:

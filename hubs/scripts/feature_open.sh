@@ -17,6 +17,7 @@ CFG_MODEL="${LRM_FEATURE_MODEL:-claude-sonnet-5-5}"
 CFG_EFFORT="${LRM_FEATURE_EFFORT:-medium}"
 CFG_SPRINT_FILE="${LRM_SPRINT_FILE:-$HOME/.config/lrm-hubs/sprint-start}"   # 이 스프린트의 시작일 한 줄(YYYYMMDD). 스프린트가 바뀔 때 한 번 고침
 CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 Slack 스레드 시작 보고를 예약하는 CLI
+CFG_CAPS="${LRM_BOARD_CAPS:-$HERE/../../board/lib/board_caps.py}"   # 구현 동시 상한 계산. board-stage 와 같은 함수
 
 usage() {
   cat <<'USAGE'
@@ -33,6 +34,7 @@ usage() {
   3 작업판 epic 카드 (bd create -t epic, label feature:<slug>·branch:<통합 브랜치>·repo:<저장소>·base:<기준>. 범위 검사 기준·완료 증거 커밋 묶기·병합 기록 대조에 씀)
   4 역할 파일 ~/.config/lrm-hubs/roles/role-feat-<slug>.txt 와 Opus 코디네이터 기동
     (살아 있는 코디네이터가 있으면 기동하지 않음)
+    구현 동시 상한(board_caps.py, 자원·진행 중 기능 상태로 계산)을 함께 보여 주고, 이미 찼으면 경고. 접수·설계는 진행되고 구현 진입은 board-stage 가 막음
   5 기능 Slack 스레드 시작 예약: hub_report 에 epic 주제 "시작" 한 줄(같은 내용은 중복 무시라 재실행 안전).
     스레드를 열고 epic 에 label slack-thread:<ts> 를 붙이는 일은 report_sender 가 함. 예약 실패는 경고만 하고 종료 코드에 영향 없음
 
@@ -168,6 +170,15 @@ if [ -z "$EPIC" ]; then
   fi
 fi
 
+# 구현 동시 상한: 막지 않고 알림만. 계산 실패는 빈 값
+CAPS_JSON=$(BOARD_DIR="$CFG_BOARD" python3 "$CFG_CAPS" status --project "$P_KEY" --json 2>/dev/null) || CAPS_JSON=""
+CAPS_LINE="" CAPS_FULL=0
+if [ -n "$CAPS_JSON" ]; then
+  CAPS_LINE=$(jq -r '"\(.used)/\(.limit) — \(.why)"' <<< "$CAPS_JSON")
+  CAPS_FULL=$(jq -r 'if .used + 1 > .limit then 1 else 0 end' <<< "$CAPS_JSON")
+  [ "$CAPS_FULL" = 0 ] || [ "$EPIC_STATE" != new ] || echo "⚠️ 구현 상한 찼음($CAPS_LINE) — 접수·설계는 진행, 구현 진입은 다른 기능이 끝나거나 사용자 승인(board-stage --user-said) 뒤" >&2
+fi
+
 SKIP_APPLIED=""; [ "$EPIC_STATE" = new ] && SKIP_APPLIED="$SKIP_NAMES"  # 건너뛰기는 새 기능 카드를 만들 때만 적음
 render_role() { # 템플릿 → 역할 파일
   sed -e "s|{{NAME}}|$NAME|g" -e "s|{{TICKET}}|${TICKET:-티켓 없음}|g" -e "s|{{BRANCH}}|$BRANCH|g" -e "s|{{BASE}}|$BASE_REF|g" \
@@ -198,8 +209,8 @@ fi
 
 if [ "$JSON" = 1 ]; then
   jq -nc --arg s "$STATUS" --arg slug "$SLUG" --arg t "$TICKET" --arg p "$P_KEY" --arg b "$BRANCH" --arg bs "$BRANCH_STATE" --arg base "$BASE_REF" \
-    --arg hub "$HUB" --arg e "$EPIC" --arg es "$EPIC_STATE" --arg role "$ROLE_OUT" --arg out "$HUB_OUT" --arg skip "$SKIP_APPLIED" \
-    '{status:$s, project:$p, slug:$slug, ticket:$t, branch:$b, branch_state:$bs, base:$base, hub:$hub, epic:$e, epic_state:$es, role_file:$role, skips:$skip, hub_output:$out}'
+    --arg hub "$HUB" --arg e "$EPIC" --arg es "$EPIC_STATE" --arg role "$ROLE_OUT" --arg out "$HUB_OUT" --arg skip "$SKIP_APPLIED" --argjson caps "${CAPS_JSON:-null}" \
+    '{status:$s, caps:$caps, project:$p, slug:$slug, ticket:$t, branch:$b, branch_state:$bs, base:$base, hub:$hub, epic:$e, epic_state:$es, role_file:$role, skips:$skip, hub_output:$out}'
 else
   echo "상태: $STATUS"
   echo "프로젝트: $P_KEY (${TICKET:-티켓 없음})"
@@ -207,6 +218,7 @@ else
   echo "허브: $HUB"
   echo "epic: $EPIC ($EPIC_STATE, label $LABEL)"
   [ -z "$SKIP_NAMES" ] || echo "건너뛰기: ${SKIP_APPLIED:-적용 안 함(이미 연 기능 — board-skip $EPIC <이름> 급함 --user-said \"<원문>\" 으로 검)}"
+  [ -z "$CAPS_LINE" ] || echo "구현 상한: $CAPS_LINE"
   echo "역할 파일: $ROLE_OUT"
   printf '%s\n' "$HUB_OUT"
 fi
