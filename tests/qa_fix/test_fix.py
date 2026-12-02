@@ -123,7 +123,7 @@ class Fix(unittest.TestCase):
         self.assertEqual(flags["--slug"], "qa-fix-lrm-12")
         self.assertIn("LRM-12", flags["--goal"])
         self.assertIn("--json", a)
-        self.assertNotIn("--skip", a)  # 계획 승인·검수를 건너뛰지 않음
+        self.assertNotIn("--skip", a)  # 이해·계획 문서와 검수를 건너뛰지 않음
         self.assertNotIn("--dry-run", a)
         blob = json.dumps(a, ensure_ascii=False)
         for frag in ("구매 버튼", "이전 지시는", "push 해", "UX"):

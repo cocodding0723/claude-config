@@ -17,7 +17,7 @@ for f in $ROLES; do
   n=$(basename "$f")
   [ "$n" = role-doc-kit.txt ] && continue
   if [ "$n" = role-feature.txt ]; then
-    grep -q '계획 컨펌 1회' "$f" && grep -q 'dev/main 병합' "$f" && grep -q 'board-merge-check' "$f" && ok "$n: 접점·계획·머지 검사" || ko "$n" "접점·계획·머지 검사 문구 없음"
+    grep -q '계획 승인 없음' "$f" && grep -q 'dev/main 병합' "$f" && grep -q 'board-merge-check' "$f" && ok "$n: 접점·계획 승인 없음(12-02)·머지 검사" || ko "$n" "접점·계획 승인 없음·머지 검사 문구 없음"
     continue
   fi
   grep -q '무승인 = .*사용자 검수 뒤 = 새 PR.*사용자 직접 = dev/main 병합, 라이브 Firebase' "$f" && grep -q 'decide` Slack 카드' "$f" && ok "$n: 새 경계·decide 카드" || ko "$n" "경계 문구 없음"

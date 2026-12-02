@@ -23,7 +23,7 @@ status_line	{title} — 지금 {stage} 단계{doing} · 할 일: {todo}
 status_doing	· 진행 중 {count}장({titles})
 status_none	없음
 stage_names	stage:intake=접수,stage:understand=이해,stage:design=설계,stage:build=구현,stage:verify=검증,stage:review=검수,stage:ship=반영
-stage_todo	stage:design=계획 승인 카드에 답(카드가 올라왔을 때),stage:review=검수 카드에 통과·고칠 점 답,stage:ship=병합 승인
+stage_todo	stage:review=검수 카드에 통과·고칠 점 답,stage:ship=병합 승인
 stage_unknown	정해지지 않은
 doing_titles_max	3
 title_chars	30
