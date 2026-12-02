@@ -9,7 +9,7 @@ ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/cc-hooks.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 # run <훅> <명령> <cwd> → pass|allow|ask|deny
-run() { local out; out=$(printf '%s' "$(jq -cn --arg c "$2" --arg d "$3" '{tool_input:{command:$c},cwd:$d}')" | HOME="$SB/home" bash "$H/$1" 2>/dev/null); [ -z "$out" ] && { echo pass; return; }; printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision'; }
+run() { local out; out=$(printf '%s' "$(jq -cn --arg c "$2" --arg d "$3" '{tool_input:{command:$c},cwd:$d}')" | HOME="$SB/home" bash "$H/$1" 2>/dev/null); [ -z "$out" ] && { echo pass; return; }; printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision // (if .additionalContext then "warn" else null end)'; }
 exp() { local got; got=$(run "$2" "$3" "$4"); [ "$got" = "${5:-pass}" ] && ok "$1" || ko "$1" "기대 ${5:-pass}, 실제 ${got:-빈 출력}"; }
 mkdir -p "$SB/home"
 mk() { git init -q -b "$2" "$1"; git -C "$1" commit -q --allow-empty -m init; }
@@ -108,19 +108,20 @@ git -C "$R" checkout -q main
 # ---- search-guard ----
 SG=search-guard.sh; HM="$SB/home"; mkdir -p "$HM/orca/ws"
 exp "search-guard: find / 차단" $SG 'find / -name x' /tmp deny
-exp "search-guard: find ~ 차단" $SG 'find ~ -name x' /tmp deny
-exp "search-guard: find \$HOME 차단" $SG 'find $HOME -type f' /tmp deny
-exp "search-guard: find $HM 차단(절대 경로)" $SG "find $HM -name x" /tmp deny
+exp "search-guard: find ~ 경고만" $SG 'find ~ -name x' /tmp warn
+exp "search-guard: find \$HOME 경고만" $SG 'find $HOME -type f' /tmp warn
+exp "search-guard: find $HM 경고만(절대 경로)" $SG "find $HM -name x" /tmp warn
 exp "search-guard: find /Users 차단" $SG 'find /Users -name x' /tmp deny
-exp "search-guard: find ~/* 차단" $SG 'find ~/* -name x' /tmp deny
+exp "search-guard: find ~/* 경고만" $SG 'find ~/* -name x' /tmp warn
 exp "search-guard: grep -rn / 차단" $SG 'grep -rn foo /' /tmp deny
-exp "search-guard: grep -R ~ 차단" $SG 'grep -R foo ~' /tmp deny
-exp "search-guard: grep --recursive ~/ 차단" $SG 'grep --recursive foo ~/' /tmp deny
+exp "search-guard: grep -R ~ 경고만" $SG 'grep -R foo ~' /tmp warn
+exp "search-guard: grep --recursive ~/ 경고만" $SG 'grep --recursive foo ~/' /tmp warn
 exp "search-guard: fd 패턴 + / 차단" $SG 'fd foo /' /tmp deny
-exp "search-guard: fd --search-path ~ 차단" $SG 'fd foo --search-path ~' /tmp deny
-exp "search-guard: bfs -L ~ 차단" $SG 'bfs -L ~ -name x' /tmp deny
+exp "search-guard: fd --search-path ~ 경고만" $SG 'fd foo --search-path ~' /tmp warn
+exp "search-guard: bfs -L ~ 경고만" $SG 'bfs -L ~ -name x' /tmp warn
 exp "search-guard: 파이프 뒤 find 도 차단" $SG 'echo a | find / -name x' /tmp deny
-exp "search-guard: 경로 생략 + cwd 가 홈이면 차단" $SG 'find . -name x' "$HM" deny
+exp "search-guard: 홈과 루트가 섞이면 차단" $SG 'find ~ -name x; find / -name y' /tmp deny
+exp "search-guard: 경로 생략 + cwd 가 홈이면 경고만" $SG 'find . -name x' "$HM" warn
 exp "search-guard: ~/orca 아래는 허용" $SG 'find ~/orca/ws -name x' /tmp
 exp "search-guard: 저장소 상대 경로 허용" $SG 'find . -name x' "$HM/orca/ws"
 exp "search-guard: grep -r 저장소 폴더 허용" $SG 'grep -rn foo src' /tmp
