@@ -7,11 +7,26 @@ import base64
 import datetime
 import json
 import mimetypes
+import os
+import ssl
 import urllib.parse
 import urllib.request
 import uuid
 
 TIMEOUT_S = 30
+SYSTEM_CA = "/etc/ssl/cert.pem"
+
+
+def _tls_context():
+    """python.org 설치본은 인증서 목록이 비어 CERTIFICATE_VERIFY_FAILED. 기본 경로가 비면 macOS 시스템 목록 사용"""
+    paths = ssl.get_default_verify_paths()
+    if not (paths.cafile and os.path.exists(paths.cafile)) and os.path.exists(SYSTEM_CA):
+        return ssl.create_default_context(cafile=SYSTEM_CA)
+    return ssl.create_default_context()
+
+
+def _open(req, timeout):
+    return urllib.request.urlopen(req, timeout=timeout, context=_tls_context())
 
 
 class JiraError(Exception):
@@ -19,7 +34,7 @@ class JiraError(Exception):
 
 
 class Jira:
-    def __init__(self, conf: dict, email: str, token: str, opener=urllib.request.urlopen) -> None:
+    def __init__(self, conf: dict, email: str, token: str, opener=_open) -> None:
         self.conf, self.opener = conf, opener
         self.auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode() if email and token else ""
 
