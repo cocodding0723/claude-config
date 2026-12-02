@@ -107,5 +107,14 @@ chmod +x "$SB/bin/du"
 out=$(COMMON_FILE="$SB/common.txt" run --slug ac --force); rc=$?
 [ "$rc" = 0 ] && echo "$out" | grep -q 'du: test failure' && ! echo "$out" | grep -q '허브 생성·기동 실패' && ok "du 실패: 정상 종료, 원래 stderr만 보존" || ko "du 실패 오탐" "rc=$rc $out"
 
+# 모델·effort: 주지 않으면 역할표 coord 줄, 주면 그 값. 표 도구가 없으면 작업 공간을 만들기 전에 종료 4
+COORD=$(bash "$HERE/../../hubs/scripts/model_for.sh" coord --args)
+out=$(COMMON_FILE="$SB/common.txt" run --slug mdl --dry-run); rc=$?
+[ "$rc" = 0 ] && echo "$out" | grep -qF -- "$COORD (role:" && ok "기본 모델·effort = 역할표 coord" || ko "역할표 기본값" "rc=$rc $COORD / $out"
+out=$(COMMON_FILE="$SB/common.txt" run --slug mdl --dry-run --model claude-sonnet-5-5 --effort low); rc=$?
+echo "$out" | grep -qF -- "--model claude-sonnet-5-5 --effort low" && ok "--model·--effort 가 표보다 우선" || ko "인자 우선" "$out"
+out=$(COMMON_FILE="$SB/common.txt" LRM_MODEL_FOR="$SB/none.sh" run --slug nomf); rc=$?
+[ "$rc" = 4 ] && [ ! -d "$SB/ws/coord-nomf-hub" ] && echo "$out" | grep -q -- "--model·--effort" && ok "표 도구 없음: 종료 4, 작업 공간 없음, 조치 안내" || ko "표 도구 없음" "rc=$rc $out"
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

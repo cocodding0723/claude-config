@@ -56,16 +56,17 @@ COMMON="${COMMON_FILE-$HOME/.claude/skills/orca-hub-create/references/common-rul
 if [ -n "$COMMON" ]; then ORDER="1) 역할 파일 $ROLE 2) 공통 규칙 $COMMON 3) 인계 $HUB/HANDOFF.md"; else ORDER="1) 역할 파일 $ROLE 2) 인계 $HUB/HANDOFF.md"; fi
 P="너는 이 허브의 코디네이터다(재시작). 순서: $ORDER 를 읽고 이어서 진행한다. 인계를 다 읽으면 사용자에게 묻거나 계획만 말하고 멈추지 말고, 인계의 '다음 할 일'부터 바로 진행한다. 승인이 필요한 일만 결정 카드로 묻는다. 다 읽으면 ~/.config/lrm-hubs/board_notify.py post --kind restart --source <허브> '재시작 완료' 한 줄로 작업판에 남긴다(메인 입력창에 보내지 않음)."
 
-MODEL="${LRM_HUB_MODEL:-$("$HERE/model_for.sh" coord)}"  # 단계별 모델 표 hubs/models.tsv
+MODEL="${LRM_HUB_MODEL:-$("$HERE/model_for.sh" coord)}"  # 역할별 표 hubs/models.tsv 의 coord 줄
+EFFORT="${LRM_HUB_EFFORT:-$("$HERE/model_for.sh" coord --effort)}"
 if [ "$DRY" = 1 ]; then
-  echo "새 세션: orca agent launch --agent claude --worktree path:$HUB --model $MODEL --effort medium --surface terminal"
+  echo "새 세션: orca agent launch --agent claude --worktree path:$HUB --model $MODEL --effort $EFFORT --surface terminal"
   echo "준비 확인 뒤 정리 대상(옛 터미널 $OLD 포함, 워커 제외):"
   "$PY" "$DUPS" list --path "$HUB" || true
   exit 0
 fi
 
 # 옛 세션은 새 세션이 준비된 뒤에 닫음. 기동·준비가 실패하면 그대로 남김
-NEW=$(orca agent launch --agent claude --worktree "path:$HUB" --model "$MODEL" --effort medium --surface terminal --prompt "$P" --json | jq -r 'first(.. | objects | .handle? // empty | select(startswith("term_")))')
+NEW=$(orca agent launch --agent claude --worktree "path:$HUB" --model "$MODEL" --effort "$EFFORT" --surface terminal --prompt "$P" --json | jq -r 'first(.. | objects | .handle? // empty | select(startswith("term_")))')
 [ -n "$NEW" ] || { echo "ERROR: 새 세션 핸들을 얻지 못함 — 옛 세션 유지. orca agent launch 출력 확인" >&2; exit 1; }
 "$PY" "$DUPS" ready --handle "$NEW" --timeout "${READY_TIMEOUT:-60}" || { echo "ERROR: 새 세션 $NEW 첫 출력 확인 실패 — 옛 세션 유지. 새 세션 상태를 확인하고 필요하면 직접 닫기" >&2; exit 1; }
 "$PY" "$DUPS" clean --path "$HUB" --keep "$NEW" --also "$OLD" >&2 || { echo "ERROR: 옛 세션 정리 일부 실패 — 위 출력 확인. 새 세션은 $NEW" >&2; echo "$NEW"; exit 1; }

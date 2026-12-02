@@ -32,5 +32,5 @@
 - 현황 질문은 패널·`bd` 조회 출력을 인용해 답한다. 화면·로그를 새로 조사하지 않는다.
 
 ## 토큰
-- 허브 코디네이터는 Sonnet·medium. 차단급 재확인만 Fable 1개.
+- 모델·effort 는 역할별 표 `hubs/models.tsv` 한 곳. 현황 질문에는 `~/.config/lrm-hubs/model_for.sh --list` 출력을 인용한다.
 - 끝난 워커는 결과 보관 확인 뒤 바로 닫게 한다.

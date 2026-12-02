@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 코디네이터 허브 생성: sparse 워크스페이스 + Orca 등록 + Opus 코디네이터 기동·제출 확인
+# 코디네이터 허브 생성: sparse 워크스페이스 + Orca 등록 + 코디네이터 기동·제출 확인
 set -Eeuo pipefail
 hub_error() {
   # 명령 치환의 stderr는 보존하고 최상위 실패에서만 안내함
@@ -10,7 +10,10 @@ hub_error() {
 trap 'hub_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 REPO="${REPO:-$HOME/orca/LoveRevolutionMaker}"
 WS_ROOT="${WS_ROOT:-$HOME/orca/workspaces/LoveRevolutionMaker}"
-SLUG="" NAME="" PATHS="/docs/ /.claude/ /CLAUDE.md /AGENTS.md" ROLE_FILE="" RESUME="" MODEL="claude-opus-5-5" EFFORT="high" FORCE=0
+SLUG="" NAME="" PATHS="/docs/ /.claude/ /CLAUDE.md /AGENTS.md" ROLE_FILE="" RESUME="" MODEL="" EFFORT="" FORCE=0
+SRC="${BASH_SOURCE[0]}"
+while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T" ;; *) SRC="$(dirname "$SRC")/$T" ;; esac; done
+MODEL_FOR="${LRM_MODEL_FOR:-$(cd "$(dirname "$SRC")" && pwd -P)/../../../hubs/scripts/model_for.sh}"
 BASE="origin/dev" BRANCH="" DRY=0
 # 호출마다 지난 대화를 다시 읽는 비용과 압축 빈도 절충: 기본 40만 토큰. claude 최소값 100000
 AUTOCOMPACT="${LRM_HUB_AUTOCOMPACT:-400000}"
@@ -20,6 +23,12 @@ while [ $# -gt 0 ]; do case "$1" in
   --base) BASE="$2"; shift 2;; --branch) BRANCH="$2"; shift 2;; --dry-run) DRY=1; shift;;
   *) echo "알 수 없는 인자: $1" >&2; exit 2;; esac; done
 : "${SLUG:?--slug 필요}" "${NAME:?--name 필요}" "${ROLE_FILE:?--role-file 필요}"
+# 모델·effort 기본값은 역할별 표 hubs/models.tsv 의 coord 줄. 못 읽으면 작업 공간을 만들기 전에 멈춤
+if [ -z "$MODEL" ] || [ -z "$EFFORT" ]; then
+  [ -f "$MODEL_FOR" ] || { echo "모델 표 도구 없음: $MODEL_FOR — --model·--effort 로 주거나 LRM_MODEL_FOR 로 지정" >&2; exit 4; }
+  MODEL="${MODEL:-$(bash "$MODEL_FOR" coord)}" || exit 4
+  EFFORT="${EFFORT:-$(bash "$MODEL_FOR" coord --effort)}" || exit 4
+fi
 # 공통 규칙은 설치 때 값을 채워 만든 파일이라 저장소에는 틀(.tmpl)만 있음. 저장소 사본으로 실행돼도 설치본을 읽고,
 # 작업 공간을 만들기 전에 확인함(만든 뒤 실패하면 반쯤 만들어진 허브가 남음). 종료 3 은 feature_open.sh 가 '이미 실행 중'으로 읽으므로 4
 COMMON_FILE="${COMMON_FILE:-}"

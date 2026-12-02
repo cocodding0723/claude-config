@@ -155,6 +155,6 @@ claude 는 `USER` 로 키체인 로그인 항목을 찾는다. 래퍼가 `USER`�
 
 - 실행기: Orca 통합 봇 자동화 `스크럼 초안`(평일 10:00, 표 `hubs/bot_automations.d/e-scrum.tsv`). launchd `ai.lrm.scrum` 은 12-03 10시 Orca 실행 성공 확인 뒤 내렸다.
 - 겹친 기간: 두 실행기가 같은 스크립트를 부르고, 파일 잠금 + 날짜 잠금(`scrum.state.json` 의 sent)이 두 번째 실행을 건너뛰게 한다.
-- 모델 순서: `model_for.sh doc --all`(`hubs/models.tsv`). `LRM_SCRUM_MODELS` 로 덮어씀.
+- 모델 순서·생각 수준: `model_for.sh doc --all`·`--effort`(`hubs/models.tsv`). `LRM_SCRUM_MODELS`·`LRM_SCRUM_EFFORT` 로 덮어씀.
 - 없어진 것: Slack DM·스레드 첨부·재시도·`--reply-thread`·Slack 봇 스크립트 점검. 수정본은 `--force` 재실행으로 회의록 칸을 다시 쓴다.
 - 되돌리기: `~/Library/LaunchAgents/disabled-20261202/ai.lrm.scrum.plist` 를 원래 자리로 옮기고 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.lrm.scrum.plist`, Orca 자동화 `스크럼 초안` 은 끈다.

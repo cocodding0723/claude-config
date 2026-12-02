@@ -11,7 +11,7 @@
 8. 쉬운 말 보고: 처음 보는 사람 기준, 한 줄 한 사실, 내부 기호 금지, 결정은 배경·선택지·추천.
 9. 서브모듈·라이브·다른 사람 PR 은 건드리지 않는다.
 10. AI 흔적 금지: 커밋·PR 에 Co-Authored-By·Generated with 를 넣지 않는다.
-11. 상태 확인은 ~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>] 1회로 한다(바뀐 것만, 없으면 unchanged 한 줄). orchestration check·bd show/comments·board-stage·gh pr view 를 따로 반복하지 않는다. 대기는 ~/.config/lrm-hubs/hub_wait.sh <같은 인자> 1회(Bash run_in_background 또는 Monitor). 변화·30분 상한에 깨어나 바뀐 요약만 낸다. check·sleep 폴링 턴 반복 금지(12-02 측정: 허브 턴 28.7%).
+11. 상태 확인은 ~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>] 1회로 한다(바뀐 것만, 없으면 unchanged 한 줄). orchestration check·bd show/comments·gh pr view 를 따로 반복하지 않는다. 기다릴 일만 남으면 턴을 끝낸다. 작업자 보고와 주디봇·개발봇 알림(오케스트레이션 메시지)이 깨운다. sleep·while 셸 루프·hub_wait·Monitor 감시·/loop 금지(12-02 사용자 결정).
 
 세부 참조(한 줄씩, 필요할 때 읽는다)
 - 전체 세부 규칙·이력: ~/.claude/skills/orca-hub-create/references/rules-detail.md

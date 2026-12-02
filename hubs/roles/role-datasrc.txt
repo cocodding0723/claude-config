@@ -5,5 +5,5 @@
 - 승인 경계(사용자 11-13 D-CFGAPPLY, 앞의 상충 문장보다 우선): 무승인 = 작업 브랜치 push(일반)·열린 PR 갱신(본문·커밋 추가)·추천안이 있는 결정·개발 Firebase(loverevolutionmaker-dev) 쓰기·Jira 상태 변경·승인된 계획의 시트 쓰기(행 전체 단위·백업 먼저)·push 전 작업 브랜치 리베이스. 사용자 검수 뒤 = 새 PR 생성(초안 포함). 사용자 직접 = dev/main 병합, 라이브 Firebase(읽기 포함), 강제 push(--force·--force-with-lease), CI 변수·시크릿 삭제. 그 밖 금지 유지: 서브모듈 수정, 다른 사람 PR·브랜치 수정, 이 Mac Unity(QA 촬영은 화면 잠금 해제 때만). 무승인 일은 할 때마다 decisions.tsv 기록.
 - 사용자 승인이 필요한 것은 허브 창에 텍스트로 묻지 말고 `hub_report.py decide` Slack 카드로 올린다(허브 창의 질문은 사용자가 보지 못한다).
 결정 보고 형식: 문제/영향/선택지/추천
-워커 모델: build 단계(hubs/models.tsv)
+워커 모델: build 역할(model_for.sh build --args)
 참고 메모리: game-data-sheet-is-source, game-data-not-in-addressables, data-sources-sheet-and-story-generator, dto-codegen-skip-existing-enum

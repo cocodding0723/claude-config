@@ -27,6 +27,7 @@ bash "$S" --table "$T/bad.tsv" 2>/dev/null; [ $? = 2 ] || fail "칸 부족 종�
 printf 'a\tdaily\t07:10\t할 일\tops\ttest -s f\nb\tdaily\t08:00\t할 일\t-\t-\n' > "$T/ext.tsv"; : > "$T/log"
 bash "$S" --apply --table "$T/ext.tsv" >/dev/null || fail "5·6칸 apply 종료 코드"
 grep -q -- "--name a .*--agent claude --model claude-haiku.*--precheck test -s f --precheck-timeout 600 --runs-in new" "$T/log" || fail "5·6칸 모델·precheck 없음: $(cat "$T/log")"
+grep -q -- "--name a .*$("$HERE/../../hubs/scripts/model_for.sh" ops --args)" "$T/log" || fail "5칸 역할의 effort 가 역할표와 다름: $(cat "$T/log")"
 grep "name b" "$T/log" | grep -q -- "--model\|--precheck" && fail "'-' 칸이 모델·precheck 로 감"
 printf 'x\tdaily\t07:10\t할 일\t없는단계\n' > "$T/bad2.tsv"
 bash "$S" --dry-run --table "$T/bad2.tsv" 2>/dev/null; [ $? = 2 ] || fail "없는 단계 종료 코드 2 아님"
