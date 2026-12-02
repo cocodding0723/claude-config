@@ -28,6 +28,7 @@ QA_SHA = re.compile(r"\b([0-9a-f]{7,40})\b")
 QA_SEP = " — "
 QA_CODE_ONLY = "코드 전용(화면 파일 0개)"  # (c) 화면 파일이 하나도 없는 PR. 카드 문구가 아니라 PR 변경 파일로 검증함
 QA_REPO = os.environ.get("LRM_QA_REPO") or "Basakansoft/LoveRevolutionMaker"
+QA_PR_REF = re.compile(r"(?<![\w./-])([A-Za-z0-9][\w.-]*/[\w.-]+)#([0-9]+)\b")  # 카드 제목의 '소유자/저장소#번호'(create-pr 양식). 번호가 D-RDY 번호와 같을 때만 그 저장소 사용
 SCREEN_EXT = {".prefab", ".unity", ".uxml", ".uss", ".png", ".jpg", ".jpeg", ".psd", ".anim", ".controller", ".mat", ".spriteatlas"}
 SCREEN_DIRS = {"UI", "Resources"}  # Assets 아래 이 폴더의 비코드 파일은 화면 파일. .asset 은 여기서만 셈(그 밖 .asset 은 스크립터블 데이터라 제외)
 CODE_EXT = {".cs", ".asmdef", ".asmref", ".meta"}  # .meta 는 원본과 같이 움직이는 동반 파일이라 따로 세지 않음
@@ -103,10 +104,15 @@ def gate_record_exists(prefix: str) -> bool:
         return False
 
 
-def pr_head(number: str) -> "str | None":
+def pr_repo(title: str, number: str) -> str:
+    """제목에서 PR 번호가 같은 '소유자/저장소#번호' 의 저장소. 없으면 기본 QA_REPO(게임 저장소 카드는 제목에 안 써도 동작 유지)"""
+    return next((m.group(1) for m in QA_PR_REF.finditer(title or "") if m.group(2) == number), QA_REPO)
+
+
+def pr_head(number: str, repo: str = QA_REPO) -> "str | None":
     """PR 의 head 커밋 전체 해시. gh 실패(미설치·인증·네트워크·PR 없음)면 None"""
     try:
-        r = subprocess.run(["gh", "pr", "view", number, "--json", "headRefOid", "-q", ".headRefOid"],
+        r = subprocess.run(["gh", "pr", "view", number, "--json", "headRefOid", "-q", ".headRefOid", "-R", repo],
                            capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -114,10 +120,10 @@ def pr_head(number: str) -> "str | None":
     return head if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", head) else None
 
 
-def pr_files(number: str) -> "list | None":
+def pr_files(number: str, repo: str = QA_REPO) -> "list | None":
     """PR 변경 파일 경로 목록. gh 실패(미설치·인증·네트워크·PR 없음)면 None"""
     try:
-        r = subprocess.run(["gh", "pr", "diff", number, "--name-only", "-R", QA_REPO], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["gh", "pr", "diff", number, "--name-only", "-R", repo], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.split("\n") if r.returncode == 0 else None
@@ -131,11 +137,11 @@ def is_screen_file(path: str) -> bool:
     return parts[0] == "Assets" and ext not in CODE_EXT and bool(SCREEN_DIRS & set(parts[1:-1]))
 
 
-def code_only_problem(qa: str, number: str, tail: str) -> str:
+def code_only_problem(qa: str, number: str, tail: str, repo: str = QA_REPO) -> str:
     """(c) 코드 전용 카드 검증. 통과면 빈 문자열. PR 변경 파일에 화면 파일이 있거나 조회 실패면 거부"""
     if QA_SEP not in qa:
         return f"'{QA}: {QA_CODE_ONLY}' 뒤에 '{QA_SEP.strip()} 명령 결과'(예: EditMode 12 통과)가 필요(전송 안 함). {tail}"
-    files = pr_files(number)
+    files = pr_files(number, repo)
     if files is None:
         return (f"PR #{number} 변경 파일을 gh 로 조회하지 못해 '{QA_CODE_ONLY}' 를 확인 못 함(전송 안 함). "
                 f"조치: gh 로그인·네트워크 확인 뒤 재시도, 오프라인이면 녹화·캡처 첨부(a) 또는 '{QA_NONE}'(b) 형식 사용. {tail}")
@@ -153,13 +159,14 @@ def local_qa_problem(body: str, decision_id: "str | None", attached=()) -> str:
     if not RDY_ID.match(decision_id or ""):
         return ""
     qa = value_of(body, QA)
+    number = RDY_ID.match(decision_id).group(0)[len("D-RDY"):]
+    repo = pr_repo(first_line(body), number)
     tail = f"조치: 본문에 '{QA}: …' 줄을 씀. 예: {QA_EXAMPLE}"
     if not qa:
         return f"{decision_id} 카드는 '{QA}:' 줄 필수(전송 안 함) — 없는 항목: {QA}. {tail}"
     if qa.startswith(QA_NONE):
         shas = QA_SHA.findall(qa[len(QA_NONE):])
-        number = RDY_ID.match(decision_id).group(0)[len("D-RDY"):]
-        head = pr_head(number) if shas else None
+        head = pr_head(number, repo) if shas else None
         if shas and head is None:
             print(f"경고: PR #{number} head 를 gh 로 확인 못 함 — 해시 일치 검사는 접두 일치(게이트 기록)로 대체함", file=sys.stderr)
         elif head is not None:
@@ -171,7 +178,7 @@ def local_qa_problem(body: str, decision_id: "str | None", attached=()) -> str:
             return ""
         return f"'{QA}: {QA_NONE}' 은 게이트 통과 기록 커밋 해시가 필요(전송 안 함) — 해시 {'없음' if not shas else shas[0] + ' 의 기록 없음(' + gate_store() + ')'}. {tail}"
     if qa.startswith(QA_CODE_ONLY):
-        return code_only_problem(qa[len(QA_CODE_ONLY):], RDY_ID.match(decision_id).group(0)[len("D-RDY"):], tail)
+        return code_only_problem(qa[len(QA_CODE_ONLY):], number, tail, repo)
     if QA_SEP not in qa:
         return f"'{QA}' 줄에 '명령{QA_SEP}결과' 형식이 없음(전송 안 함). {tail}"
     media = [m for m in QA_MEDIA.findall(qa) if os.path.isfile(os.path.expanduser(m))]
