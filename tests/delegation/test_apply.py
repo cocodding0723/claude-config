@@ -62,6 +62,7 @@ class ApplyTest(test_delegation.DelegationTest):
         easy = {"decision_id": "D-RECX1", "options": {"1": "화면 녹화", "2": "GIF"}, "recommended": 2, "reversible": "보통"}
         self.assertEqual(dt.gate("block", easy, "녹화 방식", "feat-x", self.hub), "block")
         self.grant("feat-x", "autopilot", "7d", "자율주행")
+        self.grant("*", "away", "1d", "자리 비움")
         self.assertEqual(dt.gate("block", easy, "녹화 방식", "feat-x", self.hub), "auto D-RECX1 2")
         self.assertEqual(dt.gate("block", easy, "녹화 방식", "feat-y", self.hub), "block")  # 다른 프로젝트
         self.assertEqual(dt.gate("block", easy, "범위", "feat-x", self.hub, needs_user=True), "block")
@@ -75,6 +76,54 @@ class ApplyTest(test_delegation.DelegationTest):
         self.assertIn("자율주행으로 자동 진행(2번 GIF", text)
         self.assertIn("board-delegate --revoke feat-x autopilot", text)
 
+    def sent_card(self, did):
+        with open(os.path.join(self.hub, "slack-sent.jsonl"), "a") as f:
+            f.write(json.dumps({"at": 1, "ts": "1.1", "form_kind": "decide", "decision_id": did, "options": {"1": "승인"}, "recommended": 1}) + "\n")
+
+    def test_cowork_present_proceeds_with_card(self):
+        """자율주행 + 자리에 있음: 카드는 보내고(proceed) 묶음 보고 줄은 없음. 범위 밖은 그대로 block"""
+        import decide_tier as dt
+        easy = {"decision_id": "D-RECX1", "options": {"1": "화면 녹화", "2": "GIF"}, "recommended": 2, "reversible": "보통"}
+        self.grant("feat-x", "autopilot", "7d", "자율주행")
+        self.assertEqual(dt.gate("block", easy, "녹화 방식", "feat-x", self.hub), "proceed")
+        self.assertEqual(dt.gate("block", {**easy, "decision_id": "D-MRG1"}, "병합", "feat-x", self.hub), "block")
+        self.assertEqual(dt.gate("block", easy, "범위", "feat-x", self.hub, needs_user=True), "block")
+        self.assertEqual([r["kind"] for r in self.log()], ["proceed"])
+        self.grant("--revoke", "*", "away", "복귀")  # 취소 기록만 있으면 자리에 있음
+        self.grant("*", "away", "1d", "자리 비움")
+        self.assertEqual(dt.gate("block", easy, "녹화 방식", "feat-x", self.hub), "auto D-RECX1 2")
+        self.grant("--revoke", "*", "away", "복귀")
+        self.assertEqual(dt.gate("block", easy, "녹화 방식", "feat-x", self.hub), "proceed")
+
+    def test_cowork_night_is_away(self):
+        import decide_tier as dt
+        with open(os.path.join(self.hub, "night-ask.mode"), "w") as f:
+            f.write("on\n")
+        with open(os.path.join(self.hub, "night_policy.tsv"), "w") as f:
+            f.write("window_start\t0\nwindow_end\t24\n")
+        self.assertEqual(dt.presence("feat-x", self.hub), dt.AWAY)
+        os.environ["LRM_NIGHT_ASK"] = os.path.join(self.hub, "none")
+        self.assertEqual(dt.presence("feat-x", self.hub), dt.PRESENT)
+
+    def test_cowork_table_rows(self):
+        import decide_tier as dt
+        p = os.path.join(self.hub, "t.tsv")
+        with open(p, "w") as f:
+            f.write("cowork\tpresent\tblock\tx\ncowork\taway\tbogus\tx\n")
+        self.assertEqual(dt.load_cowork(p), {"present": "block", "away": "auto"})
+        self.assertEqual(dt.load_cowork(""), {"present": "auto", "away": "auto"})
+
+    def test_cowork_board_gate_needs_card_and_hold_blocks(self):
+        import board_delegation
+        import decide_tier as dt
+        self.grant("feat-x", "autopilot", "7d", "자율주행")
+        self.assertFalse(board_delegation.autopilot(["feat-x"], "D-PLANC1", "계획", self.hub))  # 카드 전
+        self.sent_card("D-PLANC1")
+        self.assertTrue(board_delegation.autopilot(["feat-x"], "D-PLANC1", "계획", self.hub))
+        dt.hold(self.hub, "D-PLANC1", "1.1")
+        self.assertFalse(board_delegation.autopilot(["feat-x"], "D-PLANC1", "계획", self.hub))
+        self.assertNotIn("delegated", [r["kind"] for r in self.log()])
+
     def test_autopilot_board_gates(self):
         import board_delegation
         import board_flow
@@ -83,6 +132,7 @@ class ApplyTest(test_delegation.DelegationTest):
         self.assertFalse(plan("D-PLANC1"))
         self.assertFalse(board_delegation.autopilot(["feat-x"], "D-UNDRC1", "이해", self.hub))
         self.grant("feat-x", "autopilot", "7d", "자율주행")
+        self.grant("*", "away", "1d", "자리 비움")
         self.assertTrue(plan("D-PLANC1"))
         self.assertTrue(board_delegation.autopilot(["feat-x"], "D-UNDRC1", "이해", self.hub))
         self.assertFalse(board_delegation.autopilot(["feat-x"], "D-REVWC1", "검수", self.hub))  # 최종 검수는 범위 밖

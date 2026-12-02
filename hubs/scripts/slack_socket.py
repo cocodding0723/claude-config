@@ -45,6 +45,7 @@ import event_dedup  # noqa: E402
 import event_queue  # noqa: E402
 import ledger_sync  # noqa: E402
 import main_terminal as mt  # noqa: E402
+import decide_tier  # noqa: E402
 
 DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
 POLL = os.path.join(DIR, "slack_poll.sh")
@@ -60,6 +61,8 @@ CUSTOM_MAX = 500  # 직접 입력 글자 상한
 REPLY_LOOKUP = 5  # 스레드에서 카드 하나를 찾을 때 받을 글 수(부모 글이 함께 오므로 1보다 커야 함)
 ASK_MARK = "💬 질문 받음"
 ASK_LINE = ASK_MARK + " ({at}) — 답을 받은 뒤 버튼으로 고르세요"
+HOLD_LINE = "⏸ 멈춤 ({at}) — 작업자가 이 카드 답을 기다림. 버튼으로 고르세요"
+HOLD_TEXT = "결정 {did} 멈춤: 사용자가 '내가 볼게'를 누름 — 추천안 진행을 멈추고(이미 한 변경은 두고 더 나아가지 않음) 이 카드 답을 기다릴 것 ({ts})"
 
 
 def card_title(message: dict) -> str:
@@ -162,6 +165,9 @@ class Decide:
                 "blocks": [{"type": "input", "block_id": "answer", "label": {"type": "plain_text", "text": card_title(msg)[:150] or did},
                             "element": {"type": "plain_text_input", "action_id": "text", "multiline": True, "max_length": CUSTOM_MAX}}]})
             return
+        if act.get("action_id") == decide_tier.HOLD:
+            self.hold(did, ch, ts, msg)
+            return
         pick = (act.get("value") or "").split("|", 1)[-1]
         label = (act.get("text") or {}).get("text", pick)
         self.finish(did, ch, ts, msg, label, {"action": "pick", "pick": int(pick) if pick.isdigit() else pick})
@@ -207,6 +213,34 @@ class Decide:
         except OSError as err:  # 기록이 없으면 답글에 버튼 안내 줄만 빠짐. 질문 전달은 계속
             log(f"결정 {did} 질문 기록 실패 {type(err).__name__} — 답글에 버튼 안내가 안 붙음")
         self.start(self.send_ask, did, ts, title, text, thread)
+
+    def hold(self, did: str, ch: str, ts: str, msg: dict) -> None:
+        """멈춤: 답이 아님(claim 없음, 버튼 유지). 먼저 진행을 block 으로 바꾸고 작업자에게 기다리라고 전달"""
+        if STORE.first_answer(did, ts):
+            log(f"결정 {did} 멈춤 무시 — 이미 답 있음")
+            return
+        try:
+            decide_tier.hold(DIR, did, ts)
+        except OSError as err:
+            log(f"결정 {did} 멈춤 기록 실패 {type(err).__name__}")
+            warn_slack(ts, f"멈춤 기록 실패: {card_title(msg) or did}\n\n• 무엇: 멈춤을 못 남겨 30분 뒤 추천안으로 확정될 수 있음\n• 결과: 버튼으로 바로 답해 주세요")
+            return
+        self.update_card(ch, ts, msg, did, noted(msg, HOLD_LINE.format(at=time.strftime("%m-%d %H:%M"))), "멈춤은 기록함")
+        text = HOLD_TEXT.format(did=did, ts=ts)
+        if board_slack.card_for(did):
+            self.start(self.to_board, did, ts, card_title(msg), text, True)
+        else:
+            self.start(self.send_hold, did, ts, card_title(msg), text)
+
+    def send_hold(self, did: str, ts: str, title: str, text: str) -> None:
+        try:
+            out = self.asker.ask(did, ts, answer_store.SLACK, text)
+        except Exception as err:
+            out = None
+            log(f"결정 {did} 멈춤 전달 예외 {type(err).__name__}")
+        if out is None or not out.ok:
+            warn_slack(ts, f"멈춤 전달 실패: {title or did}\n\n• 무엇: 멈춤은 기록했지만 작업자에게 못 알림\n• 결과: 30분 뒤 자동 확정은 막힘. 작업자에게 직접 멈추라고 알려 주세요")
+        log(f"결정 {did} 멈춤 받음 · {out.result() if out else '전달 실패'}")
 
     def send_ask(self, did: str, ts: str, title: str, text: str, thread: str) -> None:
         asked = answer_route.asked_text(did, text, thread)

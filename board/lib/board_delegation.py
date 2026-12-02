@@ -65,5 +65,10 @@ def autopilot(projects, did, title, hub=None):
     rec = delegation.active(delegation.AUTOPILOT, names, hub)
     if rec is None:
         return False
+    mode = decide_tier.cowork_tier(names[0] if names else "", hub or "")
+    if mode == decide_tier.PROCEED:  # 같이 일하기: 결정 카드를 보낸 뒤 먼저 진행. 멈춤을 누르면 사람 답을 기다림
+        return bool(decide_tier.answer_store.AnswerStore(hub or decide_tier.HUB_DIR).cards(did)) and not decide_tier.held(did, hub or "")
+    if mode != decide_tier.AUTO:
+        return False
     delegation.note(rec, did, title, names[0] if names else "", hub)
     return True

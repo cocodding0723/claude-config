@@ -36,7 +36,7 @@ usage() {
   --decision-id (--options 필수) 결정 번호 D-영문·숫자 1~16자. 태그에서 만들지 않음(결정끼리 겹치면 답이 다른 결정에 붙음).
                최근 7일 안에 같은 번호로 보낸 카드가 있으면 stderr 경고(전송은 함)
   --reversible (--options 선택) 되돌리기 난이도 쉬움|보통|어려움
-  --tier       (--options 선택) 결정 등급 auto|proceed|block(기본 block). proceed 는 카드를 보내되 추천안으로 먼저 진행(30분 안 다른 답 = 되돌림). auto 는 카드 없이 추천안 진행으로 기록하고 'auto 번호 추천' 출력.
+  --tier       (--options 선택) 결정 등급 auto|proceed|block(기본 block). proceed 는 카드를 보내되 추천안으로 먼저 진행(30분 안 다른 답 = 되돌림, '내가 볼게(멈춤)' 버튼 = 답 기다림). auto 는 카드 없이 추천안 진행으로 기록하고 'auto 번호 추천' 출력.
                허용 상한은 hubs/decide_tiers.tsv(되돌리기 값·결정 번호). 넘으면 미전송·종료 코드 2
   --needs-user (--options 선택) 범위·요구 해석이 갈려 사용자가 정해야 하는 카드. 자율주행(board-delegate autopilot) 중에도 자동 진행하지 않음
   --seq        (--options 선택) 순번/전체(예 3/9)
@@ -419,6 +419,9 @@ def buttons(spec):
         els.append(b)
     els.append({"type": "button", "action_id": "custom", "value": "%s|custom" % did,
                 "text": {"type": "plain_text", "text": "직접 입력", "emoji": True}})
+    if spec.get("hold"):  # proceed 카드: 먼저 진행을 멈추고 사람 답을 기다리게 함(slack_socket.py 가 답으로 치지 않음)
+        els.append({"type": "button", "action_id": "hold", "value": "%s|hold" % did, "style": "danger",
+                    "text": {"type": "plain_text", "text": "내가 볼게(멈춤)", "emoji": True}})
     return {"type": "actions", "block_id": "lrm_decide:%s" % did, "elements": els}
 
 def revert_rows():
@@ -708,7 +711,10 @@ if [ "$OPT_SET" = 1 ] && [ "$KIND" = decide ]; then
   if [ -f "$DT" ]; then
     TOUT="$("$PY" -I "$DT" gate --tier "${TIER:-block}" --card-json "$CARD_JSON" --title "${1%%$'\n'*}" --tag "$TAG" --hub-dir "$DIR" \
       $([ "$NEEDS_USER" = 1 ] && echo --needs-user))" || exit $?
-    case "$TOUT" in auto\ *) echo "$TOUT"; exit 0 ;; esac
+    case "$TOUT" in
+      auto\ *) echo "$TOUT"; exit 0 ;;
+      proceed) CARD_JSON="$(printf '%s' "$CARD_JSON" | "$PY" -I -c 'import sys,json;d=json.load(sys.stdin);d["hold"]=True;print(json.dumps(d,ensure_ascii=False))')" ;;
+    esac
   elif [ "${TIER:-block}" != block ]; then
     die "결정 등급 도구 없음: decide_tier.py — --tier 를 빼고 보내세요"
   fi

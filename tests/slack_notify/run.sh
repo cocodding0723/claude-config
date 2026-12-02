@@ -1006,7 +1006,10 @@ run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-PR7
 run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR2 --tier auto "버튼 색 2$TBODY"
 [ "$RC" = 2 ] && nocall && ok "V 되돌리기 값 없는 auto → 거부" || ko "V 되돌리기 없음" "rc=$RC"
 run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR3 --reversible 쉬움 "버튼 색 3$TBODY"
-[ "$RC" = 0 ] && posted && [ "$(payload '.attachments[0].blocks[1].block_id')" = "lrm_decide:D-COLOR3" ] && ok "V --tier 없으면 기존대로 카드 전송" || ko "V 기본 block" "rc=$RC"
+[ "$RC" = 0 ] && posted && [ "$(payload '.attachments[0].blocks[1].block_id')" = "lrm_decide:D-COLOR3" ] && [ "$(payload '.attachments[0].blocks[1].elements[-1].action_id')" = custom ] && ok "V --tier 없으면 기존대로 카드 전송" || ko "V 기본 block" "rc=$RC"
+run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR5 --reversible 쉬움 --tier proceed "버튼 색 5$TBODY"
+[ "$RC" = 0 ] && posted && [ "$(payload '.attachments[0].blocks[1].elements[-1].action_id')" = hold ] && [ "$(payload '.attachments[0].blocks[1].elements[-1].value')" = "D-COLOR5|hold" ] \
+  && [ "$(payload '.attachments[0].blocks[1].elements[-2].action_id')" = custom ] && ok "V proceed 카드 끝에 '내가 볼게(멈춤)' 버튼" || ko "V proceed 멈춤 버튼" "rc=$RC $(cat "$SB/err")"
 run_n --kind decide --no-doc --options "$TOPT" --recommend 1 --decision-id D-COLOR4 --reversible 쉬움 --needs-user "버튼 색 4$TBODY"
 [ "$RC" = 0 ] && posted && ok "V --needs-user 카드 전송" || ko "V --needs-user" "rc=$RC $(cat "$SB/err")"
 run_n --kind progress --needs-user "진행"
