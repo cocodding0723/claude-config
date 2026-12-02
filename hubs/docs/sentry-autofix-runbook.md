@@ -8,7 +8,7 @@
 
 1. `sentry_poll.py` 가 sentry CLI(`sentry api`)로 Sentry 조직 이슈 API 의 미해결 이슈를 읽는다(처음 본 순, 쓰기 호출 없음).
 2. 처음 본 이슈만 GitHub 이슈로 발급한다(label `bug`·`sentry`, 본문 끝에 `sentry-issue:<Sentry 이슈 ID>` 표식).
-3. Discord 채널에 알림 글을 쓰고 스레드를 열어 이슈 링크를 단다.
+3. Discord 보고 자리에 알림 글을 쓰고 이슈 링크를 단다. 보고 자리가 채널이면 오류마다 스레드를 열어 그 안에 링크를 달고, 스레드(Discord 채널 종류 11·12)면 그 스레드 안에 오류별 메시지를 쓰고 링크를 그 메시지의 답글로 단다. 큐 줄의 `reply` 에 그 메시지 ID 가 남는다.
 4. Sentry 전용 수정 큐(`~/.config/lrm-hubs/sentry/qa/fix-queue.jsonl`)에 한 줄 넣고 `qa_fix.py` 를 전용 폴더·정책 표·QA 봇 설정(`LRM_QA_CONF`)으로 한 번 돌린다. `qa_fix.py` 는 수정 담당 배정·실패를 같은 스레드에 알린다.
 5. `qa_fix.py` 가 기능 코디네이터(`feature_open.sh`)를 게임 저장소에 연다. 코디네이터는 정책 표 `goal_tpl` 대로 원인을 고치고 `qa_thread_post.py <스레드> "<본문>"` 로 같은 스레드에 결과를 남긴다.
 
@@ -18,6 +18,7 @@
 | 중복 차단 | Sentry 이슈 ID 별 진행 단계를 상태 파일에 남긴다. 같은 오류가 다시 나도 발급·알림·큐는 0건이다. 상태 파일이 없어져도 발급 전에 GitHub 본문 표식을 검색해 같은 이슈를 다시 만들지 않는다 |
 | 부분 실패 | 발급 뒤 Discord 가 실패하면 그 단계에서 멈추고, 다음 실행이 남은 단계(글 → 스레드 → 링크 → 큐)만 잇는다 |
 | 상한 | 하루 3건·동시 수정 허브 2건(정책 표 `daily_max`·`hubs_open_max`). QA 봇 몫과 따로 센다 |
+| 슬롯 반납 | 회차마다 수정을 시작(`started`)했는데 반납(`closed`)되지 않은 Sentry 티켓의 GitHub 이슈 상태를 읽는다. 닫혔으면 `qa_fix.py --close <키>` 를 같은 환경(`LRM_HUB_DIR`·`LRM_QA_FIX_POLICY`)으로 실행해 동시 허브 슬롯을 돌려받고 `released` 를 남긴다. 실패는 `failed`, `stage: reap` 으로 남고 다음 회차가 다시 본다 |
 | 두 스위치 | 실행기 모드는 정책 표 `mode`, 수정 시작 모드는 `~/.config/lrm-hubs/sentry/qa-fix.mode`. 둘 다 off·dry·on 이고 기본은 off |
 
 실행 조건(이 브랜치만으로는 수정 시작이 동작하지 않는다):
@@ -39,7 +40,7 @@
 | Discord 봇 토큰 | `~/.config/lrm-hubs/discord-bot.env` 의 `DISCORD_BOT_TOKEN` | QA 봇과 같은 봇·같은 파일. 새 봇을 만들지 않는다. 수정 알림기는 작업 폴더의 같은 이름 파일을 읽으므로 `sentry/` 에 링크한다(2절 4번) |
 | 수정 알림 설정 | 정책 표 `qa_conf`(기본 `~/.config/lrm-hubs/qa-bot.alladrift.json`). 환경 `LRM_QA_CONF` 가 있으면 그쪽이 우선(plist 가 넣음) | `qa_fix.py` 의 알림기가 읽는 QA 봇 설정(`chat` discord·GitHub 트래커). 없으면 알림 없이 수정만 시작하고 회차 기록 `fix` 의 `notify` 에 사유가 남는다 |
 | 제목 길이 | 정책 표 `title_max` | GitHub 이슈 제목과 Discord 글의 Sentry 제목·환경·버전 글자 상한 |
-| 알림 채널 | 정책 표 `channel`, 없으면 같은 파일의 `QA_CHANNEL` | Sentry 전용 채널을 만들면 정책 표 칸만 바꾼다 |
+| 알림 채널 | 정책 표 `channel`, 없으면 같은 파일의 `QA_CHANNEL` | Sentry 전용 채널을 만들면 정책 표 칸만 바꾼다. 채널이면 오류마다 스레드, 스레드면 그 안에 오류별 메시지 |
 | 정책 표 | `~/.config/lrm-hubs/sentry/sentry-autofix.tsv` | 예시 `hubs/sentry-autofix.example.tsv`. 다른 위치면 `LRM_SENTRY_POLICY` |
 | 실행기 모드 | 정책 표 `mode` | off·dry·on. 값이 이상하면 off |
 | 수정 시작 모드 | `~/.config/lrm-hubs/sentry/qa-fix.mode` | `qa_fix.py` 의 모드 파일. 없으면 off |
@@ -94,7 +95,7 @@
 - **즉시 멈춤:** 정책 표 `mode` 를 `off`. 다음 회차부터 Sentry 도 읽지 않는다.
 - **수정 시작만 멈춤:** `echo off > ~/.config/lrm-hubs/sentry/qa-fix.mode`. 발급·알림은 계속된다.
 - **상시 실행 내리기:** `launchctl bootout gui/$(id -u)/ai.lrm.sentrypoll`.
-- **열린 수정 허브 슬롯 돌려받기:** `LRM_HUB_DIR=~/.config/lrm-hubs/sentry LRM_QA_FIX_POLICY=~/.config/lrm-hubs/sentry/sentry-autofix.tsv ~/.config/lrm-hubs/venv/bin/python3 -I ~/.config/lrm-hubs/qa_fix.py --close AA-<번호>`.
+- **열린 수정 허브 슬롯 돌려받기:** 이슈를 닫으면 다음 회차가 자동으로 돌려받는다. 이슈를 열어 둔 채 허브만 끝냈다면 손으로 실행한다: `LRM_HUB_DIR=~/.config/lrm-hubs/sentry LRM_QA_FIX_POLICY=~/.config/lrm-hubs/sentry/sentry-autofix.tsv ~/.config/lrm-hubs/venv/bin/python3 -I ~/.config/lrm-hubs/qa_fix.py --close AA-<번호>`.
 
 ## 5. 문제가 날 때
 
@@ -112,7 +113,7 @@
 | `failed`, `stage: issued` | gh 인증·label 없음 | `gh auth status`, 2번 준비의 label. 다음 회차가 다시 발급을 시도한다 |
 | `failed`, `stage: posted`·`threaded`·`linked` | Discord 권한(글·스레드 만들기) | 봇 권한을 고치면 다음 회차가 남은 단계만 잇는다. 이슈는 다시 만들지 않는다 |
 | `stopped: 하루 상한 도달` | 오늘 3건을 발급함 | 내일 이어서 처리된다. 바꾸려면 `daily_max` |
-| `fix` 의 `stopped: 동시 허브 상한 도달` | 수정 허브 2개가 열려 있음 | 끝난 허브를 4번 `--close` 로 돌려받는다 |
+| `fix` 의 `stopped: 동시 허브 상한 도달` | 수정 허브 2개가 열려 있음 | 끝난 허브의 GitHub 이슈를 닫으면 다음 회차가 돌려받는다. 이슈를 열어 둘 거면 4번 `--close` 를 손으로 실행 |
 | 큐에는 있는데 코디네이터가 안 열림 | 수정 시작 모드 off·dry, 또는 `repo` 경로 오류 | `qa-fix.mode`, 정책 표 `repo`, `sentry/qa/fix-log.jsonl` 의 `failed` 사유 |
 | `fix-log.jsonl` 의 `failed` 가 인자 오류 | `feature_open.sh` 가 `#번호` 티켓을 받지 못함 | 0절 실행 조건 첫째 줄(main 1338994 포함 여부) |
 | `fix` 의 `reason: 종료 1` | `qa_fix.py` 가 import 하는 `qa_relay.py` 가 없음 | 0절 실행 조건 둘째 줄. QA 봇 브랜치를 설치한다 |
