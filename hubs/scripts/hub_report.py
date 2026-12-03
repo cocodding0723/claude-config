@@ -46,6 +46,7 @@ KINDS = {
     "decide": ("🙋", "결정", "decide"),
     "info": ("🔄", "정보", "progress"),
     "warn": ("⚠️", "경고", "warn"),
+    "doc": ("📄", "문서", "doc"),
 }
 THREAD_KINDS = ("info", "done", "warn")  # --thread(지정 스레드)에 답글로 올릴 수 있는 종류. Slack 에서 온 질문의 답(info·done·warn)이 그 스레드로 감. decide 는 --card 스레드로만
 ORIGIN_KINDS = ("decide", "done")  # 작업 번호·출처 카드가 없으면 거부하는 종류. 나머지는 경고만
@@ -56,11 +57,12 @@ DECISION_ID_ERR = "--decision-id 형식 오류: D-영문·숫자 1~16자 — 예
 TS_RE = re.compile(r"^(?:\d{1,12}\.\d{1,9}|\d{17,20})$")  # Slack ts 또는 Discord 메시지 ID(snowflake)
 CARD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")  # 작업판 카드 id(예 lrm-q5o.4)
 MAX_LINES, MAX_CHARS, MAX_TITLE = 3, 400, 40  # 본문 3줄 이내. decide 첫 줄은 양식 A 제목 상한
+DOC_LINES = 5  # doc 은 쉬운 말 요약 3~5줄 + 첨부(봇 항목에서 이미지 미리보기로 바뀜)
 MAX_FILES = 5
 STAGE_NAME = "outbox-files"
 MAX_FILE_BYTES = 50 * 1024 * 1024  # 첨부 1건 크기 상한. 넘으면 전송기가 첨부 실패로 처리
 # 문서·이미지·영상 확장자. 본문 경로 판정(local_paths)을 접수·전송·알림 스크립트가 한 곳에서 씀
-DOC_EXTS = ("html", "htm", "md", "pdf", "txt", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "png", "jpg", "jpeg", "gif", "webp", "svg", "mp4", "mov", "webm", "mkv")
+DOC_EXTS = ("html", "htm", "md", "pdf", "txt", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "png", "jpg", "jpeg", "gif", "webp", "svg", "mp4", "mov", "webm", "mkv", "puml")
 STRICT_EXTS = ("html", "htm", "png", "jpg", "jpeg", "gif", "mp4", "pdf")  # 이 확장자의 폴더가 있는 경로가 첨부 없이 본문에 있으면 거부(나머지·파일명만은 경고)
 _EXT = "(?:" + "|".join(DOC_EXTS) + r")(?![A-Za-z0-9_/])"
 # 절대(/…)·홈(~/…)·./ ../ 경로는 공백·괄호 허용('~/결과 보고서.pdf'), 쉼표에서 끊김. 폴더가 있는 상대 경로는 마지막 이름에만 공백 허용('docs/결과 보고서.pdf').
@@ -449,7 +451,7 @@ def make_report(hub, task, kind, text, files, options=None, recommend=None, deci
     if not lines:
         raise ReportError("--text 비어 있음 — 보고 내용을 3줄 이내로 지정")
     lines, _ = plain_filter(lines, strict)
-    max_lines, max_chars = (decide_card.MAX_LINES, decide_card.MAX_CHARS) if kind == "decide" else (MAX_LINES, MAX_CHARS)
+    max_lines, max_chars = (decide_card.MAX_LINES, decide_card.MAX_CHARS) if kind == "decide" else (DOC_LINES if kind == "doc" else MAX_LINES, MAX_CHARS)
     if len(lines) > max_lines or len("\n".join(lines)) > max_chars:
         raise ReportError(f"--text 가 {len(lines)}줄·{len(' '.join(lines))}자 — {max_lines}줄·{max_chars}자 이내로 줄이고 상세는 --file 증거로")
     files = [f.strip() for f in files or []]
@@ -462,6 +464,8 @@ def make_report(hub, task, kind, text, files, options=None, recommend=None, deci
         raise ReportError(why)
     if why := line_gaps_split("\n".join(lines), kind)[0]:
         raise ReportError(why)
+    if kind == "doc" and not files:
+        raise ReportError("doc 는 --file 문서 필요 — HTML·PUML·영상·이미지를 주면 봇 항목에 이미지로 보임")
     extra = [options, recommend, decision_id, reversible]
     rep = {"hub": hub, "task": task, "kind": kind, "text": "\n".join(lines), "files": files}
     if kind == "decide":
