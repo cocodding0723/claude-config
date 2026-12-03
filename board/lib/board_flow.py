@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 import shlex
 import subprocess
 from dataclasses import dataclass
@@ -134,7 +135,11 @@ BUILD = "build"
 
 
 HAND_OFF = ("review", "ship")  # 완료 검사(board-done --epic)와 사용자 검수 답이 옮기는 단계. 손으로 옮기지 않음
-INTAKE_FIELDS = ("목표", "확인 방법")  # 접수에서 반드시 정할 두 문장. 이후 보고·계획서의 첫 줄이 됨
+# 접수에서 반드시 정할 칸. 목표·확인 방법은 보고·계획서 첫 줄, 확인하는 사람은 그 확인을 실제로 볼 수 있는 쪽(사용자·코디네이터·QA),
+# 작업 종류는 playbooks/<종류>.md 이름(단계 목록과 요구 증거가 종류마다 다름, pstack 플레이북 라우팅)
+INTAKE_FIELDS = ("목표", "확인 방법", "확인하는 사람", "작업 종류")
+PLAY_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "playbooks")
+PLAY_HEAD = "play:"  # 접수를 떠날 때 붙는 작업 종류 label
 
 
 def stage(key: str) -> "Stage | None":
@@ -158,6 +163,35 @@ def intake_gaps(desc: str) -> list:
     return [f for f in INTAKE_FIELDS if not filled(f)]
 
 
+def plays() -> list:
+    """작업 종류 이름 목록(playbooks/*.md)"""
+    try:
+        return sorted(unicodedata.normalize("NFC", f[:-3]) for f in os.listdir(PLAY_DIR) if f.endswith(".md"))
+    except OSError:
+        return []
+
+
+def intake_value(desc: str, name: str) -> str:
+    words = r"[ \t]*".join(re.escape(w) for w in name.split())
+    m = re.search(rf"^[ \t>*-]*{words}\**[ \t]*[:：][ \t]*(.+)$", desc or "", re.M)
+    return unicodedata.normalize("NFC", m.group(1).strip().strip("*").strip()) if m else ""
+
+
+def play_of(epic: dict) -> str:
+    """작업 종류. label play: 가 있으면 그것, 없으면 설명의 '- 작업 종류:' 칸"""
+    lab = next((x[len(PLAY_HEAD):] for x in labels(epic) if x.startswith(PLAY_HEAD)), "")
+    return unicodedata.normalize("NFC", lab) if lab else intake_value(epic.get("description") or "", "작업 종류")
+
+
+def play_steps(name: str) -> str:
+    """그 종류의 단계 목록 본문(제목 줄 뺌). 없으면 ''"""
+    for f in os.listdir(PLAY_DIR) if os.path.isdir(PLAY_DIR) else []:
+        if f.endswith(".md") and unicodedata.normalize("NFC", f[:-3]) == name:
+            with open(os.path.join(PLAY_DIR, f), encoding="utf-8") as fh:
+                return "\n".join(ln for ln in fh.read().splitlines() if not ln.startswith("# ")).strip()
+    return ""
+
+
 def stage_block(epic: dict, target: str, approved) -> str:
     """기능을 이 단계로 옮기면 안 되는 이유(원인 — 조치). 옮겨도 되면 ''. 옛 방식 기능(flow:v1 없음)은 표시만 하고 막지 않음"""
     st = stage(target)
@@ -169,8 +203,11 @@ def stage_block(epic: dict, target: str, approved) -> str:
         return ""
     gaps = intake_gaps(epic.get("description") or "")
     if gaps:
-        return (f"접수 칸이 비어 있음: {', '.join(gaps)} — 기능 카드 설명에 '- 목표: <만들 것 한 문장>' 과 "
-                f"'- 확인 방법: <끝났는지 확인할 방법 한 문장>' 을 사용자 원문대로 적은 뒤 다시 실행(bd update {epic.get('id')} -d …)")
+        return (f"접수 칸이 비어 있음: {', '.join(gaps)} — 기능 카드 설명에 '- 목표: <만들 것 한 문장>', "
+                f"'- 확인 방법: <끝났는지 확인할 방법 한 문장>', '- 확인하는 사람: <사용자|코디네이터|QA>', "
+                f"'- 작업 종류: <{'|'.join(plays())}>' 을 적은 뒤 다시 실행(bd update {epic.get('id')} -d …)")
+    if play_of(epic) not in plays():
+        return f"모르는 작업 종류 '{play_of(epic)}' — {'|'.join(plays())} 중 하나로 '- 작업 종류:' 칸을 고침(단계 목록: board/playbooks/)"
     if not size_of(epic):
         return f"크기를 정하지 않음 — --size {SMALL}|{NORMAL}|{LARGE} 를 함께 주거나 bd label add {epic.get('id')} {SIZE_HEAD}<크기>"
     if order(st) >= order(stage(BUILD)):

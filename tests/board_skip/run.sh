@@ -17,7 +17,7 @@ notes() { bd comments "$1" --json | jq -r '.[].text'; }
 say() { # say <몇 초 뒤> <글> : 사용자가 친 글 한 줄을 세션 기록에 더함
   python3 -c 'import json,sys,datetime,time; at=time.time()+float(sys.argv[1]); print(json.dumps({"type":"user","timestamp":datetime.datetime.fromtimestamp(at,datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),"message":{"role":"user","content":sys.argv[2]}},ensure_ascii=False))' "$1" "$2" >> "$PROJ/s.jsonl"
 }
-DESC=$'- 목표: 불꽃이 오른다\n- 확인 방법: 화면 캡처\n- 기능 코디네이터 허브: '"$WS"
+DESC=$'- 목표: 불꽃이 오른다\n- 확인 방법: 화면 캡처\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 기능 코디네이터 허브: '"$WS"
 
 E=$(bd create "[LRM-1] 불꽃 연출" -t epic --labels "feature:x,flow:v1,stage:intake" -d "$DESC" --json | jq -r .id)
 T=$(bd create "하위 작업" --parent "$E" --json | jq -r .id)

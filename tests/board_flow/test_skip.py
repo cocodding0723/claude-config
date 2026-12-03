@@ -13,7 +13,7 @@ BOTH = ("understand", "plan")
 
 
 def epic(*labels, eid="lrm-x"):
-    return {"id": eid, "issue_type": "epic", "labels": ["flow:v1", *labels], "description": "- 목표: 가\n- 확인 방법: 나"}
+    return {"id": eid, "issue_type": "epic", "labels": ["flow:v1", *labels], "description": "- 목표: 가\n- 확인 방법: 나\n- 확인하는 사람: 사용자\n- 작업 종류: 기능"}
 
 
 class TypedSkipTest(unittest.TestCase):

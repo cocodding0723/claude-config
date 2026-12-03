@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
 import board_flow as bf  # noqa: E402
 
-DESC = "- 목표: x\n- 확인 방법: y\n- 기능 코디네이터 허브: /w/coord-feat-mail-hub"
+DESC = "- 목표: x\n- 확인 방법: y\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 기능 코디네이터 허브: /w/coord-feat-mail-hub"
 DID = bf.understand_id("lrm-big")
 
 

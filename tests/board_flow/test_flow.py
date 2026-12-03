@@ -80,7 +80,7 @@ APPROVAL_CASES = [
 ]
 
 
-INTAKE = "- 목표: 마지막 날 시작해도 결말이 열린다\n- 확인 방법: 마지막 날 세이브로 시작해 그 장면이 열리는 캡처\n- 범위 밖: 다른 결말"
+INTAKE = "- 목표: 마지막 날 시작해도 결말이 열린다\n- 확인 방법: 마지막 날 세이브로 시작해 그 장면이 열리는 캡처\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 범위 밖: 다른 결말"
 
 
 def feature(*labels, drop=(), desc=INTAKE):
@@ -94,7 +94,8 @@ STAGE_CASES = [
     ("확인 방법만 빠짐", feature(desc="- 목표: 결말이 열린다"), "understand", False, True),
     ("칸 이름만 있고 내용이 빔", feature(desc="- 목표:\n- 확인 방법: "), "understand", False, True),
     ("접수를 채우면 이해로", feature(), "understand", False, False),
-    ("굵게 쓴 칸 이름·전각 쌍점·붙여 쓴 '확인방법'도 채운 것으로 봄", feature(desc="**목표**: 결말이 열린다\n확인방법：세이브로 시작해 캡처"), "understand", False, False),
+    ("굵게 쓴 칸 이름·전각 쌍점·붙여 쓴 '확인방법'도 채운 것으로 봄", feature(desc="**목표**: 결말이 열린다\n확인방법：세이브로 시작해 캡처\n**확인하는 사람**: 사용자\n작업종류：버그"), "understand", False, False),
+    ("모르는 작업 종류는 막음", feature(desc="- 목표: 가\n- 확인 방법: 나\n- 확인하는 사람: 사용자\n- 작업 종류: 아무거나"), "understand", False, True),
     ("크기를 안 정하고 넘어가기", feature(drop=("size:normal",)), "understand", False, True),
     ("설계까지는 승인 없이", feature(), "design", False, False),
     ("보통 크기는 승인 없이 구현으로", feature(), "build", False, False),

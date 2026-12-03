@@ -17,13 +17,14 @@ planid() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board
 E=$(bd create "[LRM-1] 결말 개선" -t epic --labels "feature:end,flow:v1" --json | jq -r .id)
 expect "접수 칸이 비면 이해로 못 넘어감(2)" 2 "$BIN" "$E" understand co
 grep -q '목표' "$SB/out" && grep -q '확인 방법' "$SB/out" && ok "거부 안내가 비어 있는 칸을 알려 줌" || ko "접수 안내" "$(cat "$SB/out")"
-bd update "$E" -d $'- 목표: 마지막 날 시작해도 결말이 열린다\n- 확인 방법: 마지막 날 세이브로 시작해 그 장면이 열리는 캡처\n- 범위 밖: 다른 결말' >/dev/null
+bd update "$E" -d $'- 목표: 마지막 날 시작해도 결말이 열린다\n- 확인 방법: 마지막 날 세이브로 시작해 그 장면이 열리는 캡처\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 범위 밖: 다른 결말' >/dev/null
 expect "크기를 안 정하면 못 넘어감(2)" 2 "$BIN" "$E" understand co
 expect "--size 로 크기를 정하며 이해로" 0 "$BIN" "$E" understand co --size normal --note "기획 대조 시작"
-[ "$(labels "$E")" = "feature:end,flow:v1,size:normal,stage:understand" ] && ok "카드에 크기와 단계 label 이 붙음" || ko "label" "$(labels "$E")"
+[ "$(labels "$E")" = "feature:end,flow:v1,play:기능,size:normal,stage:understand" ] && ok "카드에 크기·단계·작업 종류 label 이 붙음" || ko "label" "$(labels "$E")"
+bd comments "$E" --json | jq -r '.[].text' | grep -q '^작업 종류: 기능' && bd comments "$E" --json | jq -r '.[].text' | grep -q '실제로 실행' && ok "접수를 떠날 때 종류별 단계 목록이 코멘트로 복사됨" || ko "단계 목록 복사" "$(bd comments "$E" --json | jq -r '.[].text')"
 bd comments "$E" --json | jq -r '.[].text' | grep -q '단계: 1 이해 — 기획 대조 시작' && ok "단계가 바뀐 것과 한 줄 메모가 코멘트로 남음" || ko "코멘트" "$(bd comments "$E" --json | jq -r '.[].text')"
 expect "번호로도 옮김(2 = 설계)" 0 "$BIN" "$E" 2 co
-[ "$(labels "$E")" = "feature:end,flow:v1,size:normal,stage:design" ] && ok "단계 label 은 하나만 남음" || ko "단계 하나" "$(labels "$E")"
+[ "$(labels "$E")" = "feature:end,flow:v1,play:기능,size:normal,stage:design" ] && ok "단계 label 은 하나만 남음" || ko "단계 하나" "$(labels "$E")"
 expect "보통 크기는 계획 승인 없이 구현으로(12-01)" 0 "$BIN" "$E" build co
 printf '{"decision_id":"%s","ts":"9.1","form_kind":"decide","options":{"1":"승인","2":"수정 요청"}}\n' "$(planid "$E")" > "$LRM_HUB_DIR/slack-sent.jsonl"
 printf '{"type":"button","decision_id":"%s","parent_ts":"9.1","action":"pick","pick":1,"source":"slack"}\n' "$(planid "$E")" > "$LRM_HUB_DIR/slack-inbox.jsonl"
@@ -48,7 +49,7 @@ printf '{"type":"button","decision_id":"%s","parent_ts":"7.1","action":"pick","p
 "$BIN" "$E" >"$SB/out" 2>&1; grep -q "검수 통과: 됨 ($RID" "$SB/out" && ok "글 출력에도 검수 결정 번호가 나옴" || ko "검수 번호 글" "$(cat "$SB/out")"
 bd label add "$E" stage:review >/dev/null 2>&1; bd label remove "$E" stage:build >/dev/null 2>&1
 expect "검수 대기 중인 기능의 단계는 건드리지 않음(2)" 2 "$BIN" "$E" build co
-S=$(bd create "[LRM-2] 문구 수정" -t epic --labels "feature:txt,flow:v1" -d $'- 목표: 문구 오타가 고쳐진다\n- 확인 방법: 화면 캡처' --json | jq -r .id)
+S=$(bd create "[LRM-2] 문구 수정" -t epic --labels "feature:txt,flow:v1" -d $'- 목표: 문구 오타가 고쳐진다\n- 확인 방법: 화면 캡처\n- 확인하는 사람: 사용자\n- 작업 종류: 기능' --json | jq -r .id)
 expect "작은 일은 접수에서 바로 구현으로" 0 "$BIN" "$S" build co --size small
 expect "모르는 단계는 2" 2 "$BIN" "$S" coding co
 expect "모르는 크기는 2" 2 "$BIN" "$S" build co --size huge
@@ -59,7 +60,7 @@ expect "기능 카드가 아니면 2" 2 "$BIN" "$T" build co
 # 사용자가 코디네이터 창에 직접 친 승인·건너뛰기: Slack 버튼 없이도 구현으로 넘어감(글 판정 경우는 tests/board_flow/test_said.py)
 export BOARD_CLAUDE_DIRS="$SB/claude"; TDIR="$SB/claude/projects/-w-coord-feat-typed-hub"; mkdir -p "$TDIR"
 typed() { python3 -c 'import json,sys,datetime,time; print(json.dumps({"type":"user","timestamp":datetime.datetime.fromtimestamp(time.time()+float(sys.argv[1]),datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),"message":{"role":"user","content":sys.argv[2]}},ensure_ascii=False))' "$1" "$2" >> "$TDIR/s.jsonl"; }
-Y=$(bd create "[LRM-3] 창에서 승인" -t epic --labels "feature:typed,flow:v1" -d $'- 목표: 창에서 승인한다\n- 확인 방법: 단계가 구현으로 넘어간다\n- 기능 코디네이터 허브: /w/coord-feat-typed-hub' --json | jq -r .id)
+Y=$(bd create "[LRM-3] 창에서 승인" -t epic --labels "feature:typed,flow:v1" -d $'- 목표: 창에서 승인한다\n- 확인 방법: 단계가 구현으로 넘어간다\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 기능 코디네이터 허브: /w/coord-feat-typed-hub' --json | jq -r .id)
 expect "창 승인: 설계까지는 그냥 감" 0 "$BIN" "$Y" design co --size normal
 typed 5 "작업 빠르게 진행 ㄱㄱ"
 expect "보통 크기는 창 승인 없이도 구현으로(12-01)" 0 "$BIN" "$Y" build co
@@ -106,7 +107,7 @@ printf '%s\n' 'import json, os, sys, time' 'a = sys.argv[1:]' \
   'if any(o["text"] == rec["text"] for o in old): print("중복 무시: 같은 내용이 이미 기록됨"); sys.exit(0)' \
   'open(p, "a").write(json.dumps(rec, ensure_ascii=False) + "\n")' > "$SB/fake-report"
 export LRM_HUB_REPORT="$SB/fake-report"
-L=$(bd create "[LRM-3] 큰 기능" -t epic --labels "feature:big,flow:v1" -d $'- 목표: 큰 것\n- 확인 방법: 시험\n- 기능 코디네이터 허브: /w/coord-feat-big-hub' --json | jq -r .id)
+L=$(bd create "[LRM-3] 큰 기능" -t epic --labels "feature:big,flow:v1" -d $'- 목표: 큰 것\n- 확인 방법: 시험\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 기능 코디네이터 허브: /w/coord-feat-big-hub' --json | jq -r .id)
 UND=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.understand_id(sys.argv[2]))' "$LIB" "$L")
 cards() { cat "$LRM_HUB_DIR/hub-reports.jsonl" 2>/dev/null | grep -c "\"$UND\""; }
 expect "큰 기능도 이해로는 그냥 넘어감" 0 "$BIN" "$L" understand co --size large
@@ -120,7 +121,7 @@ unset LRM_HUB_REPORT
 
 # 구현 동시 상한: 같은 프로젝트의 구현 단계 기능이 상한이면 거부(18) + 끝낼 후보, 사용자 원문이면 넘김. 다른 프로젝트는 따로 셈
 printf 'build_limit\t1\nbuild_limit:big\t9\n' > "$SB/sched.tsv"; export BOARD_SCHEDULE="$SB/sched.tsv"
-D=$'- 목표: 가\n- 확인 방법: 나'
+D=$'- 목표: 가\n- 확인 방법: 나\n- 확인하는 사람: 사용자\n- 작업 종류: 기능'
 c1=$(bd create 상한1 -t epic --labels "project:cap,size:small" -d "$D" --json | jq -r .id)
 c2=$(bd create 상한2 -t epic --labels "project:cap,size:small" -d "$D" --json | jq -r .id)
 c3=$(bd create 상한3 -t epic --labels "project:big,size:small" -d "$D" --json | jq -r .id)
