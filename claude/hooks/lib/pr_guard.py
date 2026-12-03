@@ -21,6 +21,7 @@ import workspace_pr as ws  # noqa: E402  Orca 하위 작업 공간 상시 허용
 import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
 import auto_ready  # noqa: E402  카드 없는 ready 판정(12-01)
 import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
+import dev_merge  # noqa: E402  dev 대상 조건 충족 PR 자동 ready·병합(12-03)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -253,6 +254,8 @@ def check_ready(arg, repo, here):
     r, n = resolve_pr(arg, repo, here)
     if self_merge(r) or approved(r, n):
         return None
+    if dev_merge.covers(r) and not dev_merge.why_not_ready(r, n):  # dev 대상·CI·리뷰 지적 해결(12-03)
+        return None
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
         return None
@@ -334,6 +337,12 @@ def check_segment(toks, here, depth=0):
         target = m.group(1) if m else (repo or os.environ.get("GH_REPO", "") or (origin_repo(here) if here else ""))
         if self_merge(target):
             return None
+        if dev_merge.covers(target):  # dev 대상 조건 충족 병합(12-03). 미충족이면 사유를 붙여 아래 길로
+            why = dev_merge.why_not_merge(target, (pos[2] if len(pos) > 2 else "").split("/")[-1].lstrip("#"), flags)
+            if not why:
+                return None
+            if not item.isdigit():
+                return "deny", MERGE_REASON + f" (dev 자동 병합 조건 미충족: {why})"
         return check_bot_merge(item, pos[2] if len(pos) > 2 else "", target, here)
     if pos[:2] in (["pr", "create"], ["pr", "new"]):
         return check_create(rest, flags, repo, here)

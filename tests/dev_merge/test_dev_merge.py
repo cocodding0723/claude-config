@@ -1,0 +1,101 @@
+"""dev 자동 ready·병합 판정 시험. gh 는 부르지 않고 PR 정보를 직접 넘김."""
+import os
+import sys
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "claude", "hooks", "lib"))
+import dev_merge as dm  # noqa: E402
+import pr_guard  # noqa: E402
+
+R = "Basakansoft/LoveRevolutionMaker"
+CI = [{"name": "Unity Tests", "conclusion": "SUCCESS"}, {"name": "prepare", "conclusion": "SKIPPED"}]
+AI = [{"name": f"Review / {r} / 0", "conclusion": "SUCCESS"} for r in ("correctness", "security", "maintainability")] + \
+     [{"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS"}]
+
+
+def pr(draft=False, base="dev", checks=None, reviews=(), unresolved=0, mergeable="MERGEABLE", status="CLEAN"):
+    return {"state": "OPEN", "isDraft": draft, "baseRefName": base, "mergeable": mergeable, "mergeStateStatus": status,
+            "statusCheckRollup": CI + AI if checks is None else checks, "latestReviews": list(reviews), "unresolved": unresolved}
+
+
+class ReadyTest(unittest.TestCase):
+    def test_draft_dev_ci_ok_passes_without_ai(self):
+        self.assertEqual(dm.why_not_ready(R, 1, pr(draft=True, checks=CI)), "")
+
+    def test_main_base_blocked(self):
+        self.assertIn("대상 브랜치", dm.why_not_ready(R, 1, pr(draft=True, base="main")))
+
+    def test_other_repo_blocked(self):
+        self.assertIn("대상 브랜치", dm.why_not_ready("o/r", 1, pr(draft=True)))
+
+    def test_ci_fail_blocked(self):
+        self.assertIn("CI", dm.why_not_ready(R, 1, pr(draft=True, checks=[{"name": "Unity Tests", "conclusion": "FAILURE"}])))
+
+    def test_unresolved_thread_blocked(self):
+        self.assertIn("스레드", dm.why_not_ready(R, 1, pr(draft=True, unresolved=2)))
+
+    def test_fetch_fail_blocked(self):
+        self.assertIn("조회 실패", dm.common(R, None))
+
+
+class MergeTest(unittest.TestCase):
+    def why(self, info, flags=("--merge",)):
+        return dm.why_not_merge(R, 1, list(flags), info)
+
+    def test_all_ok_passes(self):
+        self.assertEqual(self.why(pr()), "")
+
+    def test_squash_blocked(self):
+        self.assertIn("--merge", self.why(pr(), ("--squash",)))
+
+    def test_admin_blocked(self):
+        self.assertIn("--admin", self.why(pr(), ("--merge", "--admin")))
+
+    def test_ai_partial_blocked(self):
+        self.assertIn("AI", self.why(pr(checks=CI + [{"name": "AI Review Gate (2/3)", "conclusion": "SUCCESS"}])))
+
+    def test_ai_missing_blocked(self):
+        self.assertIn("AI", self.why(pr(checks=CI)))
+
+    def test_changes_requested_blocked(self):
+        self.assertIn("변경 요청", self.why(pr(reviews=[{"state": "CHANGES_REQUESTED"}])))
+
+    def test_not_clean_blocked(self):
+        self.assertIn("CLEAN", self.why(pr(status="BLOCKED")))
+
+    def test_draft_blocked(self):
+        self.assertIn("draft", self.why(pr(draft=True)))
+
+    def test_release_base_blocked(self):
+        self.assertIn("대상 브랜치", self.why(pr(base="release/1.0")))
+
+
+class GuardTest(unittest.TestCase):
+    """pr_guard 연결: 조건 충족만 통과, 미충족·API 병합은 지금처럼 거부"""
+    def run_cmd(self, cmd, info):
+        with mock.patch.object(dm, "fetch", return_value=info):
+            return pr_guard.check_cmd(cmd, "/tmp")
+
+    def test_merge_ok(self):
+        self.assertIsNone(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr()))
+
+    def test_merge_unmet_denied(self):
+        self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(unresolved=1))[0], "deny")
+
+    def test_api_merge_denied(self):
+        self.assertEqual(self.run_cmd(f"gh api -X PUT repos/{R}/pulls/1/merge", pr())[0], "deny")
+
+    def test_ready_ok(self):
+        with mock.patch.object(pr_guard, "approved", return_value=False):
+            self.assertIsNone(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, checks=CI)))
+
+    def test_ready_unmet_falls_back(self):
+        with mock.patch.object(pr_guard, "approved", return_value=False), \
+             mock.patch.object(pr_guard.auto_ready, "why_not", return_value="x"):
+            self.assertEqual(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, unresolved=1))[0], "deny")
+
+
+if __name__ == "__main__":
+    unittest.main()
