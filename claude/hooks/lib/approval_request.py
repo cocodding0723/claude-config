@@ -16,7 +16,8 @@ import time
 STATE = "approval-requests.json"
 HUB = "hook-approval"  # outbox 보고의 허브 이름(봇 항목 제목 앞머리)
 TOPIC = "approval:"
-OPTIONS = "1=승인 => 훅이 다음 재시도를 통과시킴,2=거절 => 거부 유지"
+# 카드 필수 칸(사용자 12-03: 번호만 있는 카드는 무슨 작업인지 모름). 빠지면 카드를 만들지 않음
+FIELDS = {"ws": "작업 공간", "work": "요청한 기능", "pr": "PR", "why": "왜 지금", "yes": "승인하면", "no": "거절하면"}
 YES = re.compile(r"^\s*(1|승인|진행|ok|yes|ㅇㅇ|응)\W*$", re.I)
 NO = re.compile(r"거절|보류|하지\s*마|말아|취소|금지|no\b", re.I)
 KEY = "card:"  # answer_store 승인 기록 키 앞머리(pr: 키와 섞이지 않게)
@@ -44,17 +45,36 @@ def _save(hub_dir, d):
     os.replace(p + ".tmp", p)
 
 
-def request(did, title, why, hub_dir, scripts):
+def _one(v, n=120):
+    return " ".join(str(v or "").split())[:n].replace(",", "·")  # 선택지 구분자(,) 충돌 방지
+
+
+def card(title, ctx, did):
+    """쉬운 말 카드 (본문, 선택지). 필수 칸이 비면 ValueError. 결정 번호 등 내부 기호는 맨 아래 참고 줄에만"""
+    miss = [label for k, label in FIELDS.items() if not _one(ctx.get(k))]
+    if miss:
+        raise ValueError("승인 카드 필수 칸 없음: " + ", ".join(miss))
+    text = "\n".join([
+        _one(title, 40),
+        f"배경: {_one(ctx['ws'], 40)} 작업 공간에서 「{_one(ctx['work'], 60)}」 진행 중. {_one(ctx['why'])}",
+        f"PR: {_one(ctx['pr'], 160)}",
+        "용어: 없음",
+        f"참고: 결정 번호 {did}",
+    ])
+    return text, f"1=승인 => {_one(ctx['yes'])},2=거절 => {_one(ctx['no'])}"
+
+
+def request(did, title, why, hub_dir, scripts, ctx=None):
     """결정 번호 did 의 승인 질문을 outbox 에 한 번만 올림. 반환: 거부 문구에 붙일 안내('' = 올리지 못함)"""
     try:
         state = _load(hub_dir)
         if did in state:
             return SENT.format(did=did)
+        text, options = card(title, dict(ctx or {}, why=(ctx or {}).get("why") or why), did)
         sys.path.insert(0, scripts)
         import hub_report
-        text = f"{title[:60]}\n배경: 훅이 사람 승인 없이는 막는 명령이라 세션이 답을 기다리는 중. {why[:120]}\n용어: 없음"
         rep = {"hub": HUB, "task": hub_report.NO_TASK, "kind": "decide", "text": text, "files": [],
-               "options": OPTIONS, "recommend": "1", "decision_id": did, "reversible": "어려움", "no_doc": True,
+               "options": options, "recommend": "1", "decision_id": did, "reversible": "어려움", "no_doc": True,
                "topic": TOPIC + did}
         hub_report.add(hub_report.outbox_path(), rep, time.time(), False)
         state[did] = {"at": int(time.time()), "title": title[:120]}

@@ -52,6 +52,8 @@ expect "통과분은 병합·완료" 0 env BOARD_MERGE_VERIFY='test -f src/a/v.c
 git -C "$R" merge-base --is-ancestor w-vf feat && [ "$(git -C "$R" rev-list --parents -n1 feat | wc -w | tr -d ' ')" = 3 ] && ok "--no-ff 병합 커밋" || ko "병합 커밋"
 st=$(cd "$BOARD_DIR" && bd show "$c3" --json | python3 -c 'import json,sys;d=json.load(sys.stdin);print((d[0] if isinstance(d,list) else d)["status"])')
 [ "$st" = closed ] && ok "병합 뒤 카드 닫힘" || ko "카드 상태" "$st"
+tag=$(git -C "$R" tag -l "backup/board-merge/feat/$c3-*" | tail -1)
+[ -n "$tag" ] && [ "$(git -C "$R" rev-parse "$tag")" = "$(git -C "$R" rev-parse feat^1)" ] && ok "병합 전 끝에 백업 태그" || ko "백업 태그" "${tag:-없음}"
 before=$(into); expect "같은 카드 다시 실행은 0(반복 안전)" 0 "$BIN" "$c3" w1 --repo "$R"; unchanged "$before" "다시 실행"
 
 c4=$(card 충돌 w-cf src/a/); claim "$c4" w1; evidence "$c4" w-cf

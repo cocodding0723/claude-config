@@ -23,6 +23,7 @@ import auto_ready  # noqa: E402  카드 없는 ready 판정(12-01)
 import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
 import dev_merge  # noqa: E402  dev 대상 조건 충족 PR 자동 ready·병합(12-03)
+import pr_doc  # noqa: E402  기능 PR 변경 문서 전송 기록(12-03)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -57,9 +58,32 @@ CREATE_APPROVAL_REASON = ("새 PR 생성은 사용자 승인 뒤에만(사용자
 SELF_MERGE_FILE = os.path.join(HERE, "self_merge_repos.tsv")
 
 
-def ask_human(did, title, reason):
-    """사람 승인 거부 문구 + 봇 항목 승인 요청 안내(12-03). 요청을 못 올리면 원문 그대로"""
-    note = areq.request(did, title, reason, hub_dir(), store_module_dir()) if store_module_dir() else ""
+def pr_state(repo, num):
+    """(제목, 상태) 상태는 draft·open·merged·closed. 조회 실패는 None"""
+    try:
+        p = subprocess.run(["gh", "pr", "view", str(num), "-R", repo, "--json", "title,state,isDraft"],
+                           capture_output=True, text=True, timeout=20)
+        d = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not isinstance(d, dict):
+        return None
+    st = "draft" if d.get("isDraft") and d.get("state") == "OPEN" else str(d.get("state", "")).lower()
+    return d.get("title") or "", st
+
+
+def ask_human(did, title, reason, here="", repo="", num="", why="", yes="", no=""):
+    """사람 승인 거부 문구 + 봇 항목 승인 요청(12-03). 카드에 작업 공간·기능·PR 제목·상태·승인/거절 결과를 넣음(12-03 사용자 지적).
+    대상 PR 이 이미 병합·닫힘이면 카드를 만들지 않고 거부만 돌려줌(잘못된 번호 차단). 요청을 못 올리면 원문 그대로"""
+    info = pr_state(repo, num) if repo and str(num).isdigit() else None
+    if info and info[1] in ("merged", "closed"):
+        return f"{repo}#{num} 은 이미 {'병합' if info[1] == 'merged' else '닫힘'} 상태라 승인 요청을 만들지 않음. PR 번호를 확인하고 다시 실행"
+    d = here or os.getcwd()
+    ctx = {"ws": os.path.basename(os.path.normpath(d)) or d, "work": current_branch(d) or "미확인",
+           "pr": (f"{repo}#{num} 「{info[0]}」 ({info[1]})" if info else f"{repo}#{num} (상태 미확인)") if str(num).isdigit()
+           else f"{repo} 새 PR(아직 없음)",
+           "why": why or reason, "yes": yes or "훅이 같은 명령의 다음 재시도를 통과시킴", "no": no or "명령은 계속 막히고 세션은 다른 방법을 찾음"}
+    note = areq.request(did, title, reason, hub_dir(), store_module_dir(), ctx) if store_module_dir() else ""
     return f"{reason} — {note}" if note else reason
 
 
@@ -255,7 +279,9 @@ def check_create(toks, flags, repo, here):
         return None
     did = pr_create_id(repo, head)
     if not decided(did, repo):
-        return "deny", ask_human(did, f"{repo} {head} PR 생성 승인", CREATE_APPROVAL_REASON.format(repo=repo, branch=head, did=did))
+        return "deny", ask_human(did, f"{head} PR 만들기 승인", CREATE_APPROVAL_REASON.format(repo=repo, branch=head, did=did),
+                                 here, repo, why=f"{head} 브랜치 작업을 PR 로 올리려 함",
+                                 yes="draft PR 이 만들어짐(병합은 따로 승인)", no="PR 없이 브랜치에만 남음")
     return None
 
 
@@ -265,12 +291,19 @@ def check_ready(arg, repo, here, item=""):
         return None
     if item.isdigit() and not bot_merge.why_not(item, n, here, kind="ready"):  # 봇 항목 owner 승인(12-03, 병합과 같은 확인)
         return None
+    # dev 자동 ready 는 사람 확인 없이 병합까지 가므로, 변경 문서(HTML·PDF)를 Orca 항목으로 보낸 기록(pr_doc_send.py)이 있을 때만 허용(사용자 12-03).
+    # 허용 범위: dev_merge 경로만. 사용자 승인·봇 항목 승인·auto_ready 경로는 이 검사를 받지 않음
     if dev_merge.covers(r) and not dev_merge.why_not_ready(r, n):  # dev 대상·CI·리뷰 지적 해결(12-03)
-        return None
+        if pr_doc.sent(r, n, hub_dir()):
+            return None
+        return "deny", (f"{r}#{n} 변경 문서 전송 기록 없음. doc-kit 으로 HTML·PDF 를 만든 뒤 "
+                        f"python3 ~/.config/lrm-hubs/pr_doc_send.py --repo {r} --pr {n} --file <문서> --hub <허브> 로 보내고 다시 실행")
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
         return None
-    return "deny", ask_human(f"{RDY_PREFIX}{n}", f"{r}#{n} PR 열기(ready) 승인", READY_REASON.format(num=n) + f" [{r}#{n}] (자동 통과 안 됨: {why})")
+    return "deny", ask_human(f"{RDY_PREFIX}{n}", f"PR #{n} 검토 시작(ready) 승인", READY_REASON.format(num=n) + f" [{r}#{n}] (자동 통과 안 됨: {why})",
+                             here, r, n, why=f"작업을 마쳐 검토를 받으려 함. 자동 통과 안 된 이유: {why}",
+                             yes="PR 이 검토 대기로 바뀌고 AI 리뷰가 돎", no="PR 은 초안(draft)으로 남음")
 
 
 def api_checks(toks, here):
@@ -309,8 +342,10 @@ def api_checks(toks, here):
         return None
     if method in ("PATCH", "PUT") and "draft=false" in kv:
         if not approved(m.group(1), m.group(2)):
-            return "deny", ask_human(f"{RDY_PREFIX}{m.group(2)}", f"{m.group(1)}#{m.group(2)} PR 열기(ready) 승인",
-                                     READY_REASON.format(num=m.group(2)) + f" [{m.group(1)}#{m.group(2)}]")
+            return "deny", ask_human(f"{RDY_PREFIX}{m.group(2)}", f"PR #{m.group(2)} 검토 시작(ready) 승인",
+                                     READY_REASON.format(num=m.group(2)) + f" [{m.group(1)}#{m.group(2)}]",
+                                     here, m.group(1), m.group(2), why="작업을 마쳐 검토를 받으려 함",
+                                     yes="PR 이 검토 대기로 바뀌고 AI 리뷰가 돎", no="PR 은 초안(draft)으로 남음")
     return None
 
 
@@ -378,7 +413,9 @@ def check_bot_merge(item, arg, repo, here):
                 return None
         except Unknown:
             pass  # 기록을 못 읽으면 지금처럼 거부(ask 로 풀지 않음)
-        return "deny", ask_human(did, f"{repo}#{num} PR 병합 승인", MERGE_REASON)
+        return "deny", ask_human(did, f"PR #{num} 병합 승인", MERGE_REASON, here, repo, num,
+                                 why="검토가 끝나 대상 브랜치에 합치려 함",
+                                 yes="PR 이 대상 브랜치에 병합됨(되돌리려면 revert 필요)", no="PR 은 병합되지 않고 열린 채 남음")
     if not num.isdigit():
         return "deny", MERGE_REASON + " (봇 항목 병합은 PR 번호를 명시)"
     why = bot_merge.why_not(item, num, here)
