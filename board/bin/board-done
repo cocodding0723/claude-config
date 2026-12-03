@@ -28,8 +28,8 @@ USAGE_EPILOG = """\
 board-run 로그는 머리줄 tree= 가 브랜치 끝 커밋의 tree 와 같아야 함(시험 → 커밋 순서도 인정). 손으로 쓴 로그·빈 로그는 거부.
   evidence:mapping=<대응표 md>          시안 카드만. "연결 기능" 빈 칸 0
   evidence:prefab-diff=<비교 결과>      시안 카드만. 불일치 0
-  evidence:screenshot=<png>  evidence:recording=<mp4>   --epic 만. 화면에 보이는 변화가 없는 기능은 --no-capture "<이유>" 로 생략
-     (기준 브랜치 label base: 와 견줘 프리팹·씬·재질·셰이더·그림·애니메이션·데이터 에셋·UI 문서가 하나도 안 바뀌었을 때만 받아 줌. 바뀌었으면 묻지 않고 바로 찍음)
+  evidence:screenshot=<png>  evidence:recording=<mp4>   --epic 만. Unity 저장소는 늘 요구. 도구 저장소는 기준 브랜치(label base:)와 견줘
+     화면 파일이 하나도 안 바뀌었으면 요구하지 않음. 건너뛰는 옵션은 없음: 녹화·부팅 실패면 board-blocked 로 막힘 처리
   evidence:review=<판정 json>          --epic 만. {"verdict":"pass","reviewer_model":..,"author_model":..} 두 모델이 달라야 함
      권장 칸 "first_model"(1차로 훑은 모델)·"missed"(1차가 놓친 지적 수, 0 이상 정수). 없으면 경고만.
      바뀐 파일이 위험 영역(board/size_rules.tsv risk_path)에 걸리면 reviewer_model 이 상위 모델(strong_model)이어야 함
@@ -69,7 +69,7 @@ epic 이 닫히면 label stage:review(사용자 검수 대기)를 붙임. 기능
 
 카드 종류: label kind:mockup → 시안 카드, kind:tool → 도구 카드(test 증거), kind:task → 일반 카드. label 이 없으면 브랜치 끝에 ProjectSettings/ProjectVersion.txt 가 있을 때 일반 카드, 없으면 도구 카드.
   kind:fix → 수정 카드. 사용자 검수에서 나온 고칠 점을 처리함. 상위 기능 카드가 검수 단계(stage:review)일 때만 닫힘(아니면 종료 2).
-     증거: 일반·도구 카드와 같은 시험 증거 + evidence:screenshot(화면 파일 변경이 없으면 --no-capture "<이유>"). 다른 모델 검수(evidence:review)는 요구하지 않음.
+     증거: 일반·도구 카드와 같은 시험 증거 + evidence:screenshot(도구 저장소의 화면 없는 변경만 생략). 다른 모델 검수(evidence:review)는 요구하지 않음.
      닫으면 기능 카드에 "수정 완료: <id> <제목>" 코멘트를 남김. 검수 카드는 올리지 않고 기능 단계도 바꾸지 않음(다시 올리기는 --ask-review).
   하위 카드에 기능 표시(stage:*·size:*·flow:v1·review:v1)가 있으면 기능 판정에서 무시하고, 경고와 뗄 명령을 냄(bd create --parent 가 상위 label 을 복사함). kind:fix 카드는 닫을 때 뗌.
 
@@ -87,7 +87,10 @@ VERIFIED = "verified:"  # board-verify 통과 기록 머리. 줄 모양 'verifie
 FIX_DONE = "수정 완료:"  # kind:fix 카드를 닫을 때 기능 카드에 남기는 머리. --ask-review 가 모음
 EXIT_OK, EXIT_USAGE, EXIT_ENV, EXIT_STATE, EXIT_ACTOR, EXIT_MISSING, EXIT_INVALID, EXIT_CLOSE, EXIT_CARD = 0, 2, 3, 4, 5, 6, 7, 8, 9
 
-CAPTURE = ("screenshot", "recording")  # 화면 증거. --no-capture 가 생략하는 것
+CAPTURE = ("screenshot", "recording")  # 화면 증거. 도구 저장소에서 화면 파일 변경이 없을 때만 자동으로 뺌
+BLOCKED, UNBLOCKS = "blocked:evidence", "unblocks:"  # board-blocked 가 붙이는 막힘 표시·해결 카드 연결
+NO_SKIP = ("--no-capture 는 없앰(12-03): 검증은 건너뛰지 않음. 도구 저장소의 화면 없는 변경은 자동으로 캡처를 요구하지 않고, "
+           "녹화·부팅 실패로 증거를 못 만들면 완료가 아니라 막힘")
 # 화면에 보이는 것을 바꾸는 파일. 이 가운데 하나라도 바뀐 기능은 캡처를 생략하지 못함(.meta 는 임포트 설정이라 원본이 같이 걸림)
 VISUAL_RE = re.compile(r"\.(prefab|unity|mat|shader|shadergraph|png|jpe?g|psd|tga|gif|anim|controller|overrideController|asset|uxml|uss|ttf|otf|spriteatlas|playable)$", re.I)
 UNITY_MARK = "ProjectSettings/ProjectVersion.txt"  # 이 파일이 브랜치 끝에 있으면 Unity 프로젝트(컴파일·EditMode 증거), 없으면 도구 저장소(test 증거)
@@ -511,7 +514,7 @@ def said_gaps(card):
     return len(said.unrecorded(rows, book, skip=bf.is_control)), said.unsettled(book)
 
 
-def gate(card, actor, epic, warnings, no_capture=None):
+def gate(card, actor, epic, warnings):
     if epic and card.get("issue_type") != "epic":
         raise Fail(EXIT_STATE, f"{card['id']} 는 epic 이 아님(issue_type={card.get('issue_type')})", "--epic 없이 다시 실행")
     if not epic and card.get("issue_type") == "epic":
@@ -522,6 +525,12 @@ def gate(card, actor, epic, warnings, no_capture=None):
     if assignee and assignee != actor:
         raise Fail(EXIT_ACTOR, f"{card['id']} 담당은 {assignee}, 요청 작업자는 {actor}", "담당 작업자 이름으로 실행하거나 담당자를 바꿈")
 
+    if BLOCKED in (card.get("labels") or []):
+        # board-blocked 가 연 해결 카드가 닫히기 전에는 증거가 있어도 닫지 않음(막힘을 건너뛰는 길 없음)
+        open_fix = [c["id"] for c in bd_json("list", "--label", UNBLOCKS + card["id"], "--status", "open,in_progress", "--limit", "0") or []]
+        if open_fix:
+            raise Fail(EXIT_STATE, f"{card['id']} 는 증거 막힘(blocked:evidence), 해결 카드 {', '.join(open_fix)} 가 안 닫힘",
+                       "해결 카드로 원인을 고친 뒤 증거를 실제로 찍어 다시 실행")
     if epic:
         kids = bd_json("children", card["id"]) or []
         open_kids = [k["id"] for k in kids if k.get("status") != "closed"]
@@ -547,8 +556,6 @@ def gate(card, actor, epic, warnings, no_capture=None):
         kind = card_kind(card.get("labels") or [], repo, head)
         if kind == "fix":
             owner = fix_epic(card)
-        elif no_capture is not None:
-            raise Fail(EXIT_USAGE, "--no-capture 는 --epic 이나 kind:fix 카드에만 씀", "--no-capture 를 빼고 다시 실행")
     GATE["repo"] = repo
     GATE["risk"] = risk_changes(card, repo, head, owner)
     GATE["notes"] = []
@@ -570,15 +577,10 @@ def gate(card, actor, epic, warnings, no_capture=None):
         if log:
             found.setdefault("compile", []).append((log, head))
     checks = []
-    if (epic or owner) and no_capture is not None:
-        changed = visual_changes(card, repo, head, owner)
-        if changed is None:
-            raise Fail(EXIT_MISSING, f"--no-capture 를 줬지만 기준 브랜치(label base:)를 몰라 화면 파일이 바뀌었는지 볼 수 없음",
-                       f"bd label add {card['id']} base:<기준 브랜치> 뒤 다시 실행하거나, 캡처·녹화를 찍어 증거를 닮")
-        if changed:
-            raise Fail(EXIT_INVALID, f"--no-capture 를 줬지만 화면에 보이는 파일 {len(changed)}개가 바뀜: {', '.join(changed[:4])}",
-                       "사용자에게 묻지 않고 바로 캡처·녹화를 찍어 evidence:screenshot·evidence:recording 줄을 단 뒤 --no-capture 없이 다시 실행")
+    if (epic or owner) and base_kind(repo, head) == "tool" and visual_changes(card, repo, head, owner) == []:
+        # 화면이 없는 도구 저장소 변경만 캡처를 자동으로 뺌. Unity 저장소는 코드만 바뀌어도 화면 동작이 바뀌므로 늘 찍음(12-03 사용자 결정)
         needs = [n for n in needs if n not in CAPTURE]
+        GATE["notes"].append("도구 저장소, 기준 브랜치와 견줘 화면 파일 변경 0개 → 캡처·녹화 요구 안 함")
     if epic:
         fresh, open_n = said_gaps(card)
         if fresh or open_n:
@@ -782,7 +784,7 @@ def main():
     ap.add_argument("--epic", action="store_true", help="기능 묶음(epic) 완료. 하위 카드 전부 닫힘 + 화면 촬영·녹화 요구")
     ap.add_argument("--dry-run", action="store_true", help="검사만 하고 닫지 않음")
     ap.add_argument("--check", action="store_true", help="자가 검증(board-verify). 닫지 않고 검사, 통과하면 카드에 verified 기록, 불합격이면 항목별 만들 명령 출력")
-    ap.add_argument("--no-capture", default=None, metavar="이유", help="--epic·kind:fix: 화면에 보이는 변화가 없어 캡처·녹화를 생략. 화면 파일이 바뀌었으면 거부")
+    ap.add_argument("--no-capture", default=None, metavar="이유", help=argparse.SUPPRESS)  # 없앤 옵션. 쓰면 막힘 처리 안내
     ap.add_argument("--user-ok", default=None, metavar="원문", help="--epic: 사용자 검수 통과 원문. stage:review 를 떼고 stage:ship 을 붙이며 원문을 남김")
     ap.add_argument("--user-ok-typed", action="store_true", help="--epic: 사용자가 코디네이터 창에 직접 친 '통과'(완료 검사 뒤에 친 글)를 읽어 검수 통과로 기록. 그런 글이 없으면 종료 4")
     ap.add_argument("--ask-review", action="store_true", help="--epic: 검수 단계(stage:review) 기능의 검수 결정 카드를 다시 올림(고칠 점을 고친 뒤). 답 기다리는 카드가 있으면 올리지 않음")
@@ -892,9 +894,9 @@ def main():
             print(json.dumps(out, ensure_ascii=False) if a.json else f"이미 닫힘: {a.card_id}")
             sys.exit(EXIT_OK)
         warnings = []
-        if a.no_capture is not None and not a.no_capture.strip():
-            raise Fail(EXIT_USAGE, "--no-capture 는 이유가 필요", 'board-done [--epic] <id> <이름> --no-capture "<화면에 보이는 변화가 없는 이유>"')
-        kind, checks, owner = gate(card, a.actor, a.epic, warnings, a.no_capture)
+        if a.no_capture is not None:
+            raise Fail(EXIT_USAGE, NO_SKIP, "캡처·녹화를 찍어 evidence 줄을 달거나, 못 찍으면 board-blocked <카드> <이름> --cause … --log … --fix …")
+        kind, checks, owner = gate(card, a.actor, a.epic, warnings)
         warnings.extend(GATE["notes"])
         out.update(kind=kind, checks=checks, warnings=warnings)
         for w in warnings if not a.json else []:
@@ -910,8 +912,8 @@ def main():
             verify_gate(card, a.actor, warnings)
         if not a.dry_run:
             reason = "board-done: " + ", ".join(f"{c['kind']}={c['path']}" for c in checks)
-            if a.no_capture is not None:
-                bd("comments", "add", a.card_id, f"no-capture: {a.no_capture.strip()} (기준 브랜치와 견줘 화면 파일 변경 0개)", actor=a.actor)
+            if BLOCKED in (card.get("labels") or []):
+                bd("label", "remove", a.card_id, BLOCKED, actor=a.actor)
             r = bd("close", a.card_id, "--reason", reason, "--json", actor=a.actor)
             if r.returncode != 0 or "cannot close" in (r.stdout + r.stderr):
                 raise Fail(EXIT_CLOSE, f"bd close 실패: {(r.stderr or r.stdout).strip()[:300]}", "메시지 원인 해소 뒤 다시 실행")

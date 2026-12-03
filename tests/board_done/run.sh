@@ -347,35 +347,32 @@ expect "--help 는 0" 0 "$BIN" --help
 expect "없는 카드는 4" 4 "$BIN" nope-1 w1
 expect "작업판 폴더 없음은 3" 3 env BOARD_DIR="$SB/none" "$BIN" x w1
 
-# 화면에 보이는 변화가 없는 기능은 캡처·녹화 생략(--no-capture). 화면 파일이 바뀌었으면 거부하고 바로 찍게 함
+# 검증은 건너뛰지 않음(12-03): --no-capture 없앰. Unity 저장소는 코드만 바뀌어도 캡처·녹화 필요, 도구 저장소의 화면 없는 변경만 자동 생략
 gitc() { git -C "$GR" -c user.name=t -c user.email=t@t "$@"; }
 gitc checkout -q -b logic main; echo 'class A {}' > "$GR/A.cs"; gitc add -A; gitc commit -q -m logic; HEAD_L=$(git -C "$GR" rev-parse HEAD)
 gitc checkout -q -b vis main; mkdir -p "$GR/Assets"; echo p > "$GR/Assets/a.prefab"; gitc add -A; gitc commit -q -m vis; HEAD_V=$(git -C "$GR" rev-parse HEAD); gitc checkout -q main
 epic_of() { bd create "$1" -t epic --labels "$2" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])'; }
-nc=$(epic_of "화면 변화 없음" "branch:logic,repo:$GR,base:main"); nv=$(epic_of "화면 변화 있음" "branch:vis,repo:$GR,base:main"); nb=$(epic_of "기준 모름" "branch:logic,repo:$GR")
-sleep 1; for n in 5 6 7; do cp "$SB/ev/rv.json" "$SB/ev/rv$n.json"; done
-bd comments add "$nc" "evidence:review=$SB/ev/rv5.json commit=$HEAD_L" >/dev/null; bd comments add "$nv" "evidence:review=$SB/ev/rv6.json commit=$HEAD_V" >/dev/null; bd comments add "$nb" "evidence:review=$SB/ev/rv7.json commit=$HEAD_L" >/dev/null
-expect "캡처 증거가 없으면 그냥은 거부(6)" 6 "$BIN" --epic "$nc" lead --dry-run
-expect "--no-capture 이유 없으면 2" 2 "$BIN" --epic "$nc" lead --no-capture "" --dry-run
-expect "화면 파일이 안 바뀐 기능은 --no-capture 로 통과" 0 "$BIN" --epic "$nc" lead --no-capture "계산식만 바뀜" --dry-run
-expect "화면 파일이 바뀐 기능은 --no-capture 거부(7)" 7 "$BIN" --epic "$nv" lead --no-capture "간단함" --dry-run
-grep -q 'a.prefab' "$SB/out" && grep -q '묻지 않고 바로' "$SB/out" && ok "거부 안내가 바뀐 화면 파일과 '묻지 않고 바로 찍기'를 알려 줌" || ko "캡처 안내" "$(cat "$SB/out")"
-expect "기준 브랜치를 모르면 --no-capture 거부(6)" 6 "$BIN" --epic "$nb" lead --no-capture "계산식만 바뀜" --dry-run
-expect "--no-capture 로 닫으면 통과" 0 env BOARD_FEATURE_CLOSE=off "$BIN" --epic "$nc" lead --no-capture "계산식만 바뀜"
-bd comments "$nc" --json | grep -q 'no-capture: 계산식만 바뀜' && ok "캡처 생략 이유가 카드에 남음" || ko "캡처 생략 이유"
+cap_ev() { sleep 1; printf 'png' > "$SB/ev/$1.png"; printf 'mp4' > "$SB/ev/$1.mp4"; bd comments add "$1" "evidence:screenshot=$SB/ev/$1.png commit=$2" >/dev/null; bd comments add "$1" "evidence:recording=$SB/ev/$1.mp4 commit=$2" >/dev/null; }
+nc=$(epic_of "화면 파일 변화 없음" "branch:logic,repo:$GR,base:main")
+sleep 1; cp "$SB/ev/rv.json" "$SB/ev/rv5.json"; bd comments add "$nc" "evidence:review=$SB/ev/rv5.json commit=$HEAD_L" >/dev/null
+expect "Unity 기능은 화면 파일 변경이 없어도 캡처 없으면 거부(6)" 6 "$BIN" --epic "$nc" lead --dry-run
+expect "--no-capture 는 없앤 옵션(2)" 2 "$BIN" --epic "$nc" lead --no-capture "계산식만 바뀜" --dry-run
+grep -q 'board-blocked' "$SB/out" && grep -q '막힘' "$SB/out" && ok "거부 안내가 막힘 처리(board-blocked)를 알려 줌" || ko "막힘 안내" "$(cat "$SB/out")"
+cap_ev "$nc" "$HEAD_L"
+expect "캡처·녹화를 찍으면 통과" 0 env BOARD_FEATURE_CLOSE=off "$BIN" --epic "$nc" lead
 
 # 지시 장부: 사용자가 코디네이터 창에 직접 친 지시의 처리가 다 적혀야 기능을 닫음(label said:v1 인 기능만)
 SAID="$HERE/../../board/bin/board-said"; SDIR="$SB/claude/projects/-w-coord-feat-s-hub"; mkdir -p "$SDIR"
 sd=$(bd create "지시 장부" -t epic --labels "branch:logic,repo:$GR,base:main,said:v1" -d $'- 목표: x\n- 기능 코디네이터 허브: /w/coord-feat-s-hub' --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
-sleep 1; cp "$SB/ev/rv.json" "$SB/ev/rv8.json"; bd comments add "$sd" "evidence:review=$SB/ev/rv8.json commit=$HEAD_L" >/dev/null
-expect "직접 친 지시가 없으면 통과" 0 env BOARD_CLAUDE_DIRS="$SB/claude" "$BIN" --epic "$sd" lead --no-capture "계산식만" --dry-run
+sleep 1; cp "$SB/ev/rv.json" "$SB/ev/rv8.json"; bd comments add "$sd" "evidence:review=$SB/ev/rv8.json commit=$HEAD_L" >/dev/null; cap_ev "$sd" "$HEAD_L"
+expect "직접 친 지시가 없으면 통과" 0 env BOARD_CLAUDE_DIRS="$SB/claude" "$BIN" --epic "$sd" lead --dry-run
 python3 -c 'import json,datetime,time,sys; open(sys.argv[1],"w").write(json.dumps({"type":"user","timestamp":datetime.datetime.fromtimestamp(time.time()+5,datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),"message":{"role":"user","content":"높이 조금만 더 낮추자"}},ensure_ascii=False)+"\n")' "$SDIR/s.jsonl"
-expect "장부에 없는 지시가 있으면 거부(6)" 6 env BOARD_CLAUDE_DIRS="$SB/claude" "$BIN" --epic "$sd" lead --no-capture "계산식만" --dry-run
+expect "장부에 없는 지시가 있으면 거부(6)" 6 env BOARD_CLAUDE_DIRS="$SB/claude" "$BIN" --epic "$sd" lead --dry-run
 grep -q 'board-said' "$SB/out" && ok "거부 안내가 지시 장부 명령을 알려 줌" || ko "장부 안내" "$(cat "$SB/out")"
 BOARD_CLAUDE_DIRS="$SB/claude" "$SAID" "$sd" lead --sync >/dev/null 2>&1
-expect "장부에 적었어도 처리가 없으면 거부(6)" 6 env BOARD_CLAUDE_DIRS="$SB/claude" "$BIN" --epic "$sd" lead --no-capture "계산식만" --dry-run
+expect "장부에 적었어도 처리가 없으면 거부(6)" 6 env BOARD_CLAUDE_DIRS="$SB/claude" "$BIN" --epic "$sd" lead --dry-run
 BOARD_CLAUDE_DIRS="$SB/claude" "$SAID" "$sd" lead --mark 1 반영 "카드 x.5" >/dev/null 2>&1
-expect "지시마다 처리가 적히면 통과" 0 env BOARD_CLAUDE_DIRS="$SB/claude" "$BIN" --epic "$sd" lead --no-capture "계산식만" --dry-run
+expect "지시마다 처리가 적히면 통과" 0 env BOARD_CLAUDE_DIRS="$SB/claude" "$BIN" --epic "$sd" lead --dry-run
 
 # 잡파일만 다른 tree: 편집기가 만든 .slnx·evidence/ 폴더는 커밋에 없는 새 파일이어도 같은 내용으로 봄. 코드 파일이 섞이면 거부
 G2="$SB/repo2"; git init -q -b main "$G2" && printf 'a\n' > "$G2/Code.cs" && printf 's\n' > "$G2/Settings.asset" \
@@ -436,14 +433,12 @@ bd comments "$fx_epic" --json | grep -q "수정 완료: $f1 툴팁 위치 수정
 [ "$(calls)" = "$n0" ] && ok "fix: 검수 카드를 올리지 않음" || ko "fix: 보고 도구 호출됨" "$(calls)"
 bd show "$fx_epic" --json | grep -q '"stage:review"' && ok "fix: 기능 단계는 그대로(검수)" || ko "fix: 기능 단계 바뀜"
 f2=$(fx_card "검수 전 수정" "$fx_pre" logic); claim "$f2" wf
-expect "fix: 기능이 검수 단계가 아니면 거부(2)" 2 "$BIN" "$f2" wf --no-capture "계산식만" --dry-run
+expect "fix: 기능이 검수 단계가 아니면 거부(2)" 2 "$BIN" "$f2" wf --dry-run
 grep -q '거부:' "$SB/out" && grep -q '조치:' "$SB/out" && ok "fix: 거부에 원인·조치" || ko "fix 거부 문구" "$(cat "$SB/out")"
 f3=$(bd create "상위 없는 수정" --labels "kind:fix,branch:logic,repo:$GR" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])'); claim "$f3" wf
 expect "fix: 상위 기능 카드가 없으면 거부(2)" 2 "$BIN" "$f3" wf --dry-run
 f4=$(fx_card "로직 수정" "$fx_epic" logic); claim "$f4" wf; fx_ev "$f4" logic "$HEAD_L"
-expect "fix: 화면 파일 변경 없으면 기능 기준으로 --no-capture 통과" 0 "$BIN" "$f4" wf --no-capture "계산식만" --dry-run
-f5=$(fx_card "프리팹 수정" "$fx_epic" vis); claim "$f5" wf; fx_ev "$f5" vis "$HEAD_V"
-expect "fix: 화면 파일이 바뀌면 --no-capture 거부(7)" 7 "$BIN" "$f5" wf --no-capture "간단함" --dry-run
+expect "fix: Unity 저장소는 화면 파일 변경이 없어도 캡처 필요(6)" 6 "$BIN" "$f4" wf --dry-run
 expect "일반 카드에 --no-capture 는 2" 2 "$BIN" "$u2" wn --no-capture "x" --dry-run
 
 # 작은 기능 빠른 길: review·recording 없이 닫고 반영 단계 + review:batch. 검수는 --review-batch 로 한 장에 모음
@@ -559,5 +554,33 @@ env -u BOARD_VERIFY "$VERIFY" "$g" w1 >/dev/null 2>&1
 expect "게이트: 검증 뒤 닫힘 0" 0 env -u BOARD_VERIFY "$BIN" "$g" w1
 expect "verify: 인자 없으면 2" 2 "$VERIFY"
 expect "verify: --help 0" 0 "$VERIFY" --help
+
+# 도구 저장소: 화면 파일 변경이 없으면 캡처·녹화를 자동으로 요구하지 않음(옵션 없이)
+G3="$SB/repo3"; git init -q -b main "$G3" && printf 'a\n' > "$G3/run.sh" && git -C "$G3" add -A && git -C "$G3" -c user.name=t -c user.email=t@t commit -q -m init
+git -C "$G3" checkout -q -b t2 && printf 'b\n' >> "$G3/run.sh" && git -C "$G3" -c user.name=t -c user.email=t@t commit -qam t2; H3=$(git -C "$G3" rev-parse HEAD)
+te3=$(epic_of "도구 기능" "branch:t2,repo:$G3,base:main"); sleep 1; cp "$SB/ev/rv.json" "$SB/ev/rv9.json"; bd comments add "$te3" "evidence:review=$SB/ev/rv9.json commit=$H3" >/dev/null
+expect "도구 저장소 화면 없는 변경은 캡처 없이 통과" 0 "$BIN" --epic "$te3" lead --dry-run
+te4=$(epic_of "도구 기능 기준 모름" "branch:t2,repo:$G3"); sleep 1; cp "$SB/ev/rv.json" "$SB/ev/rv10.json"; bd comments add "$te4" "evidence:review=$SB/ev/rv10.json commit=$H3" >/dev/null
+expect "도구 저장소라도 기준 브랜치를 모르면 캡처 필요(6)" 6 "$BIN" --epic "$te4" lead --dry-run
+
+# 증거 막힘: board-blocked 가 해결 카드·막힘 표시·결정 요청을 만들고, 해결 카드가 닫히기 전에는 완료 검사가 닫지 않음
+BLK="$HERE/../../board/bin/board-blocked"
+bw="$SB/coord-feat-bk-hub"
+be=$(bd create "[LRM-7] 녹화" -t epic --labels "feature:bk,$BL" -d "- 기능 코디네이터 허브: $bw" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
+bk=$(bd create "녹화 카드" --parent "$be" --labels "$BL" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])'); claim "$bk" w1
+expect "blocked: 로그 없으면 거부(2)" 2 "$BLK" "$bk" w1 --cause "녹화 중 메모리 초과" --log "$SB/none.log" --fix "배치모드로 다시"
+printf 'Unity RSS 8.1GB > 상한 8GB, 녹화 중단\n' > "$SB/rec.log"
+n0=$(calls)
+expect "blocked: 기록함" 0 "$BLK" "$bk" w1 --cause "녹화 중 메모리 초과" --log "$SB/rec.log" --fix "배치모드로 다시 찍기"
+bd show "$bk" --json | grep -q '"blocked:evidence"' && ok "blocked: 막힘 표시" || ko "blocked: 표시 없음"
+fixc=$(bd list --label "unblocks:$bk" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)[0]["id"])')
+[ -n "$fixc" ] && ok "blocked: 해결 카드 열림" || ko "blocked: 해결 카드 없음"
+[ "$(calls)" = $((n0 + 1)) ] && tail -1 "$SB/hub/calls.jsonl" | grep -q '원인: 녹화 중 메모리 초과' && tail -1 "$SB/hub/calls.jsonl" | grep -q '8GB' && tail -1 "$SB/hub/calls.jsonl" | grep -q '푸는 방법' \
+  && ok "blocked: 결정 요청에 원인·로그 근거·푸는 방법" || ko "blocked: 결정 요청" "$(tail -1 "$SB/hub/calls.jsonl")"
+good_compile "$SB/ev/bk.log"; ev "$bk" "compile=$SB/ev/bk.log"; good_xml "$SB/ev/bk.xml"; ev "$bk" "editmode=$SB/ev/bk.xml"
+expect "blocked: 해결 카드가 열려 있으면 증거가 있어도 닫지 않음(4)" 4 "$BIN" "$bk" w1 --dry-run
+bd close "$fixc" >/dev/null 2>&1
+expect "blocked: 해결 카드가 닫히면 평소 검사" 0 "$BIN" "$bk" w1
+bd show "$bk" --json | grep -q '"blocked:evidence"' && ko "blocked: 닫을 때 표시 남음" || ok "blocked: 닫을 때 막힘 표시 뗌"
 
 echo "통과 $PASS, 실패 $FAIL"; [ "$FAIL" = 0 ]
