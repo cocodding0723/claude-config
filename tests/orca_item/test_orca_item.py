@@ -133,6 +133,27 @@ class DrainTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("set it-1 --status needs-you --ask 어느 쪽? --option 가 | 결과a --option 나 --recommended 1", self.log()[0])
 
+    def test_doc_attaches_images_and_links_originals(self):
+        """문서 보고: 이미지·영상 썸네일은 --file 로 붙고, PDF 는 첨부 없이 원본 경로 줄로만 남음"""
+        png, pdf, mp4 = self.p("before.png"), self.p("결과.pdf"), self.p("smoke.mp4")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=2:s=160x120", mp4], check=True)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=64x64", "-frames:v", "1", png], check=True)
+        with open(pdf, "w") as f:
+            f.write("x")
+        r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "ui-layer", "--task", "T0012", "--kind", "doc",
+                     "--text", "우편함 개편 문서\n받기 버튼이 한 곳으로 모임", "--file", png, "--file", pdf, "--file", mp4)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.item("drain").returncode, 0)
+        line = "\n".join(self.log())  # 본문 개행으로 가짜 orca 기록이 여러 줄로 나뉨
+        self.assertIn("before.png", line)
+        self.assertIn("smoke-thumb.png", line)
+        self.assertIn("원본: " + pdf, line)
+        self.assertNotIn("--file " + pdf, line)
+
+    def test_doc_without_file_is_rejected(self):
+        r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "ui-layer", "--task", "T0012", "--kind", "doc", "--text", "문서")
+        self.assertNotEqual(r.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
