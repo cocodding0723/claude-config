@@ -343,6 +343,9 @@ hubs/jira_free_transitions.tsv	.config/lrm-hubs/jira_free_transitions.tsv	link
 hubs/jira_evidence.tsv	.config/lrm-hubs/jira_evidence.tsv	link
 hubs/scripts/hook_stats.py	.config/lrm-hubs/hook_stats.py	link
 hubs/launchd/ai.lrm.hookstats.plist	Library/LaunchAgents/ai.lrm.hookstats.plist	copy
+hubs/scripts/incident_learn.py	.config/lrm-hubs/incident_learn.py	link
+hubs/incident_learn.tsv	.config/lrm-hubs/incident_learn.tsv	link
+hubs/launchd/ai.lrm.incidentlearn.plist	Library/LaunchAgents/ai.lrm.incidentlearn.plist	copy
 hubs/scripts/event_collect.py	.config/lrm-hubs/event_collect.py	link
 hubs/scripts/session_events.py	.config/lrm-hubs/session_events.py	link
 hubs/scripts/metrics.py	.config/lrm-hubs/metrics.py	link
