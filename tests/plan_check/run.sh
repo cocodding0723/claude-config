@@ -52,6 +52,6 @@ OUT=$(python3 "$C" "$SB/plan.html" --json); rc=$?
 python3 "$C" "$SB/none.md" >/dev/null 2>&1; [ $? = 2 ] && ok "없는 파일 → 종료 2" || ko "없는 파일" ""
 python3 "$C" --help >/dev/null; [ $? = 0 ] && ok "--help 종료 0" || ko "--help" ""
 grep -q "순서: 독립" "$ROOT/board/templates/card-task.md" && grep -q "순서: 독립" "$ROOT/board/templates/card-mockup.md" && ok "카드 양식 2개에 독립/순차 줄" || ko "카드 양식" ""
-grep -q "plan.md" "$ROOT/hubs/roles/role-feature.txt" && grep -q "순차 카드는 앞 카드를 맡은 작업자" "$ROOT/hubs/roles/role-feature.txt" && ok "기능 코디네이터 역할에 양식·순차 규칙" || ko "역할 파일" ""
+grep -q "plan.md" "$ROOT/hubs/roles/role-feature.txt" && grep -q "순차 카드는 앞 카드 작업자" "$ROOT/hubs/roles/role-feature.txt" && ok "기능 코디네이터 역할에 양식·순차 규칙" || ko "역할 파일" ""
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
