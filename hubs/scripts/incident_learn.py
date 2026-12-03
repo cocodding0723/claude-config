@@ -25,7 +25,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 REQUIRED = ("days", "min_count", "top", "repropose_ratio", "incidents", "unity_logs", "unity_error_re", "ignore_re",
             "hook_stats", "recent_days", "state", "board_dir", "card_label", "key_label_prefix", "hub")
-NUM_RE = re.compile(r"\d+")
+NUM_RE = re.compile(r"\b[0-9a-f]{6,40}\b|\d+")  # 커밋 해시·번호는 건마다 달라 묶음을 쪼갬
 TMP = os.path.realpath(__import__("tempfile").gettempdir())
 CAUSE_MAX = 70  # 원인 묶음 키 길이. 뒤쪽은 경로·번호처럼 건마다 달라 묶음을 쪼갬
 

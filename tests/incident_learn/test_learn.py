@@ -58,6 +58,13 @@ class LearnTest(unittest.TestCase):
         self.assertEqual(len(self.lines(self.bdlog)), 2)  # 찾기 + 만들기
         self.assertIn("decide", self.lines(self.replog)[0])
 
+    def test_commit_hashes_folded(self):
+        with open(self.inc, "a", encoding="utf-8") as f:
+            for h in ("a1b2c3d4", "0f9e8d7c", "deadbeef"):
+                f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(NOW - 60)), "kind": "k",
+                                    "cause": f"git merge 로 들어감({h})"}) + "\n")
+        self.assertEqual([g["count"] for g in json.loads(self.run_learn("--dry-run").stdout)["candidates"]], [3])
+
     def test_test_records_and_stale_causes_ignored(self):
         self.add("fake: slack 전송 실패", 5)
         self.add("상태 파일 오류", 5, state=tempfile.gettempdir() + "/x/state.json")
