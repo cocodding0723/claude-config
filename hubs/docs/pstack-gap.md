@@ -63,7 +63,21 @@
   ─▶ 5 검수 ─▶ 결정: 기한 지나면 기본안 진행·장부 기록 🔄1 ─▶ 6 반영(사람 승인 유지)
 ```
 
-## 3. 진행 방법
+## 3. 구현 결과 (12-03, 사용자 승인: 1~5 전부, 2번 수정)
+
+2번은 사용자 수정대로 바꿨다. 건너뛰는 길을 남기지 않고, 증거를 못 만들면 막힘으로 둔다.
+
+| 순위 | 바뀐 것 | 막는 곳 |
+|---|---|---|
+| 1 | 결정 카드에 `--reversible` 필수. 쉬움 30분·보통 2시간 기한이 질문에 붙고, 지나면 추천안으로 진행해 항목 댓글과 작업 공간 `decisions.tsv` 에 남긴다. 병합·ready·삭제(`D-DEL`)·외부 게시(`D-PUB`)는 기한 없이 사람 답 | `hub_report.py`, `orca_item.py expire`(통합 봇 「허브 보고 옮기기」가 drain 때 함께 부름), `decide_tiers.tsv` |
+| 2 | `--no-capture` 없앰. Unity 저장소는 늘 캡처·녹화, 도구 저장소는 화면 파일 변경이 없을 때만 자동 생략. 녹화·부팅 실패는 `board-blocked`: 해결 카드를 열고, 원인·로그 근거·푸는 방법을 결정 요청으로 올리고, 해결 카드가 닫히기 전에는 완료 검사가 카드를 닫지 않는다 | `board-done`, 새 `board-blocked` |
+| 3 | 접수 칸에 확인하는 사람·작업 종류 추가. 종류(기능·버그·리팩터링·화면·조사)별 단계 목록이 접수를 떠날 때 기능 카드에 붙는다 | `board_flow.py`, `board-stage`, `board/playbooks/`, `feature_open.sh --checker --kind` |
+| 4 | 화면 종류는 바꾸기 전 캡처(`evidence:baseline`)가 없으면 구현 카드를 못 집고, 완료 때 `image_diff.py` 비교 결과(`evidence:diff`)를 요구한다 | `board_flow.claim_block`(board-claim·board-ready), `board-done` |
+| 5 | 계획서에 지킬 규칙·깨지는 경로 칸 필수 | `plan_check.py`, `board/templates/plan.md` |
+
+떠 있는 코디네이터: 도구(스크립트) 검사는 병합 즉시 모두에게 적용된다. 역할 문장(`role-feature.txt`)은 다음 재시작부터 읽힌다.
+
+## 4. 진행 방법
 
 - 항목마다 기능 1개 → 실제 과거 사례 재현으로 검사 실패 확인 → 통과 확인 → 커밋(make-mistakes-impossible 3절).
 - 권장 순서는 표 순위대로다. 1·2 는 서로 파일이 겹치지 않아 병렬 가능하다.
