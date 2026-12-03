@@ -1,7 +1,7 @@
 #!/bin/bash
-# Unity 동시 실행 슬롯. 자리 수는 배정 때마다 남은 메모리·부하·최근 스왑으로 계산(1~4, unity_res.py allow). LRM_UNITY_SLOTS 를 주면 그 고정값(되돌리기 수단). 실행 중 자리는 뺏지 않음. 대기 순서는 등급(user > focus > maint > nightly)+대기 시간 가산(unity_res.py pick). 11-16 에 1개로 줄인 것은 예전 맥(48GB) 메모리 사고 때문. 11-25 새 맥(M5 Max 18코어·64GB)에서 스왑 0·CPU 유휴 35~49%(순간 8%)를 재고 2개로 올림. 호출은 unity-run 경유
+# Unity 동시 실행 슬롯. 자리 수는 배정 때마다 남은 메모리·CPU 유휴율·메모리 free %·최근 스왑으로 계산(1~6, unity_res.py allow). LRM_UNITY_SLOTS 를 주면 그 고정값(되돌리기 수단). 실행 중 자리는 뺏지 않음. 대기 순서는 등급(user > sprint(현재 스프린트) > focus > maint > nightly)+대기 시간 가산(unity_res.py pick). 11-16 에 1개로 줄인 것은 예전 맥(48GB) 메모리 사고 때문. 11-25 새 맥(M5 Max 18코어·64GB)에서 스왑 0·CPU 유휴 35~49%(순간 8%)를 재고 2개로 올림. 호출은 unity-run 경유
 # 사용: unity_slot.sh acquire <작업이름>   → 슬롯 번호 출력(블록)
-#       등급: LRM_SLOT_TIER=user|focus|maint|nightly. LRM_SLOT_PRIORITY=1 은 user. 없으면 프로젝트 등급 표. 실행 중 슬롯은 뺏지 않음
+#       등급: LRM_SLOT_TIER=user|sprint|focus|maint|nightly. LRM_SLOT_PRIORITY=1 은 user. 없으면 현재 스프린트(작업 폴더·브랜치의 sprint-<시작일>) > 프로젝트 등급 표. 실행 중 슬롯은 뺏지 않음
 #       unity_slot.sh release <슬롯번호>
 #       unity_slot.sh status
 set -u
@@ -10,8 +10,9 @@ SRC="$0"; while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T
 HERE=$(cd "$(dirname "$SRC")" && pwd -P)
 ROOT="${LRM_UNITY_SLOT_DIR:-/tmp/lrm-unity-slots}"
 RES="${LRM_UNITY_RES:-$HERE/unity_res.py}"
-# 자리 번호 범위. 고정값이 없으면 동적 상한(unity_res.py SLOT_MAX)
-CAP="${LRM_UNITY_SLOTS:-4}"
+# 자리 번호 범위. 고정값이 없으면 동적 상한(unity_res.py SLOT_MAX 와 같게)
+# 6: 12-03 15:40 실측 CPU 유휴 52%·메모리 여유 68%·Unity 1개 약 4.7GB·4개 중 2개 사용. 되돌리기: LRM_UNITY_SLOTS=4
+CAP="${LRM_UNITY_SLOTS:-6}"
 mkdir -p "$ROOT/queue"
 
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
@@ -93,7 +94,9 @@ case "${1:-}" in
   status)
     reap
     used=$(ls -d "$ROOT"/slot-* 2>/dev/null | wc -l | tr -d ' ')
-    echo "허용: $(python3 "$RES" allow "$used" 2>/dev/null || echo '?')개 (${LRM_UNITY_SLOTS:+고정 }상한 $CAP)"
+    w=$(python3 "$RES" why "$used" 2>/dev/null || printf '?\t조회 실패')
+    echo "허용: ${w%%$'\t'*}개 (${LRM_UNITY_SLOTS:+고정 }상한 $CAP)"
+    echo "근거: ${w#*$'\t'}"
     for i in $(seq 1 "$CAP"); do
       d="$ROOT/slot-$i"
       [ -d "$d" ] && echo "slot-$i 사용 중: $(cat "$d/name") (pid $(cat "$d/pid"), $(cat "$d/since"))" || echo "slot-$i 비어 있음"

@@ -6,8 +6,9 @@
   unity_res.py rss <pid>          pid 와 자식 프로세스 RSS 합(MB)
   unity_res.py log <JSON>         실측 한 건을 기록 파일 끝에 추가
   unity_res.py path               기록 파일 경로
-  unity_res.py allow <사용 중 수>  지금 허용할 Unity 자리 수(1~4). LRM_UNITY_SLOTS 가 있으면 그 값
-  unity_res.py tier <작업이름>     대기 등급(user·focus·maint·nightly). LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1 > 프로젝트 원본 > maint
+  unity_res.py allow <사용 중 수>  지금 허용할 Unity 자리 수(1~6). LRM_UNITY_SLOTS 가 있으면 그 값
+  unity_res.py why <사용 중 수>    허용 수와 근거 한 줄(탭 구분)
+  unity_res.py tier <작업이름>     대기 등급(user·sprint·focus·maint·nightly). LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1 > 현재 스프린트 > 프로젝트 원본 > maint
   unity_res.py pick <대기 폴더>    다음 차례 대기표 파일 이름(등급 점수 + 대기 시간 가산)
 환경: LRM_UNITY_METRICS(기록 파일, 기본 ~/orca/board/metrics/unity-run.jsonl)
       LRM_SYSINFO_JSON(probe 결과 고정. 시험용) LRM_UNITY_SLOT_DIR(스왑 이력 위치)
@@ -24,19 +25,26 @@ import time
 METRICS = os.environ.get("LRM_UNITY_METRICS") or os.path.expanduser("~/orca/board/metrics/unity-run.jsonl")
 
 # 동적 자리 기준. 근거: 12-01 실측 부하 4.3·남은 메모리 약 36GB 였지만 4일간 스왑아웃 4,500만(누적값이라 압박 판단엔 최근 증가량만 씀)
-SLOT_MIN, SLOT_MAX = 1, 4
-EST_DEFAULT_MB = 6144    # 기록 없을 때 Unity 1개 추정치. 12GB 는 남은 26.8GB 에서 자리 1개만 나옴(12-02). 실측이 쌓이면 중앙값으로 대체
-LOAD_PER_CORE = 2.0      # 부하 > 코어×이 값이면 압박. 짧은 프로세스가 많아 부하가 코어 수를 넘어도 CPU 유휴 35~49%(11-25 실측)
+# 상한 6: 12-03 15:40 실측(M5 Max 18코어·64GB) CPU 유휴 52%·메모리 여유 68%·압축 13GB·Unity 1개 약 4.7GB·자리 4개 중 2개 사용, 대기 0.
+# 여유가 없으면 아래 allowed() 가 메모리·부하·스왑으로 줄임. 되돌리기: LRM_UNITY_SLOTS=4 고정 또는 이 값을 4로
+SLOT_MIN, SLOT_MAX = 1, 6
+EST_DEFAULT_MB = 4813    # 기록 없을 때 Unity 1개 추정치. 12-03 실측 약 4.7GB(기록 367건 중앙값 3.3GB·상위 10% 4.7GB)
+LOAD_PER_CORE = 2.0      # 보조 지표: CPU 유휴율을 못 잴 때만 씀. macOS 부하는 IO 대기(Spotlight·du)도 세서 CPU 52% 유휴에도 높게 나옴
+IDLE_MIN_PCT = 15        # CPU 유휴율이 이 값 밑이면 압박
+FREE_MIN_PCT = 25        # memory_pressure 의 free %(kern.memorystatus_level)가 이 값 밑이면 압박. 압축·회수 가능 몫을 반영한 값
 EST_SAMPLES = 20         # 중앙값에 쓸 최근 기록 수
 RESERVE_MB = 8192        # OS·에이전트·브라우저 몫으로 남길 메모리
 SWAP_WINDOW_S = 300      # '최근' 스왑 판단 구간
 SWAP_PAGES_MAX = 16384   # 구간 내 스왑아웃 허용치(16KB 페이지 기준 약 256MB)
 
 # 대기 등급 점수. 한 등급 차이 = 100점, 대기 18초마다 1점 → 30분 기다리면 한 등급 위와 같아짐(굶주림 방지)
-TIERS = {"user": 300, "focus": 200, "maint": 100, "nightly": 0}
+# sprint: 현재 스프린트 작업(브랜치·작업 공간에 sprint-<시작일>)은 user 바로 다음. 유지보수(memprobe 등)·야간보다 앞(12-03 사용자 지시)
+TIERS = {"user": 300, "sprint": 250, "focus": 200, "maint": 100, "nightly": 0}
 TIER_DEFAULT = "maint"
 AGE_S_PER_POINT = 18
 PROJECT_TIERS = os.environ.get("LRM_PROJECT_TIERS") or os.path.expanduser("~/orca/board/project_tiers.tsv")
+# 현재 스프린트 시작일. feature_open.sh 와 같은 원본(LRM_SPRINT_DATE > 설정 파일)
+SPRINT_FILE = os.environ.get("LRM_SPRINT_FILE") or os.path.expanduser("~/.config/lrm-hubs/sprint-start")
 
 
 def _sh(*cmd):
@@ -54,6 +62,23 @@ class Probe:
         avail = (n.get("Pages free", 0) + n.get("Pages inactive", 0) + n.get("Pages speculative", 0)) * page
         return {"avail_mb": avail // 2**20, "swapouts": n.get("Swapouts", 0)}
 
+    def mem(self):
+        """총 메모리와 시스템 free %. free % 는 압축·회수 가능 몫까지 반영(memory_pressure 와 같은 값)"""
+        try:
+            lvl = int(_sh("sysctl", "-n", "kern.memorystatus_level").strip())
+        except ValueError:
+            lvl = None
+        try:
+            total = int(_sh("sysctl", "-n", "hw.memsize").strip()) // 2**20
+        except ValueError:
+            total = None
+        return {"free_pct": lvl, "total_mb": total}
+
+    def cpu_idle(self):
+        """1초 간격 두 번째 표본의 유휴율. 첫 표본은 부팅 뒤 누적이라 버림"""
+        m = re.findall(r"([\d.]+)% idle", _sh("top", "-l", "2", "-n", "0", "-s", "1"))
+        return float(m[-1]) if m else None
+
     def load(self):
         return float(_sh("sysctl", "-n", "vm.loadavg").split()[1])
 
@@ -64,7 +89,7 @@ class Probe:
         fixed = os.environ.get("LRM_SYSINFO_JSON")
         if fixed:
             return json.loads(fixed)
-        return {**self.vm(), "load": self.load(), "cores": self.cores()}
+        return {**self.vm(), **self.mem(), "idle": self.cpu_idle(), "load": self.load(), "cores": self.cores()}
 
 
 def tree_rss_mb(pid, table=None):
@@ -119,21 +144,55 @@ def swap_delta(swapouts, now, hist_path):
     return int(hist[-1][1] - hist[0][1])
 
 
-def allowed(used, snap, est_mb, swap_d):
-    """허용 자리 수. 압박(최근 스왑 증가·부하 > 코어×LOAD_PER_CORE)이면 늘리지 않음. 실행 중 자리는 줄이지 않음"""
-    by_mem = used + max(0, (snap["avail_mb"] - RESERVE_MB) // est_mb)
-    if swap_d > SWAP_PAGES_MAX or snap["load"] > snap["cores"] * LOAD_PER_CORE:
+def pressure(snap, swap_d):
+    """압박 이유. 없으면 빈 문자열. CPU 유휴율·메모리 free % 우선, 부하는 유휴율을 못 잴 때만"""
+    idle, free = snap.get("idle"), snap.get("free_pct")
+    if swap_d > SWAP_PAGES_MAX:
+        return f"최근 스왑 {swap_d}쪽"
+    if free is not None and free < FREE_MIN_PCT:
+        return f"메모리 free {free}%"
+    if idle is not None:
+        return f"CPU 유휴 {idle:.0f}%" if idle < IDLE_MIN_PCT else ""
+    if snap["load"] > snap["cores"] * LOAD_PER_CORE:
+        return f"부하 {snap['load']}"
+    return ""
+
+
+def avail_mb(snap):
+    """쓸 수 있는 메모리. vm_stat 즉시 몫과 free %×총량(압축·회수 가능 포함) 중 큰 값"""
+    by_pct = snap["total_mb"] * snap["free_pct"] // 100 if snap.get("free_pct") is not None and snap.get("total_mb") else 0
+    return max(snap["avail_mb"], by_pct)
+
+
+def decide(used, snap, est_mb, swap_d):
+    """(허용 자리 수, 이유 한 줄). 압박이면 늘리지 않음. 실행 중 자리는 줄이지 않음"""
+    mem = avail_mb(snap)
+    by_mem = used + max(0, (mem - RESERVE_MB) // est_mb)
+    why = pressure(snap, swap_d)
+    if why:
         by_mem = used
-    return max(SLOT_MIN, min(SLOT_MAX, by_mem))
+    n = max(SLOT_MIN, min(SLOT_MAX, by_mem))
+    idle = snap.get("idle")
+    return n, (f"메모리 {mem // 1024}GB(free {snap.get('free_pct', '?')}%)·1개 {est_mb / 1024:.1f}GB→{by_mem} · "
+               f"CPU 유휴 {'?' if idle is None else f'{idle:.0f}%'} · 부하 {snap['load']}/{snap['cores']}코어(보조)"
+               f"{' · 압박: ' + why if why else ''} · 범위 {SLOT_MIN}~{SLOT_MAX}")
+
+
+def allowed(used, snap, est_mb, swap_d):
+    return decide(used, snap, est_mb, swap_d)[0]
 
 
 def allow_cmd(used, probe, now=None):
+    return why_cmd(used, probe, now)[0]
+
+
+def why_cmd(used, probe, now=None):
     fixed = os.environ.get("LRM_UNITY_SLOTS")
     if fixed:
-        return int(fixed)
+        return int(fixed), "LRM_UNITY_SLOTS 고정값"
     snap = probe.snapshot()
     hist = os.path.join(os.environ.get("LRM_UNITY_SLOT_DIR", "/tmp/lrm-unity-slots"), "swap.hist")
-    return allowed(used, snap, estimate_mb(), swap_delta(snap["swapouts"], now or time.time(), hist))
+    return decide(used, snap, estimate_mb(), swap_delta(snap["swapouts"], now or time.time(), hist))
 
 
 def project_tier(name, path=None):
@@ -147,12 +206,34 @@ def project_tier(name, path=None):
     return hits[0] if hits else TIER_DEFAULT
 
 
-def resolve_tier(name, env=os.environ):
+def current_sprint(env=os.environ, path=None):
+    d = env.get("LRM_SPRINT_DATE", "").strip()
+    if not d:
+        try:
+            with open(path or SPRINT_FILE, encoding="utf-8") as fh:
+                d = fh.read().strip()
+        except OSError:
+            return ""
+    return d if re.fullmatch(r"\d{8}", d) else ""
+
+
+def work_context(cwd=None):
+    """스프린트 판별 재료: 작업 폴더 경로 + 현재 브랜치"""
+    cwd = cwd or os.getcwd()
+    branch = subprocess.run(["git", "-C", cwd, "branch", "--show-current"], capture_output=True, text=True, check=False).stdout.strip()
+    return f"{cwd} {branch}"
+
+
+def resolve_tier(name, env=os.environ, ctx=None):
+    """명시 등급 > 우선 요청 > 현재 스프린트 작업 > 프로젝트 원본 > maint. 명시 nightly·maint(memprobe 등)는 스프린트보다 앞서 적용"""
     t = env.get("LRM_SLOT_TIER", "")
     if t in TIERS:
         return t
     if env.get("LRM_SLOT_PRIORITY") == "1":
         return "user"
+    sprint = current_sprint(env)
+    if sprint and f"sprint-{sprint}" in f"{name} {work_context() if ctx is None else ctx}":
+        return "sprint"
     return project_tier(name)
 
 
@@ -188,6 +269,8 @@ def main(argv, probe=None):
         log(json.loads(argv[1]))
     elif cmd == "allow" and len(argv) == 2:
         print(allow_cmd(int(argv[1]), probe))
+    elif cmd == "why" and len(argv) == 2:
+        print("%d\t%s" % why_cmd(int(argv[1]), probe))
     elif cmd == "tier" and len(argv) == 2:
         print(resolve_tier(argv[1]))
     elif cmd == "pick" and len(argv) == 2:

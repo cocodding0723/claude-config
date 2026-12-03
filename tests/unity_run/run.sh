@@ -8,7 +8,7 @@ ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/cc-unity-run.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
 export LRM_UNITY_SLOT_DIR="$SB/slots" LRM_LOADAVG_CMD='echo 1' LRM_UNITY_SLOT_SH="$US" LRM_UNITY_METRICS="$SB/metrics.jsonl" LRM_RSS_POLL=1
-unset LRM_UNITY_SLOTS
+unset LRM_UNITY_SLOTS LRM_SPRINT_DATE; export LRM_SPRINT_FILE="$SB/no-sprint"
 export BOARD_DIR="$SB/board"; mkdir -p "$BOARD_DIR/bin"; ln -s "$HERE/../../board/bin/board-incident" "$BOARD_DIR/bin/board-incident"
 
 bash "$UR" --name t:rc -- sh -c 'exit 7' 2>/dev/null; rc=$?
@@ -36,7 +36,7 @@ LRM_LOADAVG_CMD="echo $(awk -v w="$want" 'BEGIN{print w+0.5}')" LRM_LOAD_POLL=1 
 # 동적: (남은 20GB - 예비 8GB) ÷ 기본 추정 6GB = 2 / 넉넉해도 상한 4 / 부하 > 코어×2 면 늘리지 않음(하한 1)
 dyn() { LRM_SYSINFO_JSON="$1" bash "$US" status | sed -n 's/^허용: \([0-9?]*\)개.*/\1/p'; }
 r=$(LRM_UNITY_METRICS="$SB/none.jsonl" dyn '{"avail_mb":20480,"swapouts":0,"load":2,"cores":18}'); [ "$r" = 2 ] && ok "동적 자리 = (남은 메모리-예비)÷추정치" || ko "동적 자리 계산" "$r"
-r=$(LRM_UNITY_METRICS="$SB/none.jsonl" dyn '{"avail_mb":900000,"swapouts":0,"load":2,"cores":18}'); [ "$r" = 4 ] && ok "동적 자리 상한 4" || ko "상한" "$r"
+r=$(LRM_UNITY_METRICS="$SB/none.jsonl" dyn '{"avail_mb":900000,"swapouts":0,"load":2,"cores":18}'); [ "$r" = 6 ] && ok "동적 자리 상한 6" || ko "상한" "$r"
 r=$(dyn '{"avail_mb":900000,"swapouts":0,"load":40,"cores":18}'); [ "$r" = 1 ] && ok "부하 > 코어×2 면 새 자리 없음(하한 1)" || ko "부하 압박" "$r"
 r=$(LRM_UNITY_SLOTS=3 dyn '{"avail_mb":1,"swapouts":0,"load":99,"cores":18}'); [ "$r" = 3 ] && ok "LRM_UNITY_SLOTS 고정값 우선" || ko "고정값" "$r"
 export LRM_UNITY_SLOTS=2

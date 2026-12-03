@@ -40,11 +40,11 @@ class AllowTest(unittest.TestCase):
 
     def test_by_memory(self):
         self.assertEqual(ur.allowed(0, self.SNAP, 12288, 0), 2)
-        self.assertEqual(ur.allowed(1, self.SNAP, 6000, 0), 4)
+        self.assertEqual(ur.allowed(1, self.SNAP, 6000, 0), 5)
 
     def test_bounds(self):
         self.assertEqual(ur.allowed(0, {**self.SNAP, "avail_mb": 100}, 12288, 0), 1)
-        self.assertEqual(ur.allowed(0, {**self.SNAP, "avail_mb": 10**6}, 1000, 0), 4)
+        self.assertEqual(ur.allowed(0, {**self.SNAP, "avail_mb": 10**6}, 1000, 0), ur.SLOT_MAX)
 
     def test_pressure_keeps_running(self):
         # 압박 중엔 늘리지 않지만 실행 중 자리는 유지
@@ -55,6 +55,26 @@ class AllowTest(unittest.TestCase):
         # 12-02 실측: 18코어·부하 15.5·남은 26.8GB·누적 스왑 4,546만(최근 증가 0) → 자리 3
         snap = {"avail_mb": 27443, "swapouts": 45461356, "load": 15.5, "cores": 18}
         self.assertEqual(ur.allowed(0, snap, ur.EST_DEFAULT_MB, 0), 3)
+
+    def test_high_load_idle_cpu_not_pressure(self):
+        # 12-03 15:40: 부하 30 이 코어×2 를 넘어도 CPU 유휴 52% 면 압박 아님
+        snap = {**self.SNAP, "load": 40.0, "idle": 52.0, "free_pct": 68, "total_mb": 65536}
+        self.assertEqual(ur.allowed(2, snap, 4813, 0), ur.SLOT_MAX)
+
+    def test_low_idle_is_pressure(self):
+        snap = {**self.SNAP, "load": 3.0, "idle": 5.0, "free_pct": 68, "total_mb": 65536}
+        self.assertEqual(ur.allowed(2, snap, 4813, 0), 2)
+
+    def test_memory_pressure(self):
+        snap = {**self.SNAP, "avail_mb": 60000, "idle": 60.0, "free_pct": 10, "total_mb": 65536}
+        n, why = ur.decide(3, snap, 4813, 0)
+        self.assertEqual(n, 3)
+        self.assertIn("free 10%", why)
+
+    def test_free_pct_counts_reclaimable(self):
+        # vm_stat 즉시 몫은 작아도 free % 로 압축·회수 가능 몫을 셈
+        snap = {**self.SNAP, "avail_mb": 9000, "idle": 50.0, "free_pct": 68, "total_mb": 65536}
+        self.assertGreater(ur.allowed(0, snap, 4813, 0), 1)
 
     def test_estimate_median(self):
         with tempfile.TemporaryDirectory() as d:
@@ -83,6 +103,30 @@ class QueueTest(unittest.TestCase):
     def _q(self, d, f, tier, since):
         with open(os.path.join(d, f), "w") as fh:
             fh.write(f"1 job-{f}\n{tier} {since}\n")
+
+    def test_sprint_tier(self):
+        env = {"LRM_SPRINT_DATE": "20261201"}
+        self.assertEqual(ur.resolve_tier("x", env, ctx="/ws/a sprint-20261201/feat-LRM-1-a"), "sprint")
+        self.assertEqual(ur.resolve_tier("x", env, ctx="/ws/a sprint-20261117/feat-old"), "maint")
+        self.assertEqual(ur.resolve_tier("x", {**env, "LRM_SLOT_TIER": "nightly"}, ctx="sprint-20261201/x"), "nightly")
+        self.assertEqual(ur.resolve_tier("x", {**env, "LRM_SLOT_PRIORITY": "1"}, ctx="sprint-20261201/x"), "user")
+
+    def test_sprint_date_from_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "s")
+            with open(f, "w") as fh:
+                fh.write("20261201\n")
+            self.assertEqual(ur.current_sprint({}, f), "20261201")
+            self.assertEqual(ur.current_sprint({}, os.path.join(d, "none")), "")
+
+    def test_sprint_after_user_before_maint(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._q(d, "m", "maint", 1000)
+            self._q(d, "s", "sprint", 1010)
+            self._q(d, "u", "user", 1020)
+            self.assertEqual(ur.pick(d, now=1030), "u")
+            os.remove(os.path.join(d, "u"))
+            self.assertEqual(ur.pick(d, now=1030), "s")
 
     def test_tier_beats_fifo(self):
         with tempfile.TemporaryDirectory() as d:
