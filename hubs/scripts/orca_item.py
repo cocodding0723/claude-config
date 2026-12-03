@@ -201,6 +201,25 @@ def topic_of(rep: dict) -> str:
     return f"hub:{rep['hub']}"
 
 
+def mobile_view(rep: dict) -> tuple:
+    """(첨부, 본문). 문서는 휴대폰에서 바로 보이게 이미지 미리보기로 바꿔 붙이고, 원본 HTML·PDF 등은 경로 줄로만 남김.
+    봇 실행이 보호 폴더 원본을 못 읽을 수 있어 접수 때 복사본(staged)을 우선 씀"""
+    import doc_preview
+    import hub_report
+
+    files = rep.get("files") or []
+    if not files:
+        return [], rep["text"]
+    staged = rep.get("staged") or {}
+    src = [staged.get(f, f) for f in files]
+    out = os.path.join(hub_report.stage_dir(_outbox()), rep.get("id") or "x", "preview")
+    os.makedirs(out, exist_ok=True)
+    images, links = doc_preview.previews(src, out)
+    names = {staged.get(f, f): f for f in files}
+    text = rep["text"] + "".join(f"\n원본: {names.get(link, link)}" for link in links)
+    return images, text
+
+
 def deliver(rep: dict, stream: str = "main") -> str:
     """hub_report 보고 dict → Orca 항목. 반환 항목 id"""
     import decide_card  # 지연 import: CLI 단독 실행 때 불필요
@@ -208,13 +227,13 @@ def deliver(rep: dict, stream: str = "main") -> str:
     topic = topic_of(rep)
     first = rep["text"].split("\n", 1)[0]
     iid = ensure(topic, f"[{rep['hub']}] {topic.split(':', 1)[1]} — {first}"[:120], stream)
-    files = rep.get("files") or []
+    files, text = mobile_view(rep)
     if rep["kind"] == "decide":
         rows = decide_card.options(rep["options"])
         rec = int(rep.get("recommend") or 0)
         label = next((lb for n, lb, _ in rows if n == str(rec)), "")
         if rep.get("tier") == "auto":
-            comment(iid, f"[자동 진행] {rep['decision_id']} {rec}번({label}) — 되돌리려면 창에 지시\n{rep['text']}", files)
+            comment(iid, f"[자동 진행] {rep['decision_id']} {rec}번({label}) — 되돌리려면 창에 지시\n{text}", files)
             log_decision(rep, rec, label, "auto(질문 없이 추천안)")
             return iid
         mins = deadline_of(rep)
@@ -225,10 +244,10 @@ def deliver(rep: dict, stream: str = "main") -> str:
             with _locked(DEADLINES) as dl:
                 dl[iid] = {"did": rep["decision_id"], "default": rec, "label": label, "due": due,
                            "ws": rep.get("ws") or "", "hub": rep.get("hub", ""), "text": first}
-        body = f"{rep['decision_id']}\n{rep['text']}"
+        body = f"{rep['decision_id']}\n{text}"
         ask(iid, question, [(lb, res) for _, lb, res in rows], rec, body, files)
     else:
-        comment(iid, f"[{rep['kind']}] {rep['text']}", files)
+        comment(iid, f"[{rep['kind']}] {text}", files)
     return iid
 
 
