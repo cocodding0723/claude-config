@@ -24,15 +24,17 @@ def require(condition, label):
     print("PASS  " + label)
 
 
-require(len(role) + len(common) <= 7000,
-        f"두 역할 합계 {len(role) + len(common)}자 / 상한 7000자")
+# 상주 글 상한(12-03 3000자): 세부는 rules-detail.md·orca-feature references 로
+require(len(role) + len(common) <= 3000,
+        f"두 역할 합계 {len(role) + len(common)}자 / 상한 3000자")
+detail = (root / "skills/orca-hub-create/references/rules-detail.md").read_text(encoding="utf-8")
 for text, phrases in (
     (common, (
         "① 최종 결과 검수 ② PR ready·dev/main 병합·라이브·강제 push", "계획·구조안은 묻지 않고 기록으로 보낸 뒤 진행",
         "decisions.tsv", "구현자와 다른 모델 검수", "board-claim <카드> <이름>",
         "board-merge <카드> <작업자>", "git merge·bd close 직접 금지",
         "board-merge-check", "AI 흔적 금지", "Co-Authored-By·Generated with",
-        "source.slack_ts", "7일 만료", "메인만 작성", "완료·보류 전환은 건별 승인",
+        "메인만 작성", "완료·보류 전환은 건별 승인",
         "사용자 말을 그대로", "직접 acquire/release 금지", "하위 공간 20개 이하",
     )),
     (feature, (
@@ -52,6 +54,9 @@ for name in ("stages.md", "cards.md", "ship.md"):
     require(name in role, "역할이 절차 파일을 가리킴: " + name)
 require("직접 지시(이 창에 사용자가 친 글)" in role and "계획 승인 없음" in role and "board-merge-check" in role,
         "역할에 우선순위·접점·병합 검사 유지")
+for phrase in ("source.slack_ts", "7일 만료"):
+    require(phrase in detail, "세부 문서 규칙: " + phrase)
+require("rules-detail.md" in common, "공통 규칙이 세부 문서를 가리킴")
 require("카드 기록만 남기면 전송기가 옮김, 결정 카드·문서 첨부만" in role,
         "기능 카드 기록 자동 전송·결정/문서 전용 보고")
 require("전송기가 옮김" not in common
