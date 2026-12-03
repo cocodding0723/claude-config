@@ -14,6 +14,12 @@ description: Orca에서 중앙 코디네이터가 Codex·Claude 작업을 배정
 3. [운영 계약](references/operations.md)에 따라 요구사항 버전·수정 담당·수용 조건·승인 범위를 고정한다. LoveRevolutionMaker는 [프로젝트 정책](references/loverevolutionmaker.md)을 적용한다.
 4. 한 요청을 Run으로 묶고, 실제 선행 조건만 Task 의존성으로 표현한다. 설치된 CLI의 스키마를 사용하며 오래된 명령·플래그를 추측하지 않는다.
 
+## 게임 데이터는 시트
+
+- 기획 값(수치·확률·시간·보상·ID·문구 키)은 Google 시트가 정본이다. 하드코딩·`const`·`SerializeField`·설정 객체로 빼는 구현은 수용하지 않는다.
+- 워커 지시서에 "값은 시트 행/열로 추가(`gsheet` 스킬) → fetch → 생성 DTO 로 읽기, 시트에 없는 값이면 구조안으로 먼저 보고"를 넣는다.
+- 리뷰 때 diff 에서 새 숫자·문자열 리터럴을 찾아 시트 출처를 확인한다.
+
 ## 실행과 수용
 
 - Task spec에 목표, 변경/금지 범위, 정확한 호스트·워크트리, 수정 소유권, 의존 방향, 관찰 가능한 완료 조건을 넣는다.

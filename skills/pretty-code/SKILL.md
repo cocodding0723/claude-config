@@ -12,7 +12,7 @@ description: 연애혁명 키우기 C# 코드를 "검수자가 빨리 읽고 믿
 | # | 단계 | 기준 | 커밋 |
 |---|---|---|---|
 | 1 | 이름 | 함수 동사 사전(`docs/METHOD-VERBS.md`: Get 필수·Find 없을 수 있음·Try 실패 예상, Update/Refresh/Apply, Show/Render/Bind, On, ~Async, Is/Has/Can, Load/Save), 클래스는 역할이 드러나는 행위자 이름(-er/-or, 보편 관례 Format·Rule·Policy·Config·State·Factory·Repository 허용, Util·Helper·Logic·Common·Misc 금지) | `refactor: … 이름 정리` (순수 개명만) |
-| 2 | 값 | 매직 숫자·문자열 → 소유 모듈 한 곳(설정 객체·enum·시트), 흩어진 const 금지, `public static` 전역 값 금지 | `refactor: … 값 정리` |
+| 2 | 값 | 기획 값(수치·확률·시간·보상·ID·문구 키)은 **게임 데이터 시트가 정본** — 코드 상수·SerializeField·설정 객체로 빼지 않고 시트 행/열 추가 → `gsheet`·fetch → 생성 DTO 로 읽음. 시트 밖 값(UI 레이아웃·기술 상수)만 소유 모듈 한 곳, 흩어진 const·`public static` 전역 값 금지 | `refactor: … 값 정리` |
 | 3 | 구조 | MVP(View 는 Render 만, Presenter 는 Unity 비의존), DDD(도메인 순수·포트/어댑터), SOLID, 결합↓ 응집↑, 바깥과 닿는 곳·구현 2개 이상만 인터페이스, 순수 규칙은 `sealed` | 구조 변경은 **doc-kit 구조안을 기록으로 올린 뒤**(12-02 부터 승인 대기 없음) |
 | 4 | 안전 | 비동기 취소 토큰·화면 닫힘 취소·`async void` 금지, 구독·Addressables 해제, null 경계(필수 데이터는 바로 오류), 멱등(두 번 불러도 같은 결과) | `fix:` 또는 `refactor:` |
 | 5 | 프레임워크 | `System.Linq` → ZLinq(`AsValueEnumerable()`), 이벤트 → R3, 코루틴 → UniTask, `new` 직접 생성 → VContainer 주입, 로그 → `LogEngine`, 화면 문구 → 번역 키 | `refactor: … ZLinq 전환` 등 묶음별 |
