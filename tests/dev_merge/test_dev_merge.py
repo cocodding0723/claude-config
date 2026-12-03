@@ -88,7 +88,8 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.run_cmd(f"gh api -X PUT repos/{R}/pulls/1/merge", pr())[0], "deny")
 
     def test_ready_ok(self):
-        with mock.patch.object(pr_guard, "approved", return_value=False):
+        with mock.patch.object(pr_guard, "approved", return_value=False), \
+             mock.patch.object(pr_guard.pr_doc, "sent", return_value=True):
             self.assertIsNone(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, checks=CI)))
 
     def test_ready_unmet_falls_back(self):

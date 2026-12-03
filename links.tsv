@@ -236,6 +236,7 @@ hubs/scripts/ledger_merged.py	.config/lrm-hubs/ledger_merged.py	copy
 hubs/scripts/intake.py	.config/lrm-hubs/intake.py	copy
 hubs/scripts/bot_chat.py	.config/lrm-hubs/bot_chat.py	copy
 hubs/scripts/hub_report.py	.config/lrm-hubs/hub_report.py	copy
+hubs/scripts/pr_doc_send.py	.config/lrm-hubs/pr_doc_send.py	link
 hubs/scripts/decide_card.py	.config/lrm-hubs/decide_card.py	copy
 hubs/scripts/report_sender.py	.config/lrm-hubs/report_sender.py	copy
 hubs/scripts/merge_batch.py	.config/lrm-hubs/merge_batch.py	copy

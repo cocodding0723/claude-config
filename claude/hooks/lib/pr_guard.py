@@ -23,6 +23,7 @@ import auto_ready  # noqa: E402  카드 없는 ready 판정(12-01)
 import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
 import dev_merge  # noqa: E402  dev 대상 조건 충족 PR 자동 ready·병합(12-03)
+import pr_doc  # noqa: E402  기능 PR 변경 문서 전송 기록(12-03)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -265,8 +266,13 @@ def check_ready(arg, repo, here, item=""):
         return None
     if item.isdigit() and not bot_merge.why_not(item, n, here, kind="ready"):  # 봇 항목 owner 승인(12-03, 병합과 같은 확인)
         return None
+    # dev 자동 ready 는 사람 확인 없이 병합까지 가므로, 변경 문서(HTML·PDF)를 Orca 항목으로 보낸 기록(pr_doc_send.py)이 있을 때만 허용(사용자 12-03).
+    # 허용 범위: dev_merge 경로만. 사용자 승인·봇 항목 승인·auto_ready 경로는 이 검사를 받지 않음
     if dev_merge.covers(r) and not dev_merge.why_not_ready(r, n):  # dev 대상·CI·리뷰 지적 해결(12-03)
-        return None
+        if pr_doc.sent(r, n, hub_dir()):
+            return None
+        return "deny", (f"{r}#{n} 변경 문서 전송 기록 없음. doc-kit 으로 HTML·PDF 를 만든 뒤 "
+                        f"python3 ~/.config/lrm-hubs/pr_doc_send.py --repo {r} --pr {n} --file <문서> --hub <허브> 로 보내고 다시 실행")
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
         return None
