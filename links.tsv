@@ -253,6 +253,7 @@ hubs/plain_words.tsv	.config/lrm-hubs/plain_words.tsv	link
 hubs/intake-routes.tsv	.config/lrm-hubs/intake-routes.tsv	link
 hubs/bots/ops/SOUL.md	.orca/bots/ops/SOUL.md	copy
 hubs/bots/dev/SOUL.md	.orca/bots/bot/SOUL.md	copy
+hubs/bots/pr/SOUL.md	.orca/bots/pr/SOUL.md	copy
 hubs/launchd/ai.lrm.qasocket.plist	.config/lrm-hubs/ai.lrm.qasocket.plist	copy
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
 hubs/roles/role-tutorial.txt.tmpl	.config/lrm-hubs/roles/role-tutorial.txt	render
