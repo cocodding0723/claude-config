@@ -9,3 +9,4 @@
 lrm	~/orca/LoveRevolutionMaker	~/orca/workspaces/LoveRevolutionMaker	required	^LRM-[0-9]+$	sprint	dev
 smg	~/orca/student_maker_2_generator	~/orca/workspaces/student_maker_2_generator	optional	^LRM-[0-9]+$	feature	dev
 claude-config	~/orca/claude-config	~/orca/workspaces/claude-config	none	-	type	main
+internal-portal	~/orca/internal-portal	~/orca/workspaces/internal-portal	optional	^LRM-[0-9]+$	feature	main
