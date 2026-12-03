@@ -6,6 +6,9 @@ import re
 import subprocess
 
 APPROVE = re.compile(r"(병합|병합해\s*줘?|merge)\W*$", re.I)  # 답이 병합으로 끝남('병합', '7건 모두 병합')
+# ready(draft 해제, 12-03): 병합 승인도 ready 를 포함. 승인 요청 질문의 1번 선택지 문구('승인')도 인정
+APPROVE_READY = re.compile(r"(병합|병합해\s*줘?|merge|ready|승인|열어\s*줘?|올려\s*줘?|진행)\W*$", re.I)
+APPROVE_OF = {"merge": APPROVE, "ready": APPROVE_READY}
 REFUSE = re.compile(r"보류|하지\s*마|말아|취소|금지|안\s*함|그대로\s*두|하나씩|직접\s*병합|don'?t|no\b", re.I)
 BOTS_DIR = os.path.join(os.path.expanduser("~"), ".orca", "bots")
 
@@ -37,14 +40,15 @@ def mentions(item, pr):
     return any(pat.search(t) for t in texts)
 
 
-def owner_approved(item):
-    """owner 가 단 마지막 답이 병합 승인인지. 봇 actor 사건은 보지 않음"""
+def owner_approved(item, kind="merge"):
+    """owner 답 중 kind(merge·ready) 승인이 있는지. 봇 actor 사건은 보지 않음"""
+    pat = APPROVE_OF[kind]
     answers = [e for e in item.get("events", []) if e.get("kind") == "commented"
-               and (e.get("actor") or {}).get("kind") == "owner" and APPROVE.search((e.get("data") or {}).get("text", ""))]
+               and (e.get("actor") or {}).get("kind") == "owner" and pat.search((e.get("data") or {}).get("text", ""))]
     return any(not REFUSE.search(e["data"]["text"]) for e in answers)
 
 
-def why_not(num, pr, cwd, item=None):
+def why_not(num, pr, cwd, item=None, kind="merge"):
     """허용이면 None, 아니면 거부 사유"""
     item = item if item is not None else load(num)
     if not item:
@@ -55,6 +59,6 @@ def why_not(num, pr, cwd, item=None):
         return "봇 세션(~/.orca/bots/<봇> 또는 항목에 걸린 작업자)이 아님"
     if not mentions(item, pr):
         return f"항목 {num} 의 제목·본문·링크에 #{pr} 이 없음"
-    if not owner_approved(item):
-        return f"항목 {num} 에 owner 의 병합 승인 답이 없음"
+    if not owner_approved(item, kind):
+        return f"항목 {num} 에 owner 의 {'병합' if kind == 'merge' else 'ready'} 승인 답이 없음"
     return None

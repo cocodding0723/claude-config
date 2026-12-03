@@ -21,6 +21,7 @@ import workspace_pr as ws  # noqa: E402  Orca 하위 작업 공간 상시 허용
 import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
 import auto_ready  # noqa: E402  카드 없는 ready 판정(12-01)
 import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
+import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
 import dev_merge  # noqa: E402  dev 대상 조건 충족 PR 자동 ready·병합(12-03)
 
 HOME = os.path.expanduser("~")
@@ -41,6 +42,7 @@ REPO_RE = re.compile(r"[\w.\-]+/[\w.\-]+")
 CARD_REPO_RE = re.compile(r"([\w.\-]+/[\w.\-]+)#\d+")
 RDY_PREFIX = "D-RDY"
 PR_PREFIX = "D-PR"
+MRG_PREFIX = "D-MRG"  # 훅이 올리는 병합 승인 질문 번호
 API_CREATE_REASON = "gh api 로 새 PR 생성 — 승인 기록을 확인할 수 없음. gh pr create --draft 로 다시 실행(D-PR 승인 검사)하거나 사용자 승인 확인"
 CREATE_APPROVAL_REASON = ("새 PR 생성은 사용자 승인 뒤에만(사용자 11-16) — [{repo} {branch}]. Orca 하위 작업 공간(부모 있음)에서 그 공간의 "
                           "작업 브랜치로 여는 draft PR 은 승인 없이 통과하므로 그 공간 폴더에서 다시 실행. feat/·fix/·hotfix/·feature/·sprint-*/ 브랜치는 어디서든 통과. "
@@ -53,6 +55,12 @@ CREATE_APPROVAL_REASON = ("새 PR 생성은 사용자 승인 뒤에만(사용자
 
 
 SELF_MERGE_FILE = os.path.join(HERE, "self_merge_repos.tsv")
+
+
+def ask_human(did, title, reason):
+    """사람 승인 거부 문구 + 봇 항목 승인 요청 안내(12-03). 요청을 못 올리면 원문 그대로"""
+    note = areq.request(did, title, reason, hub_dir(), store_module_dir()) if store_module_dir() else ""
+    return f"{reason} — {note}" if note else reason
 
 
 def self_merge(repo):
@@ -144,7 +152,8 @@ def plan_ok(find, *args):
 def decided(did, repo=""):
     """card_ok 의 안전한 입구. 기록 형식·모듈 오류는 Unknown"""
     try:
-        return card_ok(open_store(), did, repo)
+        store = open_store()
+        return card_ok(store, did, repo) or areq.approved(did, store, hub_dir())
     except Unknown:
         raise
     except Exception as e:  # noqa: BLE001
@@ -157,7 +166,7 @@ def approved(repo, num):
         store = open_store()
         if f"pr:{repo}#{num}" in store.approvals():
             return True
-        return card_ok(store, f"{RDY_PREFIX}{num}", repo)
+        return card_ok(store, f"{RDY_PREFIX}{num}", repo) or areq.approved(f"{RDY_PREFIX}{num}", store, hub_dir())
     except Unknown:
         raise
     except Exception as e:  # noqa: BLE001 기록 형식·모듈 오류는 판정 불가
@@ -246,20 +255,22 @@ def check_create(toks, flags, repo, here):
         return None
     did = pr_create_id(repo, head)
     if not decided(did, repo):
-        return "deny", CREATE_APPROVAL_REASON.format(repo=repo, branch=head, did=did)
+        return "deny", ask_human(did, f"{repo} {head} PR 생성 승인", CREATE_APPROVAL_REASON.format(repo=repo, branch=head, did=did))
     return None
 
 
-def check_ready(arg, repo, here):
+def check_ready(arg, repo, here, item=""):
     r, n = resolve_pr(arg, repo, here)
     if self_merge(r) or approved(r, n):
+        return None
+    if item.isdigit() and not bot_merge.why_not(item, n, here, kind="ready"):  # 봇 항목 owner 승인(12-03, 병합과 같은 확인)
         return None
     if dev_merge.covers(r) and not dev_merge.why_not_ready(r, n):  # dev 대상·CI·리뷰 지적 해결(12-03)
         return None
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
         return None
-    return "deny", READY_REASON.format(num=n) + f" [{r}#{n}] (자동 통과 안 됨: {why})"
+    return "deny", ask_human(f"{RDY_PREFIX}{n}", f"{r}#{n} PR 열기(ready) 승인", READY_REASON.format(num=n) + f" [{r}#{n}] (자동 통과 안 됨: {why})")
 
 
 def api_checks(toks, here):
@@ -298,13 +309,14 @@ def api_checks(toks, here):
         return None
     if method in ("PATCH", "PUT") and "draft=false" in kv:
         if not approved(m.group(1), m.group(2)):
-            return "deny", READY_REASON.format(num=m.group(2)) + f" [{m.group(1)}#{m.group(2)}]"
+            return "deny", ask_human(f"{RDY_PREFIX}{m.group(2)}", f"{m.group(1)}#{m.group(2)} PR 열기(ready) 승인",
+                                     READY_REASON.format(num=m.group(2)) + f" [{m.group(1)}#{m.group(2)}]")
     return None
 
 
 def check_segment(toks, here, depth=0):
     item = os.environ.get("ORCA_BOT_ITEM", "")
-    for t in toks:  # 명령 앞 ORCA_BOT_ITEM=<n> 이 병합 근거 항목
+    for t in toks:  # 명령 앞 ORCA_BOT_ITEM=<n> 이 병합·ready 근거 항목
         if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t):
             break
         if t.startswith("ORCA_BOT_ITEM="):
@@ -349,16 +361,24 @@ def check_segment(toks, here, depth=0):
     if pos[:2] == ["pr", "ready"]:
         if "--undo" in flags:
             return None  # draft 로 되돌림
-        return check_ready(pos[2] if len(pos) > 2 else "", repo, here)
+        return check_ready(pos[2] if len(pos) > 2 else "", repo, here, item)
     return None
 
 
 def check_bot_merge(item, arg, repo, here):
     """봇 항목 근거 병합(12-03). 근거 항목 없거나 PR 번호를 못 풀면 지금처럼 거부"""
-    if not item.isdigit():
-        return "deny", MERGE_REASON
     u = PR_URL.match(arg)
     num = u.group(2) if u else arg.lstrip("#")
+    if not item.isdigit():
+        if not num.isdigit():
+            return "deny", MERGE_REASON
+        did = f"{MRG_PREFIX}{num}"
+        try:
+            if decided(did, repo):  # 훅이 올린 병합 승인 질문에 owner 가 승인(12-03)
+                return None
+        except Unknown:
+            pass  # 기록을 못 읽으면 지금처럼 거부(ask 로 풀지 않음)
+        return "deny", ask_human(did, f"{repo}#{num} PR 병합 승인", MERGE_REASON)
     if not num.isdigit():
         return "deny", MERGE_REASON + " (봇 항목 병합은 PR 번호를 명시)"
     why = bot_merge.why_not(item, num, here)

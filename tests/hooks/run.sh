@@ -42,14 +42,18 @@ exp "git-guard: 확장해도 foo/ 는 확인" $GG 'git checkout -b foo/x' "$R" a
 git -C "$R" checkout -q -b feat/work
 exp "git-guard: 작업 브랜치에서 merge origin/dev 허용" $GG 'git merge origin/dev' "$R" allow
 exp "git-guard: merge origin/main --no-edit 허용" $GG 'git merge --no-edit origin/main' "$R" allow
-exp "git-guard: 작업 브랜치 merge 로컬 브랜치는 확인" $GG 'git merge feat/other' "$R" ask
-exp "git-guard: merge origin/dev 와 다른 대상 섞으면 확인" $GG 'git merge origin/dev feat/other' "$R" ask
+exp "git-guard: 작업 브랜치끼리 병합 허용(12-03)" $GG 'git merge feat/other' "$R" allow
+exp "git-guard: 작업 브랜치로 origin/ 작업 브랜치 --no-ff 허용" $GG 'git merge --no-ff origin/fix/x' "$R" allow
+exp "git-guard: 작업 브랜치로 release/ 병합은 확인" $GG 'git merge origin/release/1.2' "$R" ask
+exp "git-guard: 작업 브랜치로 이름 규칙 밖 브랜치는 확인" $GG 'git merge foo/x' "$R" ask
+exp "git-guard: --no-verify 병합은 확인" $GG 'git merge --no-verify feat/other' "$R" ask
+exp "git-guard: origin/dev 와 작업 브랜치 함께 허용" $GG 'git merge origin/dev feat/other' "$R" allow
 exp "git-guard: 연결 명령 안의 merge 는 확인" $GG 'git merge origin/dev && git push' "$R" ask
-exp "git-guard: --squash 는 확인" $GG 'git merge --squash origin/dev' "$R" ask
+exp "git-guard: 작업 브랜치 --squash 허용" $GG 'git merge --squash origin/dev' "$R" allow
 export BOARD_DIR="$SB/gg-board"; mkdir -p "$BOARD_DIR"; (cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1 && bd create e -t epic --labels branch:feature/mail --json >/dev/null && bd create c -t epic --labels branch:feature/done --json | jq -r .id | xargs -I{} bd close {} --force >/dev/null 2>&1)
 exp "git-guard: 열린 기능 epic 통합 브랜치 받기는 허용(충돌 해결)" $GG 'git merge feature/mail' "$R" allow
-exp "git-guard: 닫힌 epic 브랜치는 확인" $GG 'git merge feature/done' "$R" ask
-exp "git-guard: epic 브랜치라도 --squash 는 확인" $GG 'git merge --squash feature/mail' "$R" ask
+exp "git-guard: 닫힌 epic 브랜치도 작업 브랜치라 허용" $GG 'git merge feature/done' "$R" allow
+exp "git-guard: epic 브랜치라도 -s ours 는 확인" $GG 'git merge -s ours feature/mail' "$R" ask
 # 12-02 세션 기록에서 확인에 걸린 실제 명령 형태(작업 브랜치로 dev·main·통합 브랜치 받아오기)
 (cd "$BOARD_DIR" && bd create s -t epic --labels branch:sprint-20261123/feat-LRM-999-ingame-minigame --json >/dev/null 2>&1)
 exp "git-guard: 로컬 통합 브랜치(sprint-…/feat-…) 받기 허용" $GG 'git merge sprint-20261123/feat-LRM-999-ingame-minigame' "$R" allow
@@ -59,21 +63,23 @@ exp "git-guard: -m 메시지·--no-ff 받기 허용" $GG 'git merge --no-ff -m "
 exp "git-guard: fetch dev 뒤 FETCH_HEAD 허용" $GG "git -C $R fetch origin dev && git -C $R merge --no-edit FETCH_HEAD" "$SB" allow
 exp "git-guard: fetch 통합 브랜치 뒤 FETCH_HEAD 허용" $GG "git -C $R fetch -q origin sprint-20261123/feat-LRM-999-ingame-minigame; git -C $R merge --no-edit FETCH_HEAD" "$SB" allow
 exp "git-guard: fetch 없는 FETCH_HEAD 는 확인" $GG 'git merge FETCH_HEAD' "$R" ask
-exp "git-guard: 다른 브랜치 fetch 뒤 FETCH_HEAD 는 확인" $GG 'git fetch origin feat/other && git merge FETCH_HEAD' "$R" ask
+exp "git-guard: 작업 브랜치 fetch 뒤 FETCH_HEAD 허용" $GG 'git fetch origin feat/other && git merge FETCH_HEAD' "$R" allow
+exp "git-guard: release 브랜치 fetch 뒤 FETCH_HEAD 는 확인" $GG 'git fetch origin release/1 && git merge FETCH_HEAD' "$R" ask
 exp "git-guard: 읽기 명령과 묶은 받기 허용(wc)" $GG 'git status --short | wc -l; git fetch -q origin dev; git merge origin/dev' "$R" allow
 exp "git-guard: 읽기 명령과 묶은 받기 허용(stash list·tail)" $GG "cd $R && git status -sb | head -3; git stash list | head -3; git merge --no-edit origin/dev 2>&1 | tail -3; git log --oneline -3" "$SB" allow
 exp "git-guard: 출력 grep·cut 연결 허용" $GG 'git merge origin/main 2>&1 | grep -i conflict | cut -c1-80' "$R" allow
 exp "git-guard: -C merge --abort 허용" $GG "git -C $R merge --abort" "$SB" allow
 exp "git-guard: merge --continue 허용" $GG 'git merge --continue' "$R" allow
 exp "git-guard: stash pop 섞이면 확인" $GG 'git stash pop; git merge origin/dev' "$R" ask
-exp "git-guard: 로컬 dev 와 다른 브랜치 섞이면 확인" $GG 'git merge dev feat/other' "$R" ask
+exp "git-guard: 로컬 dev 와 작업 브랜치 함께 허용" $GG 'git merge dev feat/other' "$R" allow
 mk "$SB/integ" main; git -C "$SB/integ" checkout -q -b feature/mail
-exp "git-guard: 통합 브랜치로 카드 브랜치 직접 병합 차단" $GG 'git merge --no-ff feat/card-1' "$SB/integ" deny
-exp "git-guard: 통합 브랜치 -C 경로 병합도 차단" $GG "git -C $SB/integ merge feat/card-1" "$SB" deny
+exp "git-guard: 통합 브랜치(작업 브랜치)로 카드 브랜치 병합 허용(12-03)" $GG 'git merge --no-ff feat/card-1' "$SB/integ" allow
+exp "git-guard: 통합 브랜치로 규칙 밖 브랜치는 차단 유지" $GG 'git merge foo/card-1' "$SB/integ" deny
+exp "git-guard: 통합 브랜치 -C 경로 병합 허용" $GG "git -C $SB/integ merge feat/card-1" "$SB" allow
 exp "git-guard: 통합 브랜치 merge --abort 허용" $GG 'git merge --abort' "$SB/integ" allow
 exp "git-guard: board-merge 실행은 통과" $GG "board-merge lrm-1 w --repo $SB/integ" "$SB/integ"
 git -C "$SB/integ" checkout -q -b feature/done
-exp "git-guard: 닫힌 epic 브랜치는 기존대로 확인" $GG 'git merge feat/card-1' "$SB/integ" ask
+exp "git-guard: 닫힌 epic 브랜치에서도 작업 브랜치 병합 허용" $GG 'git merge feat/card-1' "$SB/integ" allow
 unset BOARD_DIR
 git -C "$R" checkout -q -b sprint-20261113/b
 exp "git-guard: sprint 브랜치에서 merge origin/dev 허용" $GG 'git merge origin/dev' "$R" allow

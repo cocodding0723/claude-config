@@ -1,0 +1,112 @@
+"""사람 승인이 필요한 거부를 Orca 봇 항목 질문으로 올리고, 그 답을 결정 카드 승인으로 기록(12-03 사용자 결정).
+
+왜: ready·병합·새 PR 거부가 나면 세션이 사람을 기다리며 멈춤(12-03 집계 ready 3건). 결정 카드를 손으로 올리는 단계를 훅이 대신함.
+흐름: 거부 → request() 가 hub_report outbox 에 decide 한 줄(topic=approval:<결정 번호>) → '허브 보고 옮기기' 자동화가
+  항목 needs-you 질문(승인/거절)으로 올림 → owner 답 → 재시도 때 approved() 가 항목을 읽어 승인이면 answer_store 에
+  card:<결정 번호> 로 기록하고 통과.
+중복 방지: <작업 폴더>/approval-requests.json 에 결정 번호를 남겨 두 번째 거부부터는 새 요청을 만들지 않음.
+실패(모듈·폴더·orca 없음)는 조용히 넘어가 거부 문구만 그대로 둠 — 훅 판정을 바꾸지 않음."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+STATE = "approval-requests.json"
+HUB = "hook-approval"  # outbox 보고의 허브 이름(봇 항목 제목 앞머리)
+TOPIC = "approval:"
+OPTIONS = "1=승인 => 훅이 다음 재시도를 통과시킴,2=거절 => 거부 유지"
+YES = re.compile(r"^\s*(1|승인|진행|ok|yes|ㅇㅇ|응)\W*$", re.I)
+NO = re.compile(r"거절|보류|하지\s*마|말아|취소|금지|no\b", re.I)
+KEY = "card:"  # answer_store 승인 기록 키 앞머리(pr: 키와 섞이지 않게)
+WAIT = "승인 요청을 Orca 항목에 올렸다(결정 {did}). 같은 명령을 다시 치지 말고 사용자 답을 기다려라 — 승인 답이 오면 재시도가 통과"
+SENT = "승인 요청이 이미 Orca 항목에 있음(결정 {did}). 사용자 답을 기다려라 — 승인 답이 오면 재시도가 통과"
+
+
+def _state_path(hub_dir):
+    return os.path.join(hub_dir, STATE)
+
+
+def _load(hub_dir):
+    try:
+        with open(_state_path(hub_dir), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(hub_dir, d):
+    p = _state_path(hub_dir)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.replace(p + ".tmp", p)
+
+
+def request(did, title, why, hub_dir, scripts):
+    """결정 번호 did 의 승인 질문을 outbox 에 한 번만 올림. 반환: 거부 문구에 붙일 안내('' = 올리지 못함)"""
+    try:
+        state = _load(hub_dir)
+        if did in state:
+            return SENT.format(did=did)
+        sys.path.insert(0, scripts)
+        import hub_report
+        text = f"{title[:60]}\n배경: 훅이 사람 승인 없이는 막는 명령이라 세션이 답을 기다리는 중. {why[:120]}\n용어: 없음"
+        rep = {"hub": HUB, "task": hub_report.NO_TASK, "kind": "decide", "text": text, "files": [],
+               "options": OPTIONS, "recommend": "1", "decision_id": did, "reversible": "어려움", "no_doc": True,
+               "topic": TOPIC + did}
+        hub_report.add(hub_report.outbox_path(), rep, time.time(), False)
+        state[did] = {"at": int(time.time()), "title": title[:120]}
+        _save(hub_dir, state)
+        return WAIT.format(did=did)
+    except Exception:  # noqa: BLE001 요청 실패는 거부 판정에 영향 없음
+        return ""
+
+
+def item_answer(item):
+    """owner 의 마지막 답 → True(승인)·False(거절)·None(아직)"""
+    last = None
+    for e in item.get("events", []):
+        if e.get("kind") == "commented" and (e.get("actor") or {}).get("kind") == "owner":
+            last = str((e.get("data") or {}).get("text") or "")
+    if last is None:
+        return None
+    if NO.search(last):
+        return False
+    return True if YES.search(last) else None
+
+
+def _show(iid):
+    try:
+        out = subprocess.run([os.environ.get("ORCA_BIN", "orca"), "bot", "item", "show", iid, "--json"],
+                             capture_output=True, text=True, timeout=15)
+        return json.loads(out.stdout)["result"] if out.returncode == 0 else None
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def _item_id(hub_dir, did):
+    for name in ("orca-items.json", "orca-items-feature.json"):
+        try:
+            with open(os.path.join(hub_dir, name), encoding="utf-8") as f:
+                iid = json.load(f).get(TOPIC + did)
+        except (OSError, ValueError, AttributeError):
+            continue
+        if iid:
+            return iid
+    return ""
+
+
+def approved(did, store, hub_dir, show=None):
+    """기록된 승인이 있거나, 이번에 항목 답이 승인이면 기록하고 True"""
+    if KEY + did in store.approvals():
+        return True
+    if did not in _load(hub_dir):
+        return False  # 훅이 올린 요청이 아니면 항목을 찾지 않음
+    iid = _item_id(hub_dir, did)
+    item = (show or _show)(iid) if iid else None
+    if not item or item_answer(item) is not True:
+        return False
+    store.approve(KEY + did, "orca-item")
+    return True

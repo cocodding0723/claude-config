@@ -194,6 +194,8 @@ def expire(now: float | None = None) -> tuple:
 
 
 def topic_of(rep: dict) -> str:
+    if rep.get("topic"):  # 훅 승인 요청(approval:<결정 번호>): 요청마다 항목 하나, 답을 훅이 이 주제로 찾음
+        return str(rep["topic"])
     if rep.get("card"):
         return f"card:{rep['card']}"
     if rep.get("task") and rep["task"] != "없음":
