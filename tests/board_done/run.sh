@@ -563,6 +563,16 @@ expect "도구 저장소 화면 없는 변경은 캡처 없이 통과" 0 "$BIN" 
 te4=$(epic_of "도구 기능 기준 모름" "branch:t2,repo:$G3"); sleep 1; cp "$SB/ev/rv.json" "$SB/ev/rv10.json"; bd comments add "$te4" "evidence:review=$SB/ev/rv10.json commit=$H3" >/dev/null
 expect "도구 저장소라도 기준 브랜치를 모르면 캡처 필요(6)" 6 "$BIN" --epic "$te4" lead --dry-run
 
+# 화면 작업(label play:화면)은 baseline 과의 이미지 비교 결과(evidence:diff)를 요구
+sc=$(epic_of "화면 맞추기" "branch:logic,repo:$GR,base:main,play:화면"); sleep 1; cp "$SB/ev/rv.json" "$SB/ev/rv11.json"
+bd comments add "$sc" "evidence:review=$SB/ev/rv11.json commit=$HEAD_L" >/dev/null; cap_ev "$sc" "$HEAD_L"
+expect "화면 작업은 비교 결과 없으면 거부(6)" 6 "$BIN" --epic "$sc" lead --dry-run
+grep -q 'image_diff' "$SB/out" && ok "화면: 조치가 image_diff 명령을 알려 줌" || ko "화면 조치" "$(cat "$SB/out")"
+printf '{"x":1}' > "$SB/ev/bad-diff.json"; bd comments add "$sc" "evidence:diff=$SB/ev/bad-diff.json commit=$HEAD_L" >/dev/null
+expect "화면: 비교 결과 형식이 틀리면 거부(7)" 7 "$BIN" --epic "$sc" lead --dry-run
+printf '{"changed_regions": 1, "boxes": [[0,0,4,4]]}' > "$SB/ev/diff.json"; bd comments add "$sc" "evidence:diff=$SB/ev/diff.json commit=$HEAD_L" >/dev/null
+expect "화면: 비교 결과가 있으면 통과" 0 "$BIN" --epic "$sc" lead --dry-run
+
 # 증거 막힘: board-blocked 가 해결 카드·막힘 표시·결정 요청을 만들고, 해결 카드가 닫히기 전에는 완료 검사가 닫지 않음
 BLK="$HERE/../../board/bin/board-blocked"
 bw="$SB/coord-feat-bk-hub"

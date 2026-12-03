@@ -163,6 +163,22 @@ def intake_gaps(desc: str) -> list:
     return [f for f in INTAKE_FIELDS if not filled(f)]
 
 
+SCREEN_PLAY = "화면"  # 바꾸기 전 캡처(baseline)를 먼저 요구하고 완료 때 이미지 비교 증거를 요구하는 종류
+
+
+def baseline(epic: dict) -> str:
+    """기능 카드의 baseline 캡처 경로(파일이 있고 비어 있지 않은 마지막 것). 없으면 ''"""
+    import board_evidence
+
+    r = subprocess.run(["bd", "comments", str(epic.get("id") or ""), "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    try:
+        texts = [epic.get("notes") or ""] + [c.get("text") or "" for c in json.loads(r.stdout or "[]") or []]
+    except ValueError:
+        texts = [epic.get("notes") or ""]
+    paths = [p for p, _ in board_evidence.parse(texts).get("baseline", []) if os.path.isfile(p) and os.path.getsize(p) > 0]
+    return paths[-1] if paths else ""
+
+
 def plays() -> list:
     """작업 종류 이름 목록(playbooks/*.md)"""
     try:
@@ -735,6 +751,9 @@ def claim_block(card: dict, epic: "dict | None", approved) -> str:
     if not size:
         return (f"기능 {epic['id']} 의 크기를 정하지 않음(접수 단계) — 목표·확인 방법을 적고 "
                 f"bd label add {epic['id']} {SIZE_HEAD}{SMALL}|{NORMAL}|{LARGE} 중 하나를 붙인 뒤 다시 집음")
+    if play_of(epic) == SCREEN_PLAY and not baseline(epic):
+        return (f"화면 작업 {epic['id']} 에 바꾸기 전 캡처(baseline)가 없음 — 구현 전에 지금 화면을 찍어 "
+                f"bd comments add {epic['id']} \"evidence:baseline=<png>\" 로 남긴 뒤 다시 집음(바꾼 뒤 image_diff 비교 기준)")
     if not plan_needed(epic):
         return ""
     did = plan_id(epic["id"])

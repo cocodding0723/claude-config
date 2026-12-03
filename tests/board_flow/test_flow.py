@@ -161,6 +161,19 @@ class FlowTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(bool(bf.claim_block(c, e, lambda did: approved)), want)
 
+    def test_screen_work_needs_baseline_before_claim(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            shot = os.path.join(d, "before.png")
+            screen = epic("play:화면")
+            msg = bf.claim_block(card(), screen, lambda did: True)
+            self.assertIn("baseline", msg, "baseline 없는 화면 작업은 집기 막힘")
+            self.assertEqual(bf.claim_block(card(), epic("play:기능"), lambda did: True), "", "다른 종류는 baseline 불필요")
+            with open(shot, "wb") as f:
+                f.write(b"png")
+            with_base = {**screen, "notes": f"evidence:baseline={shot}"}
+            self.assertEqual(bf.claim_block(card(), with_base, lambda did: True), "")
+
     def test_block_message_says_what_to_do_next(self):
         self.assertIn("size:", bf.claim_block(card(), epic(drop=("size:normal",)), lambda did: True))
 

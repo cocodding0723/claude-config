@@ -30,6 +30,7 @@ board-run 로그는 머리줄 tree= 가 브랜치 끝 커밋의 tree 와 같아�
   evidence:prefab-diff=<비교 결과>      시안 카드만. 불일치 0
   evidence:screenshot=<png>  evidence:recording=<mp4>   --epic 만. Unity 저장소는 늘 요구. 도구 저장소는 기준 브랜치(label base:)와 견줘
      화면 파일이 하나도 안 바뀌었으면 요구하지 않음. 건너뛰는 옵션은 없음: 녹화·부팅 실패면 board-blocked 로 막힘 처리
+  evidence:diff=<image_diff.py json>  --epic 이고 작업 종류가 화면(label play:화면)일 때만. baseline 과 바꾼 뒤 캡처의 비교 결과
   evidence:review=<판정 json>          --epic 만. {"verdict":"pass","reviewer_model":..,"author_model":..} 두 모델이 달라야 함
      권장 칸 "first_model"(1차로 훑은 모델)·"missed"(1차가 놓친 지적 수, 0 이상 정수). 없으면 경고만.
      바뀐 파일이 위험 영역(board/size_rules.tsv risk_path)에 걸리면 reviewer_model 이 상위 모델(strong_model)이어야 함
@@ -459,6 +460,18 @@ def check_prefab_diff(path):
         return f"{path} 프리팹 값 불일치 {len(bad)}건: {bad[0].strip()[:160]}" if bad else None
 
 
+def check_diff(path):
+    """image_diff.py 출력 json: changed_regions(정수)·boxes 가 있어야 함. 수치는 검수가 판정"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return f"{path} 이 image_diff.py 출력 JSON 이 아님"
+    if not isinstance(d.get("changed_regions"), int) or not isinstance(d.get("boxes"), list):
+        return f"{path} 에 changed_regions·boxes 없음"
+    return None
+
+
 CONTENT = {
     "compile": check_compile,
     "editmode": check_editmode,
@@ -466,6 +479,7 @@ CONTENT = {
     "mapping": lambda p, _t: check_mapping(p),
     "prefab-diff": lambda p, _t: check_prefab_diff(p),
     "review": lambda p, _t: check_review(p),
+    "diff": lambda p, _t: check_diff(p),
 }
 
 # --check 가 내는 '만들기' 명령의 시험 명령 칸. repos.json 의 같은 키(compile·editmode·test)가 있으면 그 값으로 채움
@@ -491,6 +505,7 @@ FIX = {
     "screenshot": "기능 묶음 화면을 촬영하고 evidence:screenshot=<png> 추가",
     "recording": "기능 묶음 녹화를 남기고 evidence:recording=<mp4> 추가",
     "review": "구현과 다른 모델이 판정 json 을 쓰고 evidence:review=<경로> commit=<해시> 추가",
+    "diff": "python3 ~/.claude/skills/doc-kit/scripts/image_diff.py <baseline.png> <바뀐 뒤.png> <비교.png> > <비교.json> 뒤 evidence:diff=<비교.json> 추가",
 }
 
 
@@ -572,6 +587,8 @@ def gate(card, actor, epic, warnings):
         else:
             GATE["small_ok"] = True
             needs = [n for n in needs if n not in bf.skip_evidence(card)]
+    if epic and bf.play_of(card) == bf.SCREEN_PLAY:
+        needs.append("diff")  # 화면 작업은 눈대중 대신 baseline 과의 이미지 비교 수치로 판정
     if "compile" in needs:
         log = gate_compile(card, repo, head, warnings)
         if log:
