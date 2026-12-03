@@ -1,0 +1,60 @@
+"""봇 항목 승인 병합 판정(12-03 사용자 결정). 봇 세션이 `ORCA_BOT_ITEM=<n> gh pr merge <PR>` 로 근거 항목을 밝히면
+그 항목(orca bot item show <n> --json)에서 owner 가 단 병합 승인 답과 PR 번호를 확인. 봇이 쓴 댓글·제목은 승인 아님."""
+import json
+import os
+import re
+import subprocess
+
+APPROVE = re.compile(r"(병합|병합해\s*줘?|merge)\W*$", re.I)  # 답이 병합으로 끝남('병합', '7건 모두 병합')
+REFUSE = re.compile(r"보류|하지\s*마|말아|취소|금지|안\s*함|그대로\s*두|하나씩|직접\s*병합|don'?t|no\b", re.I)
+BOTS_DIR = os.path.join(os.path.expanduser("~"), ".orca", "bots")
+
+
+def load(num):
+    """항목 JSON(result). 실패는 None"""
+    try:
+        out = subprocess.run(["orca", "bot", "item", "show", str(num), "--json"], capture_output=True, text=True, timeout=15)
+        return json.loads(out.stdout)["result"] if out.returncode == 0 else None
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def bot_session(cwd, item):
+    """봇 폴더(~/.orca/bots/<봇>) 아래거나, 항목에 진행 중 dispatch 가 걸린 작업자"""
+    real = os.path.realpath(cwd or "")
+    if real.startswith(os.path.realpath(BOTS_DIR) + os.sep):
+        return True
+    return any(l.get("kind") == "dispatch" and l.get("state") == "working" for l in item.get("item", {}).get("links", []))
+
+
+def mentions(item, pr):
+    """PR 번호가 항목 제목·본문·링크에 있는지(#1234 꼴, 숫자 경계)"""
+    it = item.get("item", {})
+    texts = [it.get("title") or "", it.get("description") or ""]
+    for l in it.get("links", []):
+        texts += [str(l.get("ref") or ""), str(l.get("title") or ""), json.dumps(l.get("pr") or "")]
+    pat = re.compile(rf"(#|/pull/){pr}(?!\d)")
+    return any(pat.search(t) for t in texts)
+
+
+def owner_approved(item):
+    """owner 가 단 마지막 답이 병합 승인인지. 봇 actor 사건은 보지 않음"""
+    answers = [e for e in item.get("events", []) if e.get("kind") == "commented"
+               and (e.get("actor") or {}).get("kind") == "owner" and APPROVE.search((e.get("data") or {}).get("text", ""))]
+    return any(not REFUSE.search(e["data"]["text"]) for e in answers)
+
+
+def why_not(num, pr, cwd, item=None):
+    """허용이면 None, 아니면 거부 사유"""
+    item = item if item is not None else load(num)
+    if not item:
+        return f"봇 항목 {num} 을 읽지 못함"
+    if not (item.get("item", {}).get("owner") or {}).get("botId"):
+        return f"항목 {num} 은 봇 항목이 아님"
+    if not bot_session(cwd, item):
+        return "봇 세션(~/.orca/bots/<봇> 또는 항목에 걸린 작업자)이 아님"
+    if not mentions(item, pr):
+        return f"항목 {num} 의 제목·본문·링크에 #{pr} 이 없음"
+    if not owner_approved(item):
+        return f"항목 {num} 에 owner 의 병합 승인 답이 없음"
+    return None

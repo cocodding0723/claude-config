@@ -1,0 +1,79 @@
+"""봇 항목 승인 병합 판정 시험. orca 는 부르지 않고 항목 JSON 을 직접 넘김."""
+import os
+import sys
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "claude", "hooks", "lib"))
+import bot_merge  # noqa: E402
+import pr_guard  # noqa: E402
+
+BOT = {"kind": "bot", "botId": "b1"}
+OWNER = {"kind": "owner"}
+
+
+def item(answer="7건 모두 병합", by=OWNER, title="PR 병합 승인(#1504·#1499)", working=True):
+    links = [{"kind": "dispatch", "ref": "ctx_1", "state": "working" if working else "done"}]
+    ev = [{"kind": "commented", "actor": BOT, "data": {"text": "병합할까요?"}}]
+    if answer:
+        ev.append({"kind": "commented", "actor": by, "data": {"text": answer}})
+    return {"item": {"owner": {"botId": "b1"}, "title": title, "description": None, "links": links}, "events": ev}
+
+
+class WhyNotTest(unittest.TestCase):
+    def why(self, it, pr="1504", cwd="/tmp"):
+        return bot_merge.why_not("33", pr, cwd, item=it)
+
+    def test_owner_answer_allows(self):
+        self.assertIsNone(self.why(item()))
+        self.assertIsNone(self.why(item(answer="병합")))
+
+    def test_bot_comment_is_not_approval(self):
+        self.assertIsNotNone(self.why(item(answer="7건 모두 병합", by=BOT)))
+
+    def test_refusals(self):
+        for a in ("보류", "하나씩 확인 후", "그대로 두고 일반 터미널에서 직접 병합", "봇 항목에 승인 기록이 있을 때만 봇 병합 허용(새 규칙)", None):
+            self.assertIsNotNone(self.why(item(answer=a)), a)
+
+    def test_pr_must_be_in_item(self):
+        self.assertIsNotNone(self.why(item(), pr="150"))
+        self.assertIsNotNone(self.why(item(), pr="9999"))
+
+    def test_session(self):
+        self.assertIsNotNone(self.why(item(working=False), cwd="/tmp"))
+        bots = os.path.join(bot_merge.BOTS_DIR, "x")
+        with mock.patch("os.path.realpath", side_effect=lambda p: p):
+            self.assertIsNone(self.why(item(working=False), cwd=bots))
+
+    def test_unreadable_or_not_bot(self):
+        with mock.patch.object(bot_merge, "load", return_value=None):
+            self.assertIsNotNone(bot_merge.why_not("33", "1504", "/tmp"))
+        it = item(); it["item"]["owner"] = None
+        self.assertIsNotNone(self.why(it))
+
+
+class GuardTest(unittest.TestCase):
+    def run_cmd(self, cmd, it=None):
+        with mock.patch.object(bot_merge, "load", return_value=it or item()), \
+             mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_BOT_ITEM": ""}):
+            return pr_guard.check_cmd(cmd, "/tmp")
+
+    def test_marker_required(self):
+        self.assertEqual(self.run_cmd("gh pr merge 1504 -R o/r --merge")[0], "deny")
+
+    def test_marker_allows(self):
+        self.assertIsNone(self.run_cmd("ORCA_BOT_ITEM=33 gh pr merge 1504 -R o/r --merge"))
+        self.assertIsNone(self.run_cmd("ORCA_BOT_ITEM=33 gh pr merge https://github.com/o/r/pull/1499 --merge"))
+
+    def test_marker_wrong_pr_or_branch(self):
+        self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh pr merge 77 -R o/r")[0], "deny")
+        self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh pr merge feat-1504 -R o/r")[0], "deny")
+
+    def test_api_merge_still_denied(self):
+        self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh api -X PUT repos/o/r/pulls/1504/merge")[0], "deny")
+
+
+if __name__ == "__main__":
+    unittest.main()
