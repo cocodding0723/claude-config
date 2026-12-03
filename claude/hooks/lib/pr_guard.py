@@ -1,4 +1,4 @@
-"""gh 명령 해석 + PR 규칙 판정(pr-draft-guard.sh 가 부름). PR 병합(gh pr merge·API)은 늘 거부. 인자: 시작 cwd. stdin: 원본 명령.
+"""gh 명령 해석 + PR 규칙 판정(pr-draft-guard.sh 가 부름). PR 병합(gh pr merge·API)은 거부하되, 봇 세션이 ORCA_BOT_ITEM=<n> 으로 owner 승인 항목을 밝힌 gh pr merge 만 허용(12-03, bot_merge). 인자: 시작 cwd. stdin: 원본 명령.
 규칙: 새 PR 은 draft 로만(11-13 D-PRDRAFT) + 생성 자체도 사용자 승인 뒤에만(11-16). 승인 = Orca 하위 작업 공간의 자기 브랜치(11-17, workspace_pr)
 ·D-PR<해시> 카드·계획 기록·계획 승인된 기능의 통합 브랜치(11-20, feature_plan)·터미널 승인·메인 대화의 사용자 직접 지시(11-17, 인자 2·3 = 훅 입력 transcript_path·session_id) /
 draft 해제(ready)는 그 PR 에 대한 사용자 승인 기록이 있거나, 화면·위험 변경 없이 검사를 통과한 PR(auto_ready, 12-01)만.
@@ -20,6 +20,7 @@ import prompt_approval as ua  # noqa: E402  메인 대화의 사용자 직접 �
 import workspace_pr as ws  # noqa: E402  Orca 하위 작업 공간 상시 허용
 import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
 import auto_ready  # noqa: E402  카드 없는 ready 판정(12-01)
+import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -299,6 +300,12 @@ def api_checks(toks, here):
 
 
 def check_segment(toks, here, depth=0):
+    item = os.environ.get("ORCA_BOT_ITEM", "")
+    for t in toks:  # 명령 앞 ORCA_BOT_ITEM=<n> 이 병합 근거 항목
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t):
+            break
+        if t.startswith("ORCA_BOT_ITEM="):
+            item = t.split("=", 1)[1]
     while toks and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0]) or toks[0] in WRAPPERS or toks[0] in KEYWORDS):
         toks = toks[1:]
     if not toks:
@@ -327,7 +334,7 @@ def check_segment(toks, here, depth=0):
         target = m.group(1) if m else (repo or os.environ.get("GH_REPO", "") or (origin_repo(here) if here else ""))
         if self_merge(target):
             return None
-        return "deny", MERGE_REASON
+        return check_bot_merge(item, pos[2] if len(pos) > 2 else "", target, here)
     if pos[:2] in (["pr", "create"], ["pr", "new"]):
         return check_create(rest, flags, repo, here)
     if pos[:2] == ["pr", "ready"]:
@@ -335,6 +342,18 @@ def check_segment(toks, here, depth=0):
             return None  # draft 로 되돌림
         return check_ready(pos[2] if len(pos) > 2 else "", repo, here)
     return None
+
+
+def check_bot_merge(item, arg, repo, here):
+    """봇 항목 근거 병합(12-03). 근거 항목 없거나 PR 번호를 못 풀면 지금처럼 거부"""
+    if not item.isdigit():
+        return "deny", MERGE_REASON
+    u = PR_URL.match(arg)
+    num = u.group(2) if u else arg.lstrip("#")
+    if not num.isdigit():
+        return "deny", MERGE_REASON + " (봇 항목 병합은 PR 번호를 명시)"
+    why = bot_merge.why_not(item, num, here)
+    return ("deny", MERGE_REASON + f" (봇 항목 {item}: {why})") if why else None
 
 
 def check_cmd(cmd, here, depth=0):
