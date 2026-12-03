@@ -250,9 +250,11 @@ def check_create(toks, flags, repo, here):
     return None
 
 
-def check_ready(arg, repo, here):
+def check_ready(arg, repo, here, item=""):
     r, n = resolve_pr(arg, repo, here)
     if self_merge(r) or approved(r, n):
+        return None
+    if item.isdigit() and not bot_merge.why_not(item, n, here, kind="ready"):  # 봇 항목 owner 승인(12-03, 병합과 같은 확인)
         return None
     if dev_merge.covers(r) and not dev_merge.why_not_ready(r, n):  # dev 대상·CI·리뷰 지적 해결(12-03)
         return None
@@ -304,7 +306,7 @@ def api_checks(toks, here):
 
 def check_segment(toks, here, depth=0):
     item = os.environ.get("ORCA_BOT_ITEM", "")
-    for t in toks:  # 명령 앞 ORCA_BOT_ITEM=<n> 이 병합 근거 항목
+    for t in toks:  # 명령 앞 ORCA_BOT_ITEM=<n> 이 병합·ready 근거 항목
         if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t):
             break
         if t.startswith("ORCA_BOT_ITEM="):
@@ -349,7 +351,7 @@ def check_segment(toks, here, depth=0):
     if pos[:2] == ["pr", "ready"]:
         if "--undo" in flags:
             return None  # draft 로 되돌림
-        return check_ready(pos[2] if len(pos) > 2 else "", repo, here)
+        return check_ready(pos[2] if len(pos) > 2 else "", repo, here, item)
     return None
 
 

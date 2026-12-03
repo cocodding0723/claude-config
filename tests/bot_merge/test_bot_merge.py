@@ -75,5 +75,33 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh api -X PUT repos/o/r/pulls/1504/merge")[0], "deny")
 
 
+class ReadyTest(unittest.TestCase):
+    """gh pr ready 도 ORCA_BOT_ITEM 항목의 owner 승인으로 통과(12-03)"""
+
+    def run_cmd(self, cmd, it=None):
+        with mock.patch.object(bot_merge, "load", return_value=it or item()), \
+             mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.object(pr_guard, "approved", return_value=False), \
+             mock.patch.object(pr_guard.dev_merge, "covers", return_value=False), \
+             mock.patch.object(pr_guard.auto_ready, "why_not", return_value="화면 변경"), \
+             mock.patch.dict(os.environ, {"ORCA_BOT_ITEM": ""}):
+            return pr_guard.check_cmd(cmd, "/tmp")
+
+    def test_marker_required(self):
+        self.assertEqual(self.run_cmd("gh pr ready 1504 -R o/r")[0], "deny")
+
+    def test_owner_answer_allows(self):
+        for a in ("7건 모두 병합", "승인", "ready"):
+            self.assertIsNone(self.run_cmd("ORCA_BOT_ITEM=33 gh pr ready 1504 -R o/r", item(answer=a)), a)
+
+    def test_refusal_or_bot_or_wrong_pr(self):
+        self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh pr ready 1504 -R o/r", item(answer="거절"))[0], "deny")
+        self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh pr ready 1504 -R o/r", item(answer="승인", by=BOT))[0], "deny")
+        self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh pr ready 77 -R o/r")[0], "deny")
+
+    def test_merge_needs_merge_word(self):
+        self.assertEqual(GuardTest.run_cmd(self, "ORCA_BOT_ITEM=33 gh pr merge 1504 -R o/r", item(answer="승인"))[0], "deny")
+
+
 if __name__ == "__main__":
     unittest.main()
