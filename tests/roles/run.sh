@@ -12,6 +12,10 @@ root = Path(sys.argv[1])
 role_path = root / "hubs/roles/role-feature.txt"
 common_path = root / "skills/orca-hub-create/references/common-rules.txt.tmpl"
 role, common = (p.read_text(encoding="utf-8") for p in (role_path, common_path))
+# 기능 절차는 스킬 references 로(역할은 정체성·경계·멈추는 지점만). 핵심 문구는 역할+절차 어디든 있으면 됨
+refs = root / "skills/orca-feature/references"
+steps = "".join((refs / n).read_text(encoding="utf-8") for n in ("stages.md", "cards.md", "ship.md"))
+feature = role + steps
 
 
 def require(condition, label):
@@ -31,7 +35,7 @@ for text, phrases in (
         "source.slack_ts", "7일 만료", "메인만 작성", "완료·보류 전환은 건별 승인",
         "사용자 말을 그대로", "직접 acquire/release 금지", "하위 공간 20개 이하",
     )),
-    (role, (
+    (feature, (
         "직접 지시(이 창에 사용자가 친 글)는 계획·검수 모델 지적·티켓 기준보다 우선",
         "board-said {{EPIC}}", "--sync", "--mark <번호>", "확인 못 함",
         "--user-ok-typed", "--user-ok", "--shipped",
@@ -44,6 +48,10 @@ for text, phrases in (
     for phrase in phrases:
         require(phrase in text, "핵심 규칙: " + phrase)
 
+for name in ("stages.md", "cards.md", "ship.md"):
+    require(name in role, "역할이 절차 파일을 가리킴: " + name)
+require("직접 지시(이 창에 사용자가 친 글)" in role and "계획 승인 없음" in role and "board-merge-check" in role,
+        "역할에 우선순위·접점·병합 검사 유지")
 require("카드 기록만 남기면 전송기가 옮김, 결정 카드·문서 첨부만" in role,
         "기능 카드 기록 자동 전송·결정/문서 전용 보고")
 require("전송기가 옮김" not in common
@@ -52,14 +60,14 @@ require("전송기가 옮김" not in common
         "일반 허브의 HTML·hub_report 직접 보고 유지")
 require("허브 작업 공간에는 문서·설정만 있고 게임 코드가 없다" in common,
         "공통 sparse 작업 공간 규칙 유지")
-plan_line = next((ln for ln in role.splitlines() if ln.startswith("- 계획 기록:")), "")
+plan_line = next((ln for ln in feature.splitlines() if ln.startswith("- 계획 기록:")), "")
 require("--kind info" in plan_line and "--decision-id" not in plan_line and "답 기다리지 않음" in plan_line
         and "board-stage {{EPIC}} build" in plan_line,
         "계획은 기록 보고로만 올리고 바로 구현으로(12-02, 승인 카드 없음)")
-require("계획 컨펌 1회" not in role and "재승인" not in role, "기능 역할에 계획 승인·재승인 대기 없음")
+require("계획 컨펌 1회" not in feature and "재승인" not in feature, "기능 역할에 계획 승인·재승인 대기 없음")
 require("컨펌" not in common, "일반 허브 공통 규칙에도 계획 컨펌·재컨펌 없음(12-02)")
-understand_line = next((ln for ln in role.splitlines() if ln.startswith("- 이해:")), "")
-require("--kind info" in understand_line and "바로 설계" in understand_line and "이해 확인 대기" not in role,
+understand_line = next((ln for ln in feature.splitlines() if ln.startswith("- 이해:")), "")
+require("--kind info" in understand_line and "바로 설계" in understand_line and "이해 확인 대기" not in feature,
         "이해 정리도 기록 보고로만 올리고 바로 설계로(12-02, 이해 확인 대기 없음)")
 sys.path.insert(0, str(root / "hubs/scripts"))
 sys.dont_write_bytecode = True
