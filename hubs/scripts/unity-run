@@ -13,7 +13,7 @@ NAME="unity"; LOAD_MAX="${LRM_LOAD_MAX:-$(awk -v c="$CORES" 'BEGIN{printf "%.1f"
 
 usage() {
   cat <<'H'
-사용: unity-run [--name <허브:작업>] [--tier user|focus|maint|nightly] [--load-max N] [--load-timeout 초] [--keep-waiting] -- <Unity 실행 명령…>
+사용: unity-run [--name <허브:작업>] [--tier user|sprint|focus|maint|nightly] [--load-max N] [--load-timeout 초] [--keep-waiting] -- <Unity 실행 명령…>
   부하(1분 평균)가 N(기본 코어 수×3) 이하가 될 때까지 기다린 뒤 슬롯을 받고 명령을 실행, 끝나면 반납.
   --keep-waiting: 대기 시간을 넘겨도 실패하지 않고 경고만 남기며 계속 기다림.
   --tier: 대기 등급(기본: LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1→user > 프로젝트 등급 표 > maint). 오래 기다리면 가산점. 슬롯 수는 남은 메모리·부하·스왑으로 1~4 동적, LRM_UNITY_SLOTS 로 고정.
