@@ -98,5 +98,32 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, unresolved=1))[0], "deny")
 
 
+class ScopeTest(unittest.TestCase):
+    """기능 통합 브랜치 PR 은 board-merge-check --epic 결과로 병합 판정"""
+    def run_check(self, rc, epic=("lrm-1", "~/repo")):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            fake = os.path.join(d, "check")
+            with open(fake, "w") as f:
+                f.write(f"#!/bin/sh\nexit {rc}\n")
+            os.chmod(fake, 0o755)
+            info = dict(pr(), headRefName="feature/x")
+            with mock.patch.dict(os.environ, {"BOARD_MERGE_CHECK": fake}), \
+                    mock.patch.object(dm, "feature_epic", return_value=epic):
+                return dm.why_not_merge(R, 1, ["--merge"], info)
+
+    def test_in_scope_passes(self):
+        self.assertEqual(self.run_check(0), "")
+
+    def test_out_of_scope_blocked(self):
+        self.assertIn("범위 밖", self.run_check(4))
+
+    def test_check_error_blocked(self):
+        self.assertIn("범위 검사 실패", self.run_check(3))
+
+    def test_not_feature_branch_skips(self):
+        self.assertEqual(self.run_check(4, epic=None), "")
+
+
 if __name__ == "__main__":
     unittest.main()

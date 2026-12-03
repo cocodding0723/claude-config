@@ -2,7 +2,8 @@
 대상은 dev_merge_repos.tsv 의 (저장소, 대상 브랜치) 쌍만. 조건은 훅이 gh 로 직접 조회(모델 주장 믿지 않음).
 ready: 열린 draft·대상 브랜치 일치·CI(AI 리뷰 제외) 전부 성공·CHANGES_REQUESTED 0·미해결 스레드 0·충돌 없음.
   AI 리뷰는 draft 에서 돌지 않으므로(claude-code-review.yml if: !draft) ready 조건에 넣지 않음. 병합 단계에서 확인.
-병합: 위 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공 + mergeStateStatus CLEAN + 병합 방식 --merge 만.
+병합: 위 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공 + mergeStateStatus CLEAN + 병합 방식 --merge 만
+  + 기능 통합 브랜치면 board-merge-check --epic 범위 통과(역할 글로만 있던 "dev 반영 전 범위 검사"를 강제, 12-03).
 조회 실패는 허용 아님(호출자가 기존 거부·카드 길로 감)."""
 import json
 import os
@@ -46,7 +47,7 @@ def fetch(repo, num):
     """PR 상태 + 미해결 스레드 수. 실패는 None"""
     try:
         info = gh(["pr", "view", str(num), "-R", repo, "--json",
-                   "state,isDraft,baseRefName,mergeable,mergeStateStatus,statusCheckRollup,latestReviews"])
+                   "state,isDraft,baseRefName,headRefName,mergeable,mergeStateStatus,statusCheckRollup,latestReviews"])
         o, n = repo.split("/", 1)
         t = gh(["api", "graphql", "-f", f"query={THREADS_Q}", "-F", f"o={o}", "-F", f"n={n}", "-F", f"p={num}"])
         nodes = t["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
@@ -87,6 +88,45 @@ def common(repo, info):
     return ""
 
 
+def feature_epic(branch):
+    """열린 기능 epic 중 label branch:<branch> 인 것 → (epic id, repo label 값). 없거나 조회 실패는 None"""
+    board = os.environ.get("BOARD_DIR") or os.path.expanduser("~/orca/board")
+    try:
+        p = subprocess.run(["bd", "list", "--type", "epic", "--limit", "0", "--json"], cwd=board,
+                           capture_output=True, text=True, timeout=GH_TIMEOUT)
+        epics = json.loads(p.stdout) if p.returncode == 0 else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    for e in epics:
+        labels = e.get("labels") or []
+        if e.get("status") != "closed" and f"branch:{branch}" in labels:
+            repo = next((l[5:] for l in labels if l.startswith("repo:")), "")
+            return e.get("id"), repo
+    return None
+
+
+def scope_why(info):
+    """기능 통합 브랜치 PR 이면 카드 범위 검사. 통과·해당 없음이면 ''"""
+    head = info.get("headRefName") or ""
+    found = feature_epic(head) if head else None
+    if not found:
+        return ""
+    epic, repo = found
+    check = os.environ.get("BOARD_MERGE_CHECK") or os.path.expanduser("~/orca/board/bin/board-merge-check")
+    args = [check, "--epic", epic, f"origin/{head}", "--base", f"origin/{info.get('baseRefName')}"]
+    if repo:
+        args += ["--repo", os.path.expanduser(repo)]
+    try:
+        rc = subprocess.run(args, capture_output=True, text=True, timeout=60).returncode
+    except (OSError, subprocess.SubprocessError):
+        rc = 3
+    if rc == 0:
+        return ""
+    if rc == 4:
+        return f"카드 범위 밖 파일 있음(board-merge-check --epic {epic})"
+    return f"범위 검사 실패(board-merge-check 종료 {rc}) — 직접 실행해 원인 확인"
+
+
 def ai_passed(info):
     """AI 리뷰 게이트 N/N 성공 + 리뷰어 전부 성공. 실패·진행 중이 하나라도 있으면 아님"""
     roll = info.get("statusCheckRollup") or []
@@ -125,4 +165,4 @@ def why_not_merge(repo, num, flags, info=None):
         return "AI 리뷰 전부 통과 아님"
     if info.get("mergeStateStatus") != "CLEAN":
         return f"병합 상태 CLEAN 아님({info.get('mergeStateStatus')})"
-    return ""
+    return scope_why(info)
