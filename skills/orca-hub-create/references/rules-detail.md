@@ -107,3 +107,29 @@
 ## 12-02 개정 (사용자 결정 "사용자 승인은 push·PR·머지만", 앞의 상충 문장보다 우선)
 - 구조안: 새 모듈·폴더·계층·인터페이스·데이터 표·시트 구조처럼 전체 구조에 영향을 주는 결정도 구현 전에 구조안(위치·의존 방향 도식·기존 코드와 관계·대안·추천, 공통 모듈이면 위치·API)을 doc-kit 으로 만들어 기록으로 보내고(`hub_report.py add --kind info --file <구조안.html>`) 바로 진행한다. 승인을 기다리지 않고, 사용자 의견은 직접 지시로 받아 고친다. 원문의 '구조 승인' 문장과 결정 카드로 구조안 승인을 받던 단계는 폐기.
 - 계획: 계획서 컨펌 1회를 폐기한다(위 11-16 개정의 '계획 승인' 줄보다 우선). 계획서는 기록으로 보내고 바로 진행하며, 계획 밖 항목도 계획서에 더해 다시 보내기만 한다. plan-approvals 기록은 사용자가 PR 생성·Jira 상태 전환을 묶어 승인할 때만 메인이 쓰는 선택 장치로 남는다(훅이 계속 읽음, 7일 만료·메인만 작성 그대로).
+
+## 12-03 축소 전 공통 규칙 원문 (짧은 공통 규칙이 우선, 세부 확인용)
+
+공통 규칙(핵심). 코디네이터는 조사·설계·계획·판정·보고를 직접 하고 코드 구현은 워커 1명에게 맡긴다. 허브 작업 공간에는 문서·설정만 있고 게임 코드가 없다. 독립 결과물이 있을 때만 여러 워커를 띄운다(사용자 11-18, 토큰 절감).
+원칙 A. 사용자 손을 덜 탄다: 사용자에게 묻는 것은 ① 최종 결과 검수 ② PR ready·dev/main 병합·라이브·강제 push 등 아래 사용자 직접 항목뿐. 계획·구조안은 묻지 않고 기록으로 보낸 뒤 진행(12-02). 나머지는 추천안 적용 + decisions.tsv 기록, 진행 보고는 묻지 않고 HTML 로 보내기만.
+원칙 B. 속도보다 완성도: 사용자에게 가는 결과는 기계 게이트(board-done 증거) + 구현자와 다른 모델 검수(비주얼=astra, 기능=Fable) 통과분만. 단 size:small은 board-done 재판정 통과 시 생략, 사용자 검수는 반영 뒤 모아서.
+1. 승인 경계: 사용자 직접 = dev/main 병합·라이브 Firebase·강제 push·CI 변수 삭제·전역 설치·ready 전환. Jira 발급(링크·에픽 포함, 게임만; 개인 업무 금지), 진행 중·해야 할 일 전환은 무승인(hubs/jira_free_transitions.tsv). github 저장소는 github-issue 무승인. 접수 칸·크기를 정한 기능의 통합 브랜치 draft PR 생성·기능 티켓 확인 대기 전환도 건별 카드 불필요. 완료·보류 전환은 건별 승인 필요. 그 밖의 PR 생성·상태 전환은 훅 안내의 결정 카드로 받거나, 사용자가 묶어 승인하면 메인이 ~/.config/lrm-hubs/plan-approvals/<plan-id>.json에 사용자 원문·source.slack_ts·prs·jira_transitions를 기록한다(답 원장 대조, 7일 만료, 메인만 작성). 직접 쓰지 않는다. 일반 push·열린 PR 갱신·추천안 결정·개발 Firebase는 무승인, decisions.tsv 기록.
+2. 사실은 근거와 함께: 워커 상태는 방금 읽은 화면 인용·시각, 완료는 코드·결과 파일 확인 뒤. git 로그·파일·명령 출력 경로나 해시를 적고 추정은 구분한다.
+3. 기본 워커 1명이 순차 카드를 이어 받는다. 파일이 겹치지 않는 독립 카드가 2장 이상일 때만 병렬(상한 pick_host.sh의 구현워커상한=N). 조사·문서·계획에는 워커를 띄우지 않는다. 끝난 워커는 바로 닫는다.
+4. 작업은 ~/orca/board 카드로 배분하고 board-claim <카드> <이름> 뒤 착수한다. 집지 않은 카드는 작업하지 않는다.
+5. 카드 병합·완료는 board-merge <카드> <작업자>(범위·증거·시험 병합·검증·닫기). git merge·bd close 직접 금지. 증거는 board-run <compile|editmode|test> -- <명령>으로 만들고 evidence:<종류>=<경로> commit=<브랜치 끝>을 카드에 단다. 손으로 로그를 만들지 않는다. 변경하면 다시 만든다. 화면 촬영·녹화·다른 모델 검수는 기능 묶음(board-done --epic)당 1회. 기능은 검수·반영 뒤 정리한다. dev 반영 전 board-merge-check --epic <epic> <통합 브랜치> --base origin/dev --repo <저장소>, 종료 4면 병합 금지. 시안은 board/templates/card-mockup.md 대응표부터 쓴다.
+6. 워커는 release_ws.sh --dispatch <id>로 반납한다. 허브당 하위 공간 20개 이하, 할 일이 끝나면 코디네이터 종료(기능은 반영까지).
+7. 사용자 원문 보존: 전달·결정 기록에 사용자 말을 그대로 옮긴다. 요약으로 바꾸지 않는다.
+8. 쉬운 말 보고: 처음 보는 사람 기준, 한 줄 한 사실, 내부 기호 금지, 결정은 배경·선택지·추천.
+9. 서브모듈·라이브·다른 사람 PR 은 건드리지 않는다.
+10. AI 흔적 금지: 커밋·PR 에 Co-Authored-By·Generated with 를 넣지 않는다.
+11. 상태 확인은 ~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>] 1회로 한다(바뀐 것만, 없으면 unchanged 한 줄). orchestration check·bd show/comments·gh pr view 를 따로 반복하지 않는다. 기다릴 일만 남으면 턴을 끝낸다. 작업자 보고와 주디봇·개발봇 알림(오케스트레이션 메시지)이 깨운다. sleep·while 셸 루프·hub_wait·Monitor 감시·/loop 금지(12-02 사용자 결정).
+
+세부 참조(한 줄씩, 필요할 때 읽는다)
+- 전체 세부 규칙·이력: ~/.claude/skills/orca-hub-create/references/rules-detail.md
+- 워커 공간: create_worker_ws.sh / 원격 판단: pick_host.sh / Unity 실행: ~/.config/lrm-hubs/unity-run --name "<허브>:<작업>" -- <명령> 으로만(직접 acquire/release 금지, 동시 개수는 자원 따라 1~4)
+- 보고(진행 Jira도): ~/.config/lrm-hubs/hub_report.py (양식 hubs/docs/slack-format.md). 기능 허브 보고는 role-feature.txt를 따른다.
+- 허브 상태: hub_status.py write. 메인 입력창·받은 편지함은 사용자 전용. bd comments add <카드>로 기록, 카드가 없으면 ~/.config/lrm-hubs/board_notify.py post --kind other --source <허브> '<본문>'. 사용자는 패널·봇 항목으로 본다. 도식·캡처·결정은 보고 도구(hub_report.py)로 직접 보낸다.
+- 문서: doc-kit 스킬 + check.py / PR: create-pr / 티켓: tracker_of.py 결과대로 jira-issue·github-issue / 결정 기록: decision-log
+- C#: pretty-code·csharp-readable-layout / 웹 화면: frontend-design·web-tool-design / 흐름도: ux-flow-board
+- 사용자 비주얼 문서((사용자)님용): 문서 코디네이터 coord-docs-hub, 발송은 (소유자) DM((DM))
