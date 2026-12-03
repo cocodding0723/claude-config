@@ -76,6 +76,7 @@ skills/xml-doc-readable	.claude/skills/xml-doc-readable	link
 skills/orca-hub-create/SKILL.md	.claude/skills/orca-hub-create/SKILL.md	link
 skills/orca-hub-create/references/common-rules.txt.tmpl	.claude/skills/orca-hub-create/references/common-rules.txt	render
 skills/orca-hub-create/references/role-prompt.md	.claude/skills/orca-hub-create/references/role-prompt.md	link
+skills/orca-hub-create/references/role-shared.md	.claude/skills/orca-hub-create/references/role-shared.md	link
 skills/orca-hub-create/references/rules-detail.md	.claude/skills/orca-hub-create/references/rules-detail.md	link
 skills/orca-hub-create/scripts/create_hub.sh	.claude/skills/orca-hub-create/scripts/create_hub.sh	link
 skills/orca-hub-create/scripts/create_worker_ws.sh	.claude/skills/orca-hub-create/scripts/create_worker_ws.sh	link
