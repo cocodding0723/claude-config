@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "hubs", "scripts"))
 import hub_report  # noqa: E402
 
 DECIDE = ["add", "--hub", "h", "--task", "없음", "--kind", "decide", "--text", "알림 시각 정하기\n배경: 시험 작업 중 고를 것이 생김\n용어: 없음",
-          "--options", "1=예 => 진행함,2=아니오 => 멈춤", "--recommend", "1", "--decision-id", "D-0001", "--no-doc"]
+          "--options", "1=예 => 진행함,2=아니오 => 멈춤", "--recommend", "1", "--decision-id", "D-0001", "--reversible", "보통", "--no-doc"]
 
 
 class WakeTest(unittest.TestCase):

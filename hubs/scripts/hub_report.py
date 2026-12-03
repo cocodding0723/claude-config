@@ -486,6 +486,11 @@ def make_report(hub, task, kind, text, files, options=None, recommend=None, deci
                 raise ReportError("--options 문구 오류 — 제어 문자·답 이모지 없이 1~80자 문구로 지정")
         if reversible is not None and reversible not in REVERSIBLE:
             raise ReportError("--reversible 값 오류 — 쉬움|보통|어려움 중 하나")
+        import decide_tier
+        if reversible is None and not decide_tier.id_blocks(decision_id):
+            # 기한·기본안 판정에 필요. 빠지면 답을 기다리다 밤새 멈춤(12-03 사례)
+            raise ReportError("decide 는 --reversible 쉬움|보통|어려움 필요 — 쉬움·보통은 기한 뒤 --recommend 안으로 진행, "
+                              "병합·ready·삭제·외부 게시는 어려움(기한 없음)")
         reuse_check(decision_id, lines[0])
         if not files and not no_doc:
             raise ReportError(NO_DOC_ERR)
@@ -493,7 +498,6 @@ def make_report(hub, task, kind, text, files, options=None, recommend=None, deci
         if reversible:
             rep["reversible"] = reversible
         if tier:  # 상한 위반은 접수에서 먼저 거부(전송기에서 막히면 보고가 outbox 에 남음). 규칙은 decide_tier 한 곳
-            import decide_tier
             if why := decide_tier.check(tier, decision_id, reversible or ""):
                 raise ReportError(why)
             rep["tier"] = tier

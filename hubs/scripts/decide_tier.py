@@ -187,6 +187,25 @@ def allowed(did: str, reversible: str, table=None) -> tuple:
     return cap, why
 
 
+def id_blocks(did: str, table=None) -> bool:
+    """번호 규칙만으로 답을 기다리는 결정인가(병합·ready·삭제·외부 게시 등). 되돌리기 값 없이도 보낼 수 있음"""
+    _, ids = table if table is not None else load_table(table_path())
+    return any(rx.match(did or "") and tier == BLOCK for rx, tier, _ in ids)
+
+
+def deadline_min(did: str, reversible: str, path: str = "") -> int:
+    """Orca 항목 결정의 기한(분). 0 = 기한 없음(사람 답). 상한이 block 이면 0. 표 deadline 줄이 없으면 0"""
+    path = path or table_path()
+    if allowed(did, reversible, load_table(path))[0] == BLOCK or not path:
+        return 0
+    with open(path, encoding="utf-8") as f:
+        for ln in f:
+            c = ln.rstrip("\r\n").split("\t")
+            if len(c) >= 3 and c[0] == "deadline" and c[1] == reversible and c[2].isdigit():
+                return int(c[2])
+    return 0
+
+
 def check(tier: str, did: str, reversible: str, table=None) -> str:
     """상한 안이면 ''. 넘으면 원인 — 조치"""
     if tier not in TIERS:

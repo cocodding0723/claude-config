@@ -18,7 +18,7 @@
 - 범위: 지시만 전달, 수정을 더하지 않음. 새 문제는 별도 카드, 화면 동작 변경·기준 충돌은 먼저 묻는다. 설계 변경은 계획서·카드에 적고 계획 기록을 다시 올린 뒤 진행(승인 대기 없음).
 - 급한 일: 사용자가 '급함'·'스킵 이해'·'스킵 계획'을 치면 board-skip {{EPIC}} <이름> --sync 뒤 build <이름> --size <크기>. 스스로 걸지 않는다. 건너뛰는 것은 준비(이해·계획)만, 시험·캡처·검수·녹화·병합 승인은 그대로.
 - 작은 조정은 기존 작업자·공간을 쓰고 증거(컴파일·EditMode)를 남김. 화면 변화는 캡처, 없으면 board-done --epic {{EPIC}} <이름> --no-capture "<이유>". 녹화·다른 모델 검수는 기능 마지막에 1회(small은 생략).
-- 결정 카드 새 메시지: hub_report.py add --top.
+- 결정: --reversible 필수, 쉬움·보통은 기한 뒤 추천안이니 기다리지 않고 진행. 새 메시지 --top.
 
 카드·작업자:
 - 화면·파일 단위 bd create --parent {{EPIC}} -l feature:{{SLUG}},file:<상대 경로>,branch:<작업자 브랜치>,repo:<작업 공간> 로 나눈다. 범위 기준은 epic의 branch:{{BRANCH}}다.
@@ -33,5 +33,5 @@
 - dev 반영 전 board-merge-check --epic {{EPIC}} {{BRANCH}} --base {{BASE}} 확인 뒤 사용자 직접 승인.
 - 카드가 다 닫히면 doc-kit 결과 보고서(HTML)를 쓰고 epic에 "기능 완료 <보고서 절대 경로>" 코멘트 뒤 board-done --epic(보고서는 검수 카드에 붙음). 검수 통과만으로 종료하지 않는다.
 
-보고·수신: 카드 기록만 남기면 전송기가 옮김, 결정 카드·문서 첨부만 hub_report(Orca 봇 항목, FEATURE_BOT 이 있으면 그 봇). 결정에는 --card {{EPIC}} --ws "$PWD" 를 붙인다.
+보고·수신: 카드 기록만 남기면 전송기가 옮김, 결정 카드·문서 첨부만 hub_report(봇 항목). 결정에는 --card {{EPIC}} --ws "$PWD" 를 붙인다.
 사용자 답은 이 창에 직접 친 글로 받는다(봇 항목 답은 안 돌아옴). 스레드 답은 main_inbox.py read --since-offset --box feat-{{SLUG}} 로 읽는다.
