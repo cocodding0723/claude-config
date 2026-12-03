@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""증거 막힘 기록: 녹화·부팅 실패 등으로 검증 증거를 못 만들 때 카드를 완료가 아니라 막힘으로 둠(12-03 사용자 결정).
+
+하는 일(한 번에):
+  1. 원인을 고칠 카드를 기능 카드 아래 연다(label unblocks:<막힌 카드>, 막힌 카드의 branch:·repo: 를 물려받음)
+  2. 막힌 카드에 label blocked:evidence 와 원인·로그·해결 카드 코멘트를 남긴다
+  3. 사용자에게 결정 요청(원인 한 줄·로그 근거·푸는 방법)을 보고 도구로 올린다(Orca 봇 항목). 되돌리기 쉬움 → 기한 뒤 1번(해결 카드 진행)
+완료 검사(board-done)는 해결 카드가 열려 있는 동안 막힌 카드를 닫지 않는다. 해결 뒤 증거를 찍어 board-done 을 다시 돈다.
+
+사용: board-blocked <카드> <이름> --cause "<원인 한 줄>" --log <로그 파일> --fix "<푸는 방법>" [--dry-run] [--json]
+종료 코드: 0 기록함 · 2 사용법(빈 값·로그 없음·빈 로그) · 4 카드·기능 카드 없음 · 8 bd 실패 · 9 결정 요청 올리기 실패(카드 기록은 남음)
+환경: BOARD_DIR(기본 ~/orca/board) · LRM_HUB_DIR(보고 도구 폴더) · LRM_HUB_REPORT(보고 도구 경로)
+예:
+  board-blocked lrm-12.3 ui-worker --cause "녹화 중 Unity 메모리 8GB 상한 초과로 종료" --log ~/orca/qa/rec.log --fix "배치모드 녹화로 다시 찍기"
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import board_flow as bf  # noqa: E402
+
+LABEL, LINK = "blocked:evidence", "unblocks:"
+TAIL = " 증거 막힘"
+OPTIONS = ("1=해결 카드 진행 => 원인을 고친 뒤 다시 찍어 검증한다,"
+           "2=다른 방법 지시 => 코디네이터 창에 적은 방법으로 검증한다")
+BACKGROUND = "검증 증거(녹화·캡처·실행)를 만들지 못해 완료하지 않고 막힘으로 두었다."
+LOG_TAIL = 160  # 결정 요청에 싣는 로그 마지막 줄 길이
+
+
+class Fail(Exception):
+    def __init__(self, code, cause, fix):
+        super().__init__(cause)
+        self.code, self.cause, self.fix = code, cause, fix
+
+
+def bd(*args, actor=None):
+    env = dict(os.environ, BD_ACTOR=actor) if actor else None
+    return subprocess.run(["bd", *args], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+
+
+def show(cid):
+    r = bd("show", cid, "--json")
+    if r.returncode != 0:
+        return None
+    d = json.loads(r.stdout or "null")
+    return d[0] if isinstance(d, list) and d else d
+
+
+def label(card, head):
+    return next((x for x in card.get("labels") or [] if x.startswith(head)), "")
+
+
+def last_line(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = [ln.strip() for ln in f if ln.strip()]
+    return lines[-1][:LOG_TAIL] if lines else ""
+
+
+def open_unblockers(cid):
+    """막힌 카드를 푸는 카드 중 안 닫힌 것 id 목록. board-done 이 씀"""
+    r = bd("list", "--label", LINK + cid, "--status", "open,in_progress", "--json", "--limit", "0")
+    if r.returncode != 0:
+        return []
+    return [c["id"] for c in json.loads(r.stdout or "[]") or []]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="board-blocked", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("card")
+    ap.add_argument("actor")
+    ap.add_argument("--cause", required=True, help="원인 한 줄(사용자가 읽는 말)")
+    ap.add_argument("--log", required=True, help="원인 근거 로그 파일")
+    ap.add_argument("--fix", required=True, help="푸는 방법 한 줄")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    out = {"card": a.card, "dry_run": a.dry_run}
+    try:
+        cause, fix = " ".join(a.cause.split()), " ".join(a.fix.split())
+        if not cause or not fix:
+            raise Fail(2, "--cause·--fix 가 비었음", "원인 한 줄과 푸는 방법 한 줄을 적음")
+        log = os.path.abspath(os.path.expanduser(a.log))
+        if not os.path.isfile(log) or os.path.getsize(log) == 0:
+            raise Fail(2, f"로그 {log} 없음 또는 빈 파일", "실패한 실행의 출력을 파일로 남긴 뒤 그 경로를 --log 로 줌(근거 없는 막힘은 받지 않음)")
+        card = show(a.card)
+        if not card:
+            raise Fail(4, f"카드 {a.card} 없음", "bd show 로 카드 번호 확인")
+        epic = card if card.get("issue_type") == "epic" else (show(card["parent"]) if card.get("parent") else None)
+        if not epic:
+            raise Fail(4, f"{a.card} 의 기능 카드(상위 epic)를 찾지 못함", "기능 카드 아래 카드에서 실행")
+        evidence = last_line(log)
+        labels = [x for x in (label(card, "branch:"), label(card, "repo:")) if x] + [LINK + a.card]
+        desc = f"막힌 카드: {a.card}\n원인: {cause}\n근거: {log}\n  {evidence}\n푸는 방법: {fix}\n완료 기준: 막힌 카드의 증거를 실제로 찍어 board-done 통과"
+        out.update(cause=cause, log=log, evidence=evidence)
+        if a.dry_run:
+            out.update(ok=True, would_create=f"증거 막힘 해결: {cause}"[:80], labels=labels)
+            print(json.dumps(out, ensure_ascii=False) if a.json else f"dry-run: 해결 카드·{LABEL}·결정 요청을 만들 것 — {cause}")
+            return 0
+        r = bd("create", f"증거 막힘 해결: {cause}"[:80], "--parent", epic["id"], "--labels", ",".join(labels), "-d", desc, "--json", actor=a.actor)
+        if r.returncode != 0:
+            raise Fail(8, f"해결 카드 만들기 실패: {(r.stderr or r.stdout).strip()[:200]}", "bd 상태 확인 뒤 다시 실행")
+        fix_id = json.loads(r.stdout)["id"]
+        bd("label", "add", a.card, LABEL, actor=a.actor)
+        bd("comments", "add", a.card, f"blocked: {cause} · 로그 {log} · 해결 카드 {fix_id}", actor=a.actor)
+        out["fix_card"] = fix_id
+        did = "D-BLK" + re.sub(r"[^0-9A-Za-z]", "", a.card)[-11:]
+        extra = f"원인: {cause}\n근거: {os.path.basename(log)} — {evidence}\n푸는 방법: {fix} (해결 카드 {fix_id})"
+        res = bf.ask_decide(epic, hub_dir(), did, TAIL, BACKGROUND, OPTIONS, "증거 막힘", extra=extra)
+        out["decide"] = res
+        if res.get("failed"):
+            out.update(ok=False, exit=9)
+            print(json.dumps(out, ensure_ascii=False) if a.json
+                  else f"기록함(해결 카드 {fix_id}). 결정 요청 실패: {res['failed']}\n직접 올리기: {res['manual']}", file=sys.stderr)
+            return 9
+        out.update(ok=True, exit=0)
+        print(json.dumps(out, ensure_ascii=False) if a.json else f"막힘 기록: {a.card} · 해결 카드 {fix_id} · 결정 요청 {did}")
+        return 0
+    except Fail as e:
+        out.update(ok=False, exit=e.code, cause=e.cause, fix=e.fix)
+        print(json.dumps(out, ensure_ascii=False) if a.json else f"거부: {e.cause}\n조치: {e.fix}", file=sys.stderr)
+        return e.code
+
+
+def hub_dir():
+    return os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

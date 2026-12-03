@@ -2,6 +2,7 @@
 """계획서 필수 칸 검사. 양식은 board/templates/plan.md(설치 위치 ~/orca/board/templates/plan.md).
 
 검사: 공통 결정 5칸(이름·재사용 부품·색·글꼴·데이터 키) · 병렬 점검 4칸(먼저 막는 것·독립·공유 상태·최소 분해) ·
+지킬 규칙 2칸(지킬 규칙·깨지는 경로) ·
 카드 표의 '순서' 열(독립 | 순차(<앞 카드>)), 카드 1장 이상.
 칸 값이 비었거나 양식 자리표시(<…>)·'-'·'미정'·'TODO' 이면 실패. 해당 없음은 'n/a: <이유>' 로만(이유 필수).
 Markdown·HTML 둘 다 읽음(HTML 은 태그를 걷어 같은 줄 모양으로 바꿔 봄).
@@ -16,6 +17,8 @@ import sys
 
 COMMON = ("이름", "재사용 부품", "색", "글꼴", "데이터 키")
 PARALLEL = ("먼저 막는 것", "독립", "공유 상태", "최소 분해")
+# 상태 도식의 INVARIANT(pstack statechart). 사용자가 보는 말로 규칙과 그것이 깨지는 경로를 적어 검수 기준으로 씀
+RULES = ("지킬 규칙", "깨지는 경로")
 ORDER_HEAD = "순서"
 ORDER_OK = re.compile(r"^(독립|순차\s*\(\s*[^()\s][^()]*\))$")
 EMPTY = {"", "-", "미정", "todo", "tbd"}
@@ -90,7 +93,7 @@ def card_rows(lines):
 def check(text, is_html):
     lines = to_lines(text, is_html)
     probs = []
-    for group, labels in (("공통 결정", COMMON), ("병렬 점검", PARALLEL)):
+    for group, labels in (("공통 결정", COMMON), ("병렬 점검", PARALLEL), ("지킬 규칙", RULES)):
         for label in labels:
             why = bad_value(field(lines, label))
             if why:

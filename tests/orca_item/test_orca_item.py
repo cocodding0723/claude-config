@@ -133,6 +133,53 @@ class DrainTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("set it-1 --status needs-you --ask 어느 쪽? --option 가 | 결과a --option 나 --recommended 1", self.log()[0])
 
+    def decide(self, did, reversible, ws):
+        args = ["add", "--hub", "ui-layer", "--task", "T0012", "--kind", "decide", "--text", "배치 순서 고르기\n배경: 목록 화면 개편 중, 두 배치 모두 가능해 하나로 정함\n용어: 없음",
+                "--options", "1=가 => 가로 진행,2=나 => 나로 진행", "--recommend", "1", "--decision-id", did, "--no-doc", "--card", "lrm-9", "--ws", ws]
+        if reversible:
+            args += ["--reversible", reversible]
+        return self.cli(os.path.join(SCRIPTS, "hub_report.py"), *args)
+
+    def test_reversible_decision_gets_deadline_and_expires_to_default(self):
+        ws = self.p("ws")
+        os.makedirs(ws)
+        self.assertEqual(self.decide("D-DL1", "보통", ws).returncode, 0)
+        self.assertEqual(self.item("drain").returncode, 0)
+        ask = [ln for ln in self.log() if "--status needs-you" in ln][0]
+        self.assertIn("답 없으면 1번", ask)
+        self.assertEqual(self.item("pending").returncode, 1, "기한 전에는 할 일 없음")
+        with open(self.p("orca-deadlines.json")) as f:
+            dl = json.load(f)
+        dl["it-1"]["due"] = 0  # 기한 지남
+        with open(self.p("orca-deadlines.json"), "w") as f:
+            json.dump(dl, f)
+        self.assertEqual(self.item("pending").returncode, 0, "기한 지난 결정이 있으면 자동화가 깸")
+        r = self.item("drain")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("기한 진행 1건", r.stdout)
+        self.assertTrue(any("--status in-progress" in ln and "1번(가)으로 진행함" in ln for ln in self.log()))
+        with open(os.path.join(ws, "decisions.tsv")) as f:
+            rows = f.read().splitlines()
+        self.assertIn("D-DL1 1번(가)", rows[-1])
+        self.assertIn("기한 지나 기본안", rows[-1])
+        self.assertEqual(self.item("pending").returncode, 1, "한 번만 처리")
+
+    def test_merge_and_irreversible_decisions_have_no_deadline(self):
+        ws = self.p("ws")
+        os.makedirs(ws)
+        self.assertEqual(self.decide("D-MRG1", None, ws).returncode, 0, "병합은 되돌리기 값 없이도 보냄")
+        self.assertEqual(self.decide("D-DL2", "어려움", ws).returncode, 0)
+        self.assertEqual(self.item("drain").returncode, 0)
+        asks = [ln for ln in self.log() if "--status needs-you" in ln]
+        self.assertEqual(len(asks), 2)
+        self.assertFalse(any("기한" in ln for ln in asks))
+        self.assertFalse(os.path.exists(self.p("orca-deadlines.json")))
+
+    def test_decision_without_reversible_rejected(self):
+        r = self.decide("D-DL3", None, self.d.name)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--reversible", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

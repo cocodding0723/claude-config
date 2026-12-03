@@ -5,7 +5,7 @@ HERE=$(cd "$(dirname "$(perl -MCwd=realpath -e 'print realpath shift' "${BASH_SO
 case "${1:-}" in
   -h|--help|"")
     cat <<'H'
-사용: board-verify <카드> <작업자> [--json] [--no-capture "<이유>"]
+사용: board-verify <카드> <작업자> [--json]
   board-done <카드> <작업자> --check 와 같음. 카드를 닫지 않음.
   통과: 카드 코멘트 'verified: <브랜치 끝 해시> tree=<tree>' 기록 → 완료 보고. 그 뒤 커밋이 더 생기면 다시 실행.
   불합격: 항목마다 사유와 '만들기:' 명령(board-run --card … 은 증거 줄을 카드에 직접 닮)을 출력.

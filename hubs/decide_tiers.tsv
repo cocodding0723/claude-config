@@ -4,6 +4,7 @@
 # 허용 상한 = 되돌리기 값 상한과 번호 규칙 상한 중 엄한 쪽. --tier 가 상한보다 느슨하면 거부(전송 안 함)
 # reversible<TAB>값<TAB>상한             --reversible 값별 상한. 값이 없으면 block
 # id<TAB>결정 번호 정규식<TAB>상한<TAB>설명   번호 앞부분이 맞으면 적용. 여러 줄이 맞으면 가장 엄한 상한
+# deadline<TAB>되돌리기 값<TAB>분   Orca 항목 결정의 기한. 지나면 추천안(기본안)으로 진행·장부 기록(orca_item.py expire). 상한 block 이면 기한 없음
 # autopilot<TAB>id|reversible<TAB>값<TAB>설명   자율주행(board-delegate autopilot)이 켜진 프로젝트에서 사람 없이 통과하는 범위.
 #   id 줄은 번호 규칙 상한과 무관하게 통과. reversible 줄은 번호 규칙이 block 인 결정(검수·병합·ready·Jira·시트)을 빼고 통과.
 #   --needs-user 카드는 늘 사람에게. 여기 없는 것은 위 상한 그대로
@@ -20,6 +21,8 @@ id	D-PLAN	block	계획 승인. 작업판 관문이 사용자 답만 인정
 id	D-REVW	block	검수 통과. 작업판 관문이 사용자 답만 인정
 id	D-UNDR	block	이해 확인. 작업판 관문이 사용자 답만 인정
 id	D-BTCH	block	모아 받기 승인. 작업판 관문이 사용자 답만 인정
+id	D-DEL	block	삭제(브랜치·데이터·파일). 되돌릴 수 없음
+id	D-PUB	block	외부 게시(사람·외부 서비스에 보냄). 되돌릴 수 없음
 id	D-B	block	작업판 카드 결정(board_slack). 답이 작업판 카드로 가야 함
 autopilot	id	D-PLAN	계획 승인. 작업판 관문(작업자 아님)이 판정
 autopilot	id	D-UNDR	이해 확인. 작업판 관문이 판정
@@ -27,3 +30,5 @@ autopilot	reversible	쉬움	작업 내부 선택. 추천안 자동 기록
 autopilot	reversible	보통	작업 내부 선택. 추천안 자동 기록
 cowork	present	proceed	사용자가 자리에 있음. 카드를 보내고 추천안으로 먼저 진행(30분 안 다른 답 = 되돌림, 멈춤 버튼 = 답 기다림)
 cowork	away	auto	야간 창·자리 비움. 카드 없이 추천안 진행, 묶음 보고
+deadline	쉬움	30	되돌리기 쉬움: 30분 뒤 기본안
+deadline	보통	120	되돌리기 보통: 2시간 뒤 기본안

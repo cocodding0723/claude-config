@@ -8,7 +8,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "..", "hubs", "scripts", "hub_report.py")
-DECIDE = ["--options", "1=오전 9시 => 출근 전 알림,2=오전 10시 => 출근 뒤 알림", "--recommend", "1", "--decision-id", "D-FILL1", "--no-doc",
+DECIDE = ["--options", "1=오전 9시 => 출근 전 알림,2=오전 10시 => 출근 뒤 알림", "--recommend", "1", "--decision-id", "D-FILL1", "--reversible", "보통", "--no-doc",
           "--text", "알림 시각 정하기\n배경: 화면마다 달라 하나로 맞춤\n용어: 푸시 — 앱 밖 알림"]
 
 

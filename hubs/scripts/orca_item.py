@@ -3,6 +3,9 @@
 
 주제 하나(카드 → 작업 번호 → 허브 순) = 항목 하나. 주제 → 항목 id 는 <작업 폴더>/orca-items.json 에 기억함.
 info·done·warn·block → 항목 댓글, decide → 항목을 needs-you 로 바꾸고 --ask·--option 으로 선택지 질문.
+결정 기한(12-03, pstack never-block-on-the-human): 상한이 block 이 아닌 결정(되돌리기 쉬움·보통)은 질문에 기한·기본안을 적고
+  orca-deadlines.json 에 남김. expire 가 기한 지난 것을 추천안으로 진행 기록(항목 댓글·작업 공간 decisions.tsv). block(병합·ready·삭제·외부 게시)은 기한 없음.
+  tier auto 결정은 질문 없이 댓글로 진행 기록만.
 항목 쓰기는 봇 채팅 실행 안에서만 됨 → '통합' 봇 자동화가 precheck(pending) 뒤 drain 을 부름.
 흐름(--stream): values.env FEATURE_BOT 이 있으면 기능 허브(feat-*) 보고는 feature 흐름 → 그 봇의 자동화가 옮김(12-02).
   흐름마다 주제 표·옮긴 위치를 따로 둠(항목 id 가 봇마다 다름).
@@ -16,10 +19,12 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 같은 폴더의 hub_report·decide_card·local_values
 
 MAIN_BOT = "통합"
+DEADLINES = "orca-deadlines.json"  # 기한 있는 결정 {항목 id: {did, default, label, due, ws, hub}}
 FEATURE_HUB = "feat-"  # 기능 코디네이터 허브 이름 앞부분
 # 흐름 → (주제 → 항목 id 표, 옮긴 위치). 위치 = 다음에 볼 outbox 줄 번호. 한 줄 옮긴 뒤에만 그 줄 다음으로 늘림
 STREAMS = {
@@ -77,8 +82,14 @@ def _item_id(res: dict, stream: str = "main") -> str:
 
 @contextlib.contextmanager
 def _locked_map(stream: str = "main"):
+    with _locked(STREAMS[stream][0]) as data:
+        yield data
+
+
+@contextlib.contextmanager
+def _locked(name: str):
     os.makedirs(hub_dir(), exist_ok=True)
-    path = map_path(stream)
+    path = os.path.join(hub_dir(), name)
     with open(path + ".lock", "a") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         try:
@@ -130,6 +141,58 @@ def ask(iid: str, question: str, options: list, recommended: int = 0, body: str 
     run(args)
 
 
+def deadline_of(rep: dict) -> int:
+    """기한(분). 0 = 사람 답을 기다림. 규칙은 decide_tiers.tsv 한 곳(decide_tier.deadline_min)"""
+    import decide_tier
+
+    if rep.get("tier") == "block":
+        return 0
+    return decide_tier.deadline_min(rep.get("decision_id", ""), rep.get("reversible") or "")
+
+
+def log_decision(rep: dict, num: int, label: str, how: str) -> None:
+    """작업 공간 decisions.tsv(decision-log 스킬 양식)에 한 줄. 작업 공간을 모르면 건너뜀"""
+    ws = rep.get("ws") or ""
+    if not ws or not os.path.isdir(ws):
+        return
+    path = os.path.join(ws, "decisions.tsv")
+    head = not os.path.exists(path)
+    clean = lambda v: str(v).replace("\t", " ").replace("\n", " ")
+    with open(path, "a", encoding="utf-8") as f:
+        if head:
+            f.write("시각\t무엇\t왜\t근거\t결과\t되돌리기\n")
+        f.write("\t".join(clean(v) for v in (
+            time.strftime("%Y-%m-%dT%H:%M:%S"), f"{rep.get('decision_id') or rep.get('did')} {num}번({label})",
+            how, rep.get("text", "")[:120], "진행", "창에 다른 안 지시")) + "\n")
+
+
+def due(now: float | None = None) -> list:
+    """기한 지난 결정 [(항목 id, 기록)]"""
+    now = time.time() if now is None else now
+    try:
+        with open(os.path.join(hub_dir(), DEADLINES), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [(iid, d) for iid, d in data.items() if d.get("due", 0) <= now]
+
+
+def expire(now: float | None = None) -> tuple:
+    """기한 지난 결정을 기본안으로 진행 기록. 반환 (처리 수, 실패 사유)"""
+    done = 0
+    for iid, d in due(now):
+        try:
+            run(["set", iid, "--status", "in-progress", "--comment",
+                 f"기한 지나 {d['did']} {d['default']}번({d['label']})으로 진행함. 다른 안이면 코디네이터 창에 지시"])
+        except ItemError as err:
+            return done, f"{iid}: {err}"
+        log_decision(d, d["default"], d["label"], "기한 지나 기본안")
+        with _locked(DEADLINES) as dl:
+            dl.pop(iid, None)
+        done += 1
+    return done, ""
+
+
 def topic_of(rep: dict) -> str:
     if rep.get("card"):
         return f"card:{rep['card']}"
@@ -148,8 +211,22 @@ def deliver(rep: dict, stream: str = "main") -> str:
     files = rep.get("files") or []
     if rep["kind"] == "decide":
         rows = decide_card.options(rep["options"])
+        rec = int(rep.get("recommend") or 0)
+        label = next((lb for n, lb, _ in rows if n == str(rec)), "")
+        if rep.get("tier") == "auto":
+            comment(iid, f"[자동 진행] {rep['decision_id']} {rec}번({label}) — 되돌리려면 창에 지시\n{rep['text']}", files)
+            log_decision(rep, rec, label, "auto(질문 없이 추천안)")
+            return iid
+        mins = deadline_of(rep)
+        question = first
+        if mins and rec:
+            due = time.time() + mins * 60
+            question = f"{first} (기한 {time.strftime('%m-%d %H:%M', time.localtime(due))}, 답 없으면 {rec}번)"
+            with _locked(DEADLINES) as dl:
+                dl[iid] = {"did": rep["decision_id"], "default": rec, "label": label, "due": due,
+                           "ws": rep.get("ws") or "", "hub": rep.get("hub", ""), "text": first}
         body = f"{rep['decision_id']}\n{rep['text']}"
-        ask(iid, first, [(label, res) for _, label, res in rows], int(rep.get("recommend") or 0), body, files)
+        ask(iid, question, [(lb, res) for _, lb, res in rows], rec, body, files)
     else:
         comment(iid, f"[{rep['kind']}] {rep['text']}", files)
     return iid
@@ -235,16 +312,22 @@ def main(argv=None) -> int:
     d = sub.add_parser("drain", help="outbox 새 기록을 항목으로 옮김(봇 채팅 실행 안에서)")
     d.add_argument("--limit", type=int, default=20)
     d.add_argument("--stream", choices=list(STREAMS), default="main", help=stream_help)
+    sub.add_parser("expire", help="기한 지난 결정을 기본안으로 진행 기록(drain --stream main 이 함께 부름)")
     args = p.parse_args(argv)
     if args.cmd == "pending":
-        return 0 if pending(args.stream) else 1
+        return 0 if pending(args.stream) or (args.stream == "main" and due()) else 1
     try:
         if args.cmd == "add":
             iid = ensure(args.topic, args.title) if args.topic else add(args.title, args.description)
             print(iid)
         elif args.cmd == "drain":
             n, why = drain(args.limit, args.stream)
-            print(f"옮김 {n}건" + (f" · 멈춤 {why}" if why else ""))
+            x, xwhy = expire() if args.stream == "main" else (0, "")
+            print(f"옮김 {n}건" + (f" · 기한 진행 {x}건" if x else "") + (f" · 멈춤 {why or xwhy}" if why or xwhy else ""))
+            return 1 if why or xwhy else 0
+        elif args.cmd == "expire":
+            n, why = expire()
+            print(f"기한 진행 {n}건" + (f" · 멈춤 {why}" if why else ""))
             return 1 if why else 0
         elif args.cmd == "comment":
             comment(args.id, args.text, args.file)

@@ -105,7 +105,7 @@ class PlainWordsTest(unittest.TestCase):
         rep = hub_report.make_report("feat-x", "없음", "decide",
                                      "강제 반영 승인\n배경: 원격과 갈라져 반영이 막힘\n용어: 없음\n주의: --force 로 원격 커밋 3개가 사라짐", [],
                                      options="1=승인 => 강제 반영,2=보류 => 그대로 둠", recommend="2",
-                                     decision_id="D-PLAINF", no_doc=True, strict=False)
+                                     decision_id="D-PLAINF", reversible="보통", no_doc=True, strict=False)
         self.assertEqual(rep["text"].splitlines()[3], "주의: `--force` 로 원격 커밋 3개가 사라짐")
         self.assertEqual(len(rep["text"].splitlines()), 4)
 
@@ -113,7 +113,7 @@ class PlainWordsTest(unittest.TestCase):
         rep = hub_report.make_report("feat-x", "없음", "decide",
                                      "워커 계획 승인\n배경: 워커가 EditMode 시험 계획서를 올리고 승인을 기다림\n용어: 없음", [],
                                      options="1=승인 => 구현 시작,2=수정 요청 => 계획을 고침", recommend="1",
-                                     decision_id="D-PLAINW", no_doc=True)
+                                     decision_id="D-PLAINW", reversible="보통", no_doc=True)
         self.assertEqual(rep["text"], "작업자 계획 승인\n배경: 작업자가 에디터 시험 계획서를 올리고 승인을 기다림\n용어: 없음")
         self.assertEqual(rep["options"], "1=승인 => 구현 시작,2=수정 요청 => 계획을 고침")
 
