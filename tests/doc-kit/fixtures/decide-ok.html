@@ -54,7 +54,11 @@ details.ref{color:var(--muted);font-size:14px;margin-top:8px}
 <p><b>되돌리기:</b> 보통 — 분리한 PR 을 다시 합친다.</p>
 </article>
 </div>
-<p class="answer">답: <code>결정1 A</code></p>
+<div class="pick" data-ask="merge-proof" data-where="결정1">
+<p class="q">데이터 시험 대신 화면 녹화를 병합 증거로 쓸까?</p>
+<label><input type="radio" name="merge-proof" value="a" checked> A. 녹화로 대신 <small>오늘 병합</small></label>
+<label><input type="radio" name="merge-proof" value="b"> B. 시험 복구 뒤 병합 <small>시험 복구까지 대기</small></label>
+</div>
 </section>
 </div>
 <!-- 결정이 더 있으면 section.decision 을 위에 이어 세로로 쌓는다 -->
@@ -64,4 +68,5 @@ details.ref{color:var(--muted);font-size:14px;margin-top:8px}
 <p><b>용어:</b> 병합 증거: PR 을 합쳐도 된다는 확인 자료.</p>
 <p data-check="review"><b>검수 기록:</b> 2026-12-01, 1차 검수 지적 0건.</p>
 </details>
+<script data-runtime="decide"></script>
 </html>

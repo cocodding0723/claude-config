@@ -19,7 +19,7 @@ h1{font-size:20px;margin:4px 0 10px}
 .flow{background:var(--box);border:1px solid var(--line);border-radius:8px;padding:4px}.flow svg{width:100%;height:auto;display:block}
 .flow svg rect{fill:var(--card);stroke:var(--line)}.flow svg text{fill:var(--fg);font-size:12px}.flow svg line,.flow svg path{stroke:var(--arrow);fill:none}
 .shot{width:100%;max-height:220px;object-fit:contain;border:1px solid var(--line);border-radius:8px;margin-top:6px}
-.answer{font-size:13.5px;margin:8px 0 0}
+.pick{margin:10px 0 0;font-size:14px}.pick .q{font-weight:600;margin:0 0 4px}.pick label{display:block;margin:2px 0}
 details.ref{color:var(--muted);font-size:14px;margin-top:8px}
 </style>
 <h1>{{제목}}</h1>
@@ -54,7 +54,12 @@ details.ref{color:var(--muted);font-size:14px;margin-top:8px}
 <p><b>되돌리기:</b> {{쉬움/보통/어려움 — 방법 한 줄}}</p>
 </article>
 </div>
-<p class="answer">답: <code>결정1 A</code></p>
+<!-- 결정 블록: 런타임이 번호·기타 칸·덧붙일 말·답 만들기를 붙임. id 는 영문 소문자·하이픈, 라디오 name 과 같게. 추천 하나만 checked, 추천 안 하면 data-no-rec="사유" -->
+<div class="pick" data-ask="{{결정-id}}" data-where="결정1">
+<p class="q">{{질문 한 줄?}}</p>
+<label><input type="radio" name="{{결정-id}}" value="a" checked> A. {{선택지 이름}} <small>{{고르면 달라지는 것 한 줄}}</small></label>
+<label><input type="radio" name="{{결정-id}}" value="b"> B. {{선택지 이름}} <small>{{고르면 달라지는 것 한 줄}}</small></label>
+</div>
 </section>
 </div>
 <!-- 결정이 더 있으면 section.decision 을 위에 이어 세로로 쌓는다 -->
@@ -64,4 +69,6 @@ details.ref{color:var(--muted);font-size:14px;margin-top:8px}
 <p><b>용어:</b> {{낯선 말 한 줄 풀이, 없으면 없음}}</p>
 <p data-check="review"><b>검수 기록:</b> {{날짜, 모델, 지적 수, 반영 수}}</p>
 </details>
+<!-- 다 쓴 뒤 scripts/decide_pack.py <문서> 로 런타임을 넣음(문서 한 장으로 동작) -->
+<script data-runtime="decide"></script>
 </html>
