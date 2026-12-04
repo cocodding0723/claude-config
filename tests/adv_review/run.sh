@@ -52,5 +52,13 @@ pr cccc false; w; [ "$(grep -c -- '--pr 702' "$D/adv.log")" = 1 ] && ok "fixup �
 rm -f "$D/ci-watch.state.json" "$D/adv.log"; pr x1 true feat/LRM-1; w; pr x2 false feat/LRM-1; w; grep -q x2 "$D/adv.log" && ok "개별 PR 도 ready 시 1회(기본 all)" || ko "개별 PR"
 export LRM_ADV_SCOPE=bundle; rm -f "$D/ci-watch.state.json" "$D/adv.log"; pr y1 true feat/LRM-2; w; pr y2 false feat/LRM-2; w; [ ! -s "$D/adv.log" ] && ok "SCOPE=bundle: 개별 PR 제외" || ko "bundle 범위"
 pr y3 false feat/LRM-2 '[{"name":"bundle"}]'; w; grep -q y3 "$D/adv.log" && ok "SCOPE=bundle: 라벨 bundle 은 대상" || ko "라벨"; unset LRM_ADV_SCOPE
+# draft PR 의 CI 첫 통과 → ready 전 1회(코디네이터 밖 작업자 PR)
+PASSCK='[{"name":"Run Unity validation / Unity validation","workflow":"PR Test Pipeline","bucket":"pass","link":""}]'
+dpr() { pr "$1" true "${2:-feat/LRM-4}"; echo "$PASSCK" > "$D/checks-702.json"; }
+export LRM_ADV_SCOPE=bundle; rm -f "$D/ci-watch.state.json" "$D/adv.log"; pr d0 true feat/LRM-4; w
+dpr d1; w; grep -q -- "--head d1" "$D/adv.log" && grep -q "시작 PR #702 d1 draft" "$D/adv-review.log" && ok "draft CI 첫 통과 → 1회 실행 + 로그(SCOPE=bundle 에서도)" || ko "draft 통과" "$(cat "$D/adv.log" 2>/dev/null)"
+dpr d2; w; pr d2 false feat/LRM-4; w; [ "$(grep -c -- '--pr 702' "$D/adv.log")" = 1 ] && ok "draft 리뷰 뒤 새 커밋·ready 에 재실행 없음" || ko "draft 재실행"
+rm -f "$D/ci-watch.state.json" "$D/adv.log"; pr e0 true sprint/bundle-2; w; dpr e1 sprint/bundle-2; w; [ ! -s "$D/adv.log" ] && ok "묶음 draft 는 CI 통과에도 대기(ready 때 실행)" || ko "묶음 draft"
+LRM_ADV_DRAFT=off; export LRM_ADV_DRAFT; rm -f "$D/ci-watch.state.json" "$D/adv.log"; pr f0 true feat/LRM-5; w; dpr f1 feat/LRM-5; w; [ ! -s "$D/adv.log" ] && ok "ADV_DRAFT=off 면 draft 트리거 끔" || ko "ADV_DRAFT off"; unset LRM_ADV_DRAFT LRM_ADV_SCOPE
 echo "ADV_SCOPE=bundle" > "$D/adv-review.env"; rm -f "$D/ci-watch.state.json" "$D/adv.log"; pr z1 true feat/LRM-3; w; pr z2 false feat/LRM-3; w; [ ! -s "$D/adv.log" ] && ok "설정 파일 ADV_SCOPE=bundle 적용" || ko "설정 파일 범위"; rm -f "$D/adv-review.env"
 echo "통과 $PASS / 실패 $FAIL"; [ "$FAIL" = 0 ]
