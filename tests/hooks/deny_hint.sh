@@ -36,5 +36,13 @@ r=$(dh 'find ~ -name x' s2); case "$r" in "[find-wide] "*"루트·홈 전체"*) 
 r=$(dhr "git stash drop/clear 차단됨." s1); case "$r" in *"회째"*) ko "다른 코드" "$r";; *) ok "다른 코드는 첫 안내";; esac
 r=$(dhr "git stash drop/clear 차단됨." "../x"); case "$r" in *"회째"*) ko "이상한 세션 id" "$r";; *) ok "이상한 세션 id 는 상태 안 씀";; esac
 
+# 승인 거부 반복: 3회째에 멈춤(continue:false), 다른 코드는 멈추지 않음
+dhj() { jq -cn --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' | python3 -I "$H/lib/deny_hint.py" "$2"; }
+A="Jira 상태 변경는 사용자 승인 뒤에만(시험)"
+dhj "$A" s3 >/dev/null; r=$(dhj "$A" s3); [ "$(printf '%s' "$r" | jq -r '.continue')" = null ] && ok "승인 거부 2회째는 계속" || ko "승인 2회째" "$r"
+r=$(dhj "$A" s3); printf '%s' "$r" | jq -e '.continue == false and (.stopReason | test("approval"))' >/dev/null && ok "승인 거부 3회째는 멈춤" || ko "승인 3회째" "$r"
+for _ in 1 2; do dhj "git stash drop/clear 차단됨." s3 >/dev/null; done; r=$(dhj "git stash drop/clear 차단됨." s3)
+[ "$(printf '%s' "$r" | jq -r '.continue')" = null ] && ok "다른 코드는 3회째도 계속" || ko "다른 코드 멈춤" "$r"
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

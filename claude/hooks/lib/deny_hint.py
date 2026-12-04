@@ -3,7 +3,7 @@
 
 왜: 같은 거부가 세션마다 반복됨(11월 7일간 582건). 막기만 하고 갈 길을 안 알려 주면 모델이 우회·재시도를 되풀이함.
 입력: stdin 감싼 훅의 출력(JSON 한 줄 또는 빈 값). 인자: 세션 id(없으면 반복 판정 안 함).
-출력: deny 면 사유 앞에 '[코드]', 뒤에 '대신: …'. 같은 세션에서 같은 코드 2회째부터는 짧은 안내만. 그 밖은 원문 그대로.
+출력: deny 면 사유 앞에 '[코드]', 뒤에 '대신: …'. 같은 세션에서 같은 코드 2회째부터는 짧은 안내만. STOP_AFTER 횟수째면 continue:false 로 멈춤. 그 밖은 원문 그대로.
 상태: <CLAUDE_HOOKS_STATE>/sessions/<세션>.denies (코드별 횟수, 7일 지나면 common.sh prune_state 가 지움)
 """
 import json
@@ -44,6 +44,9 @@ HINTS = (
     ("reset-hard", r"git reset --hard",
      "되돌릴 파일만 git restore <파일> · 전체 초기화는 사용자에게"),
 )
+# 같은 세션에서 이 횟수째 거부면 도구 호출을 멈추게 함(continue:false). 승인은 세션 안에서 못 얻으므로 다음 항목으로 넘어가며 같은 거부를 쌓지 않게.
+# 12-04 기준 approval 거부 7일 66회 중 50회가 하위 에이전트 3개가 Jira 티켓을 하나씩 바꿔 가며 되풀이한 것
+STOP_AFTER = {"approval": 3}
 CODE_PREFIX = re.compile(r"^\[[a-z0-9-]+\] ")
 
 
@@ -79,16 +82,17 @@ def bump(session: str, code: str) -> int:
     return counts[code]
 
 
-def rewrite(reason: str, session: str) -> str:
+def rewrite(reason: str, session: str):
+    """(고친 사유, 멈춤 여부)"""
     if CODE_PREFIX.match(reason):
-        return reason
+        return reason, False
     code, hint = classify(reason)
     if not code:
-        return reason
+        return reason, False
     n = bump(session, code)
     if n >= 2:
-        return f"[{code}] 같은 거부 {n}회째 — 같은 명령을 고쳐 다시 시도하지 말 것. 대신: {hint}"
-    return f"[{code}] {reason} — 대신: {hint}"
+        return f"[{code}] 같은 거부 {n}회째 — 같은 명령을 고쳐 다시 시도하지 말 것. 대신: {hint}", n >= STOP_AFTER.get(code, 0) > 0
+    return f"[{code}] {reason} — 대신: {hint}", False
 
 
 def main() -> int:
@@ -102,7 +106,10 @@ def main() -> int:
     if not isinstance(out, dict) or out.get("permissionDecision") != "deny":
         sys.stdout.write(raw)
         return 0
-    out["permissionDecisionReason"] = rewrite(str(out.get("permissionDecisionReason") or ""), session)
+    out["permissionDecisionReason"], stop = rewrite(str(out.get("permissionDecisionReason") or ""), session)
+    if stop:
+        d["continue"] = False
+        d["stopReason"] = f"승인 필요한 거부 반복으로 멈춤. {out['permissionDecisionReason']}"
     print(json.dumps(d, ensure_ascii=False))
     return 0
 
