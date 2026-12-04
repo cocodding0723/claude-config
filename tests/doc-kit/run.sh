@@ -105,7 +105,13 @@ p = sys.argv[1]; s = open(p, encoding="utf-8").read(); s = re.sub(r"<svg.*?</svg
 PY
 chk "$W/d-one.html" >/dev/null 2>&1; [ "$?" = 1 ] && ok "check.py 도식: 구조안에 도식 1개면 실패(2개 필요)" || ko "구조안 1개" ""
 # 결정 문서: 선택지 가로 카드 + 카드마다 흐름 도식, 추천 한 번, 3줄 요약·before/after 금지
-DEC="$FIX/decide-ok.html"
+DEC="$W/decide-ok.html"; cp "$FIX/decide-ok.html" "$DEC"
+out=$(chk "$DEC" 2>&1); [ "$?" = 1 ] && echo "$out" | grep -q '결정 런타임이 비어 있음' && ok "check.py 결정: 런타임을 안 넣으면 실패" || ko "빈 런타임" ""
+python3 -I "$KIT/scripts/decide_pack.py" "$DEC" >/dev/null && python3 -I "$KIT/scripts/decide_pack.py" "$DEC" >/dev/null && [ "$(grep -c 'doc-kit 결정 런타임' "$DEC")" = 1 ] && ok "decide_pack.py: 런타임 넣기, 다시 돌려도 한 번만" || ko "decide_pack" ""
+sed 's#value="b">#value="b" checked>#' "$DEC" > "$W/dec-chk2.html"
+out=$(chk "$W/dec-chk2.html" 2>&1); echo "$out" | grep -q 'checked 2개' && ok "check.py 결정: 추천 라디오 두 개면 실패" || ko "checked 중복" ""
+sed 's#data-ask="merge-proof"#data-x="1"#' "$DEC" > "$W/dec-noask.html"
+out=$(chk "$W/dec-noask.html" 2>&1); echo "$out" | grep -q '결정 블록(data-ask) 0개' && ok "check.py 결정: 결정 블록 없으면 실패" || ko "결정 블록 없음" ""
 chk "$DEC" >/dev/null 2>&1 && ok "check.py 결정: 새 배치 예시 통과" || ko "결정 예시" "$(chk "$DEC" 2>&1 | tail -3 | tr '\n' ' ')"
 sed 's#content="구조안"#content="결정"#' "$W/d-one.html" > "$W/d-dec.html"
 out=$(chk "$W/d-dec.html" 2>&1); [ "$?" = 1 ] && echo "$out" | grep -q '3줄 요약' && echo "$out" | grep -q 'before/after' && ok "check.py 결정: 3줄 요약·before/after 표가 있으면 실패" || ko "결정 반복 요소" ""

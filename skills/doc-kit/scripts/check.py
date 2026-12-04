@@ -60,6 +60,10 @@ class Doc(HTMLParser):
         self.review_outside = []
         self.opts = []        # 선택지별 [추천 여부, 안의 도식 수]
         self._opt = None      # 열린 선택지 [스택 깊이, 시작 시 도식 수, 추천 여부]
+        self.asks = {}        # 결정 블록 id → 추천 없음 표시 여부
+        self.radios = {}      # 라디오 name → [개수, checked 수]
+        self.runtime = None   # 결정 런타임 자리 안 글자 수(자리 없으면 None)
+        self._in_runtime = False
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -85,6 +89,15 @@ class Doc(HTMLParser):
             self.external.append(a["src"])
         if tag == "link" and a.get("rel") == "stylesheet":
             self.external.append(a.get("href", ""))
+        if a.get("data-ask"):
+            self.asks[a["data-ask"]] = "data-no-rec" in a
+        if tag == "input" and a.get("type") == "radio" and a.get("name"):
+            r = self.radios.setdefault(a["name"], [0, 0])
+            r[0] += 1
+            r[1] += "checked" in a
+        if tag == "script" and a.get("data-runtime") == "decide":
+            self.runtime = 0
+            self._in_runtime = True
         if chk == "ba":
             self._cur_ba = [False, False, False]
             self.ba.append(self._cur_ba)
@@ -122,6 +135,8 @@ class Doc(HTMLParser):
         return os.path.isfile(os.path.join(self.base, src.split("?")[0].split("#")[0]))
 
     def handle_endtag(self, tag):
+        if tag == "script":
+            self._in_runtime = False
         if tag == "svg" and self._svg_shapes and self._svg_shapes.pop() >= SVG_MIN_SHAPES:
             self.diagrams += 1
         while self._stack:
@@ -150,6 +165,8 @@ class Doc(HTMLParser):
             self._in.discard("before") if "after" in self._in else None
 
     def handle_data(self, data):
+        if self._in_runtime:
+            self.runtime += len(data.strip())
         if self._head:
             self._head[1].append(data)
         if self._skip == 0:
@@ -194,6 +211,26 @@ def diagram_info(path):
             "no_diagram_reason": d.meta.get(NO_DIAGRAM_META) or None, "problem": bool(d.problem)}
 
 
+def check_asks(d, dc):
+    """결정 블록(data-ask) 양식과 런타임 포함 검사. 브라우저에서 고르고 답을 복사하려면 둘 다 필요."""
+    fails = []
+    if len(d.asks) != dc:
+        fails.append(f"결정 카드 {dc}장에 결정 블록(data-ask) {len(d.asks)}개 — 카드마다 하나씩 둘 것")
+    for aid, no_rec in d.asks.items():
+        n, checked = d.radios.get(aid, [0, 0])
+        if not 2 <= n <= 4:
+            fails.append(f"결정 블록 '{aid}': name=\"{aid}\" 라디오 {n}개 — 2~4개")
+        elif no_rec and checked:
+            fails.append(f"결정 블록 '{aid}': data-no-rec 인데 checked 있음")
+        elif not no_rec and checked != 1:
+            fails.append(f"결정 블록 '{aid}': 추천 라디오 checked {checked}개 — 하나(추천 없으면 data-no-rec)")
+    if d.runtime is None:
+        fails.append('결정 런타임 자리 <script data-runtime="decide"></script> 없음')
+    elif d.runtime == 0:
+        fails.append("결정 런타임이 비어 있음 — scripts/decide_pack.py <문서> 로 넣을 것")
+    return fails
+
+
 def check_decide(d, body):
     """결정 문서 배치 검사. 첫 화면에 질문·선택지만 남도록 반복 요소를 막고 선택지마다 흐름 도식을 요구."""
     fails = []
@@ -207,6 +244,7 @@ def check_decide(d, body):
     bare = [i for i, (_, n) in enumerate(d.opts, 1) if n == 0]
     if bare:
         fails.append(f"선택지 {', '.join(map(str, bare))}: 고른 뒤 흐름 도식(인라인 SVG·이미지) 없음")
+    fails += check_asks(d, dc)
     if "배경:" not in body:
         fails.append("'배경:' 한 줄 없음 — 질문 줄 아래에 둘 것")
     paths = sorted(set(re.findall(r"[\w./~-]+\.(?:png|jpe?g|webp|gif)\b", body, re.I)))
