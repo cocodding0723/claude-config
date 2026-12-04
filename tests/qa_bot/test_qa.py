@@ -133,6 +133,15 @@ class QaTest(unittest.TestCase):
         ver = next(b for b in view["blocks"] if b["block_id"] == "version")
         self.assertEqual(ver["element"]["initial_value"], "1.4.2 (312)")
 
+    def test_tracker_without_files_gets_chat_links_in_body(self):
+        self.jira.files = False
+        self.bot.download = lambda ids: self.fail("파일 업로드 미지원 트래커에 내려받기 시도")
+        self.command()
+        self.submit()
+        self.click("lrm_qa:1", "issue")
+        self.assertEqual(self.status(), "발급")
+        self.assertIn("https://x/f", self.jira.created[0][1])
+
     def test_blank_fields_rejected_inline(self):
         body = self.submit(vals=values(summary={"v": {"value": "  "}}, symptoms={"v": {"selected_options": []}}))
         self.assertEqual(body["response_action"], "errors")

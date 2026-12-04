@@ -1,0 +1,12 @@
+#!/bin/sh
+# 가짜 sentry CLI(시험용). 인자를 calls 에 기록하고 FAKE_SENTRY_DIR 의 응답 파일을 출력. exit 파일이 있으면 stderr 에 비밀 문구를 쓰고 그 코드로 끝남
+d="${FAKE_SENTRY_DIR:?FAKE_SENTRY_DIR 필요}"
+printf '%s\n' "$*" >> "$d/calls"
+if [ -f "$d/exit" ]; then
+  echo "Authorization: Bearer FAKE_CLI_SECRET" >&2
+  exit "$(cat "$d/exit")"
+fi
+case "$2" in
+  */events/latest/) cat "$d/event.json" ;;
+  *) cat "$d/issues.json" ;;
+esac

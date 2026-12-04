@@ -59,6 +59,30 @@ class NotifyTest(unittest.TestCase):
             out.append(p)
         return out
 
+    def test_discord_row_goes_to_thread_with_markdown_link(self):
+        class Dc:
+            def __init__(self):
+                self.posts, self.ups = [], []
+
+            def call(self, method, path, body=None):
+                self.posts.append((path, body))
+
+            def upload(self, channel, path, title):
+                self.ups.append((channel, path))
+        dc = Dc()
+        n = qa_notify.Notifier(None, Jira(), 500, 4, [].append, discord=dc)
+        row = {"key": "AA-7", "chat": "discord", "channel": "TH1", "reporter": "UREP"}
+        n.done(row, "@everyone 문 판정 보정 [x](y)", "https://github.com/o/r/pull/3", self.png(1))
+        path, body = dc.posts[0]
+        self.assertEqual(path, "/channels/TH1/messages")
+        self.assertIn("[AA-7](https://github.com/o/r/pull/3)", body["content"])
+        self.assertNotIn("@everyone", body["content"])
+        self.assertEqual(body["allowed_mentions"], {"users": ["UREP"]})
+        self.assertEqual(len(dc.ups), 1)
+
+    def test_github_style_key_accepted(self):
+        self.assertTrue(qa_notify.KEY_RE.match("AA-12"))
+
     def test_done_mentions_reporter_in_thread_with_pr_and_images(self):
         n = self.make()
         imgs = self.png(2)

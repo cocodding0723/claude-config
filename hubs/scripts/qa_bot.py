@@ -6,8 +6,6 @@
 상태: 작업 폴더 qa/state.json(flock). 수신 값은 데이터로만 씀(실행 안 함).
 발급 성공 직후 수정 큐(qa/fix-queue.jsonl)에 한 줄 남김. 제외 증상·영역은 qa-fix-policy.tsv 에서 읽음.
 """
-import contextlib
-import fcntl
 import json
 import os
 import re
@@ -16,54 +14,17 @@ import threading
 import time
 import urllib.request
 
+import qa_core
 import qa_form as form
-import qa_jira
 import qa_policy
+from qa_core import BUSY, DONE, MORE, QUEUE_FILE, REJECT, WAIT, Store, TrackerError  # noqa: F401 (Store·QUEUE_FILE 은 기존 호출처용 재노출)
 
 REASON_CB = "lrm_qa_reason"
 REVIEW_RE = re.compile(r"^lrm_qa:(\d{1,9})$")
 EDIT_RE = re.compile(r"^lrm_qa_edit:(\d{1,9})$")
 VERSION_TIMEOUT_S = 5
 FILE_MAX_BYTES = 15 * 1024 * 1024
-QUEUE_FILE = "fix-queue.jsonl"
-
-WAIT, MORE, DONE, REJECT, BUSY = "검수 대기", "보완 요청", "발급", "반려", "발급 중"
-
-
-class Store:
-    def __init__(self, root: str) -> None:
-        self.dir = os.path.join(root, "qa")
-        self.path = os.path.join(self.dir, "state.json")
-        self.queue = os.path.join(self.dir, QUEUE_FILE)
-
-    @contextlib.contextmanager
-    def edit(self):
-        os.makedirs(self.dir, exist_ok=True)
-        with open(self.path + ".lock", "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
-            try:
-                with open(self.path, encoding="utf-8") as f:
-                    st = json.load(f)
-            except (OSError, ValueError):
-                st = {"next": 1, "items": {}, "devices": {}, "last_version": ""}
-            yield st
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(st, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, self.path)
-
-    def get(self, qid: int) -> dict:
-        with self.edit() as st:
-            return dict(st["items"].get(str(qid)) or {})
-
-    def enqueue(self, entry: dict) -> None:
-        """수정 큐에 한 줄 추가. 실행기가 같은 잠금으로 읽음"""
-        os.makedirs(self.dir, exist_ok=True)
-        with open(self.queue + ".lock", "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
-            with open(self.queue, "a", encoding="utf-8") as f:
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
+DOWNLOAD_TIMEOUT_S = 30
 
 class QaBot:
     def __init__(self, web, conf: dict, team, jira, store: Store, reviewer: str, bot_token: str, log, policy_path: str | None = None) -> None:
@@ -264,11 +225,13 @@ class QaBot:
         r = form.Report.from_dict(item["report"])
         try:
             if not self.jira.ready:
-                raise qa_jira.JiraError("Jira 설정 없음(JIRA_EMAIL·JIRA_TOKEN)")
-            files = self.download(r.files)
-            key = self.jira.create(form.title(r), form.description(self.conf, r, qid, item["reporter"], [n for n, _ in files]),
+                raise TrackerError("트래커 설정 없음")
+            # 파일을 못 올리는 트래커(GitHub)는 채팅 첨부 링크를 본문에 남김
+            files = self.download(r.files) if getattr(self.jira, "files", True) else []
+            names = [n for n, _ in files] if getattr(self.jira, "files", True) else self.file_links(r.files)
+            key = self.jira.create(form.title(r), form.description(self.conf, r, qid, item["reporter"], names),
                                    form.priority(self.conf, r))
-        except qa_jira.JiraError as err:
+        except TrackerError as err:
             with self.store.edit() as st:
                 st["items"][str(qid)]["status"] = WAIT  # 다시 누를 수 있게 되돌림
             self.log(f"QA #{qid} 발급 실패 {err}")
@@ -278,7 +241,7 @@ class QaBot:
         for name, data in files:
             try:
                 self.jira.attach(key, name, data)
-            except qa_jira.JiraError:
+            except TrackerError:
                 failed += 1
         with self.store.edit() as st:
             st["items"][str(qid)].update(status=DONE, key=key)
@@ -288,23 +251,15 @@ class QaBot:
         self.close_card(qid, f"발급 {key}{tail}")
 
     def queue_fix(self, qid: int, key: str, item: dict) -> None:
-        """발급 성공 직후 호출. 큐에는 본문 없이 식별 값만 넣어 실행기가 Jira 에서 읽게 함(제보 본문은 데이터로만 취급).
-        표를 못 읽으면 기능 꺼짐 쪽으로 건너뜀. 발급 흐름은 어떤 경우에도 막지 않음"""
         r = form.Report.from_dict(item["report"])
-        try:
-            pol = qa_policy.Policy(self.policy_path)
+
+        def hits(pol):
             bad_sym, bad_area = set(pol.items("exclude_symptom")), set(pol.items("exclude_area"))
             names = {s["id"]: s["label"] for s in self.conf["symptoms"]}
-            hit = [f"증상 {names.get(s, s)}" for s in r.symptoms if s in bad_sym] + ([f"영역 {r.area}"] if r.area in bad_area else [])
-            if hit:
-                self.jira.comment(key, f"자동 수정 대상 아님 — 사람 확인 필요 ({', '.join(hit)})")
-                return
-            self.store.enqueue({"key": key, "symptoms": r.symptoms, "area": r.area, "screen": r.screen, "reporter": item["reporter"],
-                                "qid": qid, "ts": item.get("ts", ""), "channel": self.conf["channel"], "at": int(time.time())})
-        except qa_policy.PolicyError as err:
-            self.log(f"QA #{qid} 수정 큐 건너뜀 — {err}")
-        except (qa_jira.JiraError, OSError) as err:
-            self.log(f"QA #{qid} 수정 큐 처리 실패 {type(err).__name__}")
+            return [f"증상 {names.get(s, s)}" for s in r.symptoms if s in bad_sym] + ([f"영역 {r.area}"] if r.area in bad_area else [])
+        row = {"symptoms": r.symptoms, "area": r.area, "screen": r.screen, "reporter": item["reporter"],
+               "qid": qid, "ts": item.get("ts", ""), "channel": self.conf["channel"]}
+        qa_core.queue_fix(self.store, self.jira, self.policy_path, key, row, hits, lambda m: self.log(f"QA #{qid} {m}"))
 
     def download(self, ids: list) -> list:
         out = []
@@ -314,7 +269,7 @@ class QaBot:
                 if int(f.get("size") or 0) > FILE_MAX_BYTES:
                     continue
                 req = urllib.request.Request(f["url_private_download"], headers={"Authorization": f"Bearer {self.token}"})
-                with urllib.request.urlopen(req, timeout=qa_jira.TIMEOUT_S) as res:
+                with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT_S) as res:
                     out.append((f.get("name") or fid, res.read(FILE_MAX_BYTES + 1)[:FILE_MAX_BYTES]))
             except Exception as err:
                 self.log(f"QA 첨부 받기 실패 {type(err).__name__}")
@@ -376,7 +331,6 @@ def load(root: str, env: dict, web, log):
     if not conf["channel"]:
         log("QA 봇 꺼짐 — 환경 파일에 QA_CHANNEL 없음")
         return None
-    jconf = dict(conf.get("jira") or {}, assignee=env.get("JIRA_ASSIGNEE") or (conf.get("jira") or {}).get("assignee", ""))
-    jira = qa_jira.Jira(jconf, env.get("JIRA_EMAIL", ""), env.get("JIRA_TOKEN", ""))
+    jira = qa_core.make_tracker(conf, env)
     team = qa_team.Team(web, conf.get("team_handle", ""), float(conf.get("team_cache_s", 600)))
     return QaBot(web, conf, team, jira, Store(root), env.get("SLACK_USER_ID", ""), env.get("QA_BOT_TOKEN", ""), log)

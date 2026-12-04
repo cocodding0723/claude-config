@@ -1,6 +1,6 @@
 # QA봇 런북
 
-> 쉬운 말 요약: `/qa` 로 제보 창을 열어 Jira 버그까지 잇는 봇이다. 강비서와 분리된 별도 Slack 앱 `강QA` 와 별도 수신기(`qa_socket.py`)로 돈다. 켜려면 앱을 새로 만들고 토큰 두 개와 QA 채널 ID 를 환경 파일에 넣은 뒤 수신기를 켜면 된다. 작성일 2026-11-30.
+> 쉬운 말 요약: `/qa` 로 제보 창을 열어 트래커 이슈까지 잇는 봇이다. 채팅은 Slack·Discord, 트래커는 Jira·GitHub 중 설정(`qa-bot.json` 의 `chat`·`tracker`)으로 고른다. 아래 본문은 Slack + Jira 기준이고, Discord + GitHub 는 맨 아래 「Discord + GitHub 로 쓰기」를 본다. 강비서와 분리된 별도 Slack 앱 `강QA` 와 별도 수신기(`qa_socket.py`)로 돈다. 켜려면 앱을 새로 만들고 토큰 두 개와 QA 채널 ID 를 환경 파일에 넣은 뒤 수신기를 켜면 된다. 작성일 2026-11-30.
 
 ## 흐름
 
@@ -81,3 +81,29 @@ python3 ~/.config/lrm-hubs/qa_notify.py --ticket LRM-123 \
 ## 시험
 
 `bash tests/qa_bot/run.sh` — 가짜 Slack·Jira 로 도는 단위 시험(수신기 위임·ack 순서·예외 생존 포함). 실제 Slack·Jira 연동은 위 확인 절차로만 검증된다.
+
+## Discord + GitHub 로 쓰기
+
+구조: 흐름 핵심(`qa_core.py`: 상태·저장소·수정 큐·제외 판정)에 채팅 어댑터(`qa_bot.py` Slack, `qa_discord.py` Discord)와 트래커 어댑터(`qa_jira.py`, `qa_github.py`)를 끼운다. 설정 파일이 둘 중 무엇을 쓸지 정한다.
+
+| 값 | 위치 | 비고 |
+|---|---|---|
+| 채팅·트래커 선택 | `qa-bot.json` 의 `chat`(`slack`·`discord`), `tracker`(`jira`·`github`) | 비우면 slack·jira |
+| GitHub 저장소·보드 | `qa-bot.json` 의 `github.repo`·`owner`·`project`·`key_prefix`·`labels`·`priority_labels` | 키는 `<key_prefix>-<번호>`(예 AA-12). gh CLI 인증을 그대로 씀 |
+| 심각도 → 우선순위 | `qa-bot.json` 의 `severities` | 양식 5번째 칸에 그 단어가 있으면 해당 우선순위, 없으면 Medium |
+| 봇 토큰·검수자 | `~/.config/lrm-hubs/discord-bot.env` 의 `DISCORD_BOT_TOKEN`·`DISCORD_USER_ID` | 기존 알림 봇과 같은 파일 |
+| QA 채널·서버·역할 | 같은 파일의 `QA_CHANNEL`·`DISCORD_GUILD_ID`·`QA_ROLE_ID` | 역할을 비우면 채널 안 누구나 `/qa` 가능. `QA_CHANNEL` 이 비면 봇이 꺼짐 |
+
+AllAdrift 예시는 `hubs/qa-bot.alladrift.example.json` 이다.
+
+흐름: QA 채널에서 `/qa` → 5칸 양식 창(제목·빌드 버전과 씬·재현 순서·기대 vs 실제·심각도와 기타) → 채널에 `QA #N` 글과 그 글의 스레드 → 스레드에 검수 카드(발급·보완 요청·반려 버튼, 검수자만). 스크린샷·영상은 스레드에 올리면 발급 때 모아 이슈 본문 「근거」에 메시지 링크로 남긴다(GitHub 는 파일 업로드를 지원하지 않음). 발급 뒤 수정 큐·`qa_fix`·`qa_notify` 는 Slack 과 같고, 알림은 같은 스레드로 간다.
+
+켜는 순서:
+
+1. **Discord 앱.** Developer Portal → Bot 에서 Message Content Intent 를 켠다. 봇에 QA 채널의 채널 보기·메시지 보내기·스레드 만들기·스레드에 보내기·파일 첨부·메시지 기록 보기 권한을 준다.
+2. **python.** `python3 -m venv ~/.config/lrm-hubs/venv && ~/.config/lrm-hubs/venv/bin/pip install discord.py`.
+3. **값 입력.** `discord-bot.env` 에 `QA_CHANNEL`·`DISCORD_GUILD_ID`(·`QA_ROLE_ID`)를 넣는다(권한 600). 설정 파일을 예시에서 만든다.
+4. **파일 연결.** `./install.sh` 로 `qa_discord*.py`·`qa_github.py`·`qa_core.py`·`ai.lrm.qadiscord.plist` 를 둔다.
+5. **수신기 켜기.** `launchctl bootstrap gui/$(id -u) ~/.config/lrm-hubs/ai.lrm.qadiscord.plist`. 연결되면 서버에 `/qa` 가 등록되고 로그(`qa-discord.log`)에 `연결됨` 이 남는다.
+
+시험: `bash tests/qa_discord/run.sh`, `bash tests/qa_github/run.sh` — 가짜 Discord·gh 로 도는 단위 시험. 실제 연동은 위 「확인 절차」를 Discord 에서 같은 순서로 밟아 확인한다.

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.lrm.sentrypoll</string>
+  <!-- Sentry 새 오류 실행기 1회차를 주기 실행. 모드(off·dry·on)·상한은 정책 표(~/.config/lrm-hubs/sentry/sentry-autofix.tsv). 등록은 사용자 승인 뒤 런북 순서로 -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__HOME__/.config/lrm-hubs/venv/bin/python3</string>
+    <string>-I</string>
+    <string>-u</string>
+    <string>__HOME__/.config/lrm-hubs/sentry_poll.py</string>
+    <string>--once</string>
+  </array>
+  <!-- PATH: gh·feature_open.sh 가 쓰는 명령을 찾도록 Homebrew 경로 포함(launchd 기본 PATH 에는 없음)
+       LRM_QA_CONF: qa_fix 알림기가 읽는 QA 봇 설정. 정책 표 qa_conf 보다 우선 -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>LRM_QA_CONF</key><string>__HOME__/.config/lrm-hubs/qa-bot.alladrift.json</string>
+  </dict>
+  <!-- 정책 표 poll_sec 과 같은 값으로 둠. 바꾸면 둘 다 바꿈 -->
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>StandardOutPath</key><string>__HOME__/.config/lrm-hubs/sentry-poll.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/.config/lrm-hubs/sentry-poll.log</string>
+</dict>
+</plist>

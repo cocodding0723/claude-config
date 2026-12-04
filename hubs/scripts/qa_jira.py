@@ -13,6 +13,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from qa_core import TrackerError
+
 TIMEOUT_S = 30
 SYSTEM_CA = "/etc/ssl/cert.pem"
 
@@ -29,7 +31,7 @@ def _open(req, timeout):
     return urllib.request.urlopen(req, timeout=timeout, context=_tls_context())
 
 
-class JiraError(Exception):
+class JiraError(TrackerError):
     pass
 
 
@@ -37,6 +39,8 @@ class Jira:
     def __init__(self, conf: dict, email: str, token: str, opener=_open) -> None:
         self.conf, self.opener = conf, opener
         self.auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode() if email and token else ""
+
+    files = True
 
     @property
     def ready(self) -> bool:
