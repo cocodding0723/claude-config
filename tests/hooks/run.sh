@@ -174,6 +174,9 @@ exp "search-guard: 따옴표 안 문구는 명령 아님" $SG "echo 'find / -nam
 exp "search-guard: 깨진 따옴표는 통과(검사 불가)" $SG "find / -name 'x" /tmp
 
 # ---- ai-trace-guard ----
+# 흔적의 출처(하네스 기본 서명)를 끔: 훅 거부 'PR 본문에 AI 흔적' 7일 34회가 이 기본값에서 나옴
+jq -e '.attribution == {commit:"",pr:""}' "$HERE/../../claude/settings.base.json" >/dev/null \
+  && ok "ai-trace: 설정에서 커밋·PR 서명 끔" || ko "ai-trace: attribution 설정" "settings.base.json"
 AT=ai-trace-guard.sh
 O="$SB/o.git"; git init -q --bare -b main "$O"
 mkclone() { git clone -q "$O" "$1" 2>/dev/null; git -C "$1" checkout -q -B main; git -C "$1" commit -q --allow-empty -m base; git -C "$1" push -q -u origin main 2>/dev/null; }

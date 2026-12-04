@@ -459,5 +459,9 @@
       "Routine under this repo's working tree (feature-fix-iap-image-url-fatal branch) is standard dev activity per the global CLAUDE.md review-gate workflow"
     ]
   },
-  "crossSessionInbound": "accept"
+  "crossSessionInbound": "accept",
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  }
 }
