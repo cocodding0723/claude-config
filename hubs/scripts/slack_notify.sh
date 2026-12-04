@@ -51,7 +51,8 @@ usage() {
                인용은 첫 줄만 40자 이내, 비밀·로컬 경로가 있으면 인용 없이 링크만. 링크가 든 메시지는 unfurl_links=true 로 보내 미리보기가 펼쳐지게 함
   --no-doc     (--kind decide 전용) 근거 문서 없는 결정임을 명시. decide 는 파일 인자·--attached 가 없으면 이게 있어야 보냄
   --to-user    받는 사람 Slack ID. 그 사람과의 DM 에 보냄(기본은 사용자 본인). doc-recipients.json 에 등록된 ID 만 허용.
-               카드·스레드·링크 옵션과 함께 못 씀. 보낸 기록에 to_user 로 남김. 문서 페이지(doc_browser.py)의 보내기가 씀
+               --options 결정 카드(--decision-id D-ASK…)는 보낼 수 있고 받는 사람의 버튼 답은 카드를 올린 허브·세션으로 감.
+               할 일 카드·스레드·링크 옵션과 함께 못 씀. 보낸 기록에 to_user 로 남김. 문서 페이지(doc_browser.py)의 보내기가 씀
   --from       보낸 곳(스크립트 이름). 주면 자동 알림 하루 1회 판정(alert_dedup.py)을 거침: 같은 (보낸 곳·--tag·--kind·제목·--subject)는 현지 날짜당 1회,
                --state 가 바뀌면 다시 보냄. 막으면 'suppressed' 를 출력하고 종료 코드 0, alert-dedup.jsonl 에 기록. 안 주면 제한 없음.
                --thread·파일 첨부·--to-user·--todo-id 호출은 --from 이 있어도 제한하지 않음(사용자가 요청한 전송)
@@ -188,7 +189,12 @@ FMTLOG="$DIR/slack-format.log"
 # 다른 사람 DM 은 등록된 받는 사람만. 등록부 없음·미등록·카드/스레드 옵션 혼용은 미전송(닫힌 쪽으로)
 if [ -n "$TO_USER" ]; then
   printf '%s' "$TO_USER" | grep -Eq '^[UW][A-Z0-9]{6,20}$' || die "--to-user 형식 오류 — Slack ID(U·W 로 시작, 영문 대문자·숫자)"
-  [ "$OPT_SET$TID_SET$CHOICES_SET" = 000 ] && [ -z "$THREAD$LINK_TO$QUOTE" ] && [ "$ALIVE" != 1 ] || die "--to-user 는 카드·스레드·링크·--alive 옵션과 함께 못 씀 — 일반 글·파일 전송에만 사용"
+  # 팀원 질문 카드(사용자 12-04): --options 결정 카드만 허용, 번호는 D-ASK 로 시작해야 함.
+  # 받는 사람의 버튼 답이 승인 기록(D-RDY·D-JST·D-SLK 등)으로 오인되지 않게 번호 머리를 고정. 할 일 카드·스레드·링크는 계속 금지
+  if [ "$OPT_SET" = 1 ]; then
+    case "$DECISION_ID" in D-ASK*) ;; *) die "--to-user 카드는 --decision-id 가 D-ASK 로 시작해야 함 — 예 D-ASK0001(팀원 답이 승인 기록과 섞이지 않게)" ;; esac
+  fi
+  [ "$TID_SET$CHOICES_SET" = 00 ] && [ -z "$THREAD$LINK_TO$QUOTE" ] && [ "$ALIVE" != 1 ] || die "--to-user 는 할 일 카드·이모지 선택지·스레드·링크·--alive 옵션과 함께 못 씀 — 일반 글·파일·--options 결정 카드(D-ASK 번호)만"
   "$PY" -I -c 'import sys,json
 try: ids={r.get("slack_id") for r in json.load(open(sys.argv[1],encoding="utf-8")).get("recipients",[])}
 except (OSError,ValueError,AttributeError): sys.exit(1)

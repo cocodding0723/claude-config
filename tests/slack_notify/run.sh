@@ -861,7 +861,11 @@ printf '{"recipients":[{"name":"시험","slack_id":"UREC0001"}]}' > "$CFG/doc-re
 run_n --to-user UREC0001 --thread 1700000000.000100 "안내"
 [ "$RC" = 2 ] && nocall && ok "O --thread 와 함께 → 거부" || ko "O thread" "rc=$RC"
 run_n --to-user UREC0001 --kind decide --no-doc --options '1=가,2=나' --recommend 1 --decision-id D-T1 "카드"
-[ "$RC" = 2 ] && nocall && ok "O 번호 카드와 함께 → 거부" || ko "O 카드" "rc=$RC"
+[ "$RC" = 2 ] && nocall && ok "O D-ASK 가 아닌 번호 카드 → 거부" || ko "O 카드" "rc=$RC"
+run_n --to-user UREC0001 --kind decide --no-doc --options '1=오늘 => 오늘 반영,2=내일 => 내일 반영' --recommend 1 --decision-id D-ASK0001 $'반영 시점\n배경: 시트 수정이 끝나 반영 시점을 정하려 함\n용어: 반영 — 게임에 데이터 적용'
+[ "$RC" = 0 ] && grep -q 'conversations.open' "$LOG/calls.log" && [ "$(lastrec | jq -r '.to_user + " " + .decision_id')" = "UREC0001 D-ASK0001" ] && ok "O D-ASK 팀원 카드 → DM 으로 전송·to_user 기록" || ko "O 팀원 카드" "rc=$RC $(lastrec)"
+run_n --to-user UREC0001 --kind todo --todo-id T1 "할 일"
+[ "$RC" = 2 ] && nocall && ok "O 할 일 카드 → 거부" || ko "O 할 일" "rc=$RC"
 printf 'KEY=1' > "$SB/.env"
 run_n --to-user UREC0001 "안내" "$SB/.env"
 [ "$RC" = 2 ] && ! grep -q 'files.getUploadURLExternal' "$LOG/calls.log" && ok "O 비밀 파일(.env) 첨부는 받는 사람이 있어도 거부" || ko "O 비밀 첨부" "rc=$RC"
