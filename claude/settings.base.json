@@ -145,6 +145,12 @@
             "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/slack-format-guard.sh",
             "timeout": 10,
             "statusMessage": "slack-format-guard 검사 중"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/slack-send-guard.sh",
+            "timeout": 10,
+            "statusMessage": "slack-send-guard 검사 중"
           }
         ]
       },
@@ -211,6 +217,17 @@
             "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/night-ask.sh python3 -I ~/.claude/hooks/lib/main_work_guard.py",
             "timeout": 10,
             "statusMessage": "main-work-guard 검사 중"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Slack__(slack_send_message|slack_schedule_message)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/slack-send-guard.sh",
+            "timeout": 10,
+            "statusMessage": "slack-send-guard 검사 중"
           }
         ]
       }

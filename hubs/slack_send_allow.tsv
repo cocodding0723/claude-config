@@ -1,0 +1,8 @@
+# Slack 발송 허용 표(slack-send-guard). 칸: 종류<TAB>ID<TAB>이름<TAB>메모
+# 종류: owner=사장님 Slack 사용자 ID·@이름, owner_dm=사장님과 봇의 DM 채널, channel=새 글 허용 채널
+# 초안(12-04): ~/.config/lrm-hubs/slack-sent.jsonl 14,571건 집계. 사장님 확인 전 초안
+owner_dm	D0CEWDHULF7		봇 발송 13,023건. 사장님 DM 으로 추정 — 확인 필요
+channel	C0CMQF6UPH9	orca-work	1,375건
+channel	C0CMYJP6MDF	orca-decide	78건
+channel	C0CMYJQ6GQ1	orca-alert	56건
+# owner	U미확인	@미확인	사장님 Slack 사용자 ID 를 채워야 @사장님 DM 이 통과함
