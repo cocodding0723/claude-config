@@ -158,7 +158,7 @@ class LocalQaTest(unittest.TestCase):
         open(os.path.join(os.environ["LRM_LOCAL_GATE_DIR"], self.sha + "0" * 28 + ".json"), "w").close()
 
         self.head = self.sha + "0" * 28  # PR head 로 가정할 전체 해시(기록 파일과 같은 커밋)
-        self.gh = mock.patch.object(dc, "pr_head", side_effect=lambda n: self.head)
+        self.gh = mock.patch.object(dc, "pr_head", side_effect=lambda *a: self.head)
         self.gh.start()
 
     def tearDown(self):
@@ -248,6 +248,27 @@ class LocalQaTest(unittest.TestCase):
         why = self.check(self.CODE_ONLY)
         for word in ("조회하지 못해", "(a)", "(b)", "조치"):
             self.assertIn(word, why)
+
+    def test_code_only_uses_repo_from_title(self):
+        self.fake_gh(["hubs/scripts/a.py"])
+        self.HEAD = f"PR cocodding0723/claude-config#746 ready\n{BG}\n{TERMS}"
+        self.assertEqual(self.check(self.CODE_ONLY), "")
+        self.assertIn("-R cocodding0723/claude-config", open(os.path.join(self.tmp, "args.txt")).read())
+
+    def test_bad_title_ref_falls_back_to_default_repo(self):
+        self.fake_gh(["a.py"])
+        for title in ("PR cocodding0723/claude-config#32 ready", "PR claude-config#746", "PR https://x/a/b/c#746"):
+            self.HEAD = f"{title}\n{BG}\n{TERMS}"
+            self.assertEqual(self.check(self.CODE_ONLY), "", title)
+            self.assertIn("-R Basakansoft/LoveRevolutionMaker", open(os.path.join(self.tmp, "args.txt")).read(), title)
+
+    def test_pr_head_uses_repo_from_title(self):
+        self.gh.stop()
+        self.fake_gh([self.head])
+        self.HEAD = f"PR cocodding0723/claude-config#746 ready\n{BG}\n{TERMS}"
+        self.assertEqual(self.check(f"해당 없음(도구·CI·문서) — 게이트 통과 커밋 {self.sha[:8]}"), "")
+        self.assertIn("pr view 746 --json headRefOid -q .headRefOid -R cocodding0723/claude-config", open(os.path.join(self.tmp, "args.txt")).read())
+        self.gh.start()
 
     def test_code_only_needs_result(self):
         self.fake_gh(["Assets/Scripts/A.cs"])
