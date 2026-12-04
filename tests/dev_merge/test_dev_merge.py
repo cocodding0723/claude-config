@@ -125,5 +125,44 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.run_check(4, epic=None), "")
 
 
+class AdminTest(unittest.TestCase):
+    """--admin 병합: 이 PR 승인 기록이 있을 때 한 번만 통과, 없으면 거부"""
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.env = mock.patch.dict(os.environ, {"LRM_HUB_DIR": self.dir})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+
+    def run_cmd(self, approvals=None, card=False, num=1554):
+        store = mock.Mock()
+        store.approvals.return_value = approvals or {}
+        with mock.patch.object(pr_guard, "open_store", return_value=store), \
+             mock.patch.object(pr_guard, "decided", return_value=card), \
+             mock.patch.object(dm, "fetch", return_value=pr(unresolved=1)):
+            return pr_guard.check_cmd(f"gh pr merge {num} -R {R} --merge --admin", "/tmp")
+
+    def test_no_approval_denied(self):
+        r = self.run_cmd()
+        self.assertEqual(r[0], "deny")
+        self.assertIn("--admin", r[1])
+
+    def test_card_approval_once(self):
+        self.assertIsNone(self.run_cmd(card=True))
+        self.assertEqual(self.run_cmd(card=True)[0], "deny")  # 소모 뒤 재사용 거부
+
+    def test_other_pr_approval_denied(self):
+        import time
+        self.assertEqual(self.run_cmd({f"pr:{R}#9": {"at": int(time.time())}}, num=1554)[0], "deny")
+
+    def test_pr_approval_ttl(self):
+        import time
+        self.assertIsNone(self.run_cmd({f"pr:{R}#1554": {"at": int(time.time())}}))
+        self.assertEqual(self.run_cmd({f"pr:{R}#1554": {"at": int(time.time()) - 1}})[0], "deny")
+        self.assertEqual(self.run_cmd({f"pr:{R}#1554": {"at": int(time.time()) - 25 * 3600}}, num=1555)[0], "deny")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import subprocess
+import time
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -195,6 +196,40 @@ def approved(repo, num):
         raise
     except Exception as e:  # noqa: BLE001 기록 형식·모듈 오류는 판정 불가
         raise Unknown(f"승인 기록 확인 실패: {e}")
+
+
+ADMIN_USED = "admin-merge-used.json"  # --admin 병합 승인 소모 기록(PR → 사용 시각)
+ADMIN_TTL = 24 * 3600  # pr: 승인 기록의 --admin 유효 기한
+
+
+def admin_ok(repo, num, now=None):
+    """--admin 병합 허용: 이 PR 번호의 승인 기록이 있고 아직 쓰지 않았을 때만. 허용하면 소모 기록. 못 읽으면 False"""
+    now = time.time() if now is None else now
+    key = f"{repo}#{num}"
+    path = os.path.join(hub_dir(), ADMIN_USED)
+    try:
+        with open(path, encoding="utf-8") as f:
+            used = json.load(f)
+        used = used if isinstance(used, dict) else {}
+    except (OSError, ValueError):
+        used = {}
+    try:
+        rec = open_store().approvals().get(f"pr:{key}") or {}
+        at = rec.get("at", 0)
+        # 허용 범위: 기한 안의 pr:<저장소>#<번호> 승인이 마지막 사용보다 새로울 때, 또는 D-MRG<번호> 카드 승인이 한 번도 안 쓰였을 때
+        ok = (now - at <= ADMIN_TTL and at > used.get(key, 0)) or (key not in used and decided(f"{MRG_PREFIX}{num}", repo))
+    except Unknown:
+        return False
+    if not ok:
+        return False
+    used[key] = int(now)
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(used, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        return False  # 소모를 못 남기면 재사용을 막을 수 없어 거부
+    return True
 
 
 def parse_gh(toks):
@@ -384,6 +419,12 @@ def check_segment(toks, here, depth=0):
         target = m.group(1) if m else (repo or os.environ.get("GH_REPO", "") or (origin_repo(here) if here else ""))
         if self_merge(target):
             return None
+        if "--admin" in flags:  # 오너 12-04: --admin 은 이 PR 승인 기록이 있을 때 한 번만, 없으면 거부
+            u = PR_URL.match(pos[2]) if len(pos) > 2 else None
+            num = u.group(2) if u else (pos[2].lstrip("#") if len(pos) > 2 else "")
+            if num.isdigit() and target and admin_ok(target, num):
+                return None
+            return "deny", MERGE_REASON + f" (--admin 은 PR #{num or '?'} 승인 기록(결정 카드 {MRG_PREFIX}{num or '<번호>'}·pr: 승인)이 있을 때 한 번만)"
         if dev_merge.covers(target):  # dev 대상 조건 충족 병합(12-03). 미충족이면 사유를 붙여 아래 길로
             why = dev_merge.why_not_merge(target, (pos[2] if len(pos) > 2 else "").split("/")[-1].lstrip("#"), flags)
             if not why:
