@@ -10,6 +10,7 @@
 import json
 import os
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 import re
 import subprocess
@@ -44,17 +45,22 @@ FAIL_SENT = "_fail_sent"
 ADV_HEAD = "_adv_head"  # 적대적 리뷰를 띄운 head 커밋. 묶음 PR 당 1회(fixup 마다 재실행 안 함)
 ADV_BRANCH = re.compile(os.environ.get("LRM_ADV_BRANCH", r"(^|/)bundle-"))  # 묶음 PR 브랜치
 ADV_LABEL = os.environ.get("LRM_ADV_LABEL", "bundle")
-def adv_scope():
-    """all: 모든 ready PR · bundle: 묶음 PR 만. 환경 변수 > adv-review.env 의 ADV_SCOPE > all"""
-    if os.environ.get("LRM_ADV_SCOPE"):
-        return os.environ["LRM_ADV_SCOPE"]
+def adv_conf(key, default):
+    """환경 변수 LRM_<key> > adv-review.env 의 <key> > 기본값"""
+    if os.environ.get("LRM_" + key):
+        return os.environ["LRM_" + key]
     try:
         for ln in (DIR / "adv-review.env").read_text(encoding="utf-8").splitlines():
-            if ln.strip().startswith("ADV_SCOPE="):
+            if ln.strip().startswith(key + "="):
                 return ln.split("=", 1)[1].strip()
     except OSError:
         pass
-    return "all"
+    return default
+
+
+def adv_scope():
+    """all: 모든 ready PR · bundle: 묶음 PR 만"""
+    return adv_conf("ADV_SCOPE", "all")
 ADV_INIT = "_adv_init"
 ADV = os.environ.get("LRM_ADV", str(Path(__file__).resolve().parent / "adv_review.py"))  # 메인에 실패를 전달한 커밋(같은 커밋 실패는 1회)  # PR 별 이미 전달한 AI 리뷰 지적 id
 DONE = {"pass", "fail", "cancel"}
@@ -290,18 +296,29 @@ def is_bundle(pr):
     return bool(ADV_BRANCH.search(pr.get("headRefName", ""))) or any(l.get("name") == ADV_LABEL for l in pr.get("labels") or [])
 
 
-def start_adv(pr, prev, baseline, dry):
-    """PR 이 draft 아닌 상태(ready)로 처음 보이면 적대적 리뷰를 백그라운드로 1회. fixup 커밋마다 재실행 안 함.
-    ADV_SCOPE=bundle 이면 묶음 PR 만. 비용 상한은 adv_review.py 의 ADV_DAILY_MAX. 다시 돌리려면 adv_review.py --pr N"""
+def adv_due(pr, verdict):
+    """적대적 리뷰를 띄울 때인가. ① ready 로 처음 보임(ADV_SCOPE=bundle 이면 묶음 PR 만)
+    ② 묶음 아닌 draft PR 의 CI 가 처음 통과(ready 전 1회). 코디네이터 밖 작업자 PR 도 ready 전에 리뷰되게(오너 12-04). ADV_DRAFT=off 로 끔"""
+    if not pr.get("isDraft"):
+        return adv_scope() != "bundle" or is_bundle(pr)
+    return verdict == "pass" and not is_bundle(pr) and adv_conf("ADV_DRAFT", "on") != "off"
+
+
+def start_adv(pr, prev, baseline, dry, verdict=None):
+    """조건(adv_due)이 처음 맞으면 적대적 리뷰를 백그라운드로 PR 당 1회. fixup 커밋마다 재실행 안 함.
+    비용 상한은 adv_review.py 의 ADV_DAILY_MAX. 다시 돌리려면 adv_review.py --pr N"""
     head = pr.get("headRefOid")
-    if not head or pr.get("isDraft") or (adv_scope() == "bundle" and not is_bundle(pr)) or prev.get(ADV_HEAD):
+    if not head or prev.get(ADV_HEAD) or not adv_due(pr, verdict):
         return
     if not baseline:
         if dry:
             print(f"--- adv\nPR #{pr['number']} 적대적 리뷰 시작 예정 ({head[:12]})")
             return
+        log = open(DIR / "adv-review.log", "a")
+        log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} 시작 PR #{pr['number']} {head[:12]} {'draft' if pr.get('isDraft') else 'ready'}\n")  # 호출 여부를 로그로 추적
+        log.flush()
         subprocess.Popen([sys.executable, ADV, "--pr", str(pr["number"]), "--head", head], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=open(DIR / "adv-review.log", "a"), start_new_session=True)
+                         stdout=subprocess.DEVNULL, stderr=log, start_new_session=True)
     prev[ADV_HEAD] = head
 
 
@@ -355,7 +372,7 @@ def main():
         if verdict:
             prev[VERDICT] = verdict
         relay_review(pr, checks, prev, review_base, dry, state)
-        start_adv(pr, prev, adv_base, dry)
+        start_adv(pr, prev, adv_base, dry, verdict)
         state[n] = prev
         if not verdict or first:
             continue
