@@ -58,6 +58,7 @@ ORCA = mt.find_orca()
 NOTIFY = os.environ.get("LRM_NOTIFY", os.path.join(DIR, "slack_notify.sh"))
 BLOCK_RE = re.compile(r"^lrm_decide:([A-Za-z0-9-]{1,32})$")
 MODAL_ID = "lrm_custom"
+TEAM_HEAD = "D-ASK"  # 팀원 질문 카드 번호 머리(slack_notify --to-user). 이 번호만 사장님 외 사람의 답을 받음
 CUSTOM_MAX = 500  # 직접 입력 글자 상한
 REPLY_LOOKUP = 5  # 스레드에서 카드 하나를 찾을 때 받을 글 수(부모 글이 함께 오므로 1보다 커야 함)
 ASK_MARK = "💬 질문 받음"
@@ -141,12 +142,47 @@ class Decide:
 
     def handle(self, payload: dict) -> None:
         kind = payload.get("type")
-        if self.me and (payload.get("user") or {}).get("id") != self.me:
+        user = (payload.get("user") or {}).get("id")
+        # 사장님 외 사람은 그 사람에게 보낸 팀원 질문 카드(D-ASK)의 답만 받음. 그 밖의 클릭은 버림(승인 카드 대리 응답 방지)
+        if self.me and user != self.me and not self.team_card(payload, user):
             return
         if kind == "block_actions":
             self.on_click(payload)
         elif kind == "view_submission" and (payload.get("view") or {}).get("callback_id") == MODAL_ID:
             self.on_submit(payload)
+
+    @staticmethod
+    def team_card(p: dict, user: str) -> bool:
+        """p 가 user 에게 보낸 D-ASK 카드에 대한 버튼·직접 입력이면 True. 보낸 기록(slack-sent.jsonl)의 ts·to_user·결정 번호로 확인"""
+        if not user:
+            return False
+        if p.get("type") == "block_actions":
+            ts = (p.get("message") or {}).get("ts", "")
+        elif p.get("type") == "view_submission":
+            try:
+                ts = json.loads((p.get("view") or {}).get("private_metadata") or "{}").get("ts", "")
+            except ValueError:
+                return False
+        else:
+            return False
+        try:
+            with open(os.path.join(DIR, "slack-sent.jsonl"), encoding="utf-8", errors="replace") as f:
+                for ln in f:
+                    try:
+                        r = json.loads(ln)
+                    except ValueError:
+                        continue
+                    if isinstance(r, dict) and ts and r.get("ts") == ts and r.get("to_user") == user \
+                            and str(r.get("decision_id") or "").startswith(TEAM_HEAD):
+                        return True
+        except OSError:
+            pass
+        return False
+
+    def by_line(self, p: dict, label: str) -> str:
+        """팀원 답이면 답한 사람을 붙임(받은 세션이 누구 답인지 알게)"""
+        user = (p.get("user") or {}).get("id", "")
+        return f"{label} (답한 사람 <@{user}>)" if self.me and user and user != self.me else label
 
     def on_click(self, p: dict) -> None:
         act = (p.get("actions") or [{}])[0]
@@ -171,7 +207,7 @@ class Decide:
             return
         pick = (act.get("value") or "").split("|", 1)[-1]
         label = (act.get("text") or {}).get("text", pick)
-        self.finish(did, ch, ts, msg, label, {"action": "pick", "pick": int(pick) if pick.isdigit() else pick})
+        self.finish(did, ch, ts, msg, self.by_line(p, label), {"action": "pick", "pick": int(pick) if pick.isdigit() else pick})
 
     def on_submit(self, p: dict) -> None:
         view = p["view"]
@@ -185,7 +221,7 @@ class Decide:
             # 질문은 답이 아님: 기록(claim)·카드 닫기 없이 버튼 유지. 답글 자리는 카드가 든 스레드, 맨 위 카드면 카드 자신
             self.ask(meta["did"], meta["channel"], meta["ts"], msg, text, meta.get("thread_ts") or meta["ts"])
             return
-        self.finish(meta["did"], meta["channel"], meta["ts"], msg, "직접 입력: " + text, {"action": "custom", "text": text})
+        self.finish(meta["did"], meta["channel"], meta["ts"], msg, self.by_line(p, "직접 입력: " + text), {"action": "custom", "text": text})
 
     def card_message(self, ch: str, ts: str, thread_ts: str) -> dict:
         """카드 원문. 맨 위 글은 채널 이력에서, 스레드 안 카드는 그 스레드의 답글에서 읽음(채널 이력에는 스레드 답글이 안 나옴). 못 찾으면 ts 만 든 dict"""
