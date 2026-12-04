@@ -6,6 +6,7 @@
 모델: ADV_MODEL(기본 Fable 5.2), 실패·한도 초과 시 ADV_FALLBACK(기본 Opus 5.5). 읽기 도구만 허용.
 비용 상한: ADV_DAILY_MAX(하루 실행), ADV_MAX_CHUNKS(덩어리 수 상한, 넘으면 건너뜀). 하루 상한 초과는 그날 Slack 1회.
 트리거(PR 당 1회, ci_watch): ready 가 될 때(ADV_SCOPE=bundle 이면 묶음 PR 만) 또는 묶음 아닌 draft PR 의 CI 첫 통과(ADV_DRAFT=off 로 끔) + 수동 요청(이 스크립트 직접 실행).
+C# 정리 권고: .cs 덩어리만 pretty-code SKILL.md 「적용 순서」 표를 요약 주입해 따로 판정 → 결과 파일 별도 칸(결함과 섞지 않음). ADV_PRETTY=off 로 끔.
 사용: adv_review.py --pr N --head SHA [--dry-run]   (--dry-run: 전송·상한 기록 없이 결과 파일 경로와 지적만 출력)
 설정: ~/.config/lrm-hubs/adv-review.env (KEY=값 줄)
 """
@@ -33,8 +34,12 @@ STATE = DIR / "adv-review.state.json"
 LOCK = DIR / "adv-review.lock"
 OUT = DIR / "ci-review"
 DEFAULTS = {"ADV_MODEL": "claude-fable-5-2", "ADV_FALLBACK": "claude-opus-5-5", "ADV_DAILY_MAX": "6",
-            "ADV_MAX_CHUNKS": "30", "ADV_CHUNK_LINES": "1500", "ADV_TIMEOUT": "1200"}
+            "ADV_MAX_CHUNKS": "30", "ADV_CHUNK_LINES": "1500", "ADV_TIMEOUT": "1200", "ADV_PRETTY": "on"}
 FILE_SPLIT = re.compile(r"(?=^diff --git )", re.M)
+# 심볼릭 링크로 설치돼도 저장소 기준 경로가 되게 resolve
+PRETTY = Path(os.environ.get("LRM_PRETTY_SKILL", Path(__file__).resolve().parents[2] / "skills/pretty-code/SKILL.md"))
+CS_PATH = re.compile(r"^diff --git a/(\S+\.cs) ")
+CS_SKIP = (".g.cs", "Assets/Plugins/", "Packages/")  # pretty-code 「검증」 4번 제외 대상
 
 REVIEW_ASK = """너는 이 PR 을 깨뜨리려는 적대적 리뷰어다. 아래 diff 조각에서 실제로 잘못 동작할 결함만 찾는다.
 대상: 정확성 버그, 경계값, 널·예외, 동시성·수명, 데이터 손실, 보안, 테스트가 못 잡는 회귀. 취향·스타일·이름은 제외.
@@ -44,6 +49,48 @@ REVIEW_ASK = """너는 이 PR 을 깨뜨리려는 적대적 리뷰어다. 아래
 VERIFY_ASK = """아래 지적 목록을 diff 와 대조해 하나씩 검증한다. 코드가 실제로 그 시나리오에서 틀리면 CONFIRMED, 아니면 REJECTED.
 다른 곳에서 이미 막고 있거나, 가정이 틀렸거나, 취향 문제면 REJECTED. 출력은 JSON 하나만: {"verdicts":[{"index":0,"verdict":"CONFIRMED|REJECTED","reason":"한 줄"}]}
 """
+
+
+TIDY_ASK = """너는 C# 코드 정리 검수자다. 아래 기준 요약으로 diff 의 추가·변경 줄만 본다. 결함 찾기가 아니다.
+동작을 바꾸지 않고 고칠 수 있는 위반만 '정리 권고'로 적는다(이름·값 위치·구조·안전 패턴·프레임워크·주석·개행). 동작이 바뀌는 지적, 기존 코드, 확신 없는 추측은 빼고 파일당 5건 이내.
+출력은 JSON 하나만: {"tidy":[{"file":"","line":0,"rule":"기준 단계 이름","title":"40자 이내","suggest":"고칠 방법 한 줄"}]}
+
+기준 요약(pretty-code):
+"""
+
+
+def pretty_rules(path=None):
+    """SKILL.md 「적용 순서」 표에서 단계·기준 열만 뽑은 요약. 없으면 빈 문자열(정리 권고 생략)"""
+    try:
+        text = Path(path or PRETTY).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    rows = []
+    for ln in text.splitlines():
+        cols = [c.strip() for c in ln.strip().strip("|").split("|")]
+        if len(cols) >= 3 and cols[0].isdigit():
+            rows.append(f"{cols[0]}. {cols[1]}: {cols[2][:320]}")
+    # 6단계는 본문 「의도 주석」을 가리킴 → 그 절의 글머리 앞부분만 덧붙임
+    sec = text.split("## 의도 주석", 1)[1].split("\n## ", 1)[0] if "## 의도 주석" in text else ""
+    notes, tag = [], ""
+    for ln in map(str.strip, sec.splitlines()):
+        if ln.endswith(":") and not ln.startswith("- "):
+            tag = ln[:-1]
+        elif ln.startswith("- "):
+            notes.append(f"[{tag}] " + ln[2:].split(" — ")[0].replace("**", "")[:80])
+    if rows and notes:
+        rows.append("주석 세부: " + " / ".join(notes))
+    return "\n".join(rows)
+
+
+def cs_parts(diff):
+    """diff 에서 정리 대상 .cs 파일 조각만"""
+    out = []
+    for part in filter(None, FILE_SPLIT.split(diff)):
+        m = CS_PATH.match(part)
+        if m and not any(k in m.group(1) for k in CS_SKIP):
+            out.append(part)
+    return out
 
 
 def config():
@@ -131,7 +178,7 @@ def slack(kind, msg):
     subprocess.run([NOTIFY, "--kind", kind, "--tag", "adv-review", msg], capture_output=True)
 
 
-def write(pr, hub, head, found, model):
+def write(pr, hub, head, found, model, tidy=None):
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"PR-{pr['number']}-{head[:12]}-adv.md"
     lines = [f"# PR #{pr['number']} 적대적 리뷰 확인 지적 {len(found)}건", "", f"- 제목: {pr.get('title', '')}",
@@ -139,6 +186,11 @@ def write(pr, hub, head, found, model):
     for i, f in enumerate(found, 1):
         lines += [f"{i}. [{f.get('severity', '?')}] {f.get('title', '')} — {f.get('file', '')}:{f.get('line', '')}",
                   f"   - 재현: {f.get('scenario', '')}", f"   - 고칠 방법: {f.get('fix', '')}", f"   - 검증: {f.get('reason', '')}"]
+    if tidy is not None:
+        lines += ["", f"## 정리 권고 {len(tidy)}건 (pretty-code, 동작 변경 없음 — 결함 아님)"]
+        lines += [f"{i}. [{t.get('rule', '?')}] {t.get('title', '')} — {t.get('file', '')}:{t.get('line', '')}\n   - 권고: {t.get('suggest', '')}"
+                  for i, t in enumerate(tidy, 1)] or ["- 없음"]
+        lines += ["- 처리: 같은 PR 의 `refactor:`·`style:` 커밋 또는 후속 정리. 병합을 막지 않음"]
     lines += ["", "## 처리 규칙", "- 지적마다 수정 커밋 + 일반 push, PR 에 답글(수정 = 커밋 해시, 반박 = 근거). 봇은 PR 에 쓰지 않음", "- 강제 push·dev 병합 금지"]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
@@ -167,18 +219,27 @@ def run(n, head, dry):
             i = v.get("index")
             if v.get("verdict") == "CONFIRMED" and isinstance(i, int) and 0 <= i < len(raw):
                 found.append({**raw[i], "reason": v.get("reason", "")})
+    tidy = None
+    rules = pretty_rules() if cfg["ADV_PRETTY"] != "off" else ""
+    cs = cs_parts(diff) if rules else []
+    if cs:
+        tidy = []
+        for part in chunks("".join(cs), int(cfg["ADV_CHUNK_LINES"])):
+            res, _ = ask(cfg, TIDY_ASK + rules, ctx + part)
+            tidy += [t for t in res.get("tidy", []) if isinstance(t, dict)]
     hub = review.hub_for(pr.get("headRefName", ""), pr.get("title", ""), review.load_table(DIR / "ci-review-hubs.tsv"))
-    path = write(pr, hub, head, found, model)
+    path = write(pr, hub, head, found, model, tidy)
     sev = {s: sum(1 for f in found if f.get("severity") == s) for s in ("high", "medium", "low")}
     if dry:
-        print(json.dumps({"path": str(path), "raw": len(raw), "confirmed": found, "model": model}, ensure_ascii=False, indent=1))
+        print(json.dumps({"path": str(path), "raw": len(raw), "confirmed": found, "tidy": tidy, "model": model}, ensure_ascii=False, indent=1))
         return path
+    note = f" · 정리 권고 {len(tidy)}건" if tidy else ""
     if found:
-        text = f"[CI→메인] 적대적 리뷰 지적 {len(found)}건(high {sev['high']}·medium {sev['medium']}) PR#{n} · 담당 허브 {hub} · 파일 {path}"
+        text = f"[CI→메인] 적대적 리뷰 지적 {len(found)}건(high {sev['high']}·medium {sev['medium']}) PR#{n} · 담당 허브 {hub}{note} · 파일 {path}"
         review.send_main(text, "adv_review", "review", str(DIR))
         slack("warn", f"PR #{n} 적대적 리뷰 지적 {len(found)}건\n\n• 무엇: high {sev['high']} · medium {sev['medium']} · low {sev['low']}\n• 왜: 검증을 통과한 지적만 남김\n• 결과: 메인이 담당 허브({hub})에 배정\n\n👉 답: 없음(허브가 처리)\n\n참고: {path}")
     else:
-        slack("done", f"PR #{n} 적대적 리뷰 지적 없음\n\n참고: 1차 후보 {len(raw)}건 모두 검증에서 제외")
+        slack("done", f"PR #{n} 적대적 리뷰 지적 없음{note}\n\n참고: 1차 후보 {len(raw)}건 모두 검증에서 제외 · {path}")
     return path
 
 

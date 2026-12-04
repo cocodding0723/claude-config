@@ -38,6 +38,14 @@ adv; : > "$D/models.log"; adv; adv
 
 rm -f "$D/adv-review.env" "$D/adv-review.state.json"; mkdir "$D/adv-review.lock"; adv; [ "$RC" = 3 ] && ok "동시 실행 잠금" || ko "잠금" "$RC"; rmdir "$D/adv-review.lock"
 
+# C# 정리 권고(pretty-code): .cs 만 따로 1회, 결함 칸과 분리
+rm -f "$D/adv-review.lock"; printf 'diff --git a/A.cs b/A.cs\n+class A {}\ndiff --git a/X.g.cs b/X.g.cs\n+gen\ndiff --git a/f.py b/f.py\n+x\n' > "$D/diff.txt"; : > "$D/models.log"; adv
+f="$D/ci-review/PR-700-1234567890ab-adv.md"
+[ "$RC" = 0 ] && [ "$(grep -c . "$D/models.log")" = 3 ] && grep -q "## 정리 권고 1건 (pretty-code" "$f" && grep -q "\[이름\] 동사 사전 위반 — A.cs:4" "$f" && grep -q "확인 지적 1건" "$f" && ok "C# 변경 → 정리 권고 별도 칸(리뷰·검증·정리 3회)" || ko "정리 권고" "$(cat "$D/out")"
+grep -q "A.cs" "$D/tidy.in" && ! grep -q "X.g.cs\|f.py" "$D/tidy.in" && grep -q "1. 이름:" "$D/tidy.in" && ! grep -q "적용 순서" "$D/tidy.in" && ok "정리 판정엔 .cs(생성물 제외)와 SKILL 요약만 주입" || ko "정리 입력"
+: > "$D/models.log"; echo "ADV_PRETTY=off" > "$D/adv-review.env"; adv; [ "$(grep -c . "$D/models.log")" = 2 ] && ! grep -q "정리 권고" "$f" && ok "ADV_PRETTY=off 면 생략" || ko "PRETTY off"; rm -f "$D/adv-review.env"
+mk 1 5; : > "$D/models.log"; adv; [ "$(grep -c . "$D/models.log")" = 2 ] && ! grep -q "정리 권고" "$f" && ok "C# 없으면 정리 칸 없음" || ko "C# 없음"
+
 # ci_watch 트리거
 printf '#!/bin/bash\necho "$*" >> "%s/adv.log"\n' "$D" > "$D/fake_adv.sh"; chmod +x "$D/fake_adv.sh"
 printf 'import subprocess,sys\nopen(sys.argv[0]+".log","a")\nopen("%s/adv.log","a").write(" ".join(sys.argv[1:])+"\\n")\n' "$D" > "$D/fake_adv.py"
