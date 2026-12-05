@@ -280,13 +280,118 @@ def _check(limits: Limits, dry: bool, now: float) -> tuple:
     return 0, {"status": "ok", "rows": rows}
 
 
+# ── 아침 점검 ──
+# 기다림 장치: 턴을 끝내도 나중에 창을 깨우는 것. 하나라도 있으면 '기다리는 중'으로 봄(LRM-1069: "CI 나오면 확인" 뒤 2일 멈춤)
+WAKER_MARKS = ("automations watch-pr", "automations create", "--once", "ScheduleWakeup", "CronCreate", "hub_wait")
+MORNING_TEXT = ("코디네이터 이어가기(아침 점검): {mins}분째 멈춰 있고 깨울 장치가 없음. ~/orca/board/bin/board-stage {epic} 로 다음 할 일을 보고 이어서 진행. "
+                "기다려야 하면 orca automations watch-pr·--once 대기·리마인더 중 하나를 만들고 그 id 를 보고에 남길 것. 이 줄은 승인이 아님")
+
+
+def waker_in(path: str) -> bool:
+    """세션 기록 끝의 마지막 사람 입력 뒤 도구 호출에 기다림 장치 표시가 있나"""
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - TAIL_BYTES))
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    hit = False
+    for ln in lines:
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        if not isinstance(r, dict):
+            continue
+        body = (r.get("message") or {}).get("content")
+        if r.get("type") == "user" and isinstance(body, str) and body.strip():
+            hit = False  # 새 지시 뒤에는 다시 셈
+        if r.get("type") == "assistant" and isinstance(body, list):
+            calls = json.dumps([b for b in body if isinstance(b, dict) and b.get("type") == "tool_use"], ensure_ascii=False)
+            hit = hit or any(m in calls for m in WAKER_MARKS)
+    return hit
+
+
+def automation_keys() -> "list | None":
+    """예약 자동화의 이름·지시 글. 조회 실패는 None"""
+    res = card_actions.orca_json(["automations", "list", "--json"])
+    if not isinstance(res, dict) or not isinstance(res.get("automations"), list):
+        return None
+    return [f"{a.get('name') or ''} {a.get('prompt') or ''}" for a in res["automations"] if isinstance(a, dict) and a.get("enabled", True) is not False]
+
+
+def has_waker(e: dict, ws: str, seen: Seen, autos: list, status: dict) -> bool:
+    if seen.working:
+        return True
+    keys = [k for k in (e.get("id"), flow.feature_hub(e), (e.get("title") or "").partition("]")[0].lstrip("[")) if k]
+    if any(k in a for a in autos for k in keys):
+        return True
+    for p in board_said.transcripts(ws):
+        if os.path.basename(p)[:-len(".jsonl")] in status:
+            try:
+                if waker_in(p):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def morning(min_idle: float, dry: bool, now: "float | None" = None) -> tuple:
+    """열린 기능 코디네이터 중 min_idle 분 넘게 쉬고 깨울 장치가 없는 것을 목록화하고 재개 줄을 보냄. 판정 기준 max_age 없음(오래 쉰 것이 대상)"""
+    now = time.time() if now is None else now
+    try:
+        epics = open_epics(Limits.from_env(), now, False)
+    except (board_cards.Fail, OSError, ValueError) as err:
+        return 1, {"status": f"unavailable {str(err)[:80]}", "rows": []}
+    autos = automation_keys()
+    if autos is None:
+        return 1, {"status": "unavailable automations", "rows": []}
+    status, rows = live_status(), []
+    for e in epics:
+        labels = e.get("labels") or []
+        if e.get("status") == "closed" or not any(f"stage:{s}" in labels for s in OPEN_STAGES):
+            continue
+        ws = os.path.expanduser(flow.coordinator_ws(e))
+        if not ws or not os.path.isdir(ws):
+            continue
+        seen = seen_of(ws, status)
+        if not seen.last or (now - seen.last) / 60 < min_idle or has_waker(e, ws, seen, autos, status):
+            continue
+        mins = int((now - seen.last) // 60)
+        row = {"epic": e["id"], "hub": flow.feature_hub(e), "mins": mins, "terminal": "", "sent": ""}
+        rows.append(row)
+        terms = card_actions.ws_terminals(ws, writable_only=True) or []
+        if not terms:
+            row["sent"] = "창 없음"
+            continue
+        handle = card_actions.pick_latest(terms)["handle"]  # 전체 핸들로 보냄(앞부분 id 는 다른 창과 겹칠 수 있음)
+        row["terminal"] = handle
+        if dry:
+            row["sent"] = "dry-run"
+            continue
+        row["sent"] = card_actions.deliver_ws(ws, MORNING_TEXT.format(mins=mins, epic=e["id"]), only={handle})[0]
+    return 0, {"status": "ok", "rows": rows}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="coord_watch.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog="종료 코드: 0 정상, 1 작업판·작업자 조회 실패, 2 인자 오류\n예: coord_watch.py check --dry-run   # 보내지 않고 판정만 출력")
-    c = p.add_subparsers(dest="cmd", required=True, metavar="{check}").add_parser("check", help="멈춘 코디네이터를 찾아 깨움")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="{check,morning}")
+    c = sub.add_parser("check", help="멈춘 코디네이터를 찾아 깨움")
     c.add_argument("--dry-run", action="store_true", help="보내지 않고 판정만 출력(조용한 시간도 무시)")
     c.add_argument("--json", action="store_true", help="결과를 JSON 으로")
+    m = sub.add_parser("morning", help="깨울 장치 없이 오래 쉰 기능 코디네이터를 목록화하고 재개 줄을 보냄")
+    m.add_argument("--min-idle", type=float, default=120.0, help="이 시간(분) 이상 쉰 창만(기본 120)")
+    m.add_argument("--dry-run", action="store_true", help="보내지 않고 목록만")
+    m.add_argument("--json", action="store_true", help="결과를 JSON 으로")
     a = p.parse_args(argv)
+    if a.cmd == "morning":
+        rc, res = morning(a.min_idle, a.dry_run)
+        if a.json:
+            print(json.dumps(res, ensure_ascii=False))
+            return rc
+        print(f"coord_watch morning: {res['status']} 대상 {len(res['rows'])}")
+        for r in res["rows"]:
+            print(f"  {r['hub']:38}{r['mins']:>6}분  {r['terminal'] or '-'}  {r['sent']}")
+        return rc
     rc, res = check(Limits.from_env(), a.dry_run)
     if a.json:
         print(json.dumps(res, ensure_ascii=False))
