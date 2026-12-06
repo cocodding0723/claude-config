@@ -109,6 +109,21 @@ mkdir "$R/.git/board-merge.lock"; echo $$ > "$R/.git/board-merge.lock/pid"
 expect "살아 있는 잠금은 BOARD_MERGE_WAIT 뒤 3" 3 env BOARD_MERGE_WAIT=2 "$BIN" "$k3" w1 --repo "$R"
 rm -rf "$R/.git/board-merge.lock"
 
+# 같은 브랜치를 쓰는 형제 카드: 앞 카드가 board-merge 로 들였으면 뒤 카드는 direct_merge 사건이 아님
+branch w-sib src/a/sib.cs 1
+s1=$(card 형제1 w-sib src/a/); s2=$(card 형제2 w-sib src/a/); claim "$s1" w1; claim "$s2" w1; evidence "$s1" w-sib; evidence "$s2" w-sib
+expect "형제 앞 카드 병합 0" 0 "$BIN" "$s1" w1 --repo "$R"
+n0=$(grep -c direct_merge "$BOARD_DIR/incidents.jsonl" 2>/dev/null)
+expect "형제 뒤 카드 0" 0 "$BIN" "$s2" w1 --repo "$R"
+[ "$(grep -c direct_merge "$BOARD_DIR/incidents.jsonl" 2>/dev/null)" = "$n0" ] && ok "형제 카드 병합은 direct_merge 아님" || ko "형제 카드 오탐" "$(tail -1 "$BOARD_DIR/incidents.jsonl")"
+
+# 직접 git merge 는 사건으로 남되, 같은 병합 커밋 재실행은 한 번만 셈
+branch w-dm src/a/dm.cs 1; d1=$(card 직접병합 w-dm src/a/); claim "$d1" w1
+git -C "$R" merge -q --no-ff --no-edit w-dm
+"$BIN" "$d1" w1 --repo "$R" >/dev/null 2>&1; "$BIN" "$d1" w1 --repo "$R" >/dev/null 2>&1
+dm=$(git -C "$R" rev-parse --short=12 feat)
+[ "$(grep -c "direct_merge.*($dm)" "$BOARD_DIR/incidents.jsonl" 2>/dev/null)" = 1 ] && ok "직접 병합 사건은 커밋당 1건" || ko "직접 병합 사건 수" "$(grep -c "($dm)" "$BOARD_DIR/incidents.jsonl")"
+
 expect "--help 0" 0 "$BIN" --help
 expect "인자 부족 2" 2 "$BIN" onlycard
 
