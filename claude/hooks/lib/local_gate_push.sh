@@ -70,6 +70,19 @@ while read -r lref lsha rref rsha; do
     && ! git -C "$top" diff --quiet --ignore-cr-at-eol HEAD -- 2>/dev/null; then
     die "거부: 검사 중 작업 트리에 커밋 안 된 변경이 있었음(보고서 tree_dirty) — 통과 기록을 남기지 않음" "$rpt" "조치: 커밋하거나 stash 뒤 다시"
   fi
+  # 이어서 lrm-verify(정적 분석 → 순수 시험 → 경계값 표 → 영향 범위). 사용자 승인 12-06. 검사 실패만 막고 환경 오류(종료 2)는 경고
+  lv_tool=${LRM_VERIFY:-$HOME/.config/lrm-hubs/lrm-verify/lrm_verify.py}
+  if [ "$(lg_cfg "$top" hooks.lrmVerify)" = off ]; then
+    echo "local-gate 경고: hooks.lrmVerify=off — 정적 분석·순수 시험 단계를 건너뜀" >&2
+  elif [ -f "$lv_tool" ]; then
+    lv_report="$LG_STORE/$lsha.lrm-verify.json"
+    ( cd "$top" && exec env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE python3 "$lv_tool" gate --base "$base" --report "$lv_report" </dev/null >&2 )
+    case $? in
+      0) ;;
+      1) die "실패: lrm-verify(정적 분석·순수 시험·경계값 표)" "보고서: $lv_report" "조치: 위 줄을 고치거나, 의도한 예외면 그 줄 끝에 // lrm-verify: allow <규칙> <이유>";;
+      *) echo "local-gate 경고: lrm-verify 환경 오류 — 이번 push 는 그 단계 없이 진행(위 '조치' 줄 참고)" >&2;;
+    esac
+  fi
   if [ -f "$report" ]; then cp "$report" "$record.tmp"
   else jq -n --arg h "$lsha" --arg b "$base" '{head:$h,base:$b,steps:[],total_seconds:null}' > "$record.tmp"; fi
   mv "$record.tmp" "$record"

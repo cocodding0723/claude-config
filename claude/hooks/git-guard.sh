@@ -60,6 +60,9 @@ printf '%s' "$cmd" | grep -Eq "${G}(stash)[^|;&]*clear"    && deny "git stash cl
 printf '%s' "$cmd" | grep -Eq "${G}(filter-branch|filter-repo)([[:space:]]|$)|${G}(update-ref)[^|;&]*[[:space:]]-d([[:space:]]|$)" && deny "히스토리 재작성 명령 차단됨."
 printf '%s' "$cmd" | grep -Eq "${G}(push)[^|;&]*(--delete|[[:space:]]-d([[:space:]]|$)|[[:space:]]:[a-zA-Z])" && deny "원격 브랜치 삭제 차단됨."
 
+# ---- 로컬 전용 시험 브랜치(test/local-suite): push·병합 금지. 실제 차단은 pre-push(local_suite_guard.sh), 여기는 실행 전 안내 ----
+printf '%s' "$cmd" | grep -Eq "${G}(push|merge|rebase|cherry-pick)[^|;&]*test/local-suite" && deny "test/local-suite 는 로컬 전용 — push·병합·옮기기 금지. 시험은 lrm-verify suite save 로만 저장."
+
 # ---- 로컬 게이트 우회 금지 (게임 저장소, 사용자 11-13 D-LOCALGATE) ----
 # push --no-verify(-n 은 dry-run 이라 제외)·-c core.hooksPath·GIT_CONFIG_KEY_n 환경 변수·hooksPath/hooks.localGate 설정 변경을 막음
 . "$GUARD_DIR/lib/local_gate_repo.sh"
