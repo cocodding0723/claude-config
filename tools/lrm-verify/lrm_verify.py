@@ -243,8 +243,9 @@ def load_rules():
     for line in read(RULES).splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        rid, scope, pat, msg = line.split("\t")[:4]
-        rules.append({"id": rid, "scope": scope, "re": re.compile(pat), "msg": msg})
+        cols = line.split("\t")
+        rid, scope, pat, msg = cols[:4]
+        rules.append({"id": rid, "scope": scope, "re": re.compile(pat), "msg": msg, "warn": len(cols) > 4 and cols[4].strip() == "warn"})
     return rules
 
 
@@ -264,7 +265,7 @@ def text_checks(repo, files):
                 continue
             for r in rules:
                 if r["scope"] == "line" and r["re"].search(text) and not allowed(text, r["id"]):
-                    found.append({"file": f, "line": i, "id": r["id"], "msg": r["msg"]})
+                    found.append({"file": f, "line": i, "id": r["id"], "msg": r["msg"], "warn": r["warn"]})
         body = "\n".join(src)
         # 이벤트: 추가한 줄의 += 구독마다 같은 파일 어딘가에 같은 대상 -= 가 있어야 함
         for i, text in enumerate(src, 1):
@@ -318,9 +319,11 @@ def roslyn(repo, files, work, findings):
             rel = os.path.relpath(m["file"], repo) if os.path.isabs(m["file"]) else m["file"]
             key = (rel, m["line"], m["id"])
             # 바뀐 줄의 진단만. 기존 빚은 이번 변경의 실패로 잡지 않음
-            if rel in files and int(m["line"]) in files[rel] and key not in seen:
+            # 바뀐 줄은 차단, 같은 파일의 나머지 줄은 경고(사장님 12-07 결정)
+            if rel in files and key not in seen:
                 seen.add(key)
-                findings.append({"file": rel, "line": int(m["line"]), "id": m["id"], "msg": m["msg"][:200]})
+                findings.append({"file": rel, "line": int(m["line"]), "id": m["id"], "msg": m["msg"][:200],
+                                 "warn": int(m["line"]) not in files[rel]})
     return note
 
 
@@ -340,11 +343,15 @@ def run_static(repo, base, report):
             shutil.rmtree(work, ignore_errors=True)
     if note:
         print(f"static 참고: {note.strip()}", file=sys.stderr)
-    report["steps"].append({"name": "static", "status": "fail" if findings else "pass", "seconds": round(time.time() - t0, 1),
-                            "files": len(files), "findings": findings, "note": note.strip()})
-    for f in findings:
+    block = [f for f in findings if not f.get("warn")]
+    warns = [f for f in findings if f.get("warn")]
+    report["steps"].append({"name": "static", "status": "fail" if block else "pass", "seconds": round(time.time() - t0, 1),
+                            "files": len(files), "findings": block, "warnings": warns, "note": note.strip()})
+    for f in block:
         print(f"static {f['file']}:{f['line']} {f['id']} {f['msg']}", file=sys.stderr)
-    return 1 if findings else 0
+    for f in warns:
+        print(f"static 경고 {f['file']}:{f['line']} {f['id']} {f['msg']}", file=sys.stderr)
+    return 1 if block else 0
 
 
 # ---------- 2) 순수 C# 찾기 ----------

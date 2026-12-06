@@ -24,7 +24,7 @@
 | 결정 | 채택 | 기각한 대안과 이유 |
 |---|---|---|
 | 순수 코드 찾기 | asmdef `noEngineReferences` 어셈블리 + 게임 폴더에서 Unity using 없는 파일을 후보로, .NET 참조만으로 컴파일해 오류 난 파일을 빼기를 반복(현재 dev 1,992 후보 → 622 파일, 4초, 내용 해시로 캐시) | 폴더·파일 목록 하드코딩: 이동·분리 때마다 깨짐. `noEngineReferences` 만: 현재 dev 에 그런 asmdef 가 하나도 없어 대상 0 |
-| 정적 분석 컴파일 | 참조 작업 공간의 `Library/Bee/*.rsp`(local-gate 의 compile-check 와 같은 출처) + 현재 트리 소스 + Unity 분석기. 바뀐 줄의 경고만 실패 | 저장소 전체 경고 실패: 기존 빚으로 모든 push 가 막힘. 별도 csproj: Unity 참조·define 재현 비용 큼 |
+| 정적 분석 컴파일 | 참조 작업 공간의 `Library/Bee/*.rsp`(local-gate 의 compile-check 와 같은 출처) + 현재 트리 소스 + Unity 분석기. 바뀐 줄 위반만 차단, 같은 파일 나머지 줄과 warn 등급 규칙(null 무시·지연 매직 값)은 경고(12-07 결정) | 저장소 전체 경고 실패: 기존 빚으로 모든 push 가 막힘. 별도 csproj: Unity 참조·define 재현 비용 큼 |
 | 컴파일 오류 | 여기서 판정하지 않음(local-gate 의 compile-check 가 맡음) | 중복 판정은 원인 줄이 두 번 나와 혼란 |
 | 시험 위치 | 로컬 전용 브랜치 `test/local-suite` 의 `Tests.Local/`, 실행 때 `.lrm-local/`(.git/info/exclude) 로 꺼냄. 저장은 임시 색인 + commit-tree 로 체크아웃 없이 | 게임 기능 브랜치에 커밋: 팀 규칙 위반. `git worktree`: 같은 브랜치를 여러 작업 공간이 동시에 못 씀 |
 | 시험 실행 | 모든 시험을 컴파일하고 관련 시험만 실행 | 관련 시험만 컴파일: 이름 바뀐 타입을 쓰는 시험이 조용히 빠짐(시험으로 확인) |

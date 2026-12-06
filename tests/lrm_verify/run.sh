@@ -107,6 +107,11 @@ python3 "$LV" static --report "$SB/s.json" >/dev/null 2>&1
 ids=$(jq -r '[.steps[0].findings[].id] | sort | join(",")' "$SB/s.json" 2>/dev/null)
 case "$ids" in *async-void*event-unsub*) [[ $ids != *sync-wait* ]] && ok "정적 규칙: async void·해제 누락 검출, allow 존중" || ko "allow" "$ids";; *) ko "정적 규칙" "$ids $(jq -c '.steps[0].note' "$SB/s.json")";; esac
 rm -f Assets/Game/View/Bad.cs
+# 경고 등급 규칙(null 무시·지연 매직 값)만 있으면 통과, 경고로 남김
+printf 'public class Warn { void A(object o) { var s = o!.ToString(); } }\n' > Assets/Game/View/Warn.cs
+python3 "$LV" static --report "$SB/w.json" >/dev/null 2>&1; rc=$?
+[ $rc = 0 ] && jq -e '.steps[0].warnings | map(.id) | index("null-forgive")' "$SB/w.json" >/dev/null && ok "경고 등급 규칙은 차단 안 함" || ko "경고 등급" "rc=$rc $(cat "$SB/w.json")"
+rm -f Assets/Game/View/Warn.cs
 
 # 7) 영향 표: 지운 Unity 타입의 프리팹 GUID 참조
 git rm -q Assets/Game/View/Hud.cs Assets/Game/View/Hud.cs.meta; git commit -qm rm
