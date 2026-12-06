@@ -59,10 +59,11 @@ usage() {
   --skip 항목     급한 일: 준비를 건너뜀. 급함(이해·계획 둘 다) | 이해 | 계획, 쉼표로 여럿. 사용자가 그렇게 하라고 했을 때만 줌
                   기능 카드에 label skip:understand·skip:plan 이 붙어 이해 문서·계획서 없이 구현으로 감. 검증·검수·병합 승인은 그대로 거침
                   새 기능 카드를 만들 때만 적음. 이미 연 기능은 board-skip 으로 걸거나 품
+  --over-cap      동시 기능 허브 상한(board/schedule.tsv hub_max)을 넘겨도 엶. 사용자가 허락했을 때만
   --dry-run       아무것도 만들지 않고 할 일만 출력
   --json          결과를 JSON 한 줄로 출력
 환경: REPO(표의 repo 보다 우선. 표에 없는 저장소의 GitHub 이슈는 필수), WS_ROOT(표의 ws_root 보다 우선. 표에 없는 저장소는 기본 ~/orca/workspaces/<REPO 폴더 이름>), LRM_BOARD(작업판 폴더), LRM_CREATE_HUB, LRM_FEATURE_ROLE, LRM_ROLES_DIR, LRM_SPRINT_DATE(스프린트 시작일), LRM_SPRINT_FILE(스프린트 시작일 설정 파일, 기본 ~/.config/lrm-hubs/sprint-start)
-종료 코드: 0 성공, 1 단계 실패, 2 인자 오류, 3 환경 오류(bd·orca·jq·git 없음, 기준 브랜치 없음)
+종료 코드: 0 성공, 1 단계 실패, 2 인자 오류, 3 환경 오류(bd·orca·jq·git 없음, 기준 브랜치 없음), 4 기능 허브 상한 찼음
 예:
   feature_open.sh --ticket LRM-612 --name "우편함" --base dev --dry-run
   feature_open.sh --ticket LRM-612 --name "우편함" --base dev --slug mailbox --json
@@ -73,7 +74,7 @@ USAGE
 die() { echo "$1" >&2; exit "${2:-2}"; }
 oneline() { printf '%s' "$1" | tr '\n' ' '; }  # 접수 칸은 한 줄(줄이 갈리면 칸 이름 줄에서 떨어짐)
 
-PROJECT="" TICKET="" NAME="" BASE="" SLUG="" TYPE="feat" LONG=0 DRY=0 JSON=0 GOAL="" VERIFY="" CHECKER="" KIND="" OUT_OF="" SPRINT_ARG="" SKIP_ARG=""
+PROJECT="" TICKET="" NAME="" BASE="" SLUG="" TYPE="feat" LONG=0 DRY=0 JSON=0 OVER_CAP=0 GOAL="" VERIFY="" CHECKER="" KIND="" OUT_OF="" SPRINT_ARG="" SKIP_ARG=""
 BRANCH_TYPES="feat|fix|chore|refactor|docs|design"  # 게임 저장소 CLAUDE.md 의 타입 접두
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -82,6 +83,7 @@ while [ $# -gt 0 ]; do
       case "$1" in --project) PROJECT="$2";; --ticket) TICKET="$2";; --name) NAME="$2";; --base) BASE="$2";; --slug) SLUG="$2";; --type) TYPE="$2";;
         --goal) GOAL="$2";; --verify) VERIFY="$2";; --checker) CHECKER="$2";; --kind) KIND="$2";; --out) OUT_OF="$2";; --sprint) SPRINT_ARG="$2";; --skip) SKIP_ARG="$2";; esac; shift 2 ;;
     --long) LONG=1; shift ;;
+    --over-cap) OVER_CAP=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --json) JSON=1; shift ;;
     *) die "알 수 없는 인자: $1 — --help 참고" ;;
@@ -197,6 +199,17 @@ BRANCH_STATE=new; git -C "$CFG_REPO" show-ref -q --verify "refs/heads/$BRANCH" &
 
 # epic: 같은 label 의 열린 epic 이 있으면 재사용
 EPIC=$(cd "$CFG_BOARD" && bd list -t epic -l "$LABEL" --json 2>/dev/null | jq -r '[.[] | select(.status != "closed")][0].id // empty') || EPIC=""
+# 동시 기능 허브 상한: 결정자가 한 명이라 열린 허브 수만큼 질문이 쌓임(12-06 검수: 16개 동시에 열려 답 대기로 멈춤).
+# 새 기능만 막고, 이미 연 기능의 재실행(epic 있음)은 통과. 넘기려면 --over-cap
+HUB_MAX=$(awk -F'\t' '$1 == "hub_max" && $2 ~ /^[0-9]+$/ { v = $2 } END { print v }' "${BOARD_SCHEDULE:-$CFG_BOARD/schedule.tsv}" 2>/dev/null) || HUB_MAX=""
+if [ -n "$HUB_MAX" ] && [ -z "$EPIC" ]; then
+  HUBS_OPEN=$(cd "$CFG_BOARD" && bd list -t epic --json 2>/dev/null | jq '[.[] | select(.status != "closed" and ((.labels // []) | any(startswith("feature:"))))] | length' 2>/dev/null) || HUBS_OPEN=""
+  if [ -n "$HUBS_OPEN" ] && [ "$HUBS_OPEN" -ge "$HUB_MAX" ]; then
+    [ "$OVER_CAP" = 1 ] || die "기능 허브 상한 찼음(열림 $HUBS_OPEN / 상한 $HUB_MAX) — feature_close.sh 로 끝난 기능을 닫거나, 사용자 허락을 받아 --over-cap 으로 다시 실행. 아무것도 만들지 않음" 4
+    echo "⚠️ 기능 허브 상한 넘김(열림 $HUBS_OPEN / 상한 $HUB_MAX, --over-cap)" >&2
+  fi
+fi
+
 EPIC_STATE=exists
 if [ -z "$EPIC" ]; then
   EPIC_STATE=new
