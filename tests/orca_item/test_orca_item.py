@@ -197,6 +197,37 @@ class DrainTest(unittest.TestCase):
         self.assertIn("원본: " + pdf, line)
         self.assertNotIn("--file " + pdf, line)
 
+    def doc_with_deleted_original(self):
+        """원본 작업 공간이 지워진 문서 보고 → (보고 id, 사본 경로)"""
+        md = self.p("plan.md")
+        with open(md, "w") as f:
+            f.write("계획")
+        r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "ui-layer", "--task", "T0012", "--kind", "doc",
+                     "--text", "계획 문서", "--file", md)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        os.remove(md)
+        with open(self.p("box.jsonl")) as f:
+            rep = json.loads(f.read().splitlines()[-1])
+        return rep["id"], os.path.join(self.d.name, "outbox-files", rep["id"], "0", "plan.md")
+
+    def test_deleted_original_falls_back_to_outbox_copy(self):
+        _, copy = self.doc_with_deleted_original()
+        self.assertTrue(os.path.isfile(copy))
+        self.assertEqual(self.item("drain").returncode, 0)
+        line = "\n".join(self.log())
+        self.assertIn("원본: " + copy, line)
+        self.assertNotIn(self.p("plan.md") + "\n", line + "\n")
+
+    def test_missing_attachment_does_not_block_queue(self):
+        rid, copy = self.doc_with_deleted_original()
+        os.remove(copy)
+        self.report("다음 보고")
+        self.assertEqual(self.item("drain").returncode, 0)
+        line = "\n".join(self.log())
+        self.assertIn("첨부 없음: plan.md", line)
+        self.assertNotIn("원본: ", line)
+        self.assertEqual(self.sent("다음 보고"), 1)
+
     def test_doc_without_file_is_rejected(self):
         r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "ui-layer", "--task", "T0012", "--kind", "doc", "--text", "문서")
         self.assertNotEqual(r.returncode, 0)
