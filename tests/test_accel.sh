@@ -39,5 +39,9 @@ out=$(COLIMA="$T/colima" ACCEL_BIN="$T/bin/a.sh" bash "$S" install --dry-run)
 printf '%s' "$out" | plutil -lint - >/dev/null && printf '%s' "$out" | grep -q "$T/bin/a.sh" && printf '%s' "$out" | grep -q '<integer>300</integer>' \
   && ok "dry-run plist 유효·사본 경로·300초" || ko "dry-run plist"
 
+mkdir -p "$T/copy"; cp "$S" "$T/copy/a.sh"; echo Running > "$T/status"
+COLIMA="$T/colima" ACCEL_PORT=1 ACCEL_LOCK="$T/lock" bash "$T/copy/a.sh" check >"$T/out" 2>&1
+grep -q 'VM 상태=Running' "$T/out" && ok "설치 사본(launchd 폴더 없음)에서도 check 동작" || ko "사본 check $(cat "$T/out")"
+
 echo "accel: 통과 $pass, 실패 $fail"
 [ "$fail" = 0 ]

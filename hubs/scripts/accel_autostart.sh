@@ -3,7 +3,8 @@
 set -euo pipefail
 
 LABEL=ai.lrm.accel
-SRC=$(cd "$(dirname "$0")/../launchd" && pwd -P)/$LABEL.plist
+# 설치된 사본 옆에는 launchd 폴더가 없음: check 에서 실패하지 않게 render 때만 찾음
+SRC=$(dirname "$0")/../launchd/$LABEL.plist
 DST=${ACCEL_AGENT_DIR:-$HOME/Library/LaunchAgents}/$LABEL.plist
 DOMAIN="gui/$(id -u)"
 # launchd 가 부를 사본 위치: 워크트리는 지워질 수 있어 저장소 경로를 plist 에 넣지 않음
