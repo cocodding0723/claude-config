@@ -213,13 +213,28 @@ def mobile_view(rep: dict) -> tuple:
     if not files:
         return [], rep["text"]
     staged = rep.get("staged") or {}
-    src = [staged.get(f, f) for f in files]
-    out = os.path.join(hub_report.stage_dir(_outbox()), rep.get("id") or "x", "preview")
+    stage = os.path.join(hub_report.stage_dir(_outbox()), rep.get("id") or "x")
+    shown, gone = {}, []
+    for i, f in enumerate(files):
+        path = _readable(f, staged.get(f, ""), os.path.join(stage, str(i), os.path.basename(f)))
+        if path:
+            shown[staged[f] if _readable(staged.get(f, "")) else path] = path
+        else:
+            gone.append(f)
+    out = os.path.join(stage, "preview")
     os.makedirs(out, exist_ok=True)
-    images, links = doc_preview.previews(src, out)
-    names = {staged.get(f, f): f for f in files}
-    text = rep["text"] + "".join(f"\n원본: {names.get(link, link)}" for link in links)
-    return images, text
+    images, links = doc_preview.previews(list(shown), out)
+    text = rep["text"] + "".join(f"\n원본: {shown.get(link, link)}" for link in links)
+    text += "".join(f"\n첨부 없음: {os.path.basename(f)}" for f in gone)
+    return [i for i in images if os.path.isfile(i)], text
+
+
+def _readable(*paths) -> str:
+    """처음으로 읽을 수 있는 경로, 없으면 "". 원본 작업 공간이 지워지면 orca 가 본문 경로를 못 읽고 실패해 큐 전체가 멈춤"""
+    for p in paths:
+        if p and os.path.isfile(os.path.expanduser(p)):
+            return p
+    return ""
 
 
 def deliver(rep: dict, stream: str = "main") -> str:
