@@ -121,6 +121,8 @@ if [ -n "$CARD" ]; then
   python3 "$CFG_HUB_REPORT" add --hub "$start_slug" --task 없음 --kind info --card "$CARD" --ws "$P" \
     --text "작업 공간 시작: \`${NAME//\`/}\`${BRANCH:+ (브랜치 \`$BRANCH\`)}" >/dev/null 2>&1 || echo "⚠️ 카드 $CARD 의 Slack 스레드 시작 예약 실패 — hub_report.py add --card $CARD --ws $P 로 직접 기록" >&2
 fi
+# Accelerator 기동 확인(경고만, 실패로 치지 않음). 켜져 있으면 unity-run 배치 임포트가 캐시를 씀
+nc -z -G 1 127.0.0.1 10080 >/dev/null 2>&1 || echo "참고: Unity Accelerator(127.0.0.1:10080) 미응답 — 캐시 없이 임포트됨. 켜기: colima start accel && docker start unity-accelerator" >&2
 if [ "$JSON" = 1 ]; then
   jq -nc --arg path "$P" --arg branch "$BRANCH" --arg displayName "$NAME" --arg parent "$PARENT_OK" \
     '{path:$path, branch:(if $branch == "" then null else $branch end), displayName:$displayName, parent:$parent}'

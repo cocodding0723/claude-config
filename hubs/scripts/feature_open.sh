@@ -258,6 +258,8 @@ if [ "$DRY" = 0 ] && [ -n "$EPIC" ]; then
     --text "기능 시작: \`${NAME//\`/}\` (${TICKET:+$TICKET, }통합 브랜치 \`$BRANCH\`)" >/dev/null 2>&1 || echo "⚠️ 기능 스레드 시작 예약 실패 — hub_report.py add --hub $HUB_SLUG --card $EPIC 로 직접 기록" >&2
 fi
 
+# Accelerator 기동 확인(경고만, 실패로 치지 않음). 켜져 있으면 unity-run 배치 임포트가 캐시를 씀
+nc -z -G 1 127.0.0.1 10080 >/dev/null 2>&1 || echo "참고: Unity Accelerator(127.0.0.1:10080) 미응답 — 캐시 없이 임포트됨. 켜기: colima start accel && docker start unity-accelerator" >&2
 if [ "$JSON" = 1 ]; then
   jq -nc --arg s "$STATUS" --arg slug "$SLUG" --arg t "$TICKET" --arg p "$P_KEY" --arg b "$BRANCH" --arg bs "$BRANCH_STATE" --arg base "$BASE_REF" \
     --arg hub "$HUB" --arg e "$EPIC" --arg es "$EPIC_STATE" --arg role "$ROLE_OUT" --arg out "$HUB_OUT" --arg skip "$SKIP_APPLIED" --argjson caps "${CAPS_JSON:-null}" \

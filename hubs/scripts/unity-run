@@ -17,7 +17,8 @@ usage() {
   부하(1분 평균)가 N(기본 코어 수×3) 이하가 될 때까지 기다린 뒤 슬롯을 받고 명령을 실행, 끝나면 반납.
   --keep-waiting: 대기 시간을 넘겨도 실패하지 않고 경고만 남기며 계속 기다림.
   --tier: 대기 등급(기본: LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1→user > 프로젝트 등급 표 > maint). 오래 기다리면 가산점. 슬롯 수는 남은 메모리·부하·스왑으로 1~4 동적, LRM_UNITY_SLOTS 로 고정.
-환경: LRM_UNITY_SLOT_DIR(슬롯 상태 위치) LRM_LOAD_MAX(코어×3) LRM_LOAD_KEEP_WAITING(0) LRM_LOAD_TIMEOUT(1800) LRM_LOAD_POLL(15)
+환경: LRM_ACCEL(1, 0 이면 캐시 인자 안 붙임) LRM_ACCEL_ENDPOINT(127.0.0.1:10080) LRM_ACCEL_PREFIX(lrm)
+      LRM_UNITY_SLOT_DIR(슬롯 상태 위치) LRM_LOAD_MAX(코어×3) LRM_LOAD_KEEP_WAITING(0) LRM_LOAD_TIMEOUT(1800) LRM_LOAD_POLL(15)
       LRM_LOADAVG_CMD(부하 조회 명령, 기본 sysctl -n vm.loadavg)
       LRM_UNITY_METRICS(실행마다 대기·실행 시간·최대 RSS·시작 시 남은 메모리·스왑 증가 기록, unity_res.py path) LRM_RSS_POLL(5)
 종료: 명령의 종료 코드 그대로 / 2 사용법 오류 / 3 부하 대기 초과(--keep-waiting 없을 때)·슬롯 획득 실패
@@ -78,6 +79,26 @@ stop() {
   [ -n "$CHILD" ] && kill -TERM "$CHILD" 2>/dev/null && wait "$CHILD" 2>/dev/null
   exit 130
 }
+# Accelerator 캐시 인자 결정. 결과는 ACCEL_ARGS 배열. Library 가 없는 첫 임포트는 업로드 완료까지 기다려야 캐시가 참(없으면 업로드 6.9MB·적중 0, 12-06)
+accel_args() {
+  ACCEL_ARGS=()
+  local ep="${LRM_ACCEL_ENDPOINT:-127.0.0.1:10080}" a batch=0 proj=""
+  [ "${LRM_ACCEL:-1}" = 0 ] && return 0
+  case "${1:-}" in */Unity|Unity) ;; *) return 0 ;; esac
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -batchmode) batch=1 ;;
+      -projectPath) proj="${2:-}" ;;
+      -cacheServerEndpoint|-EnableCacheServer) return 0 ;;
+    esac
+    shift
+  done
+  [ "$batch" = 1 ] || return 0
+  nc -z -G 1 "${ep%:*}" "${ep##*:}" >/dev/null 2>&1 || return 0
+  ACCEL_ARGS=(-EnableCacheServer -cacheServerEndpoint "$ep" -cacheServerNamespacePrefix "${LRM_ACCEL_PREFIX:-lrm}" -cacheServerEnableDownload true -cacheServerEnableUpload true)
+  [ -n "$proj" ] && [ ! -d "$proj/Library" ] && ACCEL_ARGS+=(-cacheServerWaitForUploadCompletion)
+  echo "Accelerator $ep 사용" >&2
+}
 trap release EXIT
 trap stop INT TERM
 
@@ -85,6 +106,9 @@ S=$(bash "$SLOT_SH" acquire "$NAME") || { echo "오류: 슬롯 획득 실패. 'b
 echo "slot-$S 획득: $NAME" >&2
 T1=$(date +%s)
 SYS0=$(python3 "$RES" probe 2>/dev/null || echo '{}')
+# 로컬 Accelerator 가 응답하는 배치 Unity 실행에만 캐시 인자 추가(첫 임포트 158s→103s, 12-06 실측). 미응답·LRM_ACCEL=0·인자 직접 지정·Unity 가 아닌 명령은 그대로 실행
+accel_args "$@"
+set -- "$@" ${ACCEL_ARGS[@]+"${ACCEL_ARGS[@]}"}
 "$@" &
 CHILD=$!
 echo "$CHILD" > "${LRM_UNITY_SLOT_DIR:-/tmp/lrm-unity-slots}/slot-$S/child"
