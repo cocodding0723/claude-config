@@ -5,3 +5,5 @@
 # 카드 기록 미러(12-02 결정: 작업판 카드 기록도 개발봇 항목으로). slackpoll 회차에서 돌던 것을 같은 2분 주기로 옮김
 # 셸 precheck 가 outbox 에 쌓고 exit 1 → 에이전트 비용 0. 쌓인 글은 위 '기능 보고 옮기기'가 기능 카드 항목 댓글로 옮김
 기능 카드 기록	*/2 * * * *	-	셸 precheck 전용 작업(precheck 가 일을 하고 exit 1 로 에이전트 실행을 건너뜀). 수동 실행되면 아무 명령도 돌리지 말고 NO_REPLY 한 줄만 답함	-	PATH=/opt/homebrew/bin:$PATH python3 ~/orca/claude-config/hubs/scripts/board_mirror.py --once --budget-seconds 50 >/dev/null 2>>~/.config/lrm-hubs/board-mirror.err; exit 1
+# 멈춘 기능 코디네이터 아침 점검(12-06 항목 239, LRM-1069): 2시간+ 쉼 + 깨울 장치 없음을 목록화·재개. precheck 가 대상 없으면 exit 1
+기능 코디네이터 아침 점검	weekdays	09:15	python3 ~/orca/claude-config/hubs/scripts/coord_watch.py morning 를 한 번 실행해 대상(허브·쉰 분·터미널 전체 id·전송 결과)을 개발짱짱짱 항목 댓글로 남김. 대상이 없으면 '이상 없음' 한 줄. Slack 전송 금지. 완료 기준: 대상마다 허브·전송 결과	ops	python3 ~/orca/claude-config/hubs/scripts/coord_watch.py morning --dry-run --json | grep -q '"epic"'
