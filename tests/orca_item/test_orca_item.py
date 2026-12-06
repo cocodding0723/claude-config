@@ -65,6 +65,19 @@ class DrainTest(unittest.TestCase):
             self.assertEqual(json.load(f)["done"], 1)
         self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
 
+    def test_precheck_skips_recently_failed_line(self):
+        """허브 보고 옮기기 precheck: 막 실패한 줄만 남으면 대화를 열지 않고, 새 줄이 와도 같은 줄이 막혀 있으면 쉼"""
+        self.report("첫 줄")
+        self.assertEqual(self.item("drain", env={**self.env, "FAIL_ON": "첫"}).returncode, 1)
+        self.assertEqual(self.item("pending").returncode, 1)
+        with open(self.p("orca-drain-fail-main.json")) as f:
+            d = json.load(f)
+        with open(self.p("orca-drain-fail-main.json"), "w") as f:
+            json.dump({**d, "at": d["at"] - 3600}, f)  # 쉬는 시간 지남
+        self.assertEqual(self.item("pending").returncode, 0)
+        self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
+        self.assertFalse(os.path.exists(self.p("orca-drain-fail-main.json")))
+
     def ask_card(self, text, did, opts="1=승인 => 진행,2=거절 => 멈춤"):
         r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "ui-layer", "--task", "T0012", "--kind", "decide",
                      "--text", f"{text}\n배경: 시험용 작업 브랜치에서 승인 등급 확인 중\n용어: 없음", "--options", opts, "--recommend", "1", "--decision-id", did, "--reversible", "어려움", "--no-doc")

@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 같은 폴더
 MAIN_BOT = "통합"
 DEADLINES = "orca-deadlines.json"  # 기한 있는 결정 {항목 id: {did, default, label, due, ws, hub}}
 WAITS = "orca-waits.json"  # 기한 없는 결정의 대기 경고 시각 {항목 id: {did, due, hub, text}}
+FAIL_BACKOFF_S = 1800  # 실패한 줄을 precheck 가 다시 올리기까지 쉬는 시간
 FEATURE_HUB = "feat-"  # 기능 코디네이터 허브 이름 앞부분
 # 흐름 → (주제 → 항목 id 표, 옮긴 위치). 위치 = 다음에 볼 outbox 줄 번호. 한 줄 옮긴 뒤에만 그 줄 다음으로 늘림
 STREAMS = {
@@ -338,6 +339,21 @@ def pending(stream: str = "main") -> list:
     return [(i, r) for i, r in enumerate(recs) if i >= pos and _is_feature(i, r, on, start) == mine]
 
 
+def _fail_path(stream: str) -> str:
+    return os.path.join(hub_dir(), f"orca-drain-fail-{stream}.json")
+
+
+def backoff(stream: str = "main", now: float | None = None) -> bool:
+    """같은 줄이 FAIL_BACKOFF_S 안에 실패했으면 True. precheck 가 대화를 다시 열지 않게 함(Orca 꺼짐 등 2분마다 빈 대화 방지)"""
+    try:
+        with open(_fail_path(stream), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return False
+    now = time.time() if now is None else now
+    return d.get("pos") == _pos(stream) and now - float(d.get("at", 0)) < FAIL_BACKOFF_S
+
+
 def drain(limit: int = 20, stream: str = "main") -> tuple:
     """이 흐름의 outbox 새 기록을 차례로 항목에 옮김. 반환 (옮긴 수, 실패 사유). 실패하면 그 줄에서 멈춰 다음 회차가 다시 시도"""
     done = 0
@@ -345,10 +361,21 @@ def drain(limit: int = 20, stream: str = "main") -> tuple:
         try:
             deliver(rep, stream)
         except ItemError as err:
+            with open(_fail_path(stream), "w", encoding="utf-8") as f:
+                json.dump({"pos": i, "at": time.time()}, f)
             return done, f"{rep.get('id')}: {err}"
         _set_pos(i + 1, stream)
         done += 1
+    with contextlib.suppress(OSError):
+        os.remove(_fail_path(stream))
     return done, ""
+
+
+def has_work(stream: str = "main") -> bool:
+    """자동화 precheck 판정: 옮길 기록(최근 실패 줄 제외)이나 기한 지난 결정이 있으면 True"""
+    if stream == "main" and (due() or due(name=WAITS)):
+        return True
+    return bool(pending(stream)) and not backoff(stream)
 
 
 def main(argv=None) -> int:
@@ -370,7 +397,7 @@ def main(argv=None) -> int:
     n.add_argument("--comment", default="")
     n.add_argument("--file", action="append", default=[])
     stream_help = "main(통합 봇, 기본) | feature(FEATURE_BOT 의 기능 허브 보고)"
-    q = sub.add_parser("pending", help="옮길 outbox 기록이 있으면 종료 0, 없으면 1(자동화 precheck)")
+    q = sub.add_parser("pending", help="옮길 outbox 기록(최근 30분 안 실패한 줄 제외)·기한 지난 결정이 있으면 종료 0, 없으면 1(자동화 precheck)")
     q.add_argument("--stream", choices=list(STREAMS), default="main", help=stream_help)
     d = sub.add_parser("drain", help="outbox 새 기록을 항목으로 옮김(봇 채팅 실행 안에서)")
     d.add_argument("--limit", type=int, default=20)
@@ -378,7 +405,7 @@ def main(argv=None) -> int:
     sub.add_parser("expire", help="기한 지난 결정을 기본안으로 진행 기록(drain --stream main 이 함께 부름)")
     args = p.parse_args(argv)
     if args.cmd == "pending":
-        return 0 if pending(args.stream) or (args.stream == "main" and (due() or due(name=WAITS))) else 1
+        return 0 if has_work(args.stream) else 1
     try:
         if args.cmd == "add":
             iid = ensure(args.topic, args.title) if args.topic else add(args.title, args.description)
