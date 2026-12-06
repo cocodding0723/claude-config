@@ -113,6 +113,19 @@ python3 "$LV" static --report "$SB/w.json" >/dev/null 2>&1; rc=$?
 [ $rc = 0 ] && jq -e '.steps[0].warnings | map(.id) | index("null-forgive")' "$SB/w.json" >/dev/null && ok "경고 등급 규칙은 차단 안 함" || ko "경고 등급" "rc=$rc $(cat "$SB/w.json")"
 rm -f Assets/Game/View/Warn.cs
 
+# 6-1) dev 병합 push: 기준이 자기 브랜치 원격 끝이어도 dev 에서 들어온 남의 위반은 바뀐 줄이 아님
+git add -A; git commit -qm wip; git update-ref refs/remotes/origin/feat/x HEAD
+git checkout -q dev
+printf 'public class Other { void A(bool b) { if (b) return; } async void Go() { } }\n' > Assets/Game/View/Other.cs
+git add -A; git commit -qm other; git update-ref refs/remotes/origin/dev HEAD
+git checkout -q feat/x; git merge -q --no-edit dev
+python3 "$LV" static --base origin/feat/x --report "$SB/m.json" >/dev/null 2>&1; rc=$?
+[ $rc = 0 ] && ok "dev 병합 push: 남의 위반으로 막히지 않음" || ko "dev 병합" "rc=$rc $(jq -c '.steps[0].findings' "$SB/m.json")"
+printf 'public class Mine { async void Go() { } }\n' > Assets/Game/View/Mine.cs; git add -A; git commit -qm mine
+python3 "$LV" static --base origin/feat/x --report "$SB/m2.json" >/dev/null 2>&1; rc=$?
+[ $rc = 1 ] && jq -e '[.steps[0].findings[].file] == ["Assets/Game/View/Mine.cs"]' "$SB/m2.json" >/dev/null && ok "병합 뒤 내 위반은 그대로 차단" || ko "병합 뒤 내 위반" "rc=$rc $(jq -c '.steps[0].findings' "$SB/m2.json")"
+git rm -q Assets/Game/View/Mine.cs; git commit -qm unmine
+
 # 7) 영향 표: 지운 Unity 타입의 프리팹 GUID 참조
 git rm -q Assets/Game/View/Hud.cs Assets/Game/View/Hud.cs.meta; git commit -qm rm
 md=$(python3 "$LV" impact 2>/dev/null)

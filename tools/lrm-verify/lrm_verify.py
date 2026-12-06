@@ -75,9 +75,26 @@ def merge_base(repo, base):
     return p.stdout.strip()
 
 
+def trunk(repo):
+    """프로젝트 기본 브랜치(origin/dev 우선, 없으면 origin/HEAD)."""
+    for ref in ("origin/dev", "origin/HEAD"):
+        if sh(["git", "-C", str(repo), "rev-parse", "-q", "--verify", ref], check=False).returncode == 0:
+            return ref
+    return None
+
+
 def changed(repo, base):
-    """기준 이후 바뀐 파일 → {경로: 바뀐 줄 집합(새 파일 기준)}. 커밋 안 된 변경 포함."""
-    mb = merge_base(repo, base)
+    """기준 이후 '이 브랜치가' 바꾼 파일 → {경로: 바뀐 줄 집합(새 파일 기준)}. 커밋 안 된 변경 포함.
+    dev 병합으로 들어온 줄은 빼려고 기본 브랜치와의 merge-base 대비 diff 와 교집합을 냄(사장님 12-07: 이번에 바뀐 줄만 차단)."""
+    files = diff_lines(repo, merge_base(repo, base))
+    t = trunk(repo)
+    if t and t != base:
+        own = diff_lines(repo, merge_base(repo, t))
+        files = {f: lines & own[f] for f, lines in files.items() if f in own}
+    return files
+
+
+def diff_lines(repo, mb):
     out = git(repo, "diff", "-U0", "--no-color", "--find-renames", mb, "--")
     files, cur = {}, None
     for line in out.splitlines():
@@ -100,7 +117,8 @@ def changed(repo, base):
 
 
 def diff_text(repo, base):
-    return git(repo, "diff", "-U0", "--no-color", "--find-renames", merge_base(repo, base), "--")
+    # 영향 표도 브랜치 자체 변경 기준(dev 병합으로 들어온 남의 변경 제외)
+    return git(repo, "diff", "-U0", "--no-color", "--find-renames", merge_base(repo, trunk(repo) or base), "--")
 
 
 def tracked(repo, pattern="Assets"):
