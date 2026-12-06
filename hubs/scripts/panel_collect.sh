@@ -11,4 +11,6 @@ export PATH="$PATH:/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/b
 export PYTHONDONTWRITEBYTECODE=1
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ -f "$HERE/panel_collect.py" ] || { echo "panel_collect.py 없음 — 같은 폴더에 링크 필요(links.tsv)" >&2; exit 2; }
+# 디스크 10GB 미만 경고(host_watch.py disk). 실패해도 수집은 계속
+[ "${1:-}" != --once ] || "$PY" -I "$HERE/host_watch.py" disk >/dev/null 2>&1 || true
 exec "$PY" -I "$HERE/panel_collect.py" "$@"

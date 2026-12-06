@@ -141,6 +141,8 @@ hubs/scripts/discord_pending.py	.config/lrm-hubs/discord_pending.py	link
 hubs/scripts/discord_answers.py	.config/lrm-hubs/discord_answers.py	link
 hubs/scripts/panel_collect.sh	.config/lrm-hubs/panel_collect.sh	link
 hubs/scripts/panel_collect.py	.config/lrm-hubs/panel_collect.py	link
+hubs/scripts/host_watch.py	.config/lrm-hubs/host_watch.py	link
+hubs/docs/host-watch.md	.config/lrm-hubs/docs/host-watch.md	link
 hubs/scripts/board_cards.py	.config/lrm-hubs/board_cards.py	link
 hubs/scripts/board-ask	.config/lrm-hubs/board-ask	link
 hubs/scripts/board-answer	.config/lrm-hubs/board-answer	link
