@@ -385,3 +385,5 @@ board/bin/board-delegate	orca/board/bin/board-delegate	link
 board/bin/board-verify	orca/board/bin/board-verify	link
 board/lib/board_delegation.py	orca/board/lib/board_delegation.py	link
 hubs/scripts/pr_bot_precheck.py	.config/lrm-hubs/pr_bot_precheck.py	link
+tools/lrm-verify	.config/lrm-hubs/lrm-verify	link
+tools/lrm-verify/lrm_verify.py	.local/bin/lrm-verify	link

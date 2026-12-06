@@ -17,7 +17,14 @@ labels: `kind:task`(생략 가능) · `file:<고칠 경로 접두>`
 
 ## 작업
 
+게임 저장소 카드는 이 순서(로컬 검증 흐름, 사용자 승인 12-06). 시험 코드는 로컬 전용 브랜치에만 — 기능 브랜치에 넣지 않는다.
+
+- [ ] 경계값 표 먼저: `lrm-verify suite pull` 뒤 `.lrm-local/suite/Tests.Local/<기능>/edges.md` 에 0·최대·음수·빈 값·동점·취소·연타·재진입·일시정지 줄(해당 없으면 `해당 없음 — 이유`)
+- [ ] 순수 시험 먼저(TDD): 도메인·Presenter 는 표의 줄마다 시험 → 실패 확인 → 구현. 대상은 `Build.Port<포트>()`·`Build.Make<T>()` 로만 만들고 공개 계약만 본다. 수치 로직은 FsCheck 무작위 시험 선택
 - [ ] 구현
+- [ ] `lrm-verify gate` 통과(정적 분석 → 순수 시험 → 경계값 표 → 영향 범위). 통과 뒤 `lrm-verify suite save -m "<기능> 시험"`
+- [ ] 영향 표: `lrm-verify impact` 출력 표를 PR 검증 절에 붙임(blast-radius 기준으로 '확인'·'높음' 줄마다 근거)
+- [ ] 화면이 바뀌면 `lrm-verify observe` 가 고른 화면만 디버그 진입·가짜 상태 프리셋으로 녹화, 영상은 비공개 Artifact 링크
 - [ ] 컴파일 → `~/orca/board/bin/board-run compile -- <컴파일 명령>` 이 출력한 `evidence:compile=… commit=…` 줄
 - [ ] 관련 EditMode → `board-run editmode --result <xml> -- <EditMode 명령>` 이 출력한 `evidence:editmode=…` 줄(통과 1개 이상, 전부 건너뜀 거부)
 
