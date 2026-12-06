@@ -8,6 +8,10 @@
 - 포트: 10080(캐시), 8090(대시보드). 저장: `~/UnityAccelerator/storage`, 상한 60GB(넘으면 55GB 까지 비움).
 - 켜기: `colima start accel && docker start unity-accelerator`. 확인: `nc -z 127.0.0.1 10080`.
 
+## 로그인 때 자동 켜기
+
+`hubs/scripts/accel_autostart.sh install` 이 사용자 LaunchAgent `ai.lrm.accel` 을 `~/Library/LaunchAgents` 에 설치한다. 로그인 때 한 번 `colima start accel` 을 실행하고, 컨테이너는 재시작 정책(unless-stopped)으로 VM 과 함께 뜬다. 이미 켜져 있으면 아무 일도 하지 않는다. colima 경로는 설치 때 PATH 에서 찾아 넣는다. 로그는 `~/Library/Logs/ai.lrm.accel.log`, 확인은 `launchctl print gui/$(id -u)/ai.lrm.accel`, 제거는 `accel_autostart.sh uninstall`(VM 은 끄지 않음)이다. `install.sh` 는 이 plist 를 설치하지 않는다.
+
 ## 배치 실행(자동)
 
 `hubs/scripts/unity-run` 이 `-batchmode` Unity 실행에 캐시 인자를 붙인다. 조건과 동작은 아래와 같다.

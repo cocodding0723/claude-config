@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.lrm.accel</string>
+  <!-- install.sh 가 아닌 hubs/scripts/accel_autostart.sh 가 __COLIMA__·__PATH__·__HOME__ 를 채워 설치. 문서: hubs/docs/unity-accelerator.md -->
+  <!-- 이미 켜져 있으면 colima 가 바로 0 으로 끝나 안전. 컨테이너는 restart unless-stopped 라 VM 과 함께 뜸 -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>__COLIMA__</string>
+    <string>start</string>
+    <string>accel</string>
+  </array>
+  <!-- 로그인 때 한 번만 실행. 실패해도 재시도하지 않음(VM 이 꺼진 이유를 덮지 않게) -->
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><false/>
+  <!-- launchd 는 PATH 가 짧아 colima 가 부르는 limactl·docker 를 못 찾음: 설치 때 colima 폴더를 넣음 -->
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>__PATH__</string></dict>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/ai.lrm.accel.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/ai.lrm.accel.log</string>
+</dict>
+</plist>
