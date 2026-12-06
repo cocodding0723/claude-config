@@ -10,7 +10,9 @@
 
 ## 로그인 때 자동 켜기
 
-`hubs/scripts/accel_autostart.sh install` 이 사용자 LaunchAgent `ai.lrm.accel` 을 `~/Library/LaunchAgents` 에 설치한다. 로그인 때 한 번 `colima start accel` 을 실행하고, 컨테이너는 재시작 정책(unless-stopped)으로 VM 과 함께 뜬다. 이미 켜져 있으면 아무 일도 하지 않는다. colima 경로는 설치 때 PATH 에서 찾아 넣는다. 로그는 `~/Library/Logs/ai.lrm.accel.log`, 확인은 `launchctl print gui/$(id -u)/ai.lrm.accel`, 제거는 `accel_autostart.sh uninstall`(VM 은 끄지 않음)이다. `install.sh` 는 이 plist 를 설치하지 않는다.
+`hubs/scripts/accel_autostart.sh install` 이 스크립트 사본을 `~/Library/Application Support/ai.lrm.accel/` 에 두고 사용자 LaunchAgent `ai.lrm.accel` 을 `~/Library/LaunchAgents` 에 설치한다. 로그인 때 한 번, 그 뒤 300초마다 `accel_autostart.sh check` 를 실행한다. check 는 127.0.0.1:10080 이 응답하면 바로 끝나고, 무응답이면서 `colima list` 의 accel 상태가 Stopped 일 때만 `colima start accel` 을 실행한다. VM 이 켜져 있는데 포트만 죽은 경우는 로그만 남긴다(컨테이너 문제를 VM 재시작으로 덮지 않기 위해). 동시 실행은 `~/Library/Caches/ai.lrm.accel.lock` 잠금으로 막고, 30분 넘은 잠금은 치운다. KeepAlive 대신 주기 점검을 쓰는 이유는 `colima start` 가 바로 끝나는 명령이라 KeepAlive 가 계속 다시 실행하기 때문이다. 컨테이너는 재시작 정책(unless-stopped)으로 VM 과 함께 뜬다. colima 경로는 설치 때 PATH 에서 찾아 넣는다. 로그는 `~/Library/Logs/ai.lrm.accel.log`, 확인은 `launchctl print gui/$(id -u)/ai.lrm.accel`, 제거는 `accel_autostart.sh uninstall`(VM 은 끄지 않음)이다. `install.sh` 는 이 plist 를 설치하지 않는다.
+
+주기 점검을 넣은 계기: 2026-12-06 19:49:47 accel VM 이 꺼졌다. 게스트 기록은 `Power key pressed short` → 정상 poweroff 로, 호스트의 limactl hostagent 가 종료 요청을 보낸 경우다. 같은 시각 colima·limactl 명령 실행 기록은 없고, 저장소·훅·LaunchAgent 에 accel 을 끄는 스크립트도 없다. VM 을 Orca 에이전트 세션 안에서 켜면 hostagent 가 그 세션 환경을 물려받으므로, 세션 정리 때 신호를 받아 꺼졌을 가능성이 가장 높다(확정 못 함).
 
 ## 배치 실행(자동)
 
