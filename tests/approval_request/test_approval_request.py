@@ -25,7 +25,12 @@ def item(*answers, by=OWNER):
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.env = mock.patch.dict(os.environ, {"LRM_HUB_DIR": self.tmp, "LRM_REPORT_OUTBOX": os.path.join(self.tmp, "hub-reports.jsonl")})
+        tiers = os.path.join(self.tmp, "tiers")  # ready 를 owner 로 둔 표: 사람 승인 경로 시험(auto 는 AutoGrantTest)
+        os.makedirs(tiers)
+        with open(os.path.join(tiers, "approval_tiers.tsv"), "w", encoding="utf-8") as f:
+            f.write("^D-\t-\towner\t시험\n")
+        self.env = mock.patch.dict(os.environ, {"LRM_HUB_DIR": self.tmp, "LRM_REPORT_OUTBOX": os.path.join(self.tmp, "hub-reports.jsonl"),
+                                                "LRM_APPROVAL_TIERS_DIR": tiers, "LRM_APPROVAL_NOW": "12:05"})
         self.env.start()
         import answer_store
         self.store = answer_store.AnswerStore(self.tmp)
@@ -146,3 +151,21 @@ class GuardTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoGrantTest(Base):
+    """승인 등급 auto(12-06): 저장소 표에서 ready 는 사후 보고로 통과, 병합은 사람 승인"""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("LRM_APPROVAL_TIERS_DIR")  # 저장소 기본 표
+
+    def test_ready_auto_logged(self):
+        self.assertTrue(areq.auto_grant("D-RDY12", "o/r#12 ready 전환", SCRIPTS))
+        with open(os.path.join(self.tmp, "approval-auto.jsonl"), encoding="utf-8") as f:
+            self.assertIn("D-RDY12", f.read())
+
+    def test_merge_stays_owner(self):
+        self.assertFalse(areq.auto_grant("D-MRG3", "dev 병합 묶음", SCRIPTS))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "approval-auto.jsonl")))
+

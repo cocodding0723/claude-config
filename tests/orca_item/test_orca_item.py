@@ -25,7 +25,7 @@ class DrainTest(unittest.TestCase):
         os.chmod(p("orca"), 0o755)
         self.env = {**os.environ, "LOG": p("log"), "LRM_HUB_DIR": self.d.name, "LRM_REPORT_OUTBOX": p("box.jsonl"),
                     "LRM_REPORT_SINK": "orca", "ORCA_BIN": p("orca"), "FAIL_ON": "",
-                    "LRM_FEATURE_BOT": ""}  # 이 컴퓨터 values.env 의 FEATURE_BOT 과 무관하게 꺼진 상태에서 시작
+                    "LRM_FEATURE_BOT": "", "LRM_APPROVAL_NOW": "12:05"}  # 이 컴퓨터 values.env 의 FEATURE_BOT 과 무관하게 꺼진 상태에서 시작
         self.p = p
 
     def cli(self, *args, env=None):
@@ -64,6 +64,29 @@ class DrainTest(unittest.TestCase):
         with open(self.p("orca-drain.json")) as f:
             self.assertEqual(json.load(f)["done"], 1)
         self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
+
+    def ask_card(self, text, did, opts="1=승인 => 진행,2=거절 => 멈춤"):
+        r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "ui-layer", "--task", "T0012", "--kind", "decide",
+                     "--text", f"{text}\n배경: 시험용 작업 브랜치에서 승인 등급 확인 중\n용어: 없음", "--options", opts, "--recommend", "1", "--decision-id", did, "--reversible", "어려움", "--no-doc")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_owner_decision_deferred_outside_batch_window(self):
+        """사장님 승인 건(병합)은 12:00·18:00 밖이면 질문(needs-you) 없이 결재 대기열에 쌓임"""
+        off = {**self.env, "LRM_APPROVAL_NOW": "15:00"}
+        self.ask_card("dev 로 병합할까", "D-MRG9")
+        self.assertEqual(self.item("drain", env=off).returncode, 0)
+        self.assertFalse(any("needs-you" in ln for ln in self.log()))
+        with open(self.p("approval-queue.json")) as f:
+            self.assertEqual([v["did"] for v in json.load(f).values()], ["D-MRG9"])
+
+    def test_routine_decision_auto_approved_and_logged(self):
+        """일상 승인(dev 받기)은 질문 없이 추천안 진행 + 사후 보고 기록"""
+        self.ask_card("dev 받기 병합 진행할까", "D-SYNC1")
+        self.assertEqual(self.item("drain").returncode, 0)
+        self.assertFalse(any("needs-you" in ln for ln in self.log()))
+        self.assertEqual(self.sent("[자동 진행] D-SYNC1"), 1)
+        with open(self.p("approval-auto.jsonl")) as f:
+            self.assertIn("D-SYNC1", f.read())
 
     def test_feature_bot_from_values_splits_feature_hub_reports(self):
         with open(self.p("values.env"), "w") as f:

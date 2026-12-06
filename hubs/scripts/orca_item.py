@@ -259,11 +259,20 @@ def deliver(rep: dict, stream: str = "main") -> str:
         rows = decide_card.options(rep["options"])
         rec = int(rep.get("recommend") or 0)
         label = next((lb for n, lb, _ in rows if n == str(rec)), "")
-        if rep.get("tier") == "auto":
+        import approval_tier
+
+        tier = approval_tier.grade(rep.get("decision_id", ""), rep["text"])
+        if rep.get("tier") == "auto" or (rec and tier == approval_tier.AUTO):
             comment(iid, f"[자동 진행] {rep['decision_id']} {rec}번({label}) — 되돌리려면 창에 지시\n{text}", files)
             log_decision(rep, rec, label, "auto(질문 없이 추천안)")
+            approval_tier.log_auto(rep.get("decision_id", ""), first, "추천안 자동 진행")
             return iid
         mins = deadline_of(rep)
+        if not mins and not approval_tier.slot():  # 사장님 승인 건은 12:00·18:00 결재 묶음 때만 알림. 그 밖엔 질문을 댓글로 두고 묶음에 실음
+            opts = [f"{n}={lb}" for n, lb, _ in rows]
+            comment(iid, f"[결재 대기] {rep['decision_id']} {first}\n선택지: {', '.join(opts)} — 이 항목에 번호로 답\n{text}", files)
+            approval_tier.defer(iid, rep.get("decision_id", ""), first, opts)
+            return iid
         question = first
         if mins and rec:
             due = time.time() + mins * 60

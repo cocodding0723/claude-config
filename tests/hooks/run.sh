@@ -304,6 +304,10 @@ exp "pr-draft: gh api 로 PR 생성(draft 아님)은 거부" $PD 'gh api repos/O
 exp "pr-draft: gh api 로 draft PR 생성은 승인 확인 불가라 ask" $PD 'gh api repos/Org/RepoA/pulls -f title=t -F draft=true' "$PR" ask
 exp "pr-draft: ready 는 기록 폴더 없으면 ask" $PD 'gh pr ready 12' "$PR" ask
 mkdir -p "$HUB"
+# 아래 ready 시험은 사람 승인 경로. 저장소 승인 등급 표는 ready 를 auto 로 두므로 owner 만 있는 표로 고정(12-06)
+mkdir -p "$SB/tiers-owner"; printf '^D-\t-\towner\t시험\n' > "$SB/tiers-owner/approval_tiers.tsv"
+export LRM_APPROVAL_TIERS_DIR="$SB/tiers-owner"
+LRM_APPROVAL_TIERS_DIR="$SB/none" exp "pr-draft: 승인 등급 auto 면 ready 는 사후 보고로 통과" $PD 'gh pr ready 12' "$PR"
 exp "pr-draft: ready 승인 기록 없음 거부" $PD 'gh pr ready 12' "$PR" deny
 exp "pr-draft: ready 브랜치 인자는 번호 해석 못해 ask" $PD 'gh pr ready feat/x' "$PR" ask
 exp "pr-draft: ready 인자 없음은 ask" $PD 'gh pr ready' "$PR" ask
