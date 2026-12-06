@@ -1,6 +1,7 @@
 # 작업판 동시 실행 설정(board/lib/board_sched.py 가 읽음). 칸: 키	값	메모. 값·목록은 여기서만 고침
 # 덮어쓰기: 환경 BOARD_SCHEDULE=<다른 표 경로>(시험용)
 release_hours	4	진행 중 카드가 이 시간 넘게 갱신(heartbeat 포함)이 없고 작업 프로세스도 없으면 자동 해제
+hub_max	20	동시에 열린 기능 허브(열린 feature: epic) 상한. 결정자가 한 명이라 넘으면 답 대기로 멈춤. feature_open.sh 가 새 기능을 막음(--over-cap 으로 넘김)
 # shared: 여러 기능이 늘 같이 고치는 공용 파일·폴더(저장소 안 경로). 작업 카드가 잡지 않고 기능 마지막 통합 카드가 처리
 shared	Assets/AddressableImportOptions.yaml	Addressables 설정. 병합 거부 '범위 밖 파일' 반복
 shared	Assets/Game/Data/ExternalModule/LocalizationModule/Generated	번역 생성물. 병합 거부 반복

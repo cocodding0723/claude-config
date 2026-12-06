@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 같은 폴더
 
 MAIN_BOT = "통합"
 DEADLINES = "orca-deadlines.json"  # 기한 있는 결정 {항목 id: {did, default, label, due, ws, hub}}
+WAITS = "orca-waits.json"  # 기한 없는 결정의 대기 경고 시각 {항목 id: {did, due, hub, text}}
 FEATURE_HUB = "feat-"  # 기능 코디네이터 허브 이름 앞부분
 # 흐름 → (주제 → 항목 id 표, 옮긴 위치). 위치 = 다음에 볼 outbox 줄 번호. 한 줄 옮긴 뒤에만 그 줄 다음으로 늘림
 STREAMS = {
@@ -166,11 +167,11 @@ def log_decision(rep: dict, num: int, label: str, how: str) -> None:
             how, rep.get("text", "")[:120], "진행", "창에 다른 안 지시")) + "\n")
 
 
-def due(now: float | None = None) -> list:
-    """기한 지난 결정 [(항목 id, 기록)]"""
+def due(now: float | None = None, name: str = DEADLINES) -> list:
+    """기한 지난 결정 [(항목 id, 기록)]. name=WAITS 면 대기 경고 시각이 지난 것"""
     now = time.time() if now is None else now
     try:
-        with open(os.path.join(hub_dir(), DEADLINES), encoding="utf-8") as f:
+        with open(os.path.join(hub_dir(), name), encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return []
@@ -189,6 +190,15 @@ def expire(now: float | None = None) -> tuple:
         log_decision(d, d["default"], d["label"], "기한 지나 기본안")
         with _locked(DEADLINES) as dl:
             dl.pop(iid, None)
+        done += 1
+    for iid, d in due(now, WAITS):
+        hours = int((time.time() if now is None else now) - d["asked"]) // 3600
+        try:
+            comment(iid, f"[대기 경고] {d['did']} 답이 {hours}시간째 없음. {d['hub']} 허브가 이 답을 기다리며 멈춰 있을 수 있음 — 이미 답했으면 무시")
+        except ItemError as err:
+            return done, f"{iid}: {err}"
+        with _locked(WAITS) as wl:
+            wl.pop(iid, None)
         done += 1
     return done, ""
 
@@ -261,6 +271,14 @@ def deliver(rep: dict, stream: str = "main") -> str:
             with _locked(DEADLINES) as dl:
                 dl[iid] = {"did": rep["decision_id"], "default": rec, "label": label, "due": due,
                            "ws": rep.get("ws") or "", "hub": rep.get("hub", ""), "text": first}
+        else:
+            import decide_tier
+
+            warn = decide_tier.wait_warn_min()
+            if warn:
+                now = time.time()
+                with _locked(WAITS) as wl:
+                    wl[iid] = {"did": rep["decision_id"], "asked": now, "due": now + warn * 60, "hub": rep.get("hub", "")}
         body = f"{rep['decision_id']}\n{text}"
         ask(iid, question, [(lb, res) for _, lb, res in rows], rec, body, files)
     else:
@@ -351,7 +369,7 @@ def main(argv=None) -> int:
     sub.add_parser("expire", help="기한 지난 결정을 기본안으로 진행 기록(drain --stream main 이 함께 부름)")
     args = p.parse_args(argv)
     if args.cmd == "pending":
-        return 0 if pending(args.stream) or (args.stream == "main" and due()) else 1
+        return 0 if pending(args.stream) or (args.stream == "main" and (due() or due(name=WAITS))) else 1
     try:
         if args.cmd == "add":
             iid = ensure(args.topic, args.title) if args.topic else add(args.title, args.description)

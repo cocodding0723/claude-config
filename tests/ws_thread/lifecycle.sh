@@ -106,5 +106,14 @@ mkdir -p "$WSR/coord-feat-rank-hub"; RANK=$(epic_of rank)
 : > "$CALLS"; bash "$SCR/feature_close.sh" --slug rank --yes --result "$SB/none.html" >"$SB/out" 2>"$SB/err"; RC=$?
 chk "feature_close: 없는 결과 문서는 경고 뒤 문서 없이 한 줄만" '[ "$RC" = 0 ] && grep -q "결과 문서 없음" "$SB/err" && [ "$(cat "$CALLS")" = "add --hub feat-rank --task 없음 --kind done --card $RANK --text 기능 마무리: 남은 카드 0개·미머지 브랜치 0개. 통합 브랜치 sprint-20261118/feat-LRM-703-rank 유지" ]' "rc=$RC $(cat "$CALLS" "$SB/err")"
 
+# ---- 동시 기능 허브 상한(schedule.tsv hub_max) ----
+printf 'hub_max\t1\t시험\n' > "$SB/sched.tsv"
+: > "$CALLS"; BOARD_SCHEDULE="$SB/sched.tsv" bash "$SCR/feature_open.sh" --ticket LRM-704 --name "우편2" --base dev --slug cap >/dev/null 2>"$SB/err"; RC=$?
+chk "상한 찼으면 새 기능은 아무것도 만들지 않고 종료 4" '[ "$RC" = 4 ] && grep -q "기능 허브 상한 찼음" "$SB/err" && [ -z "$(epic_of cap)" ] && [ ! -s "$CALLS" ]' "rc=$RC $(cat "$SB/err")"
+BOARD_SCHEDULE="$SB/sched.tsv" bash "$SCR/feature_open.sh" --ticket LRM-704 --name "우편2" --base dev --slug cap --over-cap >/dev/null 2>"$SB/err"; RC=$?
+chk "--over-cap 이면 경고 뒤 엶" '[ "$RC" = 0 ] && grep -q "상한 넘김" "$SB/err" && [ -n "$(epic_of cap)" ]' "rc=$RC $(cat "$SB/err")"
+BOARD_SCHEDULE="$SB/sched.tsv" bash "$SCR/feature_open.sh" --ticket LRM-704 --name "우편2" --base dev --slug cap >/dev/null 2>&1; RC=$?
+chk "이미 연 기능의 재실행은 상한과 무관" '[ "$RC" = 0 ]' "rc=$RC"
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
