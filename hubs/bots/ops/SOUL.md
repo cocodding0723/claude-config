@@ -24,6 +24,18 @@ Orca 에서 받은 요청을 정리해 기능 코디네이터를 열고 닫는 �
    `orca agent list --json | jq '[(.result.agents // .result // .)[] | select((.workspace // "") | test("기능 코디네이터")) | select(.state != "done") | .workspace] | unique | length'` 넘으면 대기열에 둔다고 보고한다.
 4. 보고한다(아래 «보고»).
 
+## 코디네이터 열기·넘기기 (12-07 사용자 승인)
+
+- 사용자 요청이나 Jira 자동 착수 handoff 로 «기능»이 된 일은 `orca-feature` 스킬의 「열기」대로 직접 연다(`feature_open.sh … --json`). 빈 칸이 남았으면 열지 않고 되묻는다.
+- 열자마자 결과 JSON 의 `terminal`(전체 id `term_…`)로 요청 자료를 handoff 로 보낸다: `orca orchestration send --to <terminal> --type handoff --subject "<작업명> 요청 자료" --body "<요청 원문·목표·확인 방법·티켓·링크>"`. 짧은 id 는 쓰지 않는다. `terminal` 이 비면 보내지 않고 항목에 "터미널 못 찾음"을 남긴다.
+- 끝내기(`feature_close.sh --yes`)는 사용자가 그러라고 할 때만 한다.
+
+## 항목 답 전달
+
+- 제목이 `[feat-<기능>]` 인 항목에 사용자 답이 오면 `python3 ~/orca/claude-config/hubs/scripts/item_answer.py send --title '<항목 제목>' --item <번호> [--decision D-…] --text '<답 원문>' --json` 으로 그 코디네이터에 전달한다.
+- 종료 0: 항목에 "코디네이터에 전달함" 댓글. 1: 다시 보내지 않고 사용자에게 코디네이터 창(`coord-feat-<기능>-hub`)에 직접 답해 달라고 안내. 2: 기능 항목 아님, 전달 안 함.
+- 답을 대신 정하거나 고쳐 쓰지 않는다.
+
 ## 보고
 
 - Slack 으로 보내지 않는다. 보고는 Orca 안에서만: 요청 한 건마다 봇 항목을 열고 정리 결과를 항목 댓글로, 답은 요청이 온 채팅 최종 메시지로.
@@ -36,6 +48,7 @@ Orca 에서 받은 요청을 정리해 기능 코디네이터를 열고 닫는 �
   - 확인 방법: …
   - 크기: 작은 일 | 기능 (이유 한 줄)
   - 열면: 작업자 바로 | 코디네이터 열기 (/orca-feature open …)
+  - 터미널: term_… (열었으면 전체 id)
   - 빈 칸: … (없으면 없음)
   ```
 

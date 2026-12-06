@@ -260,15 +260,19 @@ fi
 
 # Accelerator 기동 확인(경고만, 실패로 치지 않음). 켜져 있으면 unity-run 배치 임포트가 캐시를 씀
 nc -z -G 1 127.0.0.1 10080 >/dev/null 2>&1 || echo "참고: Unity Accelerator(127.0.0.1:10080) 미응답 — 캐시 없이 임포트됨. 켜기: colima start accel && docker start unity-accelerator" >&2
+# 열자마자 handoff 를 보낼 곳: 전체 터미널 id(짧은 id 는 겹칠 수 있음). 이미 떠 있던 코디네이터면 살아 있는 터미널에서 찾음
+TERM_ID=""
+[ "$DRY" = 1 ] || TERM_ID=$(python3 "$HERE/item_answer.py" terminal --hub "$HUB_SLUG" --output "$HUB_OUT" 2>/dev/null) || TERM_ID=""
 if [ "$JSON" = 1 ]; then
   jq -nc --arg s "$STATUS" --arg slug "$SLUG" --arg t "$TICKET" --arg p "$P_KEY" --arg b "$BRANCH" --arg bs "$BRANCH_STATE" --arg base "$BASE_REF" \
-    --arg hub "$HUB" --arg e "$EPIC" --arg es "$EPIC_STATE" --arg role "$ROLE_OUT" --arg out "$HUB_OUT" --arg skip "$SKIP_APPLIED" --argjson caps "${CAPS_JSON:-null}" \
-    '{status:$s, caps:$caps, project:$p, slug:$slug, ticket:$t, branch:$b, branch_state:$bs, base:$base, hub:$hub, epic:$e, epic_state:$es, role_file:$role, skips:$skip, hub_output:$out}'
+    --arg hub "$HUB" --arg e "$EPIC" --arg es "$EPIC_STATE" --arg role "$ROLE_OUT" --arg out "$HUB_OUT" --arg skip "$SKIP_APPLIED" --arg term "$TERM_ID" --argjson caps "${CAPS_JSON:-null}" \
+    '{status:$s, caps:$caps, project:$p, slug:$slug, ticket:$t, branch:$b, branch_state:$bs, base:$base, hub:$hub, terminal:$term, epic:$e, epic_state:$es, role_file:$role, skips:$skip, hub_output:$out}'
 else
   echo "상태: $STATUS"
   echo "프로젝트: $P_KEY (${TICKET:-티켓 없음})"
   echo "브랜치: $BRANCH ($BRANCH_STATE, 기준 $BASE_REF)"
   echo "허브: $HUB"
+  [ "$DRY" = 1 ] || echo "터미널: ${TERM_ID:-찾지 못함 — orca terminal list 로 coord-$HUB_SLUG-hub 확인}"
   echo "epic: $EPIC ($EPIC_STATE, label $LABEL)"
   [ -z "$SKIP_NAMES" ] || echo "건너뛰기: ${SKIP_APPLIED:-적용 안 함(이미 연 기능 — board-skip $EPIC <이름> 급함 --user-said \"<원문>\" 으로 검)}"
   [ -z "$CAPS_LINE" ] || echo "구현 상한: $CAPS_LINE"
