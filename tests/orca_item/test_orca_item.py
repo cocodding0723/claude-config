@@ -175,6 +175,24 @@ class DrainTest(unittest.TestCase):
         self.assertFalse(any("기한" in ln for ln in asks))
         self.assertFalse(os.path.exists(self.p("orca-deadlines.json")))
 
+    def test_blocking_decision_warns_once_after_wait(self):
+        ws = self.p("ws")
+        os.makedirs(ws)
+        self.assertEqual(self.decide("D-MRG2", None, ws).returncode, 0)
+        self.assertEqual(self.item("drain").returncode, 0)
+        self.assertEqual(self.item("pending").returncode, 1, "경고 시각 전에는 할 일 없음")
+        with open(self.p("orca-waits.json")) as f:
+            wl = json.load(f)
+        wl["it-1"]["due"] = 0
+        with open(self.p("orca-waits.json"), "w") as f:
+            json.dump(wl, f)
+        self.assertEqual(self.item("pending").returncode, 0)
+        self.assertEqual(self.item("drain").returncode, 0)
+        warns = [ln for ln in self.log() if "[대기 경고] D-MRG2" in ln]
+        self.assertEqual(len(warns), 1)
+        self.assertFalse(any(ln.startswith("bot item set") and "--status in-progress" in ln for ln in self.log()), "기본안으로 진행하지 않음")
+        self.assertEqual(self.item("pending").returncode, 1, "한 번만 경고")
+
     def test_decision_without_reversible_rejected(self):
         r = self.decide("D-DL3", None, self.d.name)
         self.assertNotEqual(r.returncode, 0)

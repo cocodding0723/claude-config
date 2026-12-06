@@ -206,6 +206,19 @@ def deadline_min(did: str, reversible: str, path: str = "") -> int:
     return 0
 
 
+def wait_warn_min(path: str = "") -> int:
+    """기한 없는 결정의 대기 경고(분). 0 = 경고 없음. 표 wait 줄 한 곳"""
+    path = path or table_path()
+    if not path:
+        return 0
+    with open(path, encoding="utf-8") as f:
+        for ln in f:
+            c = ln.rstrip("\r\n").split("\t")
+            if len(c) >= 3 and c[0] == "wait" and c[1] == BLOCK and c[2].isdigit():
+                return int(c[2])
+    return 0
+
+
 def check(tier: str, did: str, reversible: str, table=None) -> str:
     """상한 안이면 ''. 넘으면 원인 — 조치"""
     if tier not in TIERS:

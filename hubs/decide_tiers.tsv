@@ -5,6 +5,7 @@
 # reversible<TAB>값<TAB>상한             --reversible 값별 상한. 값이 없으면 block
 # id<TAB>결정 번호 정규식<TAB>상한<TAB>설명   번호 앞부분이 맞으면 적용. 여러 줄이 맞으면 가장 엄한 상한
 # deadline<TAB>되돌리기 값<TAB>분   Orca 항목 결정의 기한. 지나면 추천안(기본안)으로 진행·장부 기록(orca_item.py expire). 상한 block 이면 기한 없음
+# wait<TAB>block<TAB>분   기한 없는 결정이 이만큼 답이 없으면 항목에 대기 경고 1회(orca_item.py expire). 허브가 답을 기다리며 멈춘 것을 드러냄
 # autopilot<TAB>id|reversible<TAB>값<TAB>설명   자율주행(board-delegate autopilot)이 켜진 프로젝트에서 사람 없이 통과하는 범위.
 #   id 줄은 번호 규칙 상한과 무관하게 통과. reversible 줄은 번호 규칙이 block 인 결정(검수·병합·ready·Jira·시트)을 빼고 통과.
 #   --needs-user 카드는 늘 사람에게. 여기 없는 것은 위 상한 그대로
@@ -32,3 +33,4 @@ cowork	present	proceed	사용자가 자리에 있음. 카드를 보내고 추천
 cowork	away	auto	야간 창·자리 비움. 카드 없이 추천안 진행, 묶음 보고
 deadline	쉬움	30	되돌리기 쉬움: 30분 뒤 기본안
 deadline	보통	120	되돌리기 보통: 2시간 뒤 기본안
+wait	block	240	기한 없는 결정: 4시간 답 없으면 대기 경고
