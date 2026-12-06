@@ -25,6 +25,7 @@ import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
 import dev_merge  # noqa: E402  dev 대상 조건 충족 PR 자동 ready·병합(12-03)
 import pr_doc  # noqa: E402  기능 PR 변경 문서 전송 기록(12-03)
+import bot_chat_approval as bca  # noqa: E402  봇 채팅의 사용자 지시(12-06)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -162,6 +163,14 @@ def prompt_ok(kind):
     """메인 대화의 사용자 직접 지시(prompt_approval). 세션 기록을 못 읽으면 Unknown"""
     try:
         return bool(ua.find(EV, kind))
+    except OSError as e:
+        raise Unknown(f"세션 기록을 읽지 못함: {e}")
+
+
+def chat_ok(kind, repo, num=""):
+    """봇 홈 채팅의 사용자 지시(bot_chat_approval). 세션 기록을 못 읽으면 Unknown"""
+    try:
+        return bool(bca.find(EV, kind, repo, num))
     except OSError as e:
         raise Unknown(f"세션 기록을 읽지 못함: {e}")
 
@@ -310,6 +319,9 @@ def check_create(toks, flags, repo, here):
         return None
     if ws.allowed(here, repo, head, origin_repo) or plan_ok(pa.find_pr, repo, head, base) or prompt_ok("pr"):
         return None
+    # 허용 범위: 봇 홈 세션(~/.orca/bots/<봇>)에서 사용자가 TTL 안에 'PR 올려' 처럼 직접 지시한 draft PR 생성만(12-06). 근거는 세션 기록의 사람 줄
+    if chat_ok("pr", repo):
+        return None
     if fp.find_pr(hub_dir(), repo, head, origin_repo):  # 계획 승인된 기능의 통합 브랜치(11-20). 작업판 조회는 위 길이 다 아닐 때만
         return None
     did = pr_create_id(repo, head)
@@ -325,6 +337,9 @@ def check_ready(arg, repo, here, item=""):
     if self_merge(r) or approved(r, n):
         return None
     if item.isdigit() and not bot_merge.why_not(item, n, here, kind="ready"):  # 봇 항목 owner 승인(12-03, 병합과 같은 확인)
+        return None
+    # 허용 범위: 봇 홈 세션에서 사용자가 이 PR(글의 번호, 없으면 세션이 최근 다룬 PR)의 ready·병합을 지시했을 때(12-06)
+    if chat_ok("ready", r, n):
         return None
     # dev 자동 ready 는 사람 확인 없이 병합까지 가므로, 변경 문서(HTML·PDF)를 Orca 항목으로 보낸 기록(pr_doc_send.py)이 있을 때만 허용(사용자 12-03).
     # 허용 범위: dev_merge 경로만. 사용자 승인·봇 항목 승인·auto_ready 경로는 이 검사를 받지 않음
@@ -425,6 +440,11 @@ def check_segment(toks, here, depth=0):
             if num.isdigit() and target and admin_ok(target, num):
                 return None
             return "deny", MERGE_REASON + f" (--admin 은 PR #{num or '?'} 승인 기록(결정 카드 {MRG_PREFIX}{num or '<번호>'}·pr: 승인)이 있을 때 한 번만)"
+        u = PR_URL.match(pos[2]) if len(pos) > 2 else None
+        num = u.group(2) if u else (pos[2].lstrip("#") if len(pos) > 2 else "")
+        # 허용 범위: 봇 홈 세션에서 사용자가 TTL 안에 이 저장소#번호 병합을 지시했을 때(12-06). 번호 없는 병합·--admin 은 여기 오지 않거나 위에서 끝남
+        if num.isdigit() and target and chat_ok("merge", target, num):
+            return None
         if dev_merge.covers(target):  # dev 대상 조건 충족 병합(12-03). 미충족이면 사유를 붙여 아래 길로
             why = dev_merge.why_not_merge(target, (pos[2] if len(pos) > 2 else "").split("/")[-1].lstrip("#"), flags)
             if not why:
