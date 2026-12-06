@@ -13,7 +13,7 @@ import sys
 
 # (코드, 사유 원문 패턴, 대신 할 일). 코드는 hook_stats 가 묶는 키라 바꾸지 않음. 위에서부터 첫 일치
 HINTS = (
-    ("find-wide", r"검색 대상 .* 루트·홈 전체",
+    ("find-wide", r"검색 대상 .* 루트 전체",
      "폴더를 지정 — rg --files ~/orca/workspaces/<저장소> | rg <이름> · 이름만 찾으면 mdfind -name <이름> · 저장소 안이면 git ls-files | rg <이름>"),
     ("write-opaque", r"쓰기 대상을 해석할 수 없음",
      "파일 내용은 Write 도구로 쓰고(heredoc·python -c 로 파일 쓰기 금지), 임시 스크립트는 scratchpad 에 Write 한 뒤 ~/.config/lrm-hubs/test-box <스크립트> 로 실행"),

@@ -20,7 +20,7 @@ dh() {
 # dhr <사유> [세션] → deny_hint.py 가 고친 사유
 dhr() { jq -cn --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}' | python3 -I "$H/lib/deny_hint.py" ${2:-} | jq -r '.hookSpecificOutput.permissionDecisionReason'; }
 
-r=$(dh 'find ~ -name x'); case "$r" in "[find-wide] "*"대신: "*rg*) ok "find ~ 에 코드·대신 명령";; *) ko "find ~" "$r";; esac
+r=$(dh 'find / -name x'); case "$r" in "[find-wide] "*"대신: "*rg*) ok "find / 에 코드·대신 명령";; *) ko "find /" "$r";; esac
 [ "$(dh 'find ./x -name y')" = pass ] && ok "통과 결과는 그대로" || ko "통과" "출력 바뀜"
 r=$(dhr "처음 보는 사유"); [ "$r" = "처음 보는 사유" ] && ok "모르는 사유는 원문 유지" || ko "모르는 사유" "$r"
 r=$(dhr "작업 공간을 직접 만들지 않음(git worktree add 거부)"); case "$r" in "[worktree-add] "*create_worker_ws.sh*) ok "worktree add 안내";; *) ko "worktree" "$r";; esac
@@ -30,9 +30,9 @@ r=$(dhr "[find-wide] 이미 붙은 사유"); [ "$r" = "[find-wide] 이미 붙은
 
 # 같은 세션 같은 코드 2회째: 짧은 안내. 다른 세션·다른 코드는 첫 안내
 dh 'find / -name x' s1 >/dev/null
-r=$(dh 'find ~ -name x' s1); case "$r" in "[find-wide] 같은 거부 2회째"*"대신: "*) ok "2회째는 짧은 안내";; *) ko "2회째" "$r";; esac
-case "$r" in *"루트·홈 전체"*) ko "2회째 원문 생략" "$r";; *) ok "2회째는 원문 생략";; esac
-r=$(dh 'find ~ -name x' s2); case "$r" in "[find-wide] "*"루트·홈 전체"*) ok "다른 세션은 첫 안내";; *) ko "다른 세션" "$r";; esac
+r=$(dh 'find / -name x' s1); case "$r" in "[find-wide] 같은 거부 2회째"*"대신: "*) ok "2회째는 짧은 안내";; *) ko "2회째" "$r";; esac
+case "$r" in *"루트 전체"*) ko "2회째 원문 생략" "$r";; *) ok "2회째는 원문 생략";; esac
+r=$(dh 'find / -name x' s2); case "$r" in "[find-wide] "*"루트 전체"*) ok "다른 세션은 첫 안내";; *) ko "다른 세션" "$r";; esac
 r=$(dhr "git stash drop/clear 차단됨." s1); case "$r" in *"회째"*) ko "다른 코드" "$r";; *) ok "다른 코드는 첫 안내";; esac
 r=$(dhr "git stash drop/clear 차단됨." "../x"); case "$r" in *"회째"*) ko "이상한 세션 id" "$r";; *) ok "이상한 세션 id 는 상태 안 씀";; esac
 
