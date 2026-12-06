@@ -144,6 +144,10 @@ PR 이 끝난 워크스페이스는 위 조건 2(미커밋 0)·3(휴지 일수)�
 | PR 닫힘 즉시 정리 유예(분) | 10 | `WS_GC_PR_DONE_GRACE_MIN` |
 | 허브 마무리 뒤 종료 반영 유예(분) | 10 | `WS_GC_HUB_REOPEN_GRACE_MIN`. 이 시간 뒤 활동·커밋만 재개로 판정 |
 | PR 닫힘 즉시 정리 보관 상한(MB) | 2048 | `WS_GC_PR_DONE_MAX_MB`. 넘으면 `archive_big` 로 남김 |
+| 상한 초과 처리 | `skip` | `--big-patch-only`·`WS_GC_BIG_MODE=patch`. 추적 변경 patch·상태·HEAD 만 보관하고 결과물은 버림(이름만 `dropped.txt`). 미확인 파일이 있으면 그대로 `archive_big` |
+| PR 없는 병합 기준 기본 브랜치 | `origin/dev origin/develop origin/main origin/master` | `WS_GC_DEFAULT_REFS` |
+| 기본 브랜치 포함 정리 보관 위치 | `~/orca/ws-gc-backup` | `WS_GC_BACKUP` |
+| worker-list 쪽 수 상한 | 200(쪽당 100) | `WS_GC_MAX_PAGES`. 12-07 워커 기록 5200건으로 옛 상한 50 에 걸려 판정 전체가 멈췄다 |
 | 부산물·보관 대상 정규식, 보호 브랜치, 허브 접두사 | 블록 안 | 파일 수정 |
 | Slack 전송 스크립트 | `~/.config/lrm-hubs/slack_notify.sh` | `WS_GC_NOTIFY`(시험용) |
 
@@ -292,6 +296,25 @@ bash ~/.config/lrm-hubs/release_ws.sh --dispatch <id> [--dry-run] [--json]
 | Unity 생성물 = 캐시 | `ProjectSettings/ProjectVersion.txt` 가 있는 곳에서 `Library/ Temp/ Logs/ UserSettings/ obj/ .vscode/ .claude/` 와 루트 `*.csproj *.sln *.slnx` 는 폴더째 캐시(보관 없이 삭제). 목록은 `CFG_UNITY_CACHE_RE` 한 곳 | 그 밖 gitignore 파일(예: `Assets/Editor/Auth/GoogleEditorAuthSettings.asset`)은 지금처럼 미확인 → 병합 정리 때 보관 뒤 삭제 |
 
 판단 근거: 카드의 통합 브랜치 이름 규칙(`origin/sprint-…/…` 상위 브랜치)으로 병합을 보지 않았다. 통합 브랜치에 들어갔어도 dev 에 병합되기 전이면 기능이 끝나지 않았고, 통합 브랜치가 dev 에 들어가면 `origin/dev` 조상 판정으로 잡힌다. `board-merge` 직후 정리는 하지 않는다(카드 정리는 PR 병합 시점에 한꺼번에).
+
+## PR 없이 기본 브랜치에 포함된 곳(2026-12-07)
+
+12-06 시험 점검에서 PR 이 없지만 HEAD 가 이미 `origin/dev` 에 들어간 작업 공간 24곳이 '미커밋'으로 남았다. 위 조상 판정은 브랜치 위 자기 커밋이 있어야 해서(막 만든 빈 브랜치 보호) dev 위에서 조사만 한 곳·detached 작업 공간을 못 잡았다.
+
+| 경우 | 판정 | 처리 |
+|---|---|---|
+| PR 0개(detached 는 PR 조회 없음) + HEAD 가 `WS_GC_DEFAULT_REFS` 중 하나의 조상 | 병합됨(`merged_default`, 로그 `PR 없음·HEAD 가 <ref> 에 포함`) | 아래 남은 변경에 따라 |
+| 남은 변경이 결과물(TestResults·Recordings·docs/out 등)·Unity 재임포트 부산물·캐시뿐 | 정리 | `~/orca/ws-gc-backup/<폴더>-<시각>/` 에 `tracked.patch`·`staged.patch`·`status.txt`·`meta.txt`(HEAD·브랜치)·`files/` 보관, 대조 일치 뒤 삭제 |
+| 추적 소스 수정 또는 미확인(목록 밖 미추적·gitignore) 파일이 있음 | 보존(`merged_keep`) | `KEEP_CODE` 로그에 경로를 남김 |
+| 보관량이 상한(2GB) 초과 | 기본 `archive_big` 으로 보존 | `--big-patch-only` 면 patch·상태·HEAD 만 보관하고 결과물은 버림 |
+
+보호 장치:
+- 자기 커밋이 없는 곳(막 만든 빈 브랜치·detached)은 `--days`(기본 2일) 동안 활동이 없어야 한다. 자기 커밋이 있으면 PR 닫힘 정리와 같은 유예(10분).
+- 창이 붙은 곳은 이 경로로 정리하지 않는다.
+- PR 이 하나라도 있으면 PR 규칙만 따른다. `gh` 조회가 실패하면 PR 없음으로 보지 않는다.
+- Flutter 데스크톱 `macos/Flutter/ephemeral/`·`windows|linux/flutter/ephemeral/` 은 캐시로 본다(12-07 `stonefish` 실측).
+
+판단 근거: 통합 브랜치(`origin/sprint-…`)에만 든 곳은 이번 범위에서 병합으로 보지 않았다. dev 에 스쿼시 병합되면 조상 관계가 끊겨 남는데, 12-07 기준 미커밋 33곳 중 27곳이 HEAD 는 원격에 있으나 기본 브랜치 조상이 아닌 경우다. 별도 판정(통합 브랜치 PR 병합 여부)이 필요하다.
 
 ## 마무리된 허브 정리(2026-11-21)
 

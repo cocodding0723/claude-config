@@ -17,6 +17,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export WS_GC_INBOX="$SB/inbox"   # 허브 색인이 실제 ~/.config 로 새지 않게 격리
 export LRM_CLOSED_HUBS="$SB/closed_hubs.txt"
 export WS_GC_HUB_REOPEN_GRACE_MIN=10
+export WS_GC_BACKUP="$SB/backup"   # 기본 브랜치 포함 정리 보관이 실제 ~/orca/ws-gc-backup 로 새지 않게 격리
 export WS_GC_PLAIN_ROOTS="$SB/plain"   # 실제 ~/orca/claude-config-wt 를 보지 않게 격리
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 FAKE="$SB/fake" ROOT="$SB/ws" ARC="$SB/archive" O="$SB/origin" BIN="$SB/bin" W="$ROOT/repoA"
@@ -775,6 +776,42 @@ gc --only coord-reopen- --apply
 chk "[HUB] 여유 뒤 재개 허브 보존·목록 제거" '[ "$RC" = 0 ] && [ -d "$W/coord-reopen-activity" ] && [ -d "$W/coord-reopen-commit" ] && ! grep -q "coord-reopen-activity\|coord-reopen-commit" "$LRM_CLOSED_HUBS" && [ "$(rm_calls)" = 1 ]'
 chk "[HUB] 여유 안 활동·커밋: 보관 뒤 삭제" '[ ! -e "$W/coord-reopen-grace" ] && ! grep -q "coord-reopen-grace" "$LRM_CLOSED_HUBS" && [ -d "$(ls -d "$ARC"/coord-reopen-grace-* | head -1)" ]'
 chk "[HUB] 옛 목록 경고·보존·목록 유지" 'has "CLOSED_HUBS_WARN" && has "SKIP hub repoA/coord-reopen-legacy" && [ -d "$W/coord-reopen-legacy" ] && grep -Fxq "$W/coord-reopen-legacy" "$LRM_CLOSED_HUBS"'
+
+# ---- MD. PR 없이 HEAD 가 기본 브랜치에 포함(12-07): 결과물만이면 보관 뒤 정리, 작업물은 보존 ----
+mdws() { # 이름 [branch|detach] 활동분전 : origin/main 에서 시작, 자기 커밋 없음
+  clone "$1"
+  if [ "$2" = detach ]; then git -C "$W/$1" checkout -q --detach origin/main; reg "$1" "" $((NOW_MS - $3 * 60000))
+  else git -C "$W/$1" checkout -q -b "feat/$1" origin/main; reg "$1" "refs/heads/feat/$1" $((NOW_MS - $3 * 60000)); fi
+  mkdir -p "$W/$1/TestResults" "$W/$1/Recordings"; echo r > "$W/$1/TestResults/a.xml"; echo v > "$W/$1/Recordings/m.mp4"
+}
+mdws md_det detach 4000                                       # detached·결과물만
+mdws md_empty branch 4000                                     # 막 만든 뒤 오래 쉰 빈 브랜치
+mdws md_fresh branch 30                                       # 막 만든 빈 브랜치(보호)
+mdws md_src detach 4000; echo edit >> "$W/md_src/README.md"   # 추적 소스 수정
+mdws md_new branch 4000; mkdir -p "$W/md_new/src"; echo c > "$W/md_new/src/New.cs"  # 미확인 새 파일
+mdws md_big detach 4000; head -c 1200000 /dev/zero > "$W/md_big/TestResults/big.bin"; printf 'line1\r\nline2\r\n' > "$W/md_big/Assets/Sound/s/a.LICENSE.txt"  # 줄바꿈만 바뀐 추적 파일(patch 대상)
+mdws md_bigsrc detach 4000; head -c 1200000 /dev/zero > "$W/md_bigsrc/TestResults/big.bin"; mkdir -p "$W/md_bigsrc/src"; echo c > "$W/md_bigsrc/src/X.cs"
+mdws md_flutter branch 4000; mkdir -p "$W/md_flutter/macos/Flutter/ephemeral"; echo x > "$W/md_flutter/macos/Flutter/ephemeral/Flutter-Generated.xcconfig"; echo 'macos/Flutter/ephemeral/' >> "$W/md_flutter/.git/info/exclude"
+regen_live
+mdlog() { grep "repoA/$1 " "$ARC/ws_gc.log" | tail -2; }
+WS_GC_PR_DONE_MAX_MB=1 gc --only md_
+chk "[MD] detached·결과물만: 기본 브랜치 포함으로 후보" 'has "CANDIDATE repoA/md_det merged_default PR 없음·HEAD 가 origin/[a-z]* 에 포함 branch=detached"' "$(mdlog md_det)"
+chk "[MD] 오래 쉰 빈 브랜치: 후보" 'has "CANDIDATE repoA/md_empty merged_default"' "$(mdlog md_empty)"
+chk "[MD] 막 만든 빈 브랜치: 병합으로 안 침" '! has "repoA/md_fresh merged_default"' "$(mdlog md_fresh)"
+chk "[MD] 추적 소스 수정: 보존·이유 기록" 'has "SKIP merged_keep repoA/md_src .*추적 수정 1" && has "KEEP_CODE repoA/md_src 추적 수정 1"' "$(mdlog md_src)"
+chk "[MD] 미확인 새 파일: 보존" 'has "SKIP merged_keep repoA/md_new .*미확인 1"' "$(mdlog md_new)"
+chk "[MD] 상한 초과 기본값: 건너뜀(archive_big)" 'has "SKIP archive_big repoA/md_big"' "$(mdlog md_big)"
+chk "[MD] Flutter 데스크톱 ephemeral 은 캐시" 'has "CANDIDATE repoA/md_flutter merged_default"' "$(mdlog md_flutter)"
+WS_GC_PR_DONE_MAX_MB=1 gc --only md_big --big-patch-only
+chk "[MD] --big-patch-only: patch 만 보관 후보" 'has "CANDIDATE repoA/md_big merged_default .*patch·상태만 보관"' "$(mdlog md_big)"
+WS_GC_PR_DONE_MAX_MB=1 gc --only md_bigsrc --big-patch-only
+chk "[MD] --big-patch-only 라도 미확인 파일이 있으면 보존" '! has "CANDIDATE repoA/md_bigsrc"' "$(mdlog md_bigsrc)"
+FAKE_RM_CHECK_DIRTY=1 WS_GC_PR_DONE_MAX_MB=1 gc --only md_ --apply --big-patch-only
+D=$(ls -d "$SB/backup"/md_det-* 2>/dev/null | head -1)
+chk "[MD] apply: 보관 폴더에 patch·status·HEAD·결과물" '[ ! -e "$W/md_det" ] && [ -f "$D/tracked.patch" ] && [ -f "$D/status.txt" ] && grep -q "^head	$(git --git-dir "$O/repoA.git" rev-parse main)" "$D/meta.txt" && [ -f "$D/files/TestResults/a.xml" ] && [ -f "$D/files/Recordings/m.mp4" ]' "$(mdlog md_det) $D"
+B=$(ls -d "$SB/backup"/md_big-* 2>/dev/null | head -1)
+chk "[MD] apply 상한 초과: patch 보관·결과물 버림(이름만 dropped.txt)" '[ ! -e "$W/md_big" ] && [ -s "$B/tracked.patch" ] && grep -q "TestResults" "$B/dropped.txt" && [ -z "$(ls -A "$B/files")" ]' "$(mdlog md_big) $B"
+chk "[MD] apply: 작업물 있는 곳·막 만든 곳은 그대로" '[ -e "$W/md_src" ] && [ -e "$W/md_new" ] && [ -e "$W/md_fresh" ] && [ -e "$W/md_bigsrc" ]'
 
 bash "$HERE/adopt.sh" || FAIL=$((FAIL + 1))
 echo "----"; echo "통과 $PASS · 실패 $FAIL"

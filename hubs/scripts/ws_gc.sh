@@ -26,16 +26,16 @@ CFG_LICENSE_RE='^Assets/(.*/)?Sound/.*\.LICENSE\.txt$'
 # Unity·Firebase 리졸버가 열 때 다시 쓰는 추적 파일. 경로만으로는 부산물이 아님: 바뀐 줄이 전부 regen_line_re 의 해당 줄 형식일 때만 부산물(되돌린 뒤 삭제)
 CFG_REGEN_RE='^(Assets/Plugins/Android/AndroidManifest\.xml|Assets/Plugins/Android/FirebaseApp\.androidlib/res/values/google-services\.xml|Assets/Plugins/Easy Save 3/Resources/ES3/ES3Defaults\.asset|Assets/Editor/SpineSettings\.asset|ProjectSettings/ProjectSettings\.asset)$|\.meta$'
 # ── 결과물 허용 목록: 추적 안 되는(미추적·gitignore) 파일이 여기에 들 때만 보관 뒤 삭제. 목록 밖은 전부 "미확인"이라 작업 공간을 보존 ──
-CFG_OUTPUT_DIRS_RE='^(docs/out|evidence|TestResults)/|/TestResults/'   # 결과물 폴더(대소문자 구분)
+CFG_OUTPUT_DIRS_RE='^(docs/out|evidence|TestResults|Recordings)/|/TestResults/'   # 결과물 폴더(대소문자 구분). Recordings 는 Unity Recorder 녹화
 CFG_OUTPUT_ROOT_RE='^[^/]+\.(html|md|png|jpe?g|gif|mp4|txt|log)$'       # 작업 공간 루트의 결과물 파일(확장자 대소문자 무시)
 # 게임 소스 폴더 아래는 허용 목록과 겹쳐도 항상 보존(새 에셋·코드일 수 있음)
 CFG_SOURCE_DIR_RE='^(Assets|Packages|ProjectSettings)/'
 # 다시 만들어지는 gitignore 캐시 후보(폴더는 끝에 /). 폴더 이름만으로 캐시라고 단정하지 않음: 아래 CFG_CACHE_GENERATED_RE 밖 파일이 안에 있으면 보존
 # Flutter 생성물(android/.gradle·android/app/build·android/app/.cxx(CMake)·build·ios/Flutter/ephemeral·ios/Pods 와 매번 다시 쓰는 설정 4종)·Unity BurstCache 는 폴더째 접어 펼치지 않음(속도)
-CFG_CACHE_RE='^(Library|Temp|obj|Logs|UserSettings|\.vs|\.idea|node_modules)/$|(^|/)(\.dart_tool|node_modules|__pycache__)/$|^[^/]+\.(csproj|sln)$|^\.flutter-plugins(-dependencies)?$|^\.claude/settings\.local\.json$|^\.DS_Store$|^Library/BurstCache/$|^(android/\.gradle|android/app/build|android/app/\.cxx|android/build|build|ios/Flutter/ephemeral|ios/Pods|ios/\.symlinks)/$|^android/local\.properties$|^ios/Flutter/(Generated\.xcconfig|flutter_export_environment\.sh|Flutter\.podspec)$'
+CFG_CACHE_RE='^(Library|Temp|obj|Logs|UserSettings|\.vs|\.idea|node_modules)/$|(^|/)(\.dart_tool|node_modules|__pycache__)/$|^[^/]+\.(csproj|sln)$|^\.flutter-plugins(-dependencies)?$|^\.claude/settings\.local\.json$|^\.DS_Store$|^Library/BurstCache/$|^(android/\.gradle|android/app/build|android/app/\.cxx|android/build|build|ios/Flutter/ephemeral|ios/Pods|ios/\.symlinks|macos/Flutter/ephemeral|(windows|linux)/flutter/ephemeral)/$|^android/local\.properties$|^ios/Flutter/(Generated\.xcconfig|flutter_export_environment\.sh|Flutter\.podspec)$'
 # 캐시 폴더 안에서 "지워도 되는 것" 목록(도구가 다시 만드는 하위 경로). 캐시 폴더 안의 파일은 이 목록에 든 것만 버리고,
 # 목록 밖은 확장자와 상관없이 전부 미확인으로 보존함(.kt·.mp4 같은 목록에 없는 파일도 보존)
-CFG_CACHE_GENERATED_RE='^(Library/(PackageManager|PackageCache|Artifacts|Bee|ScriptAssemblies|ShaderCache|StateCache|BuildCache|PlayerDataCache|APIUpdater|Search|SourceAssetDB|BuildProfiles|BurstCache)/|android/\.gradle/|android/app/build/|android/app/\.cxx/|android/build/|build/|ios/Flutter/ephemeral/|ios/Pods/|ios/\.symlinks/|android/local\.properties$|ios/Flutter/(Generated\.xcconfig|flutter_export_environment\.sh|Flutter\.podspec)$|(.*/)?node_modules/|(.*/)?__pycache__/|(.*/)?\.dart_tool/|Temp/|Logs/|\.vs/|obj/(Debug|Release)/)|^Library/([^/.]+|[^/]+\.(asset|json|meta|txt|log))$|^obj/(project\.assets\.json|[^/]+\.nuget\.[^/]+)$'
+CFG_CACHE_GENERATED_RE='^(Library/(PackageManager|PackageCache|Artifacts|Bee|ScriptAssemblies|ShaderCache|StateCache|BuildCache|PlayerDataCache|APIUpdater|Search|SourceAssetDB|BuildProfiles|BurstCache)/|android/\.gradle/|android/app/build/|android/app/\.cxx/|android/build/|build/|ios/Flutter/ephemeral/|macos/Flutter/ephemeral/|(windows|linux)/flutter/ephemeral/|ios/Pods/|ios/\.symlinks/|android/local\.properties$|ios/Flutter/(Generated\.xcconfig|flutter_export_environment\.sh|Flutter\.podspec)$|(.*/)?node_modules/|(.*/)?__pycache__/|(.*/)?\.dart_tool/|Temp/|Logs/|\.vs/|obj/(Debug|Release)/)|^Library/([^/.]+|[^/]+\.(asset|json|meta|txt|log))$|^obj/(project\.assets\.json|[^/]+\.nuget\.[^/]+)$'
 # Unity 프로젝트(ProjectSettings/ProjectVersion.txt 있음)에서만: 에디터·IDE 가 다시 만드는 gitignore 폴더·솔루션 파일은 폴더째 캐시(보관 없이 삭제).
 # 12-02 실측: hotreload 솔루션 csproj 73개·.vscode·UserSettings 가 "미확인"으로 세져 병합된 곳 27곳이 dirty 로 남음. Assets 아래 gitignore 설정 파일(인증 설정 등)은 여기 없으므로 계속 보관
 CFG_UNITY_CACHE_RE='^(Library|Temp|Logs|UserSettings|obj|\.vscode|\.claude)/|^[^/]+\.(csproj|sln|slnx)$'
@@ -46,7 +46,7 @@ CFG_RM_DIRTY_RE='modified or untracked|contain(s|ing) submodules|uncommitted|dir
 CFG_RM_DIRTY_STATUS_RE='\.[[:space:]]+[ MADRCTU?!]{1,2}[[:space:]]+[^[:space:]]'
 CFG_NOISE_LOG_MAX=20                                     # 부산물 근거로 로그에 남길 경로 수
 CFG_LOG_MAX_BYTES=2097152                                # 로그가 이 크기를 넘으면 .1 로 돌림
-CFG_MAX_PAGES=50                                         # worker-list 쪽 수 상한
+CFG_MAX_PAGES="${WS_GC_MAX_PAGES:-200}"                  # worker-list 쪽 수 상한(쪽당 100). 12-07 워커 기록 5200건 넘어 50쪽 상한에 걸려 중단됨
 CFG_NOTIFY="${WS_GC_NOTIFY:-$HOME/.config/lrm-hubs/slack_notify.sh}"
 CFG_SLACK_TAG="ws-gc"
 CFG_PLACE_LOCK_WAIT=900                                  # 같은 곳을 다른 실행이 처리 중일 때 기다리는 최대 초(넘으면 건너뜀)
@@ -61,6 +61,11 @@ CFG_MERGE_BASES="${WS_GC_MERGE_BASES:-main origin/main master origin/master}"  #
 # PR 없는 카드 브랜치(board-merge 로 통합 브랜치에 병합 → 통합 브랜치 PR 로 dev 에 들어감)의 병합 판정 기준 원격 ref. HEAD 가 이 중 하나의 조상이면 병합됨
 CFG_MERGED_REFS="${WS_GC_MERGED_REFS:-origin/dev origin/main origin/master}"
 # Orca 밖 수동 작업 공간(git worktree)이 모이는 폴더. 바로 아래 폴더만 봄. 로컬 병합·미커밋 0·창 없음일 때만 git worktree remove(--force 안 씀)
+# PR 없이 HEAD 가 이 원격 기본 브랜치(앞에서부터) 안에 있으면 병합됨. 이름 있는 브랜치·detached 모두. 12-06 PR 없는 dev 포함 곳 24곳이 dirty 로 남음
+CFG_DEFAULT_REFS="${WS_GC_DEFAULT_REFS:-origin/dev origin/develop origin/main origin/master}"
+CFG_BACKUP="${WS_GC_BACKUP:-$HOME/orca/ws-gc-backup}"    # 기본 브랜치 포함 정리의 보관 위치(patch·status·HEAD·결과물)
+# 보관할 미커밋이 상한(WS_GC_PR_DONE_MAX_MB)을 넘을 때: skip 건너뜀(archive_big) · patch 추적 변경 patch·상태·HEAD 만 보관하고 결과물은 버림(미확인 파일이 있으면 건너뜀)
+CFG_BIG_MODE="${WS_GC_BIG_MODE:-skip}"
 CFG_PLAIN_ROOTS="${WS_GC_PLAIN_ROOTS:-$HOME/orca/claude-config-wt}"
 CFG_PLAIN_IDLE_MIN="${WS_GC_PLAIN_IDLE_MIN:-60}"          # 마지막 커밋·파일 변경 후 이 분이 지나야 대상
 # ───────────────────────────────────────────────────────────────────────────────────────────
@@ -91,6 +96,9 @@ PR 닫힘 즉시 정리(위 2·3 대신): 로컬 브랜치가 남고, 그 브랜
   서브모듈 안 변경·Unity 가 연 곳(Temp/UnityLockfile)·WS_GC_PR_DONE_MAX_MB(기본 2048) 초과는 건너뜀. 브랜치는 유지
 PR 없는 병합(조상 판정): 브랜치 PR 이 0개여도 HEAD 가 WS_GC_MERGED_REFS(기본 origin/dev·origin/main·origin/master) 또는 --merged-ref 커밋의 조상이고,
   HEAD 가 원격에 있고(미push 커밋 0), 브랜치가 만들어진 뒤 커밋이 있으면(reflog 첫 기록과 HEAD 가 다름: 막 만든 빈 브랜치 제외) 위 PR 닫힘 정리와 같게 보관 뒤 삭제
+PR 없이 기본 브랜치 포함: PR 이 0개(detached 포함)이고 HEAD 가 WS_GC_DEFAULT_REFS(기본 origin/dev·develop·main·master)의 조상이면 병합됨.
+  결과물·부산물·캐시만 남았으면 ~/orca/ws-gc-backup(WS_GC_BACKUP)에 patch·status·HEAD·결과물을 보관 뒤 삭제, 추적 수정·미확인 파일이 있으면 보존(merged_keep).
+  자기 커밋이 없는 곳(빈 브랜치·detached)은 --days 만큼 쉬어야 함. 창이 붙은 곳은 제외
 병합된 PR 에 창이 붙은 곳(수거 방식): 일하는 워커 없이 창만 붙어 있고, PR 이 전부 MERGED 이고, 마지막 활동이 WS_GC_MERGED_LIVE_IDLE_MIN(기본 30)분 넘게 전이면
   이번 회차에 표시만 하고(SKIP live_marked), 표시한 지 WS_GC_MARK_MIN(기본 25)분이 지난 회차에 창을 닫은 뒤(orca terminal close) 위 PR 닫힘 정리와 같이 보관·삭제.
   표시 뒤 활동이 생기면 표시를 지움. 창 닫기가 실패하면 지우지 않음(term_close_fail). WS_GC_MERGED_LIVE=0 이면 창이 붙은 곳은 항상 건너뜀
@@ -113,6 +121,7 @@ PR 없는 병합(조상 판정): 브랜치 PR 이 0개여도 HEAD 가 WS_GC_MERG
   --assume-idle id 이 dispatch 의 워커·터미널은 쉬는 중으로 침(release 전 시험 점검용)
   --merged-ref 커밋 방금 병합된 PR 의 병합 커밋(pr_merged_cleanup.sh 용). 이 커밋의 조상인 곳은 병합으로 보고, 활동 유예(10분)와
                    창 수거 대기(표시 뒤 25분)를 생략함. 일하는 워커가 붙은 곳은 그대로 보존, 창만 붙은 곳은 창을 닫고 정리
+  --big-patch-only 보관량이 상한(WS_GC_PR_DONE_MAX_MB)을 넘으면 추적 변경 patch·상태만 보관하고 결과물은 버림(미확인 파일이 있으면 건너뜀)
   --no-slack       Slack 요약 생략
   --quiet          화면 출력 생략(로그 파일에만 기록. launchd 용)
   --json           화면에는 요약 JSON 만 출력(상세는 stderr·로그)
@@ -140,6 +149,7 @@ while [ $# -gt 0 ]; do
     --only) [ $# -ge 2 ] || die "--only 값 필요 — 경로에 든 글자"; ONLY="$2"; shift 2 ;;
     --path) [ $# -ge 2 ] || die "--path 값 필요 — 작업 공간 절대 경로"; ONLYPATH="$2"; shift 2 ;;
     --parent) [ $# -ge 2 ] || die "--parent 값 필요 — 허브 폴더 절대 경로"; PARENT="$2"; shift 2 ;;
+    --big-patch-only) CFG_BIG_MODE=patch; shift ;;
     --merged-ref) [ $# -ge 2 ] || die "--merged-ref 값 필요 — 병합 커밋 sha"; MERGED_REF="$2"; shift 2 ;;
     --assume-idle) [ $# -ge 2 ] || die "--assume-idle 값 필요 — 워커 dispatch id"; ASSUME_IDLE="$2"; shift 2 ;;
     --root) [ $# -ge 2 ] || die "--root 값 필요 — 폴더 경로"; CFG_ROOT="$2"; shift 2 ;;
@@ -180,7 +190,7 @@ os.execv("/bin/bash", ["bash"] + sys.argv[2:])' "$CFG_ARCHIVE/.ws_gc.flock" "$0"
 fi
 [ "$APPLY" = 1 ] && [ -f "$CFG_LOG" ] && [ "$(wc -c < "$CFG_LOG")" -gt "$CFG_LOG_MAX_BYTES" ] && mv -f "$CFG_LOG" "$CFG_LOG.1"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/ws_gc.XXXXXX") || die "임시 폴더 생성 실패" 3
-trap 'place_unlock; rm -rf "${TMP:?}"' EXIT
+trap 'declare -F place_unlock >/dev/null && place_unlock; rm -rf "${TMP:?}"' EXIT
 
 NOW=$(date +%s)
 log() { # log 판정 메시지
@@ -447,6 +457,22 @@ ancestor_merged() {
   done
   return 1
 }
+# HEAD 가 원격 기본 브랜치(CFG_DEFAULT_REFS) 안에 있으면 0 → LOCAL_MERGED_INTO. 원격 ref 의 조상이라 미push 커밋이 없음
+default_merged() {
+  local p="$1" r
+  for r in $CFG_DEFAULT_REFS; do
+    git -C "$p" rev-parse -q --verify "$r^{commit}" >/dev/null 2>&1 || continue
+    git -C "$p" merge-base --is-ancestor HEAD "$r" 2>/dev/null && { LOCAL_MERGED_INTO="$r" MERGE_KIND=기본포함; return 0; }
+  done
+  return 1
+}
+# 브랜치 위 자기 커밋이 있으면 0(reflog 첫 기록과 HEAD 가 다름). detached·생성 기록 없음·막 만든 빈 브랜치는 1
+own_commits() {
+  local made
+  [ -n "$2" ] || return 1
+  made=$(git -C "$1" reflog show --format=%H "refs/heads/$2" -- 2>/dev/null | tail -1)
+  [ -n "$made" ] && [ "$made" != "$(git -C "$1" rev-parse -q --verify HEAD 2>/dev/null)" ]
+}
 # 보관 목록: 미추적(부산물 포함)·캐시가 아닌 gitignore 파일. 추적 변경은 patch 로 따로 남김. classify_changes 뒤에 부름
 build_full_list() {
   awk -F'\t' '$1 ~ /^[NOUGI]$/ { print $2 }' "$TMP/chg.tsv" | LC_ALL=C sort -u | awk 'last != "" && index($0, last) == 1 { next } /\/$/ { last = $0 } { print }' > "$TMP/all.txt"
@@ -460,17 +486,29 @@ list_stats() {
 # PR 닫힘 즉시 정리 판정. 0 후보(DETAIL·$TMP/all.txt), 1 건너뜀
 evaluate_pr_done() {
   local p="$1" br="$2" pb st kb bytes context="PR 닫힘($PR_LABEL)"
+  PATCH_ONLY=0
   [ "$CLEANUP_REASON" != hub_closed ] || context="마무리 허브"
+  [ "$CLEANUP_REASON" != merged_default ] || context="PR 없이 $LOCAL_MERGED_INTO 포함"
   submodules_clean "$p" || { REASON=submodule; DETAIL="$context 이지만 서브모듈 안 미커밋·미push"; return 1; }
   if [ -e "$p/Temp/UnityLockfile" ] && lsof -t -- "$p/Temp/UnityLockfile" >/dev/null 2>&1; then REASON=unity_open; DETAIL="$context 이지만 Unity 가 열려 있음"; return 1; fi
   classify_changes "$p" || { REASON=dirty; DETAIL="$context 변경 목록을 못 읽음"; return 1; }
+  # PR 없는 기본 브랜치 포함은 결과물·부산물·캐시만 남았을 때만 정리. 추적 소스 수정·미확인 파일은 작업물일 수 있어 보존
+  if [ "$CLEANUP_REASON" = merged_default ] && [ "$N_REAL" -gt 0 ]; then
+    REASON=merged_keep; DETAIL="$context 이지만 미커밋 ${N_REAL}건(추적 수정 ${N_TRACKED}·미확인 ${N_UNVERIFIED}) 보존"; return 1
+  fi
   build_full_list
   pb=$(git -C "$p" diff --binary HEAD 2>/dev/null | wc -c | tr -d ' ')
   st=$(list_stats "$p" "$TMP/all.txt")
   bytes=$(( ${st#* } + pb )); kb=$(( (bytes + 1023) / 1024 ))
   PR_DONE_INFO="보관예정 파일 ${st% *}개·추적 변경 ${N_TRACKED_ALL}건(patch $(human $(( (pb + 1023) / 1024 ))))·합계 $(human "$kb")"
-  if [ "$bytes" -gt $((CFG_PR_DONE_MAX_MB * 1048576)) ]; then REASON=archive_big; DETAIL="$context 이지만 $PR_DONE_INFO 이 상한 ${CFG_PR_DONE_MAX_MB}MB 초과"; return 1; fi
-  DETAIL="pr_done PR $PR_LABEL 병합·닫힘 → 활동 대기 생략 branch=$br $PR_DONE_INFO"
+  if [ "$bytes" -gt $((CFG_PR_DONE_MAX_MB * 1048576)) ]; then
+    # patch 만 보관: 미확인 파일(작업물일 수 있음)이 없을 때만. patch 자체가 상한을 넘으면 건너뜀
+    if [ "$CFG_BIG_MODE" = patch ] && [ "$N_UNVERIFIED" = 0 ] && [ "$pb" -le $((CFG_PR_DONE_MAX_MB * 1048576)) ]; then
+      PATCH_ONLY=1; PR_DONE_INFO="$PR_DONE_INFO 상한 ${CFG_PR_DONE_MAX_MB}MB 초과 → patch·상태만 보관, 결과물 ${st% *}개 버림"
+    else REASON=archive_big; DETAIL="$context 이지만 $PR_DONE_INFO 이 상한 ${CFG_PR_DONE_MAX_MB}MB 초과"; return 1; fi
+  fi
+  DETAIL="$CLEANUP_REASON PR $PR_LABEL 병합·닫힘 → 활동 대기 생략 branch=${br:-detached} $PR_DONE_INFO"
+  [ "$CLEANUP_REASON" != merged_default ] || DETAIL="merged_default PR 없음·HEAD 가 $LOCAL_MERGED_INTO 에 포함 branch=${br:-detached} $PR_DONE_INFO"
   return 0
 }
 protected_branch() { local b="$1" x; for x in $CFG_PROTECTED_BRANCHES; do [ "$b" = "$x" ] && return 0; done; case "$b" in release/*) return 0 ;; esac; return 1; }
@@ -513,7 +551,7 @@ sweep_ready() {
 evaluate() {
   local p="$1" last_ms="$2" kids="$3" br last_c last age prs keep_br hub=0 reopen_after
   REASON="" DETAIL="" PR_LABEL="" UNMERGED_KEPT=0 keep_br=0 PR_DONE=0 PRS_OK=0 prs="" LIVE_TERM=0 CLOSE_TERMS=0
-  CLEANUP_REASON=pr_done HUB_CANONICAL=""
+  CLEANUP_REASON=pr_done HUB_CANONICAL="" PATCH_ONLY=0 LOCAL_MERGED_INTO=""
   case "$(basename "$p")" in "$CFG_HUB_PREFIX"*)
     closed_hub "$p" || { REASON=hub; return 1; }
     hub=1; HUB_CANONICAL=$(cd "$p" && pwd -P)
@@ -564,6 +602,14 @@ evaluate() {
       PR_LABEL="$MERGE_KIND($LOCAL_MERGED_INTO)"
       if [ "$LIVE_TERM" = 1 ]; then sweep_ready "$p" $(( (NOW - last) / 60 )) || return 1; fi
       PR_DONE=1; evaluate_pr_done "$p" "$br"; return $?
+    fi
+  fi
+  # PR 이 없는데(detached 는 브랜치 PR 이 없음) HEAD 가 기본 브랜치 안: 병합됨. 자기 커밋이 없는 곳(막 만든 빈 브랜치·detached)은 --days 만큼 쉬어야 함.
+  # 창이 붙은 곳은 대상 아님(일하는 중일 수 있음)
+  if [ "$LIVE_TERM" = 0 ] && { [ -z "$br" ] || echo "$prs" | jq -e 'length == 0' >/dev/null 2>&1; } && default_merged "$p"; then
+    if { own_commits "$p" "$br" && [ $(( (NOW - last) / 60 )) -ge "$grace" ]; } || [ "$age" -ge "$DAYS" ]; then
+      PR_LABEL="$MERGE_KIND($LOCAL_MERGED_INTO)" PR_DONE=1 CLEANUP_REASON=merged_default
+      evaluate_pr_done "$p" "$br"; return $?
     fi
   fi
   if [ "$LIVE_TERM" = 1 ]; then mark_clear "$p"; REASON=live; return 1; fi  # 창이 붙은 곳은 위 병합 경로로만 정리
@@ -640,8 +686,9 @@ inbox_add() { # 부모경로 이름 보관경로 파일수
 
 # PR 닫힘 보관 폴더 <archive>/<폴더>-<YYYYMMDD-HHMM>(같은 분에 이미 있으면 -2, -3 …)
 pr_done_dest() {
-  local base n=1 d
-  base="$CFG_ARCHIVE/$(basename "$1")-$(date '+%Y%m%d-%H%M')"; d="$base"
+  local base n=1 d root="$CFG_ARCHIVE"
+  [ "$CLEANUP_REASON" != merged_default ] || root="$CFG_BACKUP"
+  base="$root/$(basename "$1")-$(date '+%Y%m%d-%H%M')"; d="$base"
   while [ -e "$d" ]; do n=$((n + 1)); d="$base-$n"; done
   printf '%s\n' "$d"
 }
@@ -650,6 +697,7 @@ verify_full() {
   local p="$1" dest="$2" src dst
   classify_changes "$p" || { log "ARCHIVE_MISMATCH 변경 목록을 못 읽음"; return 1; }
   build_full_list
+  if [ "$PATCH_ONLY" = 1 ]; then cmp -s "$TMP/all.txt" "$dest/dropped.txt" || { log "ARCHIVE_MISMATCH 보관 뒤 버릴 목록이 바뀜 → $dest"; return 1; }; : > "$TMP/all.txt"; fi
   cmp -s "$TMP/all.txt" "$dest/list.txt" || { log "ARCHIVE_MISMATCH 보관 뒤 미커밋 목록이 바뀜 → $dest"; return 1; }
   git -C "$p" diff --binary HEAD 2>/dev/null | cmp -s - "$dest/tracked.patch" || { log "ARCHIVE_MISMATCH tracked.patch 가 지금 추적 변경과 다름"; return 1; }
   git -C "$p" diff --binary --cached 2>/dev/null | cmp -s - "$dest/staged.patch" || { log "ARCHIVE_MISMATCH staged.patch 가 지금 스테이징과 다름"; return 1; }
@@ -663,6 +711,8 @@ archive_all() {
   local p="$1" dest="$2" br
   br=$(git -C "$p" symbolic-ref -q --short HEAD 2>/dev/null)
   mkdir -p "$dest/files" || { log "ARCHIVE_MISMATCH 보관 폴더 생성 실패 → $dest"; return 1; }
+  # patch 만 보관: 버리는 결과물 이름만 dropped.txt 에 남기고 파일은 복제하지 않음
+  if [ "$PATCH_ONLY" = 1 ]; then cp "$TMP/all.txt" "$dest/dropped.txt" && : > "$TMP/all.txt" || return 1; fi
   cp "$TMP/all.txt" "$dest/list.txt" \
     && git -C "$p" diff --binary HEAD > "$dest/tracked.patch" 2>/dev/null \
     && git -C "$p" diff --binary --cached > "$dest/staged.patch" 2>/dev/null \
@@ -755,7 +805,7 @@ adopt_orphans() {
 
 # ── 본 흐름 ───────────────────────────────────────────────────────────────────────────────
 : > "$TMP/skips"; : > "$TMP/items.jsonl"; : > "$TMP/keepcode.jsonl"; : > "$TMP/failed.txt"
-N_CAND=0 N_CAND_OUT=0 N_DEL=0 N_DEL_OUT=0 N_FAIL=0 FREED_KB=0 CAND_KB=0 N_PRDONE=0 N_HUBCLOSED=0
+N_CAND=0 N_CAND_OUT=0 N_DEL=0 N_DEL_OUT=0 N_FAIL=0 FREED_KB=0 CAND_KB=0 N_PRDONE=0 N_HUBCLOSED=0 N_MERGEDDEF=0
 # 작업 공간별 결과 한 줄(--json 의 items). 판정: skip·candidate·deleted·failed
 item() { jq -nc --arg n "$name" --arg p "$p" --arg v "$1" --arg r "$2" --arg d "$3" '{name:$n,path:$p,verdict:$v,reason:$r,detail:$d}' >> "$TMP/items.jsonl"; }
 log "START root=$CFG_ROOT days=$DAYS only=${ONLY:--} path=${ONLYPATH:--} parent=${PARENT:--} merged_ref=${MERGED_REF:--}"
@@ -773,7 +823,7 @@ process_place() {
     echo "$REASON" >> "$TMP/skips"; log "SKIP $REASON $name ${DETAIL:+— $DETAIL}"
     item skip "$REASON" "$DETAIL"
     [ "$REASON" = dirty ] && [ "$N_NOISE$N_LIC" != 00 ] && log "NOISE $name 부산물 ${N_NOISE}건·줄바꿈만 ${N_LIC}건은 제외하고 셈"
-    if [ "$REASON" = dirty ]; then
+    if [ "$REASON" = dirty ] || [ "$REASON" = merged_keep ]; then
       log "KEEP_CODE $name 추적 수정 ${N_TRACKED}·미확인 ${N_UNVERIFIED}: $(head -n "$CFG_KEEP_CODE_LOG_MAX" "$TMP/keep.txt" | tr '\n' ',' | sed 's/,$//')"
       jq -nc --arg n "$name" --argjson t "$N_TRACKED" --argjson u "$N_UNVERIFIED" --rawfile f "$TMP/keep.txt" --argjson max "$CFG_KEEP_CODE_LOG_MAX" \
         '{name:$n, tracked:$t, unverified:$u, files:($f | split("\n") | map(select(length > 0)) | .[:$max])}' >> "$TMP/keepcode.jsonl"
@@ -811,7 +861,8 @@ process_place() {
 process_pr_done() {
   local context="PR 닫힘"
   [ "$CLEANUP_REASON" != hub_closed ] || context="마무리 허브"
-  if [ "$CLEANUP_REASON" = hub_closed ]; then N_HUBCLOSED=$((N_HUBCLOSED + 1)); else N_PRDONE=$((N_PRDONE + 1)); fi
+  [ "$CLEANUP_REASON" != merged_default ] || context="기본 브랜치 포함"
+  case "$CLEANUP_REASON" in hub_closed) N_HUBCLOSED=$((N_HUBCLOSED + 1)) ;; merged_default) N_MERGEDDEF=$((N_MERGEDDEF + 1)) ;; *) N_PRDONE=$((N_PRDONE + 1)) ;; esac
   if [ "$APPLY" = 0 ]; then
     log "CANDIDATE $name $DETAIL size=$(human "$size_kb")"
     item candidate "$CLEANUP_REASON" "$DETAIL"
@@ -897,7 +948,7 @@ done
 
 # ── 요약 ──────────────────────────────────────────────────────────────────────────────────
 label() { case "$1" in
-  hub) echo 허브 ;; hub_reopened) echo 허브재개 ;; current) echo 현재작업 ;; children) echo 하위있음 ;; live) echo 터미널·워커 ;; idle) echo 최근활동 ;; dirty) echo 미커밋 ;;
+  hub) echo 허브 ;; hub_reopened) echo 허브재개 ;; current) echo 현재작업 ;; children) echo 하위있음 ;; live) echo 터미널·워커 ;; idle) echo 최근활동 ;; dirty) echo 미커밋 ;; merged_keep) echo 병합·작업물보존 ;;
   pr_open) echo PR열림 ;; unmerged) echo 미병합 ;; gh_fail) echo PR조회실패 ;; protected) echo 보호브랜치 ;; submodule) echo 서브모듈 ;;
   not_orca) echo 미등록 ;; missing) echo 폴더없음 ;; archive_fail) echo 보관실패 ;; lock_busy) echo 잠금대기 ;; rm_fail) echo 삭제실패 ;;
   archive_big) echo 보관과대 ;; unity_open) echo Unity열림 ;; live_marked) echo 정리예정 ;; term_close_fail) echo 창닫기실패 ;; *) echo "$1" ;; esac; }
@@ -906,6 +957,7 @@ N_SKIP=$(wc -l < "$TMP/skips" | tr -d ' ')
 N_KEEP_CODE=$(wc -l < "$TMP/keepcode.jsonl" | tr -d ' ')
 if [ "$APPLY" = 1 ]; then RESULT="삭제 ${N_DEL}개(결과물만 ${N_DEL_OUT}개)·줄인 용량 $(human "$FREED_KB")"; else RESULT="삭제 후보 ${N_CAND}개(결과물만 ${N_CAND_OUT}개)·예상 용량 $(human "$CAND_KB")(시험, 삭제 없음)"; fi
 [ "$N_PRDONE" -gt 0 ] && RESULT="$RESULT · PR 닫힘 즉시 정리 ${N_PRDONE}개"
+[ "$N_MERGEDDEF" -gt 0 ] && RESULT="$RESULT · PR 없이 기본 브랜치 포함 정리 ${N_MERGEDDEF}개"
 [ "$N_HUBCLOSED" -gt 0 ] && RESULT="$RESULT · 허브 마무리 정리 ${N_HUBCLOSED}개"
 log "END $RESULT 건너뜀 ${N_SKIP}곳: ${SKIP_TXT:-없음} (코드 변경으로 보존 ${N_KEEP_CODE}곳)"
 
