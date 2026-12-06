@@ -84,6 +84,19 @@ def request(did, title, why, hub_dir, scripts, ctx=None):
         return ""
 
 
+def auto_grant(did, title, scripts):
+    """승인 등급 표(hubs/approval_tiers.tsv)가 auto 면 사후 보고 기록 후 True. 모듈·표를 못 읽으면 False(사람 승인 그대로)"""
+    try:
+        sys.path.insert(0, scripts)
+        import approval_tier
+        if approval_tier.grade(did, title) != approval_tier.AUTO:
+            return False
+        approval_tier.log_auto(did, title, "훅 자동 승인")
+        return True
+    except Exception:  # noqa: BLE001 판정 실패는 사람 승인으로
+        return False
+
+
 def item_answer(item):
     """owner 의 마지막 답 → True(승인)·False(거절)·None(아직)"""
     last = None

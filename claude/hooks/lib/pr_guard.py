@@ -336,6 +336,10 @@ def check_ready(arg, repo, here, item=""):
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
         return None
+    # 승인 등급 auto(사장님 12-06): ready 는 사후 보고로 통과. 허용 범위: dev 자동 병합 대상(dev_merge.covers)이 아닌 저장소만 —
+    # dev 대상 ready 는 곧 병합이라 위 변경 문서 검사를 그대로 받음. 병합 자체는 merge 검사(D-MRG owner)가 따로 막음
+    if not dev_merge.covers(r) and store_module_dir() and areq.auto_grant(f"{RDY_PREFIX}{n}", f"{r}#{n} ready 전환", store_module_dir()):
+        return None
     return "deny", ask_human(f"{RDY_PREFIX}{n}", f"PR #{n} 검토 시작(ready) 승인", READY_REASON.format(num=n) + f" [{r}#{n}] (자동 통과 안 됨: {why})",
                              here, r, n, why=f"작업을 마쳐 검토를 받으려 함. 자동 통과 안 된 이유: {why}",
                              yes="PR 이 검토 대기로 바뀌고 AI 리뷰가 돎", no="PR 은 초안(draft)으로 남음")
@@ -376,7 +380,10 @@ def api_checks(toks, here):
             return ("ask", API_CREATE_REASON) if "draft=true" in kv else ("deny", CREATE_REASON)
         return None
     if method in ("PATCH", "PUT") and "draft=false" in kv:
-        if not approved(m.group(1), m.group(2)):
+        # 승인 등급 auto(12-06): check_ready 와 같은 범위(dev 자동 병합 대상 저장소 제외)
+        auto = not dev_merge.covers(m.group(1)) and store_module_dir() and areq.auto_grant(
+            f"{RDY_PREFIX}{m.group(2)}", f"{m.group(1)}#{m.group(2)} ready 전환", store_module_dir())
+        if not auto and not approved(m.group(1), m.group(2)):
             return "deny", ask_human(f"{RDY_PREFIX}{m.group(2)}", f"PR #{m.group(2)} 검토 시작(ready) 승인",
                                      READY_REASON.format(num=m.group(2)) + f" [{m.group(1)}#{m.group(2)}]",
                                      here, m.group(1), m.group(2), why="작업을 마쳐 검토를 받으려 함",
