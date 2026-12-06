@@ -202,5 +202,16 @@ out=$(cd "$G" && bash "$GL" "$sha" 2>&1); rc=$?
 out=$(cd "$G" && bash "$GL" "$base_commit" 2>&1); rc=$?
 [ $rc = 1 ] && ok "gate-lines: 기록 없으면 종료 1" || ko "gate-lines 없음" "rc=$rc $out"
 
+# 14) lrm-verify 연결: 검사 실패(1)는 거부·기록 없음, 환경 오류(2)는 경고 뒤 통과
+LVF="$SB/fake-lv.py"; export LRM_VERIFY="$LVF"
+printf 'import os,sys\nsys.exit(int(os.environ.get("LV_RC","0")))\n' > "$LVF"
+git -C "$G" checkout -q feat/a
+newc "$G" lv1; out=$(LV_RC=1 push "$G" feat/a); rc=$?
+h=$(git -C "$G" rev-parse HEAD)
+[ $rc != 0 ] && printf '%s' "$out" | grep -q 'lrm-verify' && ! ls "$SB/store/$h".origin__* >/dev/null 2>&1 && ok "lrm-verify 실패 → push 거부·기록 없음" || ko "lrm-verify 실패" "rc=$rc $out"
+out=$(LV_RC=2 push "$G" feat/a); rc=$?
+[ $rc = 0 ] && printf '%s' "$out" | grep -q 'lrm-verify 환경 오류' && ok "lrm-verify 환경 오류 → 경고 뒤 통과" || ko "lrm-verify 환경" "rc=$rc $out"
+unset LRM_VERIFY
+
 printf '\n%s 통과 / %s 실패\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
