@@ -34,6 +34,9 @@ missing=0; while IFS=$'\t' read -r src dst mode; do [ -e "$REPO/$src" ] || { ko 
 [ "$missing" = 0 ] && ok "links.tsv 원본 전부 존재 ($(echo "$entries" | wc -l | tr -d ' ')줄)"
 dups=$(echo "$entries" | cut -f2 | sort | uniq -d)
 [ -z "$dups" ] && ok "links.tsv dst 중복 없음" || ko "links.tsv dst 중복" "$dups"
+# hubs 스크립트는 dirname "$0"/lib 를 source 함. lib 파일 하나라도 빠지면 설치본이 시작 시 죽음(12-02 slack_off.sh 누락으로 보고 전송 중단)
+nolink=""; for f in "$REPO"/hubs/scripts/lib/*; do r=${f#"$REPO"/}; echo "$entries" | cut -f1 | grep -qx "$r" || nolink="$nolink $r"; done
+[ -z "$nolink" ] && ok "hubs/scripts/lib 전부 links.tsv 에 있음" || ko "lib 링크 누락" "$nolink"
 
 # bash 5.2+ patsub_replacement 방어(이 맥은 3.2 라 동작 검증은 불가, 구문 존재만 확인)
 grep -q '^shopt -u patsub_replacement' "$REPO/install.sh" && ok "install.sh patsub_replacement 방어" || ko "patsub_replacement" "shopt 줄 없음"
