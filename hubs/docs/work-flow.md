@@ -84,6 +84,10 @@
 
 수정 카드: 검수에서 나온 고칠 점은 기능 카드의 하위 카드에 label `kind:fix` 를 붙여 처리한다. `board-done` 은 기능이 검수 단계(`stage:review`)일 때만 이 카드를 닫고, 시험 증거와 캡처만 본다. 다른 모델 검수는 카드마다 돌리지 않고 검수 카드를 다시 올리기(`--ask-review`) 전 기능에서 1회 한다. 닫으면 기능 카드에 `수정 완료: <카드> <제목>` 코멘트가 남고 기능 단계는 그대로다. `bd create --parent` 는 상위 카드의 label 을 하위 카드에 복사하므로 단계·크기·흐름 표시(`stage:*`·`size:*`·`flow:v1`·`review:v1`)가 따라온다. 기능 판정은 epic 이 아닌 카드의 이 표시를 무시하고, `board-done` 은 하위 카드에 있으면 경고와 뗄 명령을 내며 `kind:fix` 카드를 닫을 때 직접 뗀다. 근거: 수정 카드가 기능 표시를 달고 다녀 카드마다 재검수·새 카드가 이어졌다(lrm-7cai.4~.9).
 
+### 난이도별 모델 (12-07)
+
+작업자와 기능 코디네이터의 모델은 크기와 별개로 난이도(easy·normal·hard)로 고른다. 기준과 역할×난이도 값은 `hubs/model_difficulty.tsv` 한 곳에 있다. easy 는 문구·값·파일 1~2개, normal 은 파일 3~10개에 화면 흐름 유지, hard 는 구조·여러 모듈·동시성·기획 해석이다. 작업자는 `worker_start.sh --role <역할> --difficulty <난이도> -- <worker-start 인자>`, 코디네이터는 `feature_open.sh … --difficulty <난이도>` 로 띄운다. 생략하면 normal 이고 normal 은 `hubs/models.tsv` 값 그대로다. 검수는 `--author` 로 작성자 계열을 건너뛰고, 크기·실패 횟수 올림이 맞으면 올림이 난이도보다 앞선다. 근거: 12-07 하루 작업자 13개 중 2개만 모델을 지정해 쉬운 일도 기본 모델로 떴다.
+
 ## 건너뛰지 못하게 하는 장치
 
 규칙은 `board/lib/board_flow.py` 한 곳에 있고 두 도구가 같이 쓴다. 판정 경우는 `tests/board_flow/test_flow.py` 의 표다.
