@@ -1,5 +1,6 @@
 #!/bin/bash
 # Unity 동시 실행 슬롯. 자리 수는 배정 때마다 남은 메모리·CPU 유휴율·메모리 free %·최근 스왑으로 계산(1~6, unity_res.py allow). LRM_UNITY_SLOTS 를 주면 그 고정값(되돌리기 수단). 실행 중 자리는 뺏지 않음. 대기 순서는 등급(user > sprint(현재 스프린트) > focus > maint > nightly)+대기 시간 가산(unity_res.py pick). 11-16 에 1개로 줄인 것은 예전 맥(48GB) 메모리 사고 때문. 11-25 새 맥(M5 Max 18코어·64GB)에서 스왑 0·CPU 유휴 35~49%(순간 8%)를 재고 2개로 올림. 호출은 unity-run 경유
+# 사용 중 수 = 트리에 Unity 가 떠 있거나 받은 지 유예(LRM_SLOT_GRACE_S, 기본 180초) 안인 자리(unity_res.py busy). 래퍼만 살아 있는 자리는 세지 않음. 죽은 소유자의 자리·대기표는 reap 이 치움
 # 사용: unity_slot.sh acquire <작업이름>   → 슬롯 번호 출력(블록)
 #       등급: LRM_SLOT_TIER=user|sprint|focus|maint|nightly. LRM_SLOT_PRIORITY=1 은 user. 없으면 현재 스프린트(작업 폴더·브랜치의 sprint-<시작일>) > 프로젝트 등급 표. 실행 중 슬롯은 뺏지 않음
 #       unity_slot.sh release <슬롯번호>
@@ -13,9 +14,13 @@ RES="${LRM_UNITY_RES:-$HERE/unity_res.py}"
 # 자리 번호 범위. 고정값이 없으면 동적 상한(unity_res.py SLOT_MAX 와 같게)
 # 6: 12-03 15:40 실측 CPU 유휴 52%·메모리 여유 68%·Unity 1개 약 4.7GB·4개 중 2개 사용. 되돌리기: LRM_UNITY_SLOTS=4
 CAP="${LRM_UNITY_SLOTS:-6}"
+# 자리 번호는 상한의 2배까지. Unity 없이 쥔 자리(래퍼 대기)는 세지 않으므로 번호가 모자라지 않게
+NUMS=$((CAP * 2))
 mkdir -p "$ROOT/queue"
 
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+# 조회 실패 시 예전처럼 자리 폴더 수
+active() { python3 "$RES" busy "$ROOT" 2>/dev/null || ls -d "$ROOT"/slot-* 2>/dev/null | wc -l | tr -d ' '; }
 
 # 서브모듈을 안 받은 작업 공간에서 에디터를 열면 컴파일 오류(12-02 5곳). 실행 직전, 에디터가 안 떠 있는 Unity 프로젝트의 빈 서브모듈을 받음.
 # 받기가 실패해도 슬롯 배정은 막지 않고 경고만 남김
@@ -72,10 +77,10 @@ case "${1:-}" in
       # 소유자가 죽어 표가 회수되면 대기 종료. 고아 대기 루프 방지
       [ -f "$ticket" ] || { echo "오류: 소유 pid $owner 종료로 대기표 회수. 다시 실행" >&2; exit 3; }
       first=$(python3 "$RES" pick "$ROOT/queue" 2>/dev/null) || first=$(ls "$ROOT/queue" | sort | head -1)
-      used=$(ls -d "$ROOT"/slot-* 2>/dev/null | wc -l | tr -d ' ')
+      used=$(active)
       MAX=$(python3 "$RES" allow "$used" 2>"$ROOT/allow.err") || { MAX=1; echo "경고: 자리 계산 실패로 1개만 허용($(head -1 "$ROOT/allow.err")). 조치: $RES 확인" >&2; }
       if [ "$ROOT/queue/$first" = "$ticket" ] && [ "$used" -lt "$MAX" ]; then
-        for i in $(seq 1 "$CAP"); do
+        for i in $(seq 1 "$NUMS"); do
           if mkdir "$ROOT/slot-$i" 2>/dev/null; then
             echo "$owner" > "$ROOT/slot-$i/pid"
             echo "$name" > "$ROOT/slot-$i/name"
@@ -93,12 +98,13 @@ case "${1:-}" in
     n="${2:?슬롯 번호 필요}"; rm -rf -- "${ROOT:?}/slot-$n"; echo "slot-$n 해제" ;;
   status)
     reap
-    used=$(ls -d "$ROOT"/slot-* 2>/dev/null | wc -l | tr -d ' ')
+    used=$(active)
     w=$(python3 "$RES" why "$used" 2>/dev/null || printf '?\t조회 실패')
-    echo "허용: ${w%%$'\t'*}개 (${LRM_UNITY_SLOTS:+고정 }상한 $CAP)"
+    echo "허용: ${w%%$'\t'*}개 (${LRM_UNITY_SLOTS:+고정 }상한 $CAP, 실사용 $used)"
     echo "근거: ${w#*$'\t'}"
-    for i in $(seq 1 "$CAP"); do
+    for i in $(seq 1 "$NUMS"); do
       d="$ROOT/slot-$i"
+      [ "$i" -gt "$CAP" ] && [ ! -d "$d" ] && continue
       [ -d "$d" ] && echo "slot-$i 사용 중: $(cat "$d/name") (pid $(cat "$d/pid"), $(cat "$d/since"))" || echo "slot-$i 비어 있음"
     done
     echo "대기: $(ls "$ROOT/queue" | wc -l | tr -d ' ')개"

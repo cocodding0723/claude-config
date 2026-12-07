@@ -166,6 +166,35 @@ class QueueTest(unittest.TestCase):
                 self.assertEqual(ur.resolve_tier("ui:render", {"LRM_SLOT_TIER": "nightly", "LRM_SLOT_PRIORITY": "1"}), "nightly")
 
 
+class BusyTest(unittest.TestCase):
+    """12-07: Unity 0개인데 래퍼만 살아 있는 자리 4개가 '사용 중'으로 세어져 녹화가 막힘"""
+
+    UNITY = "/Applications/Unity/Hub/Editor/6000/Unity.app/Contents/MacOS/Unity -batchmode"
+
+    def slot(self, root, n, pid, child=None, age=0):
+        d = os.path.join(root, f"slot-{n}")
+        os.makedirs(d)
+        open(os.path.join(d, "pid"), "w").write(f"{pid}\n")
+        if child:
+            open(os.path.join(d, "child"), "w").write(f"{child}\n")
+        t = 1_000_000 - age
+        os.utime(d, (t, t))
+
+    def test_counts_only_live_unity_or_grace(self):
+        table = [(10, 1, "bash unity-run"), (11, 10, "bash verify.sh"), (12, 11, self.UNITY),
+                 (20, 1, "bash unity-run"), (21, 20, "bash verify.sh"),
+                 (30, 1, "bash unity-run")]
+        with tempfile.TemporaryDirectory() as d:
+            self.slot(d, 1, 10, 11, age=999)   # 손자가 Unity → 셈
+            self.slot(d, 2, 20, 21, age=999)   # 래퍼만 → 안 셈
+            self.slot(d, 3, 30, age=10)        # 막 받음 → 유예로 셈
+            self.slot(d, 4, 40, age=999)       # 죽은 기록 → 안 셈
+            self.assertEqual(ur.busy(d, table, now=1_000_000), 2)
+
+    def test_missing_dir(self):
+        self.assertEqual(ur.busy("/nonexistent-slot-dir", [], now=1), 0)
+
+
 class LogTest(unittest.TestCase):
     def test_append(self):
         with tempfile.TemporaryDirectory() as d:
