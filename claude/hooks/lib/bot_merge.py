@@ -62,3 +62,34 @@ def why_not(num, pr, cwd, item=None, kind="merge"):
     if not owner_approved(item, kind):
         return f"항목 {num} 에 owner 의 {'병합' if kind == 'merge' else 'ready'} 승인 답이 없음"
     return None
+
+
+def _orca_json(args):
+    try:
+        out = subprocess.run(["orca", *args, "--json"], capture_output=True, text=True, timeout=15)
+        return json.loads(out.stdout)["result"] if out.returncode == 0 else None
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def links_pr(item, repo, pr):
+    """항목 링크에 정확히 그 PR(저장소#번호)이 걸렸는지. 제목·본문의 글자는 보지 않음"""
+    ref = f"{repo}#{pr}".lower()
+    return any(l.get("kind") == "pr" and str(l.get("ref") or "").lower() == ref for l in item.get("item", {}).get("links", []))
+
+
+def linked_approval(repo, pr, kind="merge"):
+    """ORCA_BOT_ITEM 없이: 그 PR 이 링크된 봇 항목에 owner 의 kind 승인 답이 있으면 항목 번호, 없으면 None(12-07 승인 한 번).
+    허용 범위: 링크로 그 PR 을 정확히 단 봇 항목의 owner 답만. 글자로만 언급한 항목·봇이 쓴 댓글·거절 표현이 섞인 답은 제외.
+    orca 를 못 읽으면 None(지금처럼 카드 길로)"""
+    if not (repo and str(pr).isdigit()):
+        return None
+    bots = _orca_json(["bot", "list"]) or {}
+    for bot in bots.get("bots", []):
+        found = _orca_json(["bot", "item", "list", "--bot", bot.get("name", ""), "--link", f"pr:{repo}#{pr}", "--all"]) or {}
+        for row in found.get("items", []):
+            num = row.get("number")
+            item = load(num) if num else None
+            if item and (item.get("item", {}).get("owner") or {}).get("botId") and links_pr(item, repo, pr) and owner_approved(item, kind):
+                return num
+    return None

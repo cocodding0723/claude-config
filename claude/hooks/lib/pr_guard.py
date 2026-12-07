@@ -326,6 +326,10 @@ def check_ready(arg, repo, here, item=""):
         return None
     if item.isdigit() and not bot_merge.why_not(item, n, here, kind="ready"):  # 봇 항목 owner 승인(12-03, 병합과 같은 확인)
         return None
+    # 승인 한 번(12-07): 이 PR 이 링크된 봇 항목에 owner 가 ready·병합으로 답했으면 카드를 다시 올리지 않음.
+    # 허용 범위: 그 저장소#번호를 링크로 단 봇 항목의 owner 답만(bot_merge.linked_approval). 다른 PR·글자 언급은 통과 안 함
+    if bot_merge.linked_approval(r, n, "ready"):
+        return None
     # dev 자동 ready 는 사람 확인 없이 병합까지 가므로, 변경 문서(HTML·PDF)를 Orca 항목으로 보낸 기록(pr_doc_send.py)이 있을 때만 허용(사용자 12-03).
     # 허용 범위: dev_merge 경로만. 사용자 승인·봇 항목 승인·auto_ready 경로는 이 검사를 받지 않음
     if dev_merge.covers(r) and not dev_merge.why_not_ready(r, n):  # dev 대상·CI·리뷰 지적 해결(12-03)
@@ -461,6 +465,10 @@ def check_bot_merge(item, arg, repo, here):
                 return None
         except Unknown:
             pass  # 기록을 못 읽으면 지금처럼 거부(ask 로 풀지 않음)
+        # 승인 한 번(12-07): 이 PR 이 링크된 봇 항목에 owner 가 '병합'으로 답했으면 카드를 다시 올리지 않음.
+        # 허용 범위: 그 저장소#번호를 링크로 단 봇 항목의 owner 병합 답만. ready 답은 병합 근거가 아님(APPROVE 만 봄)
+        if repo and bot_merge.linked_approval(repo, num, "merge"):
+            return None
         return "deny", ask_human(did, f"PR #{num} 병합 승인", MERGE_REASON, here, repo, num,
                                  why="검토가 끝나 대상 브랜치에 합치려 함",
                                  yes="PR 이 대상 브랜치에 병합됨(되돌리려면 revert 필요)", no="PR 은 병합되지 않고 열린 채 남음")
