@@ -26,7 +26,9 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 같은 폴더
 MAIN_BOT = "통합"
 DEADLINES = "orca-deadlines.json"  # 기한 있는 결정 {항목 id: {did, default, label, due, ws, hub}}
 WAITS = "orca-waits.json"  # 기한 없는 결정의 대기 경고 시각 {항목 id: {did, due, hub, text}}
-FAIL_BACKOFF_S = 1800  # 실패한 줄을 precheck 가 다시 올리기까지 쉬는 시간
+FAIL_BACKOFF_S = 1800  # 실패한 줄을 다시 시도하기까지 쉬는 시간
+FAIL_LIMIT = 2  # 같은 줄이 이만큼 실패하면 재시도를 접고 오너 확인 항목 1건
+CLOSED = ("done", "canceled")
 FEATURE_HUB = "feat-"  # 기능 코디네이터 허브 이름 앞부분
 # 흐름 → (주제 → 항목 id 표, 옮긴 위치). 위치 = 다음에 볼 outbox 줄 번호. 한 줄 옮긴 뒤에만 그 줄 다음으로 늘림
 STREAMS = {
@@ -248,8 +250,38 @@ def _readable(*paths) -> str:
     return ""
 
 
+def status_of(iid: str) -> str:
+    item = run(["show", iid])
+    item = item.get("item", item)
+    return str(item.get("status", "")) if isinstance(item, dict) else ""
+
+
 def deliver(rep: dict, stream: str = "main") -> str:
-    """hub_report 보고 dict → Orca 항목. 반환 항목 id"""
+    """hub_report 보고 dict → Orca 항목. 대상 항목이 닫혔으면 새 항목을 만들어 다시 붙임. 반환 항목 id"""
+    try:
+        return _deliver(rep, stream)
+    except ItemError:
+        topic = topic_of(rep)
+        with _locked_map(stream) as m:
+            old = m.get(topic)
+        if not old:
+            raise
+        try:
+            closed = status_of(old) in CLOSED
+        except ItemError:
+            closed = False
+        if not closed:
+            raise
+        with _locked_map(stream) as m:  # 닫힌 항목은 기억에서 빼 ensure 가 새로 만듦
+            if m.get(topic) == old:
+                del m[topic]
+        iid = _deliver(rep, stream)
+        with contextlib.suppress(ItemError):
+            comment(iid, f"이전 항목 {old} 이 닫혀 있어 새 항목으로 이어 붙임")
+        return iid
+
+
+def _deliver(rep: dict, stream: str = "main") -> str:
     import decide_card  # 지연 import: CLI 단독 실행 때 불필요
 
     topic = topic_of(rep)
@@ -343,39 +375,96 @@ def _fail_path(stream: str) -> str:
     return os.path.join(hub_dir(), f"orca-drain-fail-{stream}.json")
 
 
-def backoff(stream: str = "main", now: float | None = None) -> bool:
-    """같은 줄이 FAIL_BACKOFF_S 안에 실패했으면 True. precheck 가 대화를 다시 열지 않게 함(Orca 꺼짐 등 2분마다 빈 대화 방지)"""
+def _fails(stream: str) -> dict:
+    """실패한 줄 {줄 번호(문자열): {n 실패 횟수, at 마지막 실패 시각, why}}"""
     try:
         with open(_fail_path(stream), encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, ValueError):
-        return False
+        return {}
+    return d.get("lines", {}) if isinstance(d.get("lines"), dict) else {}
+
+
+def _set_fails(fails: dict, stream: str) -> None:
+    path = _fail_path(stream)
+    if not fails:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+        return
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"lines": fails}, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
+def retries(stream: str = "main", now: float | None = None) -> list:
+    """다시 시도할 때가 된 실패 줄 번호(FAIL_BACKOFF_S 지난 것)"""
     now = time.time() if now is None else now
-    return d.get("pos") == _pos(stream) and now - float(d.get("at", 0)) < FAIL_BACKOFF_S
+    return sorted(int(k) for k, v in _fails(stream).items() if now - float(v.get("at", 0)) >= FAIL_BACKOFF_S)
+
+
+def backoff(stream: str = "main", now: float | None = None) -> bool:
+    """남은 일이 쉬는 중인 실패 줄뿐이면 True. precheck 가 대화를 다시 열지 않게 함(Orca 꺼짐 등 2분마다 빈 대화 방지)"""
+    return bool(_fails(stream)) and not pending(stream) and not retries(stream, now)
+
+
+def _escalate(i: int, rep: dict, why: str, stream: str) -> None:
+    """같은 줄 FAIL_LIMIT 회 실패 → 오너 확인 항목 1건. 이것도 실패하면 조용히 둠(다음 줄을 막지 않음)"""
+    title = f"[확인] 보고 옮기기 {FAIL_LIMIT}회 실패 — {rep.get('hub', '')} {str(rep.get('text', '')).splitlines()[0][:60] if rep.get('text') else ''}"
+    body = (f"outbox {i}번 줄({rep.get('id')})을 항목으로 옮기지 못해 재시도를 접음.\n원인: {why}\n"
+            f"조치: 원인을 고친 뒤 원문을 확인하거나 이 항목을 닫음.\n원문:\n{str(rep.get('text', ''))[:1500]}")
+    with contextlib.suppress(ItemError):
+        iid = add(title, body, stream)
+        run(["set", iid, "--status", "needs-you"])
+
+
+def _try(i: int, rep: dict, stream: str, fails: dict) -> bool:
+    try:
+        deliver(rep, stream)
+    except ItemError as err:
+        f = fails.setdefault(str(i), {"n": 0})
+        f.update(n=f["n"] + 1, at=time.time(), why=str(err)[:300])
+        if f["n"] >= FAIL_LIMIT:
+            _escalate(i, rep, str(err), stream)
+            del fails[str(i)]
+        return False
+    fails.pop(str(i), None)
+    return True
 
 
 def drain(limit: int = 20, stream: str = "main") -> tuple:
-    """이 흐름의 outbox 새 기록을 차례로 항목에 옮김. 반환 (옮긴 수, 실패 사유). 실패하면 그 줄에서 멈춰 다음 회차가 다시 시도"""
-    done = 0
+    """이 흐름의 outbox 새 기록을 차례로 항목에 옮김. 반환 (옮긴 수, 실패 사유).
+    한 줄이 실패해도 멈추지 않음: 그 줄은 실패 목록에 두고 다음 줄로 감. 실패 목록은 쉰 뒤 다시 시도하고 FAIL_LIMIT 회면 오너 확인 항목."""
+    done, why = 0, []
+    fails = _fails(stream)
+    recs = None
+    if due_lines := retries(stream):
+        import hub_report
+
+        recs = hub_report.read_outbox(_outbox())
+        for i in due_lines:
+            if i >= len(recs):
+                fails.pop(str(i), None)
+                continue
+            if _try(i, recs[i], stream, fails):
+                done += 1
+            else:
+                why.append(f"{recs[i].get('id')}: {fails.get(str(i), {}).get('why', '재시도 접음')}")
     for i, rep in pending(stream)[:limit]:
-        try:
-            deliver(rep, stream)
-        except ItemError as err:
-            with open(_fail_path(stream), "w", encoding="utf-8") as f:
-                json.dump({"pos": i, "at": time.time()}, f)
-            return done, f"{rep.get('id')}: {err}"
+        if _try(i, rep, stream, fails):
+            done += 1
+        else:
+            why.append(f"{rep.get('id')}: {fails.get(str(i), {}).get('why', '')}")
         _set_pos(i + 1, stream)
-        done += 1
-    with contextlib.suppress(OSError):
-        os.remove(_fail_path(stream))
-    return done, ""
+        _set_fails(fails, stream)
+    _set_fails(fails, stream)
+    return done, " · ".join(why)
 
 
 def has_work(stream: str = "main") -> bool:
     """자동화 precheck 판정: 옮길 기록(최근 실패 줄 제외)이나 기한 지난 결정이 있으면 True"""
     if stream == "main" and (due() or due(name=WAITS)):
         return True
-    return bool(pending(stream)) and not backoff(stream)
+    return bool(pending(stream)) or bool(retries(stream))
 
 
 def main(argv=None) -> int:
@@ -397,7 +486,7 @@ def main(argv=None) -> int:
     n.add_argument("--comment", default="")
     n.add_argument("--file", action="append", default=[])
     stream_help = "main(통합 봇, 기본) | feature(FEATURE_BOT 의 기능 허브 보고)"
-    q = sub.add_parser("pending", help="옮길 outbox 기록(최근 30분 안 실패한 줄 제외)·기한 지난 결정이 있으면 종료 0, 없으면 1(자동화 precheck)")
+    q = sub.add_parser("pending", help="옮길 outbox 기록·쉬는 시간 지난 실패 줄·기한 지난 결정이 있으면 종료 0, 없으면 1(자동화 precheck)")
     q.add_argument("--stream", choices=list(STREAMS), default="main", help=stream_help)
     d = sub.add_parser("drain", help="outbox 새 기록을 항목으로 옮김(봇 채팅 실행 안에서)")
     d.add_argument("--limit", type=int, default=20)
@@ -413,7 +502,7 @@ def main(argv=None) -> int:
         elif args.cmd == "drain":
             n, why = drain(args.limit, args.stream)
             x, xwhy = expire() if args.stream == "main" else (0, "")
-            print(f"옮김 {n}건" + (f" · 기한 진행 {x}건" if x else "") + (f" · 멈춤 {why or xwhy}" if why or xwhy else ""))
+            print(f"옮김 {n}건" + (f" · 기한 진행 {x}건" if x else "") + (f" · 실패 {why or xwhy}" if why or xwhy else ""))
             return 1 if why or xwhy else 0
         elif args.cmd == "expire":
             n, why = expire()
