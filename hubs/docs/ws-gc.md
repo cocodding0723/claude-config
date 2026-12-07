@@ -340,6 +340,23 @@ bash ~/.config/lrm-hubs/release_ws.sh --dispatch <id> [--dry-run] [--json]
 - 새로 병합 판정되는 곳은 1곳(`student_maker_2_generator/hammerhead`, #235)이다. 2일 유휴를 채우면 후보가 된다. 이 판정으로 보존 처리된 곳은 0곳이다.
 - 앞 절에서 27곳을 스쿼시 병합 탓으로 본 것은 틀렸다. `LoveRevolutionMaker` 의 최근 병합 PR 100건은 모두 병합 커밋이다. 남은 곳은 열린 PR, 병합 없이 닫은 PR, push 안 한 커밋이다.
 
+## lrm-verify 작업 폴더 `.lrm-local/`(2026-12-08)
+
+사용자 결정(12-08): `.lrm-local/` 의 빌드 산출물만 남은 작업 공간도 정리 대상으로 보고, 산출물은 버린다. 그전에는 `.lrm-local/` 의 모든 파일을 "미확인"으로 세어 `미커밋`으로 남겼다.
+
+| `.lrm-local/` 안 | 판정 | 처리 |
+|---|---|---|
+| `build/`·`<이름>-build/` 의 `bin/`·`obj/`·`*.csproj`·`*.trx`, `suite.index` | 빌드 산출물(캐시) | 보관 없이 버림. 목록은 `CFG_LRM_BUILD_RE` 한 곳 |
+| `suite/` 의 파일 중 같은 내용이 로컬 브랜치 `test/local-suite` 이력에 있는 것 | 저장된 시험 사본(부산물) | 미커밋으로 세지 않음. 브랜치는 작업 공간을 지워도 남음 |
+| 저장 안 한 시험(`lrm-verify suite save` 전), `test/local-suite` 가 없는 저장소의 시험 | 미확인 | 보존 |
+| 그 밖(`verify/` 화면 녹화·로그, 빌드 폴더 안의 손으로 쓴 소스 등) | 미확인 | 보존 |
+
+판단 근거:
+- `suite/` 는 빌드 산출물이 아니라 로컬 전용 시험 소스다. 통째로 버리면 저장하지 않은 시험이 사라지므로 내용 대조를 거친다. 산출물만 버리고 사본을 그대로 세면 `.lrm-local/` 이 있는 곳은 여전히 한 곳도 정리되지 않는다.
+- 이 규칙은 "미커밋" 판정만 바꾼다. 열린 PR·최근 활동·미push 같은 다른 보존 조건은 그대로다.
+
+12-08 실측(건식 실행, 삭제 없음): `미커밋`에서 벗어난 10곳 중 9곳은 PR 이 열려 있어 계속 보존, 1곳(`LoveRevolutionMaker/inconnu`)이 삭제 후보다. `.lrm-local/` 때문에 남는 곳은 `verify/` 녹화가 있는 1곳이다.
+
 ## 마무리된 허브 정리(2026-11-21)
 
 **마무리 목록에 든 허브만 보관 뒤 삭제한다.** `feature_close.sh --yes`가 남긴 `~/.config/lrm-hubs/closed_hubs.txt`를 읽는다. `LRM_CLOSED_HUBS`로 경로를 바꾼다. 목록과 작업 공간 경로는 `pwd -P`로 정규화해 비교한다.

@@ -853,6 +853,36 @@ gc --only sq_ok --apply
 D=$(ls -d "$SB/backup"/sq_ok-* 2>/dev/null | head -1)
 chk "[SQ] apply: 백업 보관 뒤 삭제·브랜치 유지" '[ ! -e "$W/sq_ok" ] && [ -f "$D/files/TestResults/a.xml" ] && grep -q "^branch	feat/sq_ok" "$D/meta.txt"' "$(mdlog sq_ok) $D"
 
+# ---- LL. lrm-verify 작업 폴더(.lrm-local): 빌드 산출물은 버리고, 저장 안 한 시험·녹화는 보존 ----
+llws() { # 이름 : origin/main 위 detached(오래 쉼). 빌드 산출물 + test/local-suite 에 저장한 시험 사본
+  mdws "$1" detach 4000
+  local d="$W/$1/.lrm-local" blob
+  echo '/.lrm-local/' >> "$W/$1/.git/info/exclude"
+  mkdir -p "$d/build/bin/Debug" "$d/build/obj" "$d/toss-build/bin" "$d/suite/Tests.Local/A"
+  echo dll > "$d/build/bin/Debug/a.dll"; echo j > "$d/build/obj/project.assets.json"; echo p > "$d/build/LocalTests.csproj"; echo t > "$d/build/result.trx"
+  echo dll > "$d/toss-build/bin/b.dll"; echo p > "$d/toss-build/Toss.csproj"
+  echo 'class ATests {}' > "$d/suite/Tests.Local/A/ATests.cs"
+  blob=$(git -C "$W/$1" hash-object -w "$d/suite/Tests.Local/A/ATests.cs")
+  GIT_INDEX_FILE="$SB/suite.index" git -C "$W/$1" update-index --add --cacheinfo "100644,$blob,Tests.Local/A/ATests.cs"
+  git -C "$W/$1" update-ref refs/heads/test/local-suite "$(git -C "$W/$1" commit-tree "$(GIT_INDEX_FILE="$SB/suite.index" git -C "$W/$1" write-tree)" -m suite)"
+  rm -f "$SB/suite.index"
+}
+llws ll_ok
+llws ll_edit;  echo '// 저장 안 함' >> "$W/ll_edit/.lrm-local/suite/Tests.Local/A/ATests.cs"
+llws ll_nobr;  git -C "$W/ll_nobr" update-ref -d refs/heads/test/local-suite
+llws ll_shot;  mkdir -p "$W/ll_shot/.lrm-local/verify"; echo png > "$W/ll_shot/.lrm-local/verify/a.png"
+llws ll_hand;  echo 'class P {}' > "$W/ll_hand/.lrm-local/toss-build/Program.cs"
+regen_live
+gc --only ll_
+chk "[LL] 빌드 산출물·저장된 시험만: 후보" 'has "CANDIDATE repoA/ll_ok merged_default"' "$(mdlog ll_ok)"
+chk "[LL] 저장 안 한 시험 수정: 보존" 'has "KEEP_CODE repoA/ll_edit 추적 수정 0·미확인 1: 미확인 무시파일 .lrm-local/suite/Tests.Local/A/ATests.cs"' "$(mdlog ll_edit)"
+chk "[LL] 저장 브랜치 없음: 보존" 'has "SKIP merged_keep repoA/ll_nobr .*미확인 1"' "$(mdlog ll_nobr)"
+chk "[LL] verify 녹화: 보존" 'has "KEEP_CODE repoA/ll_shot .*.lrm-local/verify/a.png"' "$(mdlog ll_shot)"
+chk "[LL] 빌드 폴더 안 손으로 쓴 소스: 보존" 'has "KEEP_CODE repoA/ll_hand .*.lrm-local/toss-build/Program.cs"' "$(mdlog ll_hand)"
+gc --only ll_ok --apply
+D=$(ls -d "$SB/backup"/ll_ok-* 2>/dev/null | head -1)
+chk "[LL] apply: 삭제, 빌드 산출물은 보관하지 않음" '[ ! -e "$W/ll_ok" ] && [ -f "$D/files/TestResults/a.xml" ] && [ -z "$(find "$D/files" -name "*.dll" -o -name "*.csproj" -o -name "*.trx")" ]' "$(mdlog ll_ok) $D"
+
 bash "$HERE/adopt.sh" || FAIL=$((FAIL + 1))
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

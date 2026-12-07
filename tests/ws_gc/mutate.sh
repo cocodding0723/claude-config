@@ -38,6 +38,8 @@ mutant S2 "병합 PR 판정: 기본 브랜치로의 병합 검사 제거(통합 
 mutant S3 "병합 PR 판정: HEAD 가 PR 마지막 커밋 안인지 검사 제거" 's/head_in_commit "\$p" "\$oid" && \{ LOCAL_MERGED_INTO="#/true \&\& { LOCAL_MERGED_INTO="#/'
 mutant S4 "병합 PR 판정: 병합 안 하고 닫은 PR 도 통과" 's/select\(\.merged_at != null\)/select(true)/'
 mutant S5 "병합 PR 판정: 소스 수정 보존 제거" 's/ \|\| \[ "\$CLEANUP_REASON" = merged_pr \]; \}/; }/'
+mutant L1 "꺼낸 시험: 저장 여부 확인 제거(저장 안 한 시험도 버림)" 's/grep -q "\^\$blob " "\$TMP\/suite_objs\.txt"/true/'
+mutant L2 "빌드 폴더 전체를 산출물로(손으로 쓴 소스도 버림)" 's/build\/\(\(bin\|obj\)\/\|\[\^\/\]\+\\\.\(csproj\|trx\)\$\)/build\//'
 mutant H1 "마무리 목록 밖 허브도 정리" 's/closed_hub "\$p" \|\|/true ||/'
 mutant H2 "마무리 허브의 창 검사 제거" 's/if grep -Fxq -- "\$p" "\$TMP\/terms.tsv.paths" \|\| grep -Fxq -- "\$p" "\$TMP\/live_workers"; then/if false; then/'
 mutant H3 "마무리 허브 삭제 뒤 목록 제거 생략" 's/\[ "\$CLEANUP_REASON" = hub_closed \] && ! closed_hub_clear/[ "\$CLEANUP_REASON" = hub_closed ] \&\& false/'
