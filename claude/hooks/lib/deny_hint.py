@@ -43,6 +43,8 @@ HINTS = (
      "git branch -d <브랜치>(병합된 것만) · 미병합 브랜치 삭제는 사용자에게"),
     ("reset-hard", r"git reset --hard",
      "되돌릴 파일만 git restore <파일> · 전체 초기화는 사용자에게"),
+    ("unity-direct", r"^unity-run 없이 Unity",
+     "~/.config/lrm-hubs/unity-run --name '<허브>:<작업>' -- <Unity 명령> (사용법: unity-run --help)"),
 )
 # 같은 세션에서 이 횟수째 거부면 도구 호출을 멈추게 함(continue:false). 승인은 세션 안에서 못 얻으므로 다음 항목으로 넘어가며 같은 거부를 쌓지 않게.
 # 12-04 기준 approval 거부 7일 66회 중 50회가 하위 에이전트 3개가 Jira 티켓을 하나씩 바꿔 가며 되풀이한 것

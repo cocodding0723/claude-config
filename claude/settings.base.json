@@ -157,6 +157,12 @@
             "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/slack-send-guard.sh",
             "timeout": 10,
             "statusMessage": "slack-send-guard 검사 중"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/unity-guard.sh",
+            "timeout": 10,
+            "statusMessage": "unity-guard 검사 중"
           }
         ]
       },
