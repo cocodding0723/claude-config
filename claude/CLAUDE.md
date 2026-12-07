@@ -38,6 +38,7 @@
 ## Git
 - `main`/`master`/`develop` 직접 커밋 금지, `feat/`·`fix/`·`hotfix/`·`release/` 브랜치. 머지·리베이스는 승인 뒤. 파괴적 명령은 `git-guard.sh` 가 막으니 우회 말고 사용자에게 요청.
 - 공유 브랜치(main·master·develop·release/*)는 rebase·amend 금지, 병합은 `--no-ff`, 갱신은 `pull --rebase`. 작업 브랜치 기능 커밋은 squash 없이 PR(저장소 규칙 우선).
+- CI 재실행(12-07): 실패한 실행만 `gh run rerun <실행 ID> --failed`. CI 를 다시 돌리려고 PR 을 닫았다 다시 열거나 같은 커밋으로 새 PR 을 만들지 않는다.
 - 커밋 메시지: 한 줄 요약 + 필요 시 본문, 언어는 프로젝트 관례.
 
 ## 한국어 텍스트 (커밋·PR·주석·문서)
