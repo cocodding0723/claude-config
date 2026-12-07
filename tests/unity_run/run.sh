@@ -9,6 +9,8 @@ ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/cc-unity-run.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
 export LRM_UNITY_SLOT_DIR="$SB/slots" LRM_LOADAVG_CMD='echo 1' LRM_UNITY_SLOT_SH="$US" LRM_UNITY_METRICS="$SB/metrics.jsonl" LRM_RSS_POLL=1
 unset LRM_UNITY_SLOTS LRM_SPRINT_DATE; export LRM_SPRINT_FILE="$SB/no-sprint"
+# 실제 Unity 개인 설정을 건드리지 않음. true 는 항상 "값 있음"
+export LRM_DEFAULTS=true
 export BOARD_DIR="$SB/board"; mkdir -p "$BOARD_DIR/bin"; ln -s "$HERE/../../board/bin/board-incident" "$BOARD_DIR/bin/board-incident"
 
 bash "$UR" --name t:rc -- sh -c 'exit 7' 2>/dev/null; rc=$?
@@ -93,6 +95,25 @@ kill "$idle" 2>/dev/null; wait "$idle" 2>/dev/null
 LRM_UNITY_SLOTS=1 bash "$US" status >/dev/null
 [ ! -d "$SB/slots/slot-1" ] && ok "소유자가 죽은 자리 기록은 자동 정리" || ko "죽은 자리 정리"
 rm -f "$SB"/slots/queue/* 2>/dev/null
+
+# 캐시: 접두사는 프로젝트 기본값(default)이라야 unity-run 을 안 거친 실행과 같은 캐시를 씀. 개인 설정은 없을 때만 채움
+unset LRM_UNITY_SLOTS
+python3 -c 'import socket,sys,time; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(64); open(sys.argv[1],"w").write(str(s.getsockname()[1])); time.sleep(60)' "$SB/port" & srv=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/port" ] && break; sleep 0.3; done
+EP="127.0.0.1:$(cat "$SB/port")"
+printf '#!/bin/bash\necho "$@" > "%s"\n' "$SB/args" > "$FU/Unity"
+LRM_ACCEL_ENDPOINT="$EP" bash "$UR" --name t:accel -- "$FU/Unity" -batchmode 2>/dev/null
+grep -q -- "-cacheServerEndpoint $EP -cacheServerNamespacePrefix default " "$SB/args" && ok "배치 Unity 에 캐시 인자(접두사 default)" || ko "캐시 인자" "$(cat "$SB/args")"
+printf '#!/bin/bash\n[ "$1" = read ] && { [ -f "%s" ]; exit; }\necho "$@" >> "%s"\n' "$SB/has" "$SB/writes" > "$SB/defaults"; chmod +x "$SB/defaults"
+LRM_DEFAULTS="$SB/defaults" LRM_ACCEL_ENDPOINT="$EP" bash "$UR" --name t:pref -- true 2>/dev/null
+grep -q "CacheServer2IPAddress -string $EP" "$SB/writes" && grep -q 'CacheServer2Mode -int 0' "$SB/writes" && ok "개인 설정이 없으면 스크립트 실행 전에 채움" || ko "설정 채우기" "$(cat "$SB/writes" 2>/dev/null)"
+rm -f "$SB/writes"; : > "$SB/has"
+LRM_DEFAULTS="$SB/defaults" LRM_ACCEL_ENDPOINT="$EP" bash "$UR" --name t:pref2 -- true 2>/dev/null
+[ ! -f "$SB/writes" ] && ok "값이 있으면(사용자가 끈 값 포함) 그대로" || ko "설정 유지" "$(cat "$SB/writes")"
+rm -f "$SB/has"
+LRM_ACCEL=0 LRM_DEFAULTS="$SB/defaults" LRM_ACCEL_ENDPOINT="$EP" bash "$UR" --name t:pref3 -- true 2>/dev/null
+[ ! -f "$SB/writes" ] && ok "LRM_ACCEL=0 이면 설정 안 씀" || ko "끄기" "$(cat "$SB/writes")"
+kill "$srv" 2>/dev/null; wait "$srv" 2>/dev/null
 
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
