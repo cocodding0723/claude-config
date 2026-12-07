@@ -318,6 +318,8 @@ def deliver(rep: dict, stream: str = "main") -> str:
     import decide_card  # 지연 import: CLI 단독 실행 때 불필요
 
     if is_notice(rep):
+        if str(rep.get("hub", "")).startswith(FEATURE_HUB):  # '기능 시작: `<이름>`' 은 알림이어도 한글 이름을 기억(뒤 항목 제목용)
+            feature_name(rep["hub"], rep["text"].split("\n", 1)[0])
         with _locked_map(stream) as m:
             iid = m.get(feature_topic(rep["card"]))
         if iid:
