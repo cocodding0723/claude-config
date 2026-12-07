@@ -813,6 +813,46 @@ B=$(ls -d "$SB/backup"/md_big-* 2>/dev/null | head -1)
 chk "[MD] apply 상한 초과: patch 보관·결과물 버림(이름만 dropped.txt)" '[ ! -e "$W/md_big" ] && [ -s "$B/tracked.patch" ] && grep -q "TestResults" "$B/dropped.txt" && [ -z "$(ls -A "$B/files")" ]' "$(mdlog md_big) $B"
 chk "[MD] apply: 작업물 있는 곳·막 만든 곳은 그대로" '[ -e "$W/md_src" ] && [ -e "$W/md_new" ] && [ -e "$W/md_fresh" ] && [ -e "$W/md_bigsrc" ]'
 
+# ---- SQ. 통합 브랜치 PR 이 스쿼시 병합돼 조상 관계가 끊긴 카드 브랜치 ----
+mkdir -p "$FAKE/pulls"
+sqws() { # 이름 [분전] : 카드 커밋 1개(원격 브랜치는 병합 뒤 삭제된 상태 = push 안 함), 결과물 있음
+  clone "$1"; git -C "$W/$1" checkout -q -b "feat/$1" origin/main
+  echo "$1" > "$W/$1/card.txt"; git -C "$W/$1" add card.txt
+  GIT_COMMITTER_DATE="@$(( $(date +%s) - ${2:-120} * 60 )) +0000" git -C "$W/$1" commit -q -m "$1"
+  mkdir -p "$W/$1/TestResults"; echo r > "$W/$1/TestResults/a.xml"
+  reg "$1" "refs/heads/feat/$1" $((NOW_MS - ${2:-120} * 60000))
+}
+# 커밋 sha 를 담은 PR 목록: 이름 state merged(true|false) base [PR 마지막 커밋(기본 HEAD)]
+pulls() {
+  local h; h=$(git -C "$W/$1" rev-parse HEAD)
+  jq -nc --arg s "$2" --argjson m "$3" --arg b "$4" --arg o "${5:-$h}" \
+    '[{number:201, state:$s, merged_at:(if $m then "2026-12-01T00:00:00Z" else null end), base:{ref:$b}, head:{sha:$o}}]' > "$FAKE/pulls/$h.json"
+}
+sqws sq_ok;   pulls sq_ok closed true main
+sqws sq_det;  GIT_COMMITTER_DATE=$OLD git -C "$W/sq_det" commit -q --amend --no-edit --date=$OLD; pulls sq_det closed true main
+  detach sq_det; active_min sq_det 4000                            # detached 는 --days 만큼 쉬어야 함
+sqws sq_src;  pulls sq_src closed true main; echo edit >> "$W/sq_src/README.md"
+sqws sq_after; pulls sq_after closed true main; echo more >> "$W/sq_after/card.txt"; GIT_COMMITTER_DATE="@$(( $(date +%s) - 3600 )) +0000" git -C "$W/sq_after" commit -q -am after   # 병합 뒤 새 커밋(조회 422)
+sqws sq_open; pulls sq_open closed true main                       # 병합 PR 이 있어도 열린 PR 이 같은 커밋을 담으면 보존
+  f="$FAKE/pulls/$(git -C "$W/sq_open" rev-parse HEAD).json"
+  jq -c '. + [{number:202, state:"open", merged_at:null, base:{ref:"main"}, head:.[0].head}]' "$f" > "$f.new" && mv "$f.new" "$f"
+sqws sq_closed; pulls sq_closed closed false main
+sqws sq_integ; pulls sq_integ closed true sprint-1/feat            # 통합 브랜치까지만 병합
+sqws sq_other; pulls sq_other closed true main 3333333333333333333333333333333333333333   # PR 마지막 커밋이 HEAD 를 안 품음
+echo diverged > "$FAKE/compare/3333333333333333333333333333333333333333"
+sqws sq_new 3; pulls sq_new closed true main                       # 방금 활동(유예 안)
+regen_live
+gc --only sq_
+chk "[SQ] 스쿼시 병합·결과물만: 후보" 'has "CANDIDATE repoA/sq_ok merged_pr HEAD 가 병합된 PR #201→main 에 포함"' "$(mdlog sq_ok)"
+chk "[SQ] detached 도 후보" 'has "CANDIDATE repoA/sq_det merged_pr"' "$(mdlog sq_det)"
+chk "[SQ] 추적 소스 수정: 보존" 'has "SKIP merged_keep repoA/sq_src .*추적 수정 1"' "$(mdlog sq_src)"
+for n in sq_after sq_open sq_closed sq_integ sq_other sq_new; do
+  chk "[SQ] $n: 병합으로 안 침" "! has \"repoA/$n merged_pr\" && ! has \"merged_keep repoA/$n \"" "$(mdlog $n)"
+done
+gc --only sq_ok --apply
+D=$(ls -d "$SB/backup"/sq_ok-* 2>/dev/null | head -1)
+chk "[SQ] apply: 백업 보관 뒤 삭제·브랜치 유지" '[ ! -e "$W/sq_ok" ] && [ -f "$D/files/TestResults/a.xml" ] && grep -q "^branch	feat/sq_ok" "$D/meta.txt"' "$(mdlog sq_ok) $D"
+
 bash "$HERE/adopt.sh" || FAIL=$((FAIL + 1))
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]
