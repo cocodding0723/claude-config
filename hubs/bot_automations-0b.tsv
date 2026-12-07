@@ -4,3 +4,4 @@
 # 되돌리기: orca automations remove --id <id> 뒤 허브에서 LRM_REPORT_SINK=slack
 허브 보고 옮기기	*/2 * * * *	python3 ~/orca/claude-config/hubs/scripts/orca_item.py pending	claude-haiku-5-5	python3 ~/orca/claude-config/hubs/scripts/orca_item.py drain 을 한 번 실행하고 출력 한 줄만 남김. 종료 코드 1(실패 줄 있음)이면 그 사유를 한 줄로. 다른 작업·Slack 전송 금지
 결재 묶음	0,10,20 12,18 * * *	python3 ~/orca/claude-config/hubs/scripts/approval_tier.py due	claude-haiku-5-5	python3 ~/orca/claude-config/hubs/scripts/approval_tier.py batch 를 한 번 실행하고 출력 한 줄만 남김. 종료 코드 1이면 사유 한 줄. 다른 작업·Slack 전송 금지
+대기 항목 재점검	17 */2 * * *	python3 ~/orca/claude-config/hubs/scripts/item_sweep.py; [ $? = 3 ]	claude-sonnet-5-5	python3 ~/orca/claude-config/hubs/scripts/item_sweep.py --apply 를 한 번 실행. 출력의 '깨울 대상 없음' 항목은 그 항목 봇에게 handoff 로 다시 띄우게 하거나 못 하면 오너에게 한 줄, '24시간 변화 없음'은 이유별 묶음 그대로 이 대화에 한 번 보고. 항목을 지우거나 닫지 않음
