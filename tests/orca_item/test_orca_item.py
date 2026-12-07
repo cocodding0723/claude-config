@@ -134,17 +134,35 @@ class DrainTest(unittest.TestCase):
         self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
         self.assertEqual([self.sent(t) for t in ("켜기 전", "켠 뒤", "끈 뒤")], [1, 1, 1])
 
-    def test_feature_open_and_workspace_end_lines_become_card_item_comments(self):
-        """feature_open 의 시작 줄·release_ws 의 끝 줄(--card)도 feature 흐름으로 그 카드 항목 댓글이 됨"""
+    def card_report(self, card, text, kind="info", env=None):
+        r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "feat-mail", "--task", "없음", "--kind", kind, "--card", card, "--text", text, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_notices_never_create_items(self):
+        """작업 공간 시작·기능 시작·끝 알림은 항목을 만들지 않고 기능 항목 댓글로만(12-07)"""
         on = {**self.env, "LRM_FEATURE_BOT": "개발봇"}
-        for card, text in (("lrm-1", "기능 시작: `우편함`"), ("lrm-1.2", "끝. 이후 답은 기능 코디네이터가 받음")):
-            r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "feat-mail", "--task", "없음", "--kind", "info", "--card", card, "--text", text, env=on)
-            self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.item("drain", env=on).stdout.strip(), "옮김 0건")
-        self.assertEqual(self.item("drain", "--stream", "feature", env=on).stdout.strip(), "옮김 2건")
+        self.card_report("lrm-1", "기능 시작: `우편함`", env=on)
+        self.assertEqual(self.item("drain", "--stream", "feature", env=on).stdout.strip(), "옮김 1건")
+        self.assertFalse(os.path.exists(self.p("log")))  # 기능 항목이 없으면 orca 를 부르지 않고 버림
+        self.card_report("lrm-1", "설계 확정", env=on)  # 기능 항목 생김
+        self.card_report("lrm-1.2", "작업 공간 시작: `gapbase` (브랜치 `feat/x`)", env=on)
+        self.card_report("lrm-1.2", "끝. 이후 답은 기능 코디네이터가 받음", env=on)
+        self.assertEqual(self.item("drain", "--stream", "feature", env=on).stdout.strip(), "옮김 3건")
         with open(self.p("orca-items-feature.json")) as f:
-            self.assertEqual(sorted(json.load(f)), ["card:lrm-1", "card:lrm-1.2"])
-        self.assertEqual((self.sent("기능 시작"), self.sent("끝. 이후 답은")), (1, 1))
+            self.assertEqual(list(json.load(f)), ["card:lrm-1"])
+        self.assertEqual(sum(ln.startswith("bot item add") for ln in self.log()), 1)
+        self.assertEqual((self.sent("[알림] 작업 공간 시작"), self.sent("[알림] 끝. 이후 답은")), (1, 1))
+
+    def test_feature_end_closes_feature_and_child_items(self):
+        on = {**self.env, "LRM_FEATURE_BOT": "개발봇"}
+        with open(self.p("orca-items-feature.json"), "w") as f:
+            json.dump({"card:lrm-1": "it-1", "card:lrm-1.2": "it-7", "card:lrm-10": "it-9"}, f)
+        self.card_report("lrm-1", "기능 마무리: 남은 카드 0개·미머지 브랜치 0개", kind="done", env=on)
+        self.assertEqual(self.item("drain", "--stream", "feature", env=on).stdout.strip(), "옮김 1건")
+        done = [ln for ln in self.log() if ln.startswith("bot item done")]
+        self.assertEqual(sorted(ln.split()[3] for ln in done), ["it-1", "it-7"])
+        with open(self.p("orca-items-feature.json")) as f:
+            self.assertEqual(json.load(f), {"card:lrm-10": "it-9"})
 
     def test_card_records_of_one_feature_share_feature_item(self):
         """board_mirror 보고(card=기능 카드, mirror_card=하위 카드)는 feature 흐름으로 기능 카드 항목 하나에 댓글로 쌓임"""
