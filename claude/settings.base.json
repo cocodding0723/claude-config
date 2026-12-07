@@ -142,6 +142,12 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/item-wait-guard.sh",
+            "timeout": 10,
+            "statusMessage": "item-wait-guard 검사 중"
+          },
+          {
+            "type": "command",
             "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/slack-format-guard.sh",
             "timeout": 10,
             "statusMessage": "slack-format-guard 검사 중"

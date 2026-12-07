@@ -296,6 +296,25 @@ def deliver(rep: dict, stream: str = "main") -> str:
     return iid
 
 
+def wait_note(until: str, waker: str, due: str) -> str:
+    """대기 사유 세 칸(조건·깨울·마감). 형식은 훅 item-wait-guard(lib/wait_reason.py)가 같은 것을 검사"""
+    return f"조건: {until} · 깨울: {waker} · 마감: {due}"
+
+
+def wait(iid: str, until: str, waker: str, due: str, handoff: str = "", bot: str = "") -> None:
+    """항목을 Waiting 으로. handoff 면 상대 봇 항목과 서로 번호를 댓글로 연결(봇 간 넘김 추적)"""
+    if not (until.strip() and waker.strip() and due.strip()):
+        raise ItemError("대기 사유 세 칸(--until 조건·--waker 깨울 장치 id·--due 마감) 모두 필요")
+    note = wait_note(until, waker, due)
+    if handoff:
+        note += f" · 넘김: {bot + ' ' if bot else ''}항목 {handoff}"
+    run(["set", iid, "--status", "waiting", "--note", note])
+    if handoff:
+        comment(iid, f"[넘김] {bot + ' ' if bot else ''}항목 {handoff} 에 넘기고 대기. 상대 항목이 끝나면 이 항목을 깨움")
+        with contextlib.suppress(ItemError):  # 남의 봇 항목 댓글은 Orca 가 막을 수 있음. 이쪽 연결은 남김
+            comment(handoff, f"[넘김] 항목 {iid} 이 이 항목 결과를 기다림. 끝나면 항목 {iid} 에 알림")
+
+
 def _outbox() -> str:
     import hub_report
 
@@ -402,6 +421,13 @@ def main(argv=None) -> int:
     d = sub.add_parser("drain", help="outbox 새 기록을 항목으로 옮김(봇 채팅 실행 안에서)")
     d.add_argument("--limit", type=int, default=20)
     d.add_argument("--stream", choices=list(STREAMS), default="main", help=stream_help)
+    w = sub.add_parser("wait", help="항목을 Waiting 으로. 조건·깨울 장치 id·마감 세 칸 필수(훅 item-wait-guard 와 같은 형식)")
+    w.add_argument("id")
+    w.add_argument("--until", required=True, help="조건: 'PR o/r#12 병합' | '작업자 ctx_… 종료' | '14:00'")
+    w.add_argument("--waker", required=True, help="깨울 장치 id: 감시·자동화·작업자 id")
+    w.add_argument("--due", required=True, help="마감: 'MM-DD HH:MM'")
+    w.add_argument("--handoff", default="", help="넘긴 상대 봇 항목 번호. 두 항목에 서로 번호를 댓글로 남김")
+    w.add_argument("--bot", default="", help="상대 봇 이름(댓글 표시용)")
     sub.add_parser("expire", help="기한 지난 결정을 기본안으로 진행 기록(drain --stream main 이 함께 부름)")
     args = p.parse_args(argv)
     if args.cmd == "pending":
@@ -419,6 +445,8 @@ def main(argv=None) -> int:
             n, why = expire()
             print(f"기한 진행 {n}건" + (f" · 멈춤 {why}" if why else ""))
             return 1 if why else 0
+        elif args.cmd == "wait":
+            wait(args.id, args.until, args.waker, args.due, args.handoff, args.bot)
         elif args.cmd == "comment":
             comment(args.id, args.text, args.file)
         else:
