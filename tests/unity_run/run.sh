@@ -81,5 +81,18 @@ git -C "$G/proj" -c protocol.file.allow=always clone -q "$G/proj" "$G/ws/empty" 
 n=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always LRM_UNITY_BACKUP_GLOBS=none LRM_UNITY_PROJECT_GLOBS="$G/ws/*" bash "$US" acquire t:sm 2>"$SB/sm.err" | tail -1); bash "$US" release "$n" >/dev/null
 git -C "$G/ws/empty" submodule status | grep -q '^ ' && grep -q "빈 서브모듈 받음" "$SB/sm.err" && ok "에디터 없는 프로젝트의 빈 서브모듈은 슬롯 받을 때 받음" || ko "서브모듈 받기" "$(cat "$SB/sm.err"; git -C "$G/ws/empty" submodule status)"
 
+# 12-07: Unity 없이 래퍼만 살아 있는 자리는 유예 뒤 세지 않음. 고정 1자리를 래퍼가 쥐어도 다음 작업이 바로 받음
+sleep 60 & idle=$!
+mkdir -p "$SB/slots/slot-1" && echo "$idle" > "$SB/slots/slot-1/pid" && echo t:idle > "$SB/slots/slot-1/name" && date '+%F %T' > "$SB/slots/slot-1/since"
+n=$(LRM_UNITY_SLOTS=1 LRM_SLOT_GRACE_S=0 LRM_UNITY_BACKUP_GLOBS=none LRM_UNITY_PROJECT_GLOBS=none timeout 10 bash "$US" acquire t:after 2>/dev/null | tail -1)
+[ -n "$n" ] && [ "$n" != 1 ] && ok "Unity 없는 자리는 세지 않아 대기 없이 받음(slot-$n)" || ko "유휴 자리 무시" "$n"
+[ -n "$n" ] && bash "$US" release "$n" >/dev/null
+n=$(LRM_UNITY_SLOTS=1 LRM_UNITY_BACKUP_GLOBS=none LRM_UNITY_PROJECT_GLOBS=none timeout 7 bash "$US" acquire t:grace 2>/dev/null | tail -1)
+[ -z "$n" ] && ok "받은 지 유예 안인 자리는 사용 중으로 셈" || { ko "유예" "$n"; bash "$US" release "$n" >/dev/null; }
+kill "$idle" 2>/dev/null; wait "$idle" 2>/dev/null
+LRM_UNITY_SLOTS=1 bash "$US" status >/dev/null
+[ ! -d "$SB/slots/slot-1" ] && ok "소유자가 죽은 자리 기록은 자동 정리" || ko "죽은 자리 정리"
+rm -f "$SB"/slots/queue/* 2>/dev/null
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

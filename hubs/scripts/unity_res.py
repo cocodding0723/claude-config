@@ -10,6 +10,7 @@
   unity_res.py why <사용 중 수>    허용 수와 근거 한 줄(탭 구분)
   unity_res.py tier <작업이름>     대기 등급(user·sprint·focus·maint·nightly). LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1 > 현재 스프린트 > 프로젝트 원본 > maint
   unity_res.py pick <대기 폴더>    다음 차례 대기표 파일 이름(등급 점수 + 대기 시간 가산)
+  unity_res.py busy <자리 폴더>    실제로 쓰는 자리 수(트리에 Unity 가 떠 있거나 받은 지 유예 시간 안)
 환경: LRM_UNITY_METRICS(기록 파일, 기본 ~/orca/board/metrics/unity-run.jsonl)
       LRM_SYSINFO_JSON(probe 결과 고정. 시험용) LRM_UNITY_SLOT_DIR(스왑 이력 위치)
       LRM_PROJECT_TIERS(프로젝트 등급 표 tsv: 작업이름 접두어<TAB>등급)
@@ -36,6 +37,10 @@ EST_SAMPLES = 20         # 중앙값에 쓸 최근 기록 수
 RESERVE_MB = 8192        # OS·에이전트·브라우저 몫으로 남길 메모리
 SWAP_WINDOW_S = 300      # '최근' 스왑 판단 구간
 SWAP_PAGES_MAX = 16384   # 구간 내 스왑아웃 허용치(16KB 페이지 기준 약 256MB)
+
+# 받은 뒤 Unity 가 뜨기까지의 유예. verify.sh 같은 래퍼는 준비·대기 동안 Unity 없이 자리만 쥠(12-07 Unity 0개인데 자리 4개 '사용 중')
+SLOT_GRACE_S = int(os.environ.get("LRM_SLOT_GRACE_S") or 180)
+UNITY_BIN = "Unity.app/Contents/MacOS/Unity"
 
 # 대기 등급 점수. 한 등급 차이 = 100점, 대기 18초마다 1점 → 30분 기다리면 한 등급 위와 같아짐(굶주림 방지)
 # sprint: 현재 스프린트 작업(브랜치·작업 공간에 sprint-<시작일>)은 user 바로 다음. 유지보수(memprobe 등)·야간보다 앞(12-03 사용자 지시)
@@ -110,6 +115,54 @@ def tree_rss_mb(pid, table=None):
         total += rss.get(p, 0)
         stack += kids.get(p, [])
     return total // 1024
+
+
+def ps_table():
+    """(pid, ppid, command) 목록"""
+    rows = []
+    for ln in _sh("ps", "-A", "-o", "pid=,ppid=,command=").splitlines():
+        f = ln.split(None, 2)
+        if len(f) >= 2 and f[0].isdigit() and f[1].isdigit():
+            rows.append((int(f[0]), int(f[1]), f[2] if len(f) > 2 else ""))
+    return rows
+
+
+def tree_has_unity(pids, table):
+    kids, cmd = {}, {}
+    for p, pp, c in table:
+        kids.setdefault(pp, []).append(p)
+        cmd[p] = c
+    stack, seen = list(pids), set()
+    while stack:
+        p = stack.pop()
+        if p in seen:
+            continue
+        seen.add(p)
+        if UNITY_BIN in cmd.get(p, ""):
+            return True
+        stack += kids.get(p, [])
+    return False
+
+
+def busy(slot_dir, table=None, now=None):
+    """실제 쓰는 자리 수. 래퍼만 살아 있고 Unity 가 없는 자리는 유예 뒤 세지 않음(자리 폴더는 소유자가 반납)"""
+    table = ps_table() if table is None else table
+    now = now or time.time()
+    n = 0
+    for d in sorted(os.listdir(slot_dir)) if os.path.isdir(slot_dir) else []:
+        path = os.path.join(slot_dir, d)
+        if not d.startswith("slot-") or not os.path.isdir(path):
+            continue
+        pids = []
+        for f in ("pid", "child"):
+            try:
+                with open(os.path.join(path, f), encoding="utf-8") as fh:
+                    pids.append(int(fh.read().strip()))
+            except (OSError, ValueError):
+                pass
+        if now - os.path.getmtime(path) < SLOT_GRACE_S or tree_has_unity(pids, table):
+            n += 1
+    return n
 
 
 def log(rec, path=METRICS):
@@ -275,6 +328,8 @@ def main(argv, probe=None):
         print(resolve_tier(argv[1]))
     elif cmd == "pick" and len(argv) == 2:
         print(pick(argv[1]))
+    elif cmd == "busy" and len(argv) == 2:
+        print(busy(argv[1]))
     elif cmd == "path":
         print(METRICS)
     else:
