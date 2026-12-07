@@ -9,7 +9,7 @@ claude-config/
 ├─ install.sh           링크·병합·복사 + git 설정 (--dry-run·--check·--doctor·--restore)
 ├─ links.tsv            원본 → 대상($HOME 기준) → 방식(link|merge|codex|agents|copy|render)
 ├─ gitconfig.tsv        git config --global 키 4개
-├─ merge/               설정 병합 식 (orca-keep.jq, merge.jq, codex-hooks.jq)
+├─ merge/               설정 병합 식 (orca-keep.jq, merge.jq, codex-hooks.jq, profile-hooks.jq)
 ├─ claude/              CLAUDE.md, keybindings.json, settings.base.json, hooks/(+lib), meat-proxy/
 ├─ codex/               Codex 훅 변환기(hooks/claude-compat.py)와 훅 등록(hooks.base.json), 전역 규칙의 Codex 전용 부분(AGENTS.tail.md)
 ├─ skills/<이름>/       직접 작성한 스킬 35개 (synced·외부 링크 제외). `doc-kit` 은 문서 규칙 통합본
@@ -48,6 +48,8 @@ cd ~/orca/claude-config
 새 맥에 orca-main 까지 까는 전체 순서(값 파일·시크릿 입력·폴러 켜기·Socket Mode 는 나중에)는 [설치 안내](hubs/docs/install-orca-main.md).
 
 갱신은 `git pull` 뒤 `./install.sh`. 같은 상태면 아무것도 바꾸지 않는다(반복 실행 안전). 설정을 바꿨으면 `claude/settings.base.json` 도 같이 고친다.
+
+Orca 계정 프로필(`claude-profiles/*/home/settings.json`)은 `hooks` 만 맞춘다. 그 밖의 항목은 Orca 가 그 계정으로 터미널을 열 때 `~/.claude/settings.json` 에서 바뀐 최상위 항목을 통째로 옮긴다. 이때 프로필에서만 고친 값도 함께 덮인다.
 
 되돌리기: `./install.sh --restore ~/.claude-config-backup/<시각>`. 그 설치가 만든 링크·병합 결과를 지우고 백업 원본을 제자리로 되돌린다.
 

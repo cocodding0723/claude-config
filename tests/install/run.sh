@@ -135,6 +135,20 @@ cp "$SB/.claude/settings.json" "$PF/settings.json"; out=$("$INSTALL" --check 2>&
 [ "$rc" = 0 ] && ! echo "$out" | grep -q PROFILE && ok "--check: 같은 훅 프로필은 안내 없음" || ko "--check 같은 프로필" "rc=$rc"
 jq 'del(.hooks.PreToolUse[0])' "$SB/.claude/settings.json" > "$PF/settings.json"; out=$("$INSTALL" --check 2>&1); rc=$?
 [ "$rc" = 0 ] && echo "$out" | grep -q 'PROFILE  abcd1234' && ok "--check: 낡은 프로필은 안내하고 통과" || ko "--check 낡은 프로필" "rc=$rc"
+# 설치는 프로필의 hooks 만 맞춤: 옛 형태 교체, 사용자 훅·Orca 훅·다른 설정 유지, 되돌리기 가능
+jq '.theme = "light" | .hooks.PreToolUse = [{matcher: "Bash", hooks: [{type: "command", command: "~/.claude/hooks/git-guard.sh"}, {type: "command", command: "~/my-hook.sh"}]},
+    {hooks: [{type: "command", command: "sh $HOME/.orca/agent-hooks/claude-hook.sh"}]}]' "$SB/.claude/settings.json" > "$PF/settings.json"
+cp "$PF/settings.json" "$SB/profile.orig"
+CLAUDE_CONFIG_BACKUP_ROOT="$SB/profile-bk" "$INSTALL" --dry-run >/dev/null 2>&1
+cmp -s "$SB/profile.orig" "$PF/settings.json" && ok "--dry-run: 프로필 그대로" || ko "프로필 dry-run" "바뀜"
+CLAUDE_CONFIG_BACKUP_ROOT="$SB/profile-bk" "$INSTALL" >/dev/null 2>&1; rc=$?
+cmds=$(jq -r '.hooks.PreToolUse[].hooks[].command' "$PF/settings.json")
+[ "$rc" = 0 ] && echo "$cmds" | grep -q 'unity-guard.sh' && ! echo "$cmds" | grep -qx '~/.claude/hooks/git-guard.sh' && ok "설치: 프로필에 빠진 훅 추가·옛 형태 교체" || ko "프로필 훅 갱신" "rc=$rc"
+echo "$cmds" | grep -qx '~/my-hook.sh' && echo "$cmds" | grep -q 'agent-hooks' && [ "$(jq -r .theme "$PF/settings.json")" = light ] && ok "설치: 프로필의 사용자 훅·Orca 훅·다른 설정 유지" || ko "프로필 유지" "$(jq -r .theme "$PF/settings.json")"
+n=$(ls "$SB/profile-bk" | wc -l | tr -d ' '); CLAUDE_CONFIG_BACKUP_ROOT="$SB/profile-bk" "$INSTALL" >/dev/null 2>&1
+[ "$n" = 1 ] && [ "$(ls "$SB/profile-bk" | wc -l | tr -d ' ')" = 1 ] && ok "설치: 맞춘 프로필은 다시 쓰지 않음" || ko "프로필 재설치" "백업 $n"
+"$INSTALL" --restore "$SB/profile-bk/$(ls "$SB/profile-bk" | head -1)" >/dev/null 2>&1
+cmp -s "$SB/profile.orig" "$PF/settings.json" && ok "--restore: 프로필 원본 복원" || ko "프로필 복원" "다름"
 rm -rf "${SB:?}/Library/Application Support/orca"; rmdir "$SB/Library/Application Support"
 # 복사 설치된 slack_socket.py 는 같은 폴더의 main_terminal.py 를 import 함. 공용 모듈이 설치되지 않으면 ModuleNotFoundError 로 즉시 종료
 SOCK_INST="$SB/.config/lrm-hubs/slack_socket.py"
