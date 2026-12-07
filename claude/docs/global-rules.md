@@ -72,6 +72,7 @@ Unity의 GUID·임포트 설정 동작: [Asset metadata](https://docs.unity.com/
 - `main`/`master`/`develop`에 직접 커밋하지 않는다. 작업 전 feature 브랜치를 만든다 (`feat/…`, `fix/…`).
 - 파괴적 git 명령(강제 push, hard reset, clean, 작업 트리 전체 되돌리기, 강제 브랜치 삭제)은 `~/.claude/hooks/git-guard.sh`가 차단한다. 우회하려 하지 말고 사용자에게 직접 요청한다.
 - 커밋 메시지: 한 줄 요약 + 필요 시 본문. 언어는 프로젝트 관례를 따른다.
+- CI 재실행(사용자 12-07, 코디네이터·작업자 공통): 실패한 실행만 `gh run rerun <실행 ID> --failed` 로 다시 돌린다. PR 을 닫았다 다시 열어 CI 를 재실행하지 않고, 같은 커밋으로 새 PR 을 만들지 않는다. 새 PR 은 AI 리뷰가 처음부터 다시 돈다(AI 리뷰를 통과한 PR 을 닫고 다시 연 사례).
 - 병합 원칙 (git-flow 변형, https://techblog.woowahan.com/2553/ 기준):
   - 공유 브랜치 = `main`/`master`/`develop`/`release/*`. 여기서는 rebase·amend 금지 (git-guard + 전역 `pre-rebase` 훅이 차단).
   - 공유 브랜치로 병합할 때는 `git merge --no-ff` (merge commit으로 이력 보존). 갱신은 `git pull --rebase`. 둘 다 전역 git config(`merge.ff=false`, `pull.rebase=true`)로 기본값이며 git-guard가 이중 검사한다.
