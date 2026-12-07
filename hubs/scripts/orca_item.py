@@ -30,6 +30,9 @@ FAIL_BACKOFF_S = 1800  # 실패한 줄을 다시 시도하기까지 쉬는 시�
 FAIL_LIMIT = 2  # 같은 줄이 이만큼 실패하면 재시도를 접고 오너 확인 항목 1건
 CLOSED = ("done", "canceled")
 FEATURE_HUB = "feat-"  # 기능 코디네이터 허브 이름 앞부분
+# 알림 줄(create_worker_ws·feature_open·release_ws 가 남김): 항목을 새로 만들지 않고 기능 항목 댓글로만(12-07, 알림 항목이 목록을 덮음)
+NOTICES = ("작업 공간 시작", "기능 시작", "끝. 이후 답은")
+FEATURE_END = "기능 마무리"  # feature_close 마무리 보고. 기능 항목을 닫고 딸린 카드 항목을 정리
 # 흐름 → (주제 → 항목 id 표, 옮긴 위치). 위치 = 다음에 볼 outbox 줄 번호. 한 줄 옮긴 뒤에만 그 줄 다음으로 늘림
 STREAMS = {
     "main": ("orca-items.json", "orca-drain.json"),
@@ -206,6 +209,32 @@ def expire(now: float | None = None) -> tuple:
     return done, ""
 
 
+def is_notice(rep: dict) -> bool:
+    return rep.get("kind") == "info" and bool(rep.get("card")) and str(rep.get("text", "")).startswith(NOTICES)
+
+
+def feature_topic(card: str) -> str:
+    """하위 카드(lrm-x.3)의 기능 카드(lrm-x) 주제"""
+    return f"card:{card.split('.', 1)[0]}"
+
+
+def close_feature(epic: str, stream: str) -> int:
+    """기능 마무리: 기능 항목 완료 + 딸린 카드 항목(card:<epic>.*) 완료 처리하고 주제 표에서 뺌. 반환 정리한 수.
+    이미 닫힌 항목·남의 항목 오류는 건너뜀(마무리 자체를 막지 않음)"""
+    top = feature_topic(epic)
+    with _locked_map(stream) as m:
+        mine = {t: i for t, i in m.items() if t == top or t.startswith(top + ".")}
+    n = 0
+    for topic, iid in mine.items():
+        with contextlib.suppress(ItemError):
+            run(["done", iid, "--note", "기능 마무리(PR 병합)로 함께 정리"])
+            n += 1
+    with _locked_map(stream) as m:
+        for topic in mine:
+            m.pop(topic, None)
+    return n
+
+
 def topic_of(rep: dict) -> str:
     if rep.get("topic"):  # 훅 승인 요청(approval:<결정 번호>): 요청마다 항목 하나, 답을 훅이 이 주제로 찾음
         return str(rep["topic"])
@@ -284,6 +313,12 @@ def deliver(rep: dict, stream: str = "main") -> str:
 def _deliver(rep: dict, stream: str = "main") -> str:
     import decide_card  # 지연 import: CLI 단독 실행 때 불필요
 
+    if is_notice(rep):
+        with _locked_map(stream) as m:
+            iid = m.get(feature_topic(rep["card"]))
+        if iid:
+            comment(iid, f"[알림] {mobile_view(rep)[1]}")
+        return iid or ""  # 기능 항목이 아직 없으면 버림(알림만으로 항목을 만들지 않음)
     topic = topic_of(rep)
     first = rep["text"].split("\n", 1)[0]
     iid = ensure(topic, f"[{rep['hub']}] {topic.split(':', 1)[1]} — {first}"[:120], stream)
@@ -325,6 +360,8 @@ def _deliver(rep: dict, stream: str = "main") -> str:
         ask(iid, question, [(lb, res) for _, lb, res in rows], rec, body, files)
     else:
         comment(iid, f"[{rep['kind']}] {text}", files)
+        if rep["kind"] == "done" and rep.get("card") and first.startswith(FEATURE_END):
+            close_feature(rep["card"], stream)
     return iid
 
 
