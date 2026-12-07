@@ -164,6 +164,28 @@ class DrainTest(unittest.TestCase):
         self.assertEqual(sum(ln.startswith("bot item add") for ln in log), 1)
         self.assertEqual(sum(ln.startswith("bot item comment it-1") for ln in log), 2)
 
+    def test_plain_title_and_reference_description(self):
+        """12-07 제목: '<기능 한글 이름>: <무슨 일>', 내부 기호는 설명 참고 칸으로"""
+        on = {**self.env, "LRM_FEATURE_BOT": "개발봇"}
+        r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "feat-rival-ingame", "--task", "없음", "--kind", "info",
+                     "--card", "lrm-hbrz", "--text", "기능 시작: `라이벌 인게임` (통합 브랜치 `x`)", env=on)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "feat-rival-ingame", "--task", "없음", "--kind", "info",
+                     "--card", "lrm-hbrz.23", "--text", "결과창 판정 조건 작업 시작 lrm-hbrz.23", env=on)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.item("drain", "--stream", "feature", env=on)
+        adds = [ln for ln in self.log() if ln.startswith("bot item add")]
+        self.assertTrue(adds[-1].startswith("bot item add --title 라이벌 인게임: 결과창 판정 조건 작업 시작 --status"), adds[-1])
+        self.assertIn("- 허브: feat-rival-ingame", self.log())
+        self.assertNotIn("lrm-hbrz", adds[-1].split("--description")[0])
+
+    def test_approval_title_names_repo_and_pr(self):
+        sys.path.insert(0, SCRIPTS)
+        import orca_item
+        rep = {"hub": "hook-approval", "topic": "approval:D-MRG104",
+               "text": "PR #104 병합 승인\n배경: x\nPR: cocodding0723/claude-config#104 「Unity 자리 셈」 (open)"}
+        self.assertEqual(orca_item.plain_title(rep, "PR #104 병합 승인"), "claude-config PR #104 병합 승인: Unity 자리 셈")
+
     def test_needs_you_options(self):
         r = self.item("needs-you", "it-1", "--ask", "어느 쪽?", "--option", "가 | 결과a", "--option", "나", "--recommended", "1")
         self.assertEqual(r.returncode, 0, r.stderr)
