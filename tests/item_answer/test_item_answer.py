@@ -22,6 +22,28 @@ class HubOf(unittest.TestCase):
             self.assertEqual(ia.hub_of(title), hub, title)
 
 
+class NewTitle(unittest.TestCase):
+    """12-07 쉬운 말 제목: 허브는 설명 참고 칸에서 찾고 옛 제목도 그대로 됨"""
+
+    def test_hub_from_item_description(self):
+        got = []
+        desc = "참고\n- 허브: feat-mailbox\n- 주제: card:lrm-1"
+        rc, _, _ = run(["send", "--title", "우편함: 보상 표 결정 필요", "--item", "241", "--text", "2번"],
+                       deliver=lambda h, t: got.append(h) or ("sent", 1, [], 1), describe=lambda i: desc)
+        self.assertEqual((rc, got), (0, ["feat-mailbox"]))
+
+    def test_old_title_still_wins_without_lookup(self):
+        got = []
+        rc, _, _ = run(["send", "--title", "[feat-a] x", "--item", "1", "--text", "y"],
+                       deliver=lambda h, t: got.append(h) or ("sent", 1, [], 1), describe=lambda i: self.fail("조회 안 함"))
+        self.assertEqual(got, ["feat-a"])
+
+    def test_no_marker_anywhere_exit_2(self):
+        rc, _, _ = run(["send", "--title", "우편함: x", "--item", "1", "--text", "y"],
+                       deliver=lambda h, t: self.fail("보내면 안 됨"), describe=lambda i: "참고\n- 허브: hook-approval")
+        self.assertEqual(rc, 2)
+
+
 class Send(unittest.TestCase):
     def test_sent_to_title_hub(self):
         got = []

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """봇 항목의 사용자 답을 그 기능 코디네이터에 전달하고, 기능 코디네이터의 전체 터미널 id 를 찾는다.
 
-기능 보고 항목 제목은 '[feat-<기능>] <주제> — <첫 줄>'(orca_item.py drain). 제목 머리의 허브로 코디네이터를 찾는다.
+기능 보고 항목은 설명 참고 칸에 '허브: feat-<기능>' 을 남긴다(12-07, 제목은 쉬운 말). 옛 항목은 제목 머리 '[feat-<기능>]'.
+찾는 순서: --hub → 제목 머리 → --item 의 설명 참고 칸(orca bot item show).
 전송은 card_actions.deliver 를 그대로 씀(후보 선택·재조회·막힘 판정을 여기서 다시 만들지 않음).
 짧은 터미널 id 는 다른 터미널과 겹칠 수 있어 'term_' 로 시작하는 전체 id 만 씀.
 
@@ -23,6 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 HUB_RE = re.compile(r"^\s*\[(feat-[A-Za-z0-9._-]+)\]")
+REF_RE = re.compile(r"^[-\s]*허브:\s*(feat-[A-Za-z0-9._-]+)\s*$", re.M)  # orca_item.reference 의 참고 칸
 TERM_RE = re.compile(r"\bterminal=(term_[A-Za-z0-9_-]+)")
 LINE = "사용자 답(봇 항목{item}{did}): {text}"
 
@@ -31,6 +33,24 @@ def hub_of(title: str) -> str:
     """항목 제목 머리의 기능 허브. 기능 보고 항목이 아니면 빈 문자열"""
     m = HUB_RE.match(title or "")
     return m.group(1) if m else ""
+
+
+def hub_in(description: str) -> str:
+    """항목 설명 참고 칸의 기능 허브. 없으면 빈 문자열"""
+    m = REF_RE.search(description or "")
+    return m.group(1) if m else ""
+
+
+def item_description(item: str) -> str:
+    """항목 설명(orca bot item show). 못 읽으면 빈 문자열"""
+    import subprocess
+    try:
+        out = subprocess.run([os.environ.get("ORCA_BIN", "orca"), "bot", "item", "show", str(item), "--json"],
+                             capture_output=True, text=True, timeout=30)
+        res = json.loads(out.stdout or "{}").get("result") or {}
+        return str((res.get("item") or {}).get("description") or "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
 
 
 def message(text: str, item: str = "", did: str = "") -> str:
@@ -71,7 +91,7 @@ def send(hub: str, text: str, item: str = "", did: str = "", deliver=None, dry: 
     return {"status": status, "hub": hub, "message": line, "tried": tried, "codes": codes, "found": found}
 
 
-def main(argv=None, deliver=None, find=None) -> int:
+def main(argv=None, deliver=None, find=None, describe=None) -> int:
     p = argparse.ArgumentParser(prog="item_answer.py", description="봇 항목의 사용자 답을 기능 코디네이터에 전달")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("send")
@@ -90,9 +110,9 @@ def main(argv=None, deliver=None, find=None) -> int:
         tid = terminal_of(a.hub, a.output, find)
         print(tid)
         return 0 if tid else 1
-    hub = a.hub or hub_of(a.title)
+    hub = a.hub or hub_of(a.title) or (hub_in((describe or item_description)(a.item)) if a.item else "")
     if not HUB_RE.match(f"[{hub}]") or not a.text.strip():
-        print("오류: 기능 허브를 알 수 없음 — 항목 제목이 '[feat-<기능>]' 로 시작하는지 보거나 --hub 로 직접 지정", file=sys.stderr)
+        print("오류: 기능 허브를 알 수 없음 — 항목 설명 참고 칸의 '허브: feat-<기능>'·제목 머리 '[feat-<기능>]' 이 없음. --hub 로 직접 지정", file=sys.stderr)
         return 2
     r = send(hub, a.text, a.item, a.decision, deliver, a.dry_run)
     if a.json:

@@ -17,6 +17,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -118,13 +119,48 @@ def add(title: str, description: str = "", stream: str = "main") -> str:
     return _item_id(run(args), stream)
 
 
-def ensure(topic: str, title: str, stream: str = "main") -> str:
+def ensure(topic: str, title: str, stream: str = "main", description: str = "") -> str:
     """주제의 항목 id. 없으면 만들어 기억함"""
     with _locked_map(stream) as m:
         if iid := m.get(topic):
             return iid
-        iid = m[topic] = add(title, stream=stream)
+        iid = m[topic] = add(title, description, stream=stream)
         return iid
+
+
+NAMES = "orca-feature-names.json"  # 기능 허브 → 한글 이름. '기능 시작: `<이름>`' 줄이 지날 때 기억
+START_RE = re.compile(r"^기능 시작: `([^`]+)`")
+PR_LINE_RE = re.compile(r"^PR: ([\w.\-]+/([\w.\-]+))#(\d+) 「([^」]+)」", re.M)
+# 제목에서 뺄 내부 기호: 결정 번호(D-…)·작업판 카드(lrm-…)·티켓 괄호 앞뒤 공백
+CODE_RE = re.compile(r"\bD-[A-Z0-9]{2,}\b|\b[a-z]{2,5}-[a-z0-9]{3,}(?:\.\d+)*\b")
+REF_HUB = "허브: "  # 항목 설명의 참고 칸. item_answer.py 가 이 표시로 코디네이터를 찾음
+
+
+def feature_name(hub: str, text: str = "") -> str:
+    """기능 허브의 한글 이름. 기억이 없으면 slug 를 띄어 씀"""
+    with _locked(NAMES) as names:
+        if m := START_RE.match(text or ""):
+            names[hub] = m.group(1)
+        return names.get(hub) or hub[len(FEATURE_HUB):].replace("-", " ")
+
+
+def plain_title(rep: dict, first: str) -> str:
+    """'<기능 이름>: <무슨 일>'. 앞 40자에 핵심, 120자 안. 내부 기호는 설명(참고 칸)으로"""
+    hub = str(rep.get("hub", ""))
+    work = " ".join(CODE_RE.sub("", first).replace("`", "").split()).strip(" —-:")
+    if m := PR_LINE_RE.search(str(rep.get("text", ""))):  # 훅 승인 요청: '<저장소> PR #n 병합 승인: <PR 제목>'
+        return f"{m.group(2)} {work}: {m.group(4)}"[:120]
+    name = feature_name(hub, first) if hub.startswith(FEATURE_HUB) else hub
+    return f"{name}: {work or first}"[:120]
+
+
+def reference(rep: dict, topic: str) -> str:
+    refs = [f"{REF_HUB}{rep.get('hub', '')}", f"주제: {topic}"]
+    if rep.get("ws"):
+        refs.append(f"작업 공간: {os.path.basename(str(rep['ws']).rstrip('/'))}")
+    if rep.get("decision_id"):
+        refs.append(f"결정: {rep['decision_id']}")
+    return "참고\n" + "\n".join(f"- {r}" for r in refs)
 
 
 def comment(iid: str, text: str, files=()) -> None:
@@ -314,6 +350,8 @@ def _deliver(rep: dict, stream: str = "main") -> str:
     import decide_card  # 지연 import: CLI 단독 실행 때 불필요
 
     if is_notice(rep):
+        if str(rep.get("hub", "")).startswith(FEATURE_HUB):  # '기능 시작: `<이름>`' 은 알림이어도 한글 이름을 기억(뒤 항목 제목용)
+            feature_name(rep["hub"], rep["text"].split("\n", 1)[0])
         with _locked_map(stream) as m:
             iid = m.get(feature_topic(rep["card"]))
         if iid:
@@ -321,7 +359,7 @@ def _deliver(rep: dict, stream: str = "main") -> str:
         return iid or ""  # 기능 항목이 아직 없으면 버림(알림만으로 항목을 만들지 않음)
     topic = topic_of(rep)
     first = rep["text"].split("\n", 1)[0]
-    iid = ensure(topic, f"[{rep['hub']}] {topic.split(':', 1)[1]} — {first}"[:120], stream)
+    iid = ensure(topic, plain_title(rep, first), stream, reference(rep, topic))
     files, text = mobile_view(rep)
     if rep["kind"] == "decide":
         rows = decide_card.options(rep["options"])
