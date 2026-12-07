@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# 작업자 기동: 역할·난이도로 hubs/model_difficulty.tsv·models.tsv 에서 모델·effort 를 골라 orca orchestration worker-start 에 붙임
+# 사용: worker_start.sh --role <역할> [--difficulty <easy|normal|hard>] [--author <모델>] [--size …] [--fails n] [--reason "…"] [--dry-run] -- <worker-start 인자…>
+#   난이도 생략 = normal. 기준은 hubs/model_difficulty.tsv 머리. --author·--size·--fails·--reason 은 model_for.sh 로 그대로 넘김
+#   --model·--effort 는 표에서 정하므로 -- 뒤에 주면 거부
+#   예: worker_start.sh --role build --difficulty easy -- --from <세션> --spec "문구 수정" --worktree current --agent claude --json
+# 환경: LRM_ORCA 실행할 orca 명령(시험용), LRM_MODELS·LRM_MODEL_DIFFICULTY 표 경로
+# 종료 코드: worker-start 의 종료 코드, 2 인자·표 오류
+set -euo pipefail
+export PATH="$PATH:/Applications/Orca.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin"
+SRC="${BASH_SOURCE[0]}"
+while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T" ;; *) SRC="$(dirname "$SRC")/$T" ;; esac; done
+HERE=$(cd "$(dirname "$SRC")" && pwd -P)
+ORCA="${LRM_ORCA:-orca}"
+die() { echo "오류: $1" >&2; exit 2; }
+case "${1:-}" in ''|-h|--help) sed -n 2,8p "$SRC"; exit 0 ;; esac
+
+ROLE="" DIFF=normal DRY=0 PICK=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) shift; break ;;
+    --dry-run) DRY=1; shift ;;
+    --role|--difficulty|--author|--size|--fails|--reason) [ $# -ge 2 ] || die "$1 뒤에 값 필요 — --help 참고"
+      case "$1" in --role) ROLE="$2";; --difficulty) DIFF="$2";; *) PICK+=("$1" "$2");; esac; shift 2 ;;
+    *) die "알 수 없는 인자 $1 — worker-start 인자는 -- 뒤에(--help 참고)" ;;
+  esac
+done
+[ -n "$ROLE" ] || die "--role 필요 — 역할 목록: model_for.sh --list"
+[ $# -gt 0 ] || die "-- 뒤에 worker-start 인자 필요(--spec·--agent 등)"
+for a in "$@"; do case "$a" in --model|--model=*|--effort|--effort=*) die "$a 는 표에서 정함 — 빼고 --role·--difficulty 로 고름" ;; esac; done
+
+ARGS=$("$HERE/model_for.sh" "$ROLE" --args --difficulty "$DIFF" ${PICK[@]+"${PICK[@]}"}) || exit 2
+read -r _ MODEL _ EFFORT <<<"$ARGS"
+echo "모델: $ROLE · $DIFF → $MODEL ($EFFORT)" >&2
+CMD=("$ORCA" orchestration worker-start "$@" --model "$MODEL" --effort "$EFFORT")
+if [ "$DRY" = 1 ]; then printf '%q ' "${CMD[@]}"; echo; exit 0; fi
+exec "${CMD[@]}"

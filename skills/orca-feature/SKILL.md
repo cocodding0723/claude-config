@@ -54,6 +54,8 @@ cd ~/orca/board && bd list --type epic --status open,in_progress --label-pattern
 
 코디네이터는 Sonnet 으로 뜬다(`hubs/models.tsv` 의 `feat-coord`). 계획(기획 대조·설계·카드 나누기)과 검수 판정은 코디네이터가 Opus 작업자(`plan`·`review`)에게 맡긴다(12-03). 이미 떠 있는 코디네이터는 그대로고 새로 여는 것부터 적용된다.
 
+난이도(12-07): 사용자가 쉬움·어려움을 말했거나 기능이 구조 변경·여러 모듈·동시성·기획 해석에 걸리면 `--difficulty hard`(코디네이터 Opus), 문구·값·파일 1~2개면 `--difficulty easy`(Sonnet low)로 연다. 안 주면 normal. 기준과 값은 `hubs/model_difficulty.tsv` 한 곳이다. 코디네이터가 작업자를 띄울 때도 `worker_start.sh --role <역할> --difficulty <난이도> -- <worker-start 인자>` 로 같은 표를 쓴다.
+
 ## 스프린트 시작일
 
 브랜치의 스프린트 폴더(`sprint-YYYYMMDD/`)는 스프린트마다 하나다. 날짜는 그 스프린트의 시작일이고 사용자가 정한다.

@@ -12,9 +12,6 @@ CFG_BOARD="${LRM_BOARD:-$HOME/orca/board}"
 CFG_CREATE_HUB="${LRM_CREATE_HUB:-$HERE/../../skills/orca-hub-create/scripts/create_hub.sh}"
 CFG_ROLE_TMPL="${LRM_FEATURE_ROLE:-$HERE/../roles/role-feature.txt}"
 CFG_ROLE_OUT="${LRM_ROLES_DIR:-$HOME/.config/lrm-hubs/roles}"   # restart_hub.sh 가 role-<이름>.txt 로 읽는 곳
-# 코디네이터 모델·effort 는 역할별 표 hubs/models.tsv 의 feat-coord 줄(Sonnet, 계획·검수만 Opus 작업자. 사용자 결정 12-03)
-CFG_MODEL="${LRM_FEATURE_MODEL:-$("$HERE/model_for.sh" feat-coord)}"
-CFG_EFFORT="${LRM_FEATURE_EFFORT:-$("$HERE/model_for.sh" feat-coord --effort)}"
 CFG_SPRINT_FILE="${LRM_SPRINT_FILE:-$HOME/.config/lrm-hubs/sprint-start}"   # 이 스프린트의 시작일 한 줄(YYYYMMDD). 스프린트가 바뀔 때 한 번 고침
 CFG_HUB_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"   # 기능 시작 보고를 예약하는 CLI(봇 항목, 채팅을 켰으면 기능 스레드)
 CFG_CAPS="${LRM_BOARD_CAPS:-$HERE/../../board/lib/board_caps.py}"   # 구현 동시 상한 계산. board-stage 와 같은 함수
@@ -22,7 +19,7 @@ CFG_CAPS="${LRM_BOARD_CAPS:-$HERE/../../board/lib/board_caps.py}"   # 구현 동
 usage() {
   cat <<'USAGE'
 사용: feature_open.sh [--project <키>] [--ticket <티켓>] --name "<기능 한글>" [--base <브랜치>] [--slug <영문 작업명>] [--type <타입>] [--long]
-                       [--goal "<목표 한 문장>" --verify "<확인 방법 한 문장>" --checker <확인하는 사람> --kind <작업 종류> [--out "<범위 밖>"]] [--skip 급함] [--dry-run] [--json]
+                       [--goal "<목표 한 문장>" --verify "<확인 방법 한 문장>" --checker <확인하는 사람> --kind <작업 종류> [--out "<범위 밖>"]] [--skip 급함] [--difficulty easy|normal|hard] [--dry-run] [--json]
 기능 하나를 맡을 코디네이터를 만든다. 다시 실행해도 있는 것은 재사용하고 빠진 것만 만든다.
 프로젝트별 값(저장소·티켓 필요 여부·브랜치 규칙·기준 브랜치)은 hubs/feature_projects.tsv 한 곳에서 읽음. 아래 브랜치 설명은 lrm(기본) 기준
   1 기능 통합 브랜치(없으면 --base 에서 생성). 이름은 게임 저장소 규칙(CLAUDE.md Branch Convention)을 따름:
@@ -56,6 +53,7 @@ usage() {
   --kind 종류     접수: 작업 종류(board/playbooks 의 기능|버그|리팩터링|화면|조사). "- 작업 종류:" 칸. 종류마다 단계 목록·요구 증거가 다름
   --out 문장      접수: 이번에 하지 않는 것. "- 범위 밖:" 칸에 적음
                   세 칸은 새 기능 카드를 만들 때만 적음. 안 주면 빈 칸으로 남고 코디네이터가 채워야 접수 단계를 떠날 수 있음(board-stage)
+  --difficulty 값 easy|normal|hard(기본 normal). 코디네이터 모델을 hubs/model_difficulty.tsv 의 feat-coord 줄에서 고름(hard Opus·easy Sonnet). 기준은 그 표 머리
   --skip 항목     급한 일: 준비를 건너뜀. 급함(이해·계획 둘 다) | 이해 | 계획, 쉼표로 여럿. 사용자가 그렇게 하라고 했을 때만 줌
                   기능 카드에 label skip:understand·skip:plan 이 붙어 이해 문서·계획서 없이 구현으로 감. 검증·검수·병합 승인은 그대로 거침
                   새 기능 카드를 만들 때만 적음. 이미 연 기능은 board-skip 으로 걸거나 품
@@ -74,14 +72,14 @@ USAGE
 die() { echo "$1" >&2; exit "${2:-2}"; }
 oneline() { printf '%s' "$1" | tr '\n' ' '; }  # 접수 칸은 한 줄(줄이 갈리면 칸 이름 줄에서 떨어짐)
 
-PROJECT="" TICKET="" NAME="" BASE="" SLUG="" TYPE="feat" LONG=0 DRY=0 JSON=0 OVER_CAP=0 GOAL="" VERIFY="" CHECKER="" KIND="" OUT_OF="" SPRINT_ARG="" SKIP_ARG=""
+PROJECT="" TICKET="" NAME="" BASE="" SLUG="" TYPE="feat" LONG=0 DRY=0 JSON=0 OVER_CAP=0 GOAL="" VERIFY="" CHECKER="" KIND="" OUT_OF="" SPRINT_ARG="" SKIP_ARG="" DIFF=normal
 BRANCH_TYPES="feat|fix|chore|refactor|docs|design"  # 게임 저장소 CLAUDE.md 의 타입 접두
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    --project|--ticket|--name|--base|--slug|--type|--goal|--verify|--checker|--kind|--out|--sprint|--skip) [ $# -ge 2 ] || die "$1 값 필요 — --help 참고"
+    --project|--ticket|--name|--base|--slug|--type|--goal|--verify|--checker|--kind|--out|--sprint|--skip|--difficulty) [ $# -ge 2 ] || die "$1 값 필요 — --help 참고"
       case "$1" in --project) PROJECT="$2";; --ticket) TICKET="$2";; --name) NAME="$2";; --base) BASE="$2";; --slug) SLUG="$2";; --type) TYPE="$2";;
-        --goal) GOAL="$2";; --verify) VERIFY="$2";; --checker) CHECKER="$2";; --kind) KIND="$2";; --out) OUT_OF="$2";; --sprint) SPRINT_ARG="$2";; --skip) SKIP_ARG="$2";; esac; shift 2 ;;
+        --goal) GOAL="$2";; --verify) VERIFY="$2";; --checker) CHECKER="$2";; --kind) KIND="$2";; --out) OUT_OF="$2";; --sprint) SPRINT_ARG="$2";; --skip) SKIP_ARG="$2";; --difficulty) DIFF="$2";; esac; shift 2 ;;
     --long) LONG=1; shift ;;
     --over-cap) OVER_CAP=1; shift ;;
     --dry-run) DRY=1; shift ;;
@@ -89,6 +87,10 @@ while [ $# -gt 0 ]; do
     *) die "알 수 없는 인자: $1 — --help 참고" ;;
   esac
 done
+# 코디네이터 모델·effort 는 역할별 표 feat-coord 줄 + 난이도(사용자 결정 12-03·12-07). 환경 변수가 있으면 그 값
+MF_ARGS=$("$HERE/model_for.sh" feat-coord --args --difficulty "$DIFF") || die "코디네이터 모델 고르기 실패 — --difficulty easy|normal|hard, 표 hubs/model_difficulty.tsv 확인"
+read -r _ MF_MODEL _ MF_EFFORT <<<"$MF_ARGS"
+CFG_MODEL="${LRM_FEATURE_MODEL:-$MF_MODEL}" CFG_EFFORT="${LRM_FEATURE_EFFORT:-$MF_EFFORT}"
 PLAY_DIR="$HERE/../../board/playbooks"
 [ -z "$KIND" ] || [ -f "$PLAY_DIR/$KIND.md" ] || die "모르는 작업 종류: $KIND — $(cd "$PLAY_DIR" 2>/dev/null && ls *.md | sed 's/\.md$//' | paste -sd'|' -) 중 하나"
 [ -n "$NAME" ] || die "--name 필요 — 예 feature_open.sh --ticket LRM-612 --name \"우편함\" --base dev"

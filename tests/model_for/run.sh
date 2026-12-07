@@ -71,5 +71,27 @@ ln -s "$MF" "$SB/model_for.sh"
 first() { awk -F'\t' -v r="$1" '$1==r {split($2,a,","); print a[1]}' "$REAL"; }
 [ "$(first feat-coord)" = claude-sonnet-5-5 ] && [ "$(first plan)" = claude-opus-5-5 ] && [ "$(first review)" = claude-opus-5-5 ] \
   && ok "기능 코디네이터 Sonnet·계획·검수 Opus(12-03)" || ko "12-03 역할 모델" "$(first feat-coord)/$(first plan)/$(first review)"
+
+# 6) 난이도(12-07 결정): 시험용 난이도 표
+D="$SB/d.tsv"
+printf '# 주석\nbuild\tclaude-haiku-5-5:low\t-\tclaude-opus-5-5:high\nreview\tclaude-sonnet-5-5:high\t-\tclaude-opus-5-5:xhigh\nbad\tnocolon\t-\t-\n' > "$D"
+printf 'bad\tclaude-sonnet-5-5\tlow\t-\t칸 오류\n' >> "$T"
+md() { LRM_MODELS="$T" LRM_MODEL_DIFFICULTY="$D" bash "$MF" "$@"; }
+[ "$(md build --args --difficulty easy)" = "--model claude-haiku-5-5 --effort low" ] && ok "easy → 난이도 칸" || ko "easy" "$(md build --args --difficulty easy 2>&1)"
+[ "$(md build --args --difficulty normal)" = "--model claude-sonnet-5-5 --effort high" ] && ok "normal → 역할 줄 그대로" || ko "normal" "$(md build --args --difficulty normal 2>&1)"
+[ "$(md build --args)" = "$(md build --args --difficulty normal)" ] && ok "난이도 생략 = normal" || ko "생략" "$(md build --args 2>&1)"
+[ "$(md build --all --difficulty easy)" = "claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5" ] && ok "난이도 모델 앞 + 역할 순서 이어 씀(한도 대체)" || ko "easy --all" "$(md build --all --difficulty easy 2>&1)"
+[ "$(md build --args --difficulty easy --size large 2>/dev/null)" = "--model claude-opus-5-5 --effort xhigh" ] && ok "올림이 난이도보다 우선" || ko "올림 우선" "$(md build --args --difficulty easy --size large 2>&1)"
+[ "$(md review --args --difficulty easy --author claude-sonnet-5-5)" = "--model claude-opus-5-5 --effort high" ] && ok "검수 easy 라도 작성자 계열은 건너뜀" || ko "검수 작성자" "$(md review --args --difficulty easy --author claude-sonnet-5-5 2>&1)"
+[ "$(md review --args --difficulty hard --author claude-sonnet-5-5)" = "--model claude-opus-5-5 --effort xhigh" ] && ok "검수 hard → Opus xhigh" || ko "검수 hard" "$(md review --args --difficulty hard 2>&1)"
+md build --difficulty extreme >/dev/null 2>&1; rc=$?; [ "$rc" = 2 ] && ok "난이도 값 오류 → 종료 2" || ko "난이도 값" "rc=$rc"
+md bad --difficulty easy >/dev/null 2>&1; rc=$?; [ "$rc" = 2 ] && ok "난이도 칸 형식 오류 → 종료 2" || ko "칸 형식" "rc=$rc"
+# 실제 난이도 표: 역할마다 세 난이도가 형식에 맞고, 기능 코디네이터 hard=Opus·easy=Sonnet
+for r in coord feat-coord plan build review qa doc ops; do for d in easy normal hard; do
+  a=$(bash "$MF" "$r" --args --difficulty "$d" 2>&1); rc=$?
+  [[ "$rc" = 0 && "$a" =~ ^--model\ claude-[a-z0-9-]+\ --effort\ (low|medium|high|xhigh|max)$ ]] || ko "실제 난이도 표 $r $d" "rc=$rc $a"
+done; done; ok "실제 난이도 표 역할 8 × 난이도 3 형식"
+[[ "$(bash "$MF" feat-coord --difficulty hard)" = claude-opus-* && "$(bash "$MF" feat-coord --difficulty easy)" = claude-sonnet-* ]] \
+  && ok "기능 코디네이터 hard Opus·easy Sonnet(12-07)" || ko "12-07 feat-coord" "$(bash "$MF" feat-coord --difficulty hard)"
 echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

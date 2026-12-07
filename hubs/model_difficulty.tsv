@@ -1,0 +1,18 @@
+# 역할 × 난이도 → 모델:effort 표. 난이도 기준과 값은 여기 한 곳(읽기: scripts/model_for.sh <역할> --difficulty <easy|normal|hard>)
+# 칸 "-" 는 hubs/models.tsv 의 그 역할 줄 그대로. 고른 모델이 앞에 서고, 한도 대체(--next)·작성자 제외(--author)는 models.tsv 순서를 뒤에 이어 씀
+# 난이도를 안 주면 normal. normal 은 모두 "-" 라 지금 동작과 같음
+# 난이도 기준(하나라도 맞으면 높은 쪽):
+#   easy   문구·값·설정 한 줄, 파일 1~2개, 기존 패턴 복사, 판단 없는 옮기기·보고·상태 확인
+#   normal 파일 3~10개, 한 모듈 안, 화면 흐름·공개 계약 유지
+#   hard   구조 변경·여러 모듈·동시성·저장·결제·서버 통신, 기획 해석이 필요한 일
+# 원칙(사장님 결정 12-07): 검수는 작성자와 다른 계열(--author), 기능 코디네이터는 hard 면 Opus·easy 면 Sonnet, 판단 없는 일은 Haiku 또는 스크립트
+# 역할<TAB>easy<TAB>normal<TAB>hard
+coord	claude-sonnet-5-5:medium	-	claude-opus-5-5:high
+feat-coord	claude-sonnet-5-5:low	-	claude-opus-5-5:medium
+plan	claude-sonnet-5-5:high	-	claude-opus-5-5:xhigh
+build	claude-sonnet-5-5:medium	-	claude-opus-5-5:high
+build-up	-	-	claude-opus-5-5:xhigh
+review	claude-sonnet-5-5:high	-	claude-opus-5-5:xhigh
+qa	claude-haiku-5-5:low	-	claude-sonnet-5-5:medium
+doc	claude-haiku-5-5:low	-	claude-opus-5-5:medium
+ops	claude-haiku-5-5:low	-	claude-sonnet-5-5:low
