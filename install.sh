@@ -19,6 +19,7 @@ usage() {
 사용: install.sh [--dry-run | --check | --doctor | --diff-live | --restore <백업폴더>] [--reload-launchd] [--allow-live-diff]
 
   (옵션 없음)        links.tsv 항목 설치. 이미 같은 상태면 건너뜀(반복 실행 안전).
+                     Orca 계정 프로필(claude-profiles/*/home)의 settings.json 은 hooks 만 맞춤
                      라이브가 저장소보다 앞선 항목이 있으면 변경 전에 중단
   --dry-run          바뀔 내용만 출력. 파일을 만들거나 바꾸지 않음
   --check            끊어진 링크·어긋난 설정 점검. 문제가 있으면 종료 코드 1
@@ -461,6 +462,7 @@ do_install() {
       render) do_render "$src" "$dst" ;;
     esac
   done < <(entries)
+  sync_profiles
   apply_git_config
   install_repo_hook
   seed_trackers
@@ -489,7 +491,32 @@ next_steps() {
   log "  의존성 점검: ./install.sh --doctor"
 }
 
-# Orca 계정 프로필의 훅이 저장소 기본값보다 낡았는지 안내. 프로필 파일은 Orca 소유라 고치지 않고 실패로도 세지 않음
+# Orca 계정 프로필의 hooks 를 저장소 것으로 맞춤. Orca 는 그 계정으로 터미널을 열 때만 ~/.claude 설정을 옮겨, 그 전이나 switch-account 로 띄운 세션은 옛 훅으로 돎.
+# hooks 밖 설정(모델·플러그인 등 계정별 선택), Orca 훅, 저장소에 없는 훅은 건드리지 않음. 링크이거나 JSON 이 아닌 파일은 건너뜀
+sync_profiles() {
+  local f dst id stored out="$TMP/profile.json"
+  render_base "$REPO/claude/settings.base.json" > "$TMP/profile-base.json"
+  for f in "$HOME/Library/Application Support/orca/claude-profiles"/*/home/settings.json; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    dst=${f#"$HOME"/}
+    id=$(basename "$(dirname "$(dirname "$f")")" | cut -c1-8)
+    jq -s -f "$REPO/merge/profile-hooks.jq" "$TMP/profile-base.json" "$f" > "$out" 2>/dev/null || { log "PROFILE  $id 설정 읽기 실패, 건너뜀: $f"; continue; }
+    # 순서만 다른 것은 같다고 봄(Orca 가 자기 훅 위치를 바꿔 다시 씀)
+    if [ "$(hook_rows "$f")" = "$(hook_rows "$out")" ]; then N_SKIP=$((N_SKIP + 1)); say "SKIP   $dst (훅 동일)"; continue; fi
+    N_MERGE=$((N_MERGE + 1))
+    if [ "$DRY" = 1 ]; then log "[dry-run] PROFILE  $id 훅 갱신 (훅 $(jq '[.hooks[]?[].hooks[]] | length' "$out")개)"; continue; fi
+    ensure_backup
+    stored="$BACKUP/files/$(($(wc -l < "$BACKUP/backup.tsv") + 1))"
+    cp -p "$f" "$stored" || die "백업 복사 실패: $f, 프로필은 그대로 둠"
+    record copy "$dst" "$stored"
+    cp -p "$f" "$f.install-tmp" && cat "$out" > "$f.install-tmp" && mv "$f.install-tmp" "$f" || die "프로필 쓰기 실패: $f, 백업 $stored"
+    log "PROFILE  $id 훅 갱신 (훅 $(jq '[.hooks[]?[].hooks[]] | length' "$f")개)"
+  done
+}
+
+hook_rows() { jq -S '[.hooks // {} | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[] | [$e, $m, .]] | sort' "$1"; }
+
+# Orca 계정 프로필의 훅이 저장소 기본값보다 낡았는지 안내. 점검은 읽기만 하며 실패로 세지 않음
 profile_notice() {
   local f id n
   render_base "$REPO/claude/settings.base.json" > "$TMP/profile-base.json"
@@ -499,7 +526,7 @@ profile_notice() {
     n=$(jq -n --slurpfile b "$TMP/profile-base.json" --slurpfile p "$f" \
       'def rows: [.hooks // {} | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[] | [$e, $m, .command]];
        ($b[0] | rows) - ($p[0] | rows) | length' 2>/dev/null) || { log "PROFILE  $id 설정 읽기 실패: $f"; continue; }
-    [ "$n" = 0 ] || log "PROFILE  $id 훅 ${n}개가 저장소와 다름(안내). 그 프로필을 쓸 때 /hooks 로 확인"
+    [ "$n" = 0 ] || log "PROFILE  $id 훅 ${n}개가 저장소와 다름(안내). ./install.sh 로 맞춤"
   done
 }
 
