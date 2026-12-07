@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# worker_start.sh 시험: 난이도별 모델 전달, 기본 normal, 인자 오류, --model 직접 지정 거부
+# 사용: tests/worker_start/run.sh   종료 코드: 0 전부 통과, 1 실패
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+WS="$HERE/../../hubs/scripts/worker_start.sh"
+SB=$(mktemp -d); trap 'rm -rf -- "${SB:?}"' EXIT
+PASS=0 FAIL=0
+ok() { PASS=$((PASS + 1)); echo "PASS  $1"; }
+ko() { FAIL=$((FAIL + 1)); echo "FAIL  $1 — $2"; }
+printf 'build\tclaude-sonnet-5-5,claude-opus-5-5\thigh\t-\t구현\nreview\tclaude-opus-5-5,claude-sonnet-5-5\thigh\t-\t리뷰\n' > "$SB/m.tsv"
+printf 'build\tclaude-haiku-5-5:low\t-\tclaude-opus-5-5:xhigh\nreview\tclaude-sonnet-5-5:medium\t-\t-\n' > "$SB/d.tsv"
+printf '#!/bin/sh\necho "$@" > "%s/args"\n' "$SB" > "$SB/orca"; chmod +x "$SB/orca"
+run() { LRM_ORCA="$SB/orca" LRM_MODELS="$SB/m.tsv" LRM_MODEL_DIFFICULTY="$SB/d.tsv" bash "$WS" "$@"; }
+
+run --role build --difficulty hard -- --spec "x y" --agent claude 2>/dev/null
+[ "$(cat "$SB/args")" = "orchestration worker-start --spec x y --agent claude --model claude-opus-5-5 --effort xhigh" ] && ok "hard → 표 모델로 worker-start" || ko "hard" "$(cat "$SB/args")"
+run --role build -- --spec s --agent claude 2>"$SB/err"
+grep -q -- "--model claude-sonnet-5-5 --effort high" "$SB/args" && grep -q "build · normal" "$SB/err" && ok "난이도 생략 = normal + stderr 한 줄" || ko "기본" "$(cat "$SB/args" "$SB/err")"
+run --role review --difficulty easy --author claude-sonnet-5-5 -- --spec s 2>/dev/null
+grep -q -- "--model claude-opus-5-5 --effort medium" "$SB/args" && ok "검수: 작성자 계열 건너뜀" || ko "검수" "$(cat "$SB/args")"
+out=$(run --dry-run --role build --difficulty easy -- --spec "a b" 2>/dev/null)
+[[ "$out" == *"worker-start --spec a\\ b --model claude-haiku-5-5 --effort low"* ]] && ok "--dry-run 은 명령만 출력" || ko "dry-run" "$out"
+for bad in "--role build -- --spec s --model x" "--role build -- --spec s --effort=low" "--difficulty easy -- --spec s" "--role build" "--role build --difficulty extreme -- --spec s" "--role nope -- --spec s" "--spec s"; do
+  rm -f "$SB/args"; run $bad >/dev/null 2>&1; rc=$?
+  [ "$rc" = 2 ] && [ ! -f "$SB/args" ] && ok "거부(종료 2, 기동 안 함): $bad" || ko "거부 $bad" "rc=$rc"
+done
+bash "$WS" --help | grep -q -- '--difficulty' && ok "--help" || ko "--help" ""
+echo "통과 $PASS · 실패 $FAIL"
+[ "$FAIL" = 0 ]
