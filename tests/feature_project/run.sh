@@ -32,6 +32,11 @@ OUT=$("$FO" --ticket LRM-5 --name t --slug t --dry-run 2>&1)
 chk "open: lrm 은 기존 스프린트 규칙 그대로" 'grep -q "브랜치: sprint-20261118/feat-LRM-5-t " <<< "$OUT"' "$OUT"
 COORD=$("$SCR/model_for.sh" feat-coord --args)
 chk "open: 코디네이터 모델·effort 는 역할표 feat-coord 줄(Sonnet, 12-03)" 'grep -qF -- "$COORD" <<< "$OUT"' "$COORD / $OUT"
+OUT=$("$FO" --ticket LRM-5 --name t --slug t --difficulty hard --dry-run 2>&1)
+HARD=$("$SCR/model_for.sh" feat-coord --args --difficulty hard)
+chk "open: --difficulty hard 면 난이도 표 feat-coord hard 칸(Opus, 12-07)" 'grep -qF -- "$HARD" <<< "$OUT" && [[ "$HARD" == *opus* ]]' "$HARD / $OUT"
+"$FO" --ticket LRM-5 --name t --slug t --difficulty extreme --dry-run >/dev/null 2>&1; RC=$?
+chk "open: 난이도 값 오류 거부" '[ "$RC" = 2 ]'
 "$FO" --project nope --name t --slug t --dry-run >/dev/null 2>&1; RC=$?
 chk "open: 없는 프로젝트 거부" '[ "$RC" = 2 ]'
 echo "통과 $P · 실패 $F"; [ "$F" = 0 ]

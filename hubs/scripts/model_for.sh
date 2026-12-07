@@ -1,35 +1,38 @@
 #!/usr/bin/env bash
 # 역할 → 모델·생각 수준(effort) 출력. 표는 hubs/models.tsv 한 곳
-# 사용: model_for.sh <역할> [--all|--next <현재 모델>|--effort|--args] [--size <small|normal|large>] [--fails <n>] [--reason "<사유>"] [--author <모델>]
+# 사용: model_for.sh <역할> [--all|--next <현재 모델>|--effort|--args] [--size <small|normal|large>] [--fails <n>] [--reason "<사유>"] [--author <모델>] [--difficulty <easy|normal|hard>]
 #       model_for.sh --list
 #   기본은 첫 모델, --all 은 쉼표 순서 전체, --next 는 한도 걸린 모델 다음, --effort 는 생각 수준, --args 는 기동 인자 "--model M --effort E"
 #   --size·--fails·--reason 이 표의 올림 조건에 맞으면 올림 역할 값을 냄(stderr 에 "올림: …" 한 줄). --author 는 그 모델 계열을 건너뜀(독립 리뷰)
-#   예: model_for.sh build --args --size large · model_for.sh review --args --author claude-sonnet-5-5
-# 환경: LRM_MODELS 표 경로
+#   --difficulty 는 hubs/model_difficulty.tsv 의 칸으로 맨 앞 모델·effort 를 바꿈(올림이 맞으면 올림이 우선)
+#   예: model_for.sh build --args --difficulty hard · model_for.sh build --args --size large · model_for.sh review --args --author claude-sonnet-5-5
+# 환경: LRM_MODELS 표 경로, LRM_MODEL_DIFFICULTY 난이도 표 경로
 # 종료 코드: 0 출력함, 2 인자·표 오류, 3 다음 모델 없음
 set -euo pipefail
 SRC="${BASH_SOURCE[0]}"
 while [ -L "$SRC" ]; do T=$(readlink "$SRC"); case "$T" in /*) SRC="$T" ;; *) SRC="$(dirname "$SRC")/$T" ;; esac; done
 TABLE="${LRM_MODELS:-$(cd "$(dirname "$SRC")" && pwd -P)/../models.tsv}"
+DIFF_TABLE="${LRM_MODEL_DIFFICULTY:-$(cd "$(dirname "$SRC")" && pwd -P)/../model_difficulty.tsv}"
 die() { echo "오류: $1" >&2; exit "${2:-2}"; }
-case "${1:-}" in ''|-h|--help) sed -n 2,9p "$SRC"; exit 0 ;; esac
+case "${1:-}" in ''|-h|--help) sed -n 2,11p "$SRC"; exit 0 ;; esac
 [ -f "$TABLE" ] || die "표 없음 $TABLE — LRM_MODELS 확인"
 row_of() { awk -F'\t' -v s="$1" '!/^#/ && $1==s {print; exit}' "$TABLE"; }
 if [ "$1" = --list ]; then awk -F'\t' 'BEGIN {print "역할\t모델 순서\teffort\t올림"} !/^#/ && NF {print $1 "\t" $2 "\t" $3 "\t" $4}' "$TABLE"; exit 0; fi
 
 ROLE="$1"; shift
-MODE=model CUR="" SIZE="" FAILS=0 REASON="" AUTHOR=""
+MODE=model CUR="" SIZE="" FAILS=0 REASON="" AUTHOR="" DIFF=normal
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) MODE=all; shift ;;
     --effort) MODE=effort; shift ;;
     --args) MODE=args; shift ;;
-    --next|--size|--fails|--reason|--author) [ $# -ge 2 ] || die "$1 뒤에 값 필요 — --help 참고"
-      case "$1" in --next) MODE=next CUR="$2";; --size) SIZE="$2";; --fails) FAILS="$2";; --reason) REASON="$2";; --author) AUTHOR="$2";; esac; shift 2 ;;
+    --next|--size|--fails|--reason|--author|--difficulty) [ $# -ge 2 ] || die "$1 뒤에 값 필요 — --help 참고"
+      case "$1" in --next) MODE=next CUR="$2";; --size) SIZE="$2";; --fails) FAILS="$2";; --reason) REASON="$2";; --author) AUTHOR="$2";; --difficulty) DIFF="$2";; esac; shift 2 ;;
     *) die "알 수 없는 인자 $1 — --help 참고" ;;
   esac
 done
 case "$SIZE" in ''|small|normal|large) ;; *) die "--size 값 오류 $SIZE — small|normal|large(board-size 판정)" ;; esac
+case "$DIFF" in easy|normal|hard) ;; *) die "--difficulty 값 오류 $DIFF — easy|normal|hard($DIFF_TABLE 머리 기준)" ;; esac
 [[ "$FAILS" =~ ^[0-9]+$ ]] || die "--fails 값 오류 $FAILS — 0 이상 정수"
 
 row=$(row_of "$ROLE")
@@ -54,6 +57,20 @@ if [ -n "${up:-}" ] && [ "$up" != - ]; then
     [ -n "$row" ] || die "올림 역할 '$target' 없음 — $TABLE 확인"
     echo "올림: $ROLE → $target ($hit)" >&2
     IFS=$'\t' read -r _ models effort _ _ <<<"$row"
+  fi
+fi
+
+# 난이도: 올림이 없을 때만. 칸 "-" 나 줄 없음은 역할 줄 그대로
+if [ -z "${hit:-}" ] && [ "$DIFF" != normal ]; then
+  [ -f "$DIFF_TABLE" ] || die "난이도 표 없음 $DIFF_TABLE — LRM_MODEL_DIFFICULTY 확인"
+  col=4; [ "$DIFF" = easy ] && col=2
+  cell=$(awk -F'\t' -v s="$ROLE" -v c="$col" '!/^#/ && $1==s {print $c; exit}' "$DIFF_TABLE")
+  if [ -n "$cell" ] && [ "$cell" != - ]; then
+    dm="${cell%%:*}" de="${cell#*:}"
+    [ "$dm" != "$cell" ] && [ -n "$dm" ] || die "난이도 칸 오류 '$cell' — $DIFF_TABLE 의 $ROLE 줄을 모델:effort 로"
+    rest="" ; IFS=, read -ra ms <<<"$models"
+    for m in "${ms[@]}"; do [ "$m" = "$dm" ] || rest="${rest:+$rest,}$m"; done
+    models="$dm${rest:+,$rest}" effort="$de"
   fi
 fi
 
