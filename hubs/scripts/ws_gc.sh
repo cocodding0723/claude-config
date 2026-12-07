@@ -39,6 +39,10 @@ CFG_CACHE_GENERATED_RE='^(Library/(PackageManager|PackageCache|Artifacts|Bee|Scr
 # Unity 프로젝트(ProjectSettings/ProjectVersion.txt 있음)에서만: 에디터·IDE 가 다시 만드는 gitignore 폴더·솔루션 파일은 폴더째 캐시(보관 없이 삭제).
 # 12-02 실측: hotreload 솔루션 csproj 73개·.vscode·UserSettings 가 "미확인"으로 세져 병합된 곳 27곳이 dirty 로 남음. Assets 아래 gitignore 설정 파일(인증 설정 등)은 여기 없으므로 계속 보관
 CFG_UNITY_CACHE_RE='^(Library|Temp|Logs|UserSettings|obj|\.vscode|\.claude)/|^[^/]+\.(csproj|sln|slnx)$'
+# lrm-verify 작업 폴더(.lrm-local). 빌드 폴더(build/·<이름>-build/)의 산출물은 보관 없이 버림. 목록 밖 파일(손으로 쓴 소스)·verify/ 녹화는 보존
+CFG_LRM_BUILD_RE='^\.lrm-local/([^/]+-)?build/((bin|obj)/|[^/]+\.(csproj|trx)$)|^\.lrm-local/suite\.index$'
+# 꺼낸 시험 사본(.lrm-local/suite/)은 내용이 아래 로컬 전용 브랜치 이력에 있을 때만 작업물이 아님(브랜치는 작업 공간을 지워도 남음). 이름은 tools/lrm-verify 의 suite_branch
+CFG_LRM_SUITE_BRANCH="${WS_GC_SUITE_BRANCH:-test/local-suite}"
 CFG_INBOX="${WS_GC_INBOX:-$HOME/.config/lrm-hubs/hub-inbox}"  # 허브별 보관 색인(<허브 slug>.tsv). 허브 폴더 coord-<slug>-hub 에서 slug 를 뗌
 CFG_KEEP_CODE_LOG_MAX=5                                  # 보존 근거로 로그·JSON 에 남길 경로 수
 CFG_RM_DIRTY_RE='modified or untracked|contain(s|ing) submodules|uncommitted|dirty'  # orca rm 거부 문구 중 미커밋 변경 계열만 force 허용(잠금·사용 중 등은 제외)
@@ -88,6 +92,8 @@ usage() {
     KEEP_CODE 로 기록(--json 의 keep_code)
   3 마지막 활동(Orca 활동 시각·마지막 커밋 중 늦은 것)이 --days 일 이상 전. 로컬 브랜치가 남는 곳은 WS_GC_FRESH_GRACE_MIN(기본 60)분만 지나면 됨
   4 서브모듈 안에 미커밋·미push 가 없음
+.lrm-local(lrm-verify): build/·<이름>-build/ 의 bin·obj·csproj·trx 는 보관 없이 버림. suite/ 사본은 로컬 브랜치 test/local-suite 이력에 같은 내용이
+  있으면 미커밋으로 세지 않음. 저장 안 한 시험·그 밖 파일(verify/ 녹화 등)은 미확인 → 보존
 PR 닫힘 즉시 정리(위 2·3 대신): 로컬 브랜치가 남고, 그 브랜치 PR 이 전부 MERGED·CLOSED 이고, HEAD 가 그 PR 마지막 커밋에 포함되면
   (PR 마지막 커밋이 로컬에 없으면 gh api compare 로 확인)
   활동 일수를 기다리지 않음(마지막 활동 후 WS_GC_PR_DONE_GRACE_MIN 분만 둠). 미커밋이 있어도 전부 보관 뒤 삭제:
@@ -354,11 +360,22 @@ lfs_same() {
   [ "$(shasum -a 256 -- "$p/$f" | cut -d' ' -f1)" = "$oid" ] && return 0
   git -C "$p" cat-file -p "HEAD:$f" 2>/dev/null | cmp -s - "$p/$f"
 }
+# 꺼낸 시험 사본이 저장돼 있으면 0. 저장 안 한 수정·새 시험, 브랜치가 없는 저장소는 1(보존)
+suite_saved() {
+  local p="$1" f="$2" blob
+  case "$f" in .lrm-local/suite/*) ;; *) return 1 ;; esac
+  [ -f "$p/$f" ] && [ ! -L "$p/$f" ] || return 1
+  if [ "$SUITE_FOR" != "$p" ]; then  # 저장 이력의 객체 목록은 곳마다 1회만 읽음
+    SUITE_FOR="$p"; git -C "$p" rev-list --objects "refs/heads/$CFG_LRM_SUITE_BRANCH" -- > "$TMP/suite_objs.txt" 2>/dev/null || : > "$TMP/suite_objs.txt"
+  fi
+  blob=$(git -C "$p" hash-object "$p/$f" 2>/dev/null) || return 1
+  grep -q "^$blob " "$TMP/suite_objs.txt"
+}
 classify_changes() {
   local p="$1" k path why
   : > "$TMP/noise.txt"; : > "$TMP/licenses.txt"; : > "$TMP/outputs.txt"; : > "$TMP/keep.txt"
-  N_REAL=0 N_NOISE=0 N_LIC=0 N_OUT=0 N_TRACKED=0 N_UNVERIFIED=0 MAIN_FOR=""
-  export NZ="$CFG_NOISE_RE" LZ="$CFG_LICENSE_RE" GZ="$CFG_REGEN_RE" CGZ="$CFG_CACHE_GENERATED_RE" DZ="$CFG_OUTPUT_DIRS_RE" RZ="$CFG_OUTPUT_ROOT_RE" SZ="$CFG_SOURCE_DIR_RE" CZ="$CFG_CACHE_RE"
+  N_REAL=0 N_NOISE=0 N_LIC=0 N_OUT=0 N_TRACKED=0 N_UNVERIFIED=0 MAIN_FOR="" SUITE_FOR=""
+  export NZ="$CFG_NOISE_RE" LZ="$CFG_LICENSE_RE" GZ="$CFG_REGEN_RE" CGZ="$CFG_CACHE_GENERATED_RE|$CFG_LRM_BUILD_RE" DZ="$CFG_OUTPUT_DIRS_RE" RZ="$CFG_OUTPUT_ROOT_RE" SZ="$CFG_SOURCE_DIR_RE" CZ="$CFG_CACHE_RE"
   if [ -f "$p/ProjectSettings/ProjectVersion.txt" ]; then CGZ="$CGZ|$CFG_UNITY_CACHE_RE"; CZ="$CZ|$CFG_UNITY_CACHE_RE"; fi
   if ! { git -C "$p" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=all 2>/dev/null | tr '\0' '\n' | awk -v MODE_=tracked "$CLASSIFY_AWK" \
       && ignored_entries "$p" | awk -v MODE_=ignored "$CLASSIFY_AWK"; } > "$TMP/chg.tsv"; then
@@ -388,6 +405,7 @@ classify_changes() {
       G) printf '%s\n' "$path" >> "$TMP/outputs.txt" ;;
       C) ;;
       U|I) if same_as_main "$p" "$path"; then N_NOISE=$((N_NOISE + 1)); printf '본체와같음 %s\n' "$path" >> "$TMP/noise.txt"
+           elif suite_saved "$p" "$path"; then N_NOISE=$((N_NOISE + 1)); printf '저장된시험 %s\n' "$path" >> "$TMP/noise.txt"
            else N_REAL=$((N_REAL + 1)); N_UNVERIFIED=$((N_UNVERIFIED + 1)); printf '%s %s\n' "$([ "$k" = U ] && echo '미확인 미추적' || echo '미확인 무시파일')" "$path" >> "$TMP/keep.txt"; fi ;;
       *) N_REAL=$((N_REAL + 1)); N_TRACKED=$((N_TRACKED + 1)); printf '추적 수정 %s\n' "$path" >> "$TMP/keep.txt" ;;
     esac
