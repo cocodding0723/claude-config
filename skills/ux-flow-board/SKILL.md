@@ -44,7 +44,7 @@ UX 피드백은 글보다 화면으로 받는다. 이 스킬은 **실제 게임 
 1. 같은 프로젝트의 Unity 에디터가 닫혀 있어야 한다. 같은 프로젝트에서 batch 테스트가 돌고 있어도 안 된다.
 2. `scripts/render_prefab.cs` 를 `Assets/Editor/_TmpRender/` 에 복사한다.
 3. spec.json 을 쓴다. 형식은 스크립트 머리 주석에 있다. 모달 스크립트의 직렬화 필드 이름으로 글자·버튼·채움·켜기·끄기를 지정한다. 모달 스크립트를 떼고 그리므로 데이터가 끄던 것(예: 버튼 하나짜리 창의 `cancelButton`)은 `inactive` 로 직접 꺼야 한다 — 안 그러면 프리팹 기본값이 그대로 찍힌다.
-4. 실행: `UXBOARD_SPEC=spec.json Unity -batchmode -projectPath <워크트리> -executeMethod UxBoardRender.Run -logFile render.log`. **`-nographics` 를 붙이면 빈 그림이 나온다.**
+4. 실행: `UXBOARD_SPEC=spec.json ~/.config/lrm-hubs/unity-run --name ux-board:render -- /Applications/Unity/Hub/Editor/<버전>/Unity.app/Contents/MacOS/Unity -batchmode -projectPath <워크트리> -executeMethod UxBoardRender.Run -logFile render.log`. **`-nographics` 를 붙이면 빈 그림이 나온다.**
 5. 끝나면 `Assets/Editor/_TmpRender` 폴더와 `.meta` 를 지운다. batch 실행이 건드린 파일은 `git checkout` 으로 되돌린다: `ProjectSettings/ProjectSettings.asset`, `ProjectSettings/EditorBuildSettings.asset`, `Assets/RawAssets/Local/Font/KoreanFallback_Dynamic.asset`, `Assets/Render/Universal Render Pipeline Asset.asset`.
 
 결과는 모달만 있는 투명 PNG 다. 다음 단계에서 캡처 배경 위에 합성한다. 컨트롤러 싱글톤이 주는 아이콘·스프라이트는 비어 나온다 — 글자·버튼 모달에 쓴다.
