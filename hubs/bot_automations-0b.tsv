@@ -2,5 +2,5 @@
 # 이름<TAB>주기<TAB>precheck<TAB>모델<TAB>할 일
 # 등록: orca automations create --name <이름> --bot 통합 --trigger <주기> --precheck "<precheck>" --agent claude --model <모델> --runs-in chat --results-to none --prompt "<할 일>"
 # 되돌리기: orca automations remove --id <id> 뒤 허브에서 LRM_REPORT_SINK=slack
-허브 보고 옮기기	*/2 * * * *	python3 ~/orca/claude-config/hubs/scripts/orca_item.py pending	claude-haiku-5-5	python3 ~/orca/claude-config/hubs/scripts/orca_item.py drain 을 한 번 실행하고 출력 한 줄만 남김. 종료 코드 1(멈춤)이면 그 사유를 한 줄로. 다른 작업·Slack 전송 금지
+허브 보고 옮기기	*/2 * * * *	python3 ~/orca/claude-config/hubs/scripts/orca_item.py pending	claude-haiku-5-5	python3 ~/orca/claude-config/hubs/scripts/orca_item.py drain 을 한 번 실행하고 출력 한 줄만 남김. 종료 코드 1(실패 줄 있음)이면 그 사유를 한 줄로. 다른 작업·Slack 전송 금지
 결재 묶음	0,10,20 12,18 * * *	python3 ~/orca/claude-config/hubs/scripts/approval_tier.py due	claude-haiku-5-5	python3 ~/orca/claude-config/hubs/scripts/approval_tier.py batch 를 한 번 실행하고 출력 한 줄만 남김. 종료 코드 1이면 사유 한 줄. 다른 작업·Slack 전송 금지

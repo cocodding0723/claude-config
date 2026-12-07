@@ -1,4 +1,4 @@
-"""orca_item 시험: 가짜 orca 로 drain 이 옮긴 줄만 위치를 늘리고, 실패한 줄에서 멈추며, decide 는 needs-you 로 감.
+"""orca_item 시험: 가짜 orca 로 drain 이 실패한 줄을 건너뛰어 목록에 두고(2회면 오너 확인 항목), 닫힌 항목엔 새 항목을 붙이며, decide 는 needs-you 로 감.
 FEATURE_BOT 이 있으면 feat-* 허브 보고만 feature 흐름으로 나뉘고, 켜고 끌 때 같은 보고를 두 번 옮기지 않음."""
 import json
 import os
@@ -11,7 +11,8 @@ SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "
 FAKE = """#!/bin/sh
 echo "$@" >> "$LOG"
 case "$*" in *"$FAIL_ON"*) [ -n "$FAIL_ON" ] && { echo '{"ok":false,"error":{"message":"x"}}'; exit 1; } ;; esac
-echo '{"ok":true,"result":{"item":{"uid":"it-1","number":1}}}'
+case "$*" in "bot item show"*) printf '{"ok":true,"result":{"item":{"uid":"it-1","status":"%s"}}}\n' "${SHOW_STATUS:-in-progress}"; exit 0 ;; esac
+printf '{"ok":true,"result":{"item":{"uid":"%s","number":1}}}\n' "${NEW_UID:-it-1}"
 """
 
 
@@ -56,27 +57,68 @@ class DrainTest(unittest.TestCase):
         self.assertEqual(sum(ln.startswith("bot item add") for ln in log), 1)
         self.assertEqual(sum(ln.startswith("bot item comment it-1") for ln in log), 2)
 
-    def test_failure_stops_without_advancing(self):
+    def fails(self):
+        with open(self.p("orca-drain-fail-main.json")) as f:
+            return json.load(f)["lines"]
+
+    def age_fails(self):
+        d = self.fails()
+        for v in d.values():
+            v["at"] -= 3600  # 쉬는 시간 지남
+        with open(self.p("orca-drain-fail-main.json"), "w") as f:
+            json.dump({"lines": d}, f)
+
+    def test_failure_skips_line_and_continues(self):
+        """한 줄 실패로 큐 전체가 멈추지 않음: 실패 줄은 목록에 두고 다음 줄을 옮김"""
         self.report("첫 줄")
         self.report("둘째 줄")
+        self.report("셋째 줄")
         r = self.item("drain", env={**self.env, "FAIL_ON": "둘째"})
         self.assertEqual(r.returncode, 1)
+        self.assertIn("실패", r.stdout)
         with open(self.p("orca-drain.json")) as f:
-            self.assertEqual(json.load(f)["done"], 1)
-        self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
-
-    def test_precheck_skips_recently_failed_line(self):
-        """허브 보고 옮기기 precheck: 막 실패한 줄만 남으면 대화를 열지 않고, 새 줄이 와도 같은 줄이 막혀 있으면 쉼"""
-        self.report("첫 줄")
-        self.assertEqual(self.item("drain", env={**self.env, "FAIL_ON": "첫"}).returncode, 1)
-        self.assertEqual(self.item("pending").returncode, 1)
-        with open(self.p("orca-drain-fail-main.json")) as f:
-            d = json.load(f)
-        with open(self.p("orca-drain-fail-main.json"), "w") as f:
-            json.dump({**d, "at": d["at"] - 3600}, f)  # 쉬는 시간 지남
+            self.assertEqual(json.load(f)["done"], 3)
+        self.assertEqual(self.sent("셋째"), 1)
+        self.assertEqual(list(self.fails()), ["1"])
+        self.assertEqual(self.item("pending").returncode, 1)  # 쉬는 중
+        self.age_fails()
         self.assertEqual(self.item("pending").returncode, 0)
         self.assertEqual(self.item("drain").stdout.strip(), "옮김 1건")
         self.assertFalse(os.path.exists(self.p("orca-drain-fail-main.json")))
+
+    def test_same_line_failing_twice_raises_one_owner_item(self):
+        self.report("첫 줄")
+        self.item("drain")
+        self.report("막힌 줄")
+        bad = {**self.env, "FAIL_ON": "막힌"}
+        self.assertEqual(self.item("drain", env=bad).returncode, 1)
+        self.age_fails()
+        self.assertEqual(self.item("drain", env={**bad, "FAIL_ON": "comment it-1 --text [info] 막힌"}).returncode, 1)
+        self.assertFalse(os.path.exists(self.p("orca-drain-fail-main.json")))  # 재시도 접음
+        adds = [ln for ln in self.log() if ln.startswith("bot item add") and "[확인]" in ln]
+        self.assertEqual(len(adds), 1)
+        self.assertTrue(any(ln.startswith("bot item set it-1 --status needs-you") for ln in self.log()))
+        self.assertEqual(self.item("drain").stdout.strip(), "옮김 0건")
+
+    def test_closed_target_item_gets_new_item(self):
+        """주제 항목이 완료면 새 항목을 만들어 붙이고 주제 표를 바꿈"""
+        self.report("첫 줄")
+        self.item("drain")
+        self.report("둘째 줄")
+        closed = {**self.env, "FAIL_ON": "comment it-1", "SHOW_STATUS": "done", "NEW_UID": "it-2"}
+        r = self.item("drain", env=closed)
+        self.assertEqual(r.stdout.strip(), "옮김 1건", r.stdout)
+        self.assertTrue(any(ln.startswith("bot item comment it-2 --text [info] 둘째") for ln in self.log()))
+        with open(self.p("orca-items.json")) as f:
+            self.assertIn("it-2", json.load(f).values())
+
+    def test_open_target_failure_is_not_replaced(self):
+        self.report("첫 줄")
+        self.item("drain")
+        self.report("둘째 줄")
+        r = self.item("drain", env={**self.env, "FAIL_ON": "comment it-1", "NEW_UID": "it-2"})
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(sum(ln.startswith("bot item add") for ln in self.log()), 1)
 
     def ask_card(self, text, did, opts="1=승인 => 진행,2=거절 => 멈춤"):
         r = self.cli(os.path.join(SCRIPTS, "hub_report.py"), "add", "--hub", "ui-layer", "--task", "T0012", "--kind", "decide",
