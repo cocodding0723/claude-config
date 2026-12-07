@@ -99,6 +99,9 @@ PR 없는 병합(조상 판정): 브랜치 PR 이 0개여도 HEAD 가 WS_GC_MERG
 PR 없이 기본 브랜치 포함: PR 이 0개(detached 포함)이고 HEAD 가 WS_GC_DEFAULT_REFS(기본 origin/dev·develop·main·master)의 조상이면 병합됨.
   결과물·부산물·캐시만 남았으면 ~/orca/ws-gc-backup(WS_GC_BACKUP)에 patch·status·HEAD·결과물을 보관 뒤 삭제, 추적 수정·미확인 파일이 있으면 보존(merged_keep).
   자기 커밋이 없는 곳(빈 브랜치·detached)은 --days 만큼 쉬어야 함. 창이 붙은 곳은 제외
+다른 브랜치의 PR 로 병합(스쿼시 포함): PR 이 0개(detached 포함)이고 HEAD 가 위 기본 브랜치의 조상이 아니어도, HEAD 가 기본 브랜치로 병합된 PR 의
+  마지막 커밋에 포함되고(gh api commits/<HEAD>/pulls) HEAD 를 담은 열린 PR 이 없으면 병합됨. 병합 뒤 새 커밋·push 안 한 커밋·조회 실패는 보존.
+  보관·보존·대기 조건은 'PR 없이 기본 브랜치 포함'과 같음(merged_pr)
 병합된 PR 에 창이 붙은 곳(수거 방식): 일하는 워커 없이 창만 붙어 있고, PR 이 전부 MERGED 이고, 마지막 활동이 WS_GC_MERGED_LIVE_IDLE_MIN(기본 30)분 넘게 전이면
   이번 회차에 표시만 하고(SKIP live_marked), 표시한 지 WS_GC_MARK_MIN(기본 25)분이 지난 회차에 창을 닫은 뒤(orca terminal close) 위 PR 닫힘 정리와 같이 보관·삭제.
   표시 뒤 활동이 생기면 표시를 지움. 창 닫기가 실패하면 지우지 않음(term_close_fail). WS_GC_MERGED_LIVE=0 이면 창이 붙은 곳은 항상 건너뜀
@@ -466,6 +469,22 @@ default_merged() {
   done
   return 1
 }
+# 다른 브랜치의 PR 로 병합된 곳(통합 브랜치를 스쿼시 병합해 조상 관계가 끊긴 카드 브랜치 포함) → 0 이면 LOCAL_MERGED_INTO.
+# HEAD 가 기본 브랜치(CFG_DEFAULT_REFS)로 병합된 PR 의 마지막 커밋에 포함되고, HEAD 를 담은 열린 PR 이 없을 때만.
+# 병합 뒤 쌓은 커밋은 그 PR 에 없고, push 안 한 커밋은 조회 자체가 실패(422)해 둘 다 1(보존)
+via_pr_merged() {
+  local p="$1" head found num base oid
+  head=$(git -C "$p" rev-parse -q --verify HEAD 2>/dev/null) || return 1
+  found=$(cd "$p" && gh api "repos/{owner}/{repo}/commits/$head/pulls" 2>/dev/null) || return 1
+  echo "$found" | jq -e 'type == "array" and all(.[]; .state != "open")' >/dev/null 2>&1 || return 1
+  while IFS=$'\t' read -r num base oid; do
+    case " $CFG_DEFAULT_REFS " in *" origin/$base "*) ;; *) continue ;; esac
+    head_in_commit "$p" "$oid" && { LOCAL_MERGED_INTO="#${num}→${base}" MERGE_KIND=PR병합; return 0; }
+  done < <(echo "$found" | jq -r '.[] | select(.merged_at != null) | [.number, .base.ref, .head.sha] | @tsv')
+  return 1
+}
+# PR 병합 기록 없이(또는 남의 PR 로) 병합 판정한 곳: 추적 수정·미확인 파일은 작업물로 보고 보존함
+keeps_sources() { [ "$CLEANUP_REASON" = merged_default ] || [ "$CLEANUP_REASON" = merged_pr ]; }
 # 브랜치 위 자기 커밋이 있으면 0(reflog 첫 기록과 HEAD 가 다름). detached·생성 기록 없음·막 만든 빈 브랜치는 1
 own_commits() {
   local made
@@ -489,11 +508,12 @@ evaluate_pr_done() {
   PATCH_ONLY=0
   [ "$CLEANUP_REASON" != hub_closed ] || context="마무리 허브"
   [ "$CLEANUP_REASON" != merged_default ] || context="PR 없이 $LOCAL_MERGED_INTO 포함"
+  [ "$CLEANUP_REASON" != merged_pr ] || context="PR $LOCAL_MERGED_INTO 병합 포함"
   submodules_clean "$p" || { REASON=submodule; DETAIL="$context 이지만 서브모듈 안 미커밋·미push"; return 1; }
   if [ -e "$p/Temp/UnityLockfile" ] && lsof -t -- "$p/Temp/UnityLockfile" >/dev/null 2>&1; then REASON=unity_open; DETAIL="$context 이지만 Unity 가 열려 있음"; return 1; fi
   classify_changes "$p" || { REASON=dirty; DETAIL="$context 변경 목록을 못 읽음"; return 1; }
-  # PR 없는 기본 브랜치 포함은 결과물·부산물·캐시만 남았을 때만 정리. 추적 소스 수정·미확인 파일은 작업물일 수 있어 보존
-  if [ "$CLEANUP_REASON" = merged_default ] && [ "$N_REAL" -gt 0 ]; then
+  # 기본 브랜치 포함·남의 PR 병합은 결과물·부산물·캐시만 남았을 때만 정리. 추적 소스 수정·미확인 파일은 작업물일 수 있어 보존
+  if keeps_sources && [ "$N_REAL" -gt 0 ]; then
     REASON=merged_keep; DETAIL="$context 이지만 미커밋 ${N_REAL}건(추적 수정 ${N_TRACKED}·미확인 ${N_UNVERIFIED}) 보존"; return 1
   fi
   build_full_list
@@ -509,6 +529,7 @@ evaluate_pr_done() {
   fi
   DETAIL="$CLEANUP_REASON PR $PR_LABEL 병합·닫힘 → 활동 대기 생략 branch=${br:-detached} $PR_DONE_INFO"
   [ "$CLEANUP_REASON" != merged_default ] || DETAIL="merged_default PR 없음·HEAD 가 $LOCAL_MERGED_INTO 에 포함 branch=${br:-detached} $PR_DONE_INFO"
+  [ "$CLEANUP_REASON" != merged_pr ] || DETAIL="merged_pr HEAD 가 병합된 PR $LOCAL_MERGED_INTO 에 포함 branch=${br:-detached} $PR_DONE_INFO"
   return 0
 }
 protected_branch() { local b="$1" x; for x in $CFG_PROTECTED_BRANCHES; do [ "$b" = "$x" ] && return 0; done; case "$b" in release/*) return 0 ;; esac; return 1; }
@@ -604,11 +625,14 @@ evaluate() {
       PR_DONE=1; evaluate_pr_done "$p" "$br"; return $?
     fi
   fi
-  # PR 이 없는데(detached 는 브랜치 PR 이 없음) HEAD 가 기본 브랜치 안: 병합됨. 자기 커밋이 없는 곳(막 만든 빈 브랜치·detached)은 --days 만큼 쉬어야 함.
-  # 창이 붙은 곳은 대상 아님(일하는 중일 수 있음)
-  if [ "$LIVE_TERM" = 0 ] && { [ -z "$br" ] || echo "$prs" | jq -e 'length == 0' >/dev/null 2>&1; } && default_merged "$p"; then
-    if { own_commits "$p" "$br" && [ $(( (NOW - last) / 60 )) -ge "$grace" ]; } || [ "$age" -ge "$DAYS" ]; then
-      PR_LABEL="$MERGE_KIND($LOCAL_MERGED_INTO)" PR_DONE=1 CLEANUP_REASON=merged_default
+  # PR 이 없는데(detached 는 브랜치 PR 이 없음) HEAD 가 기본 브랜치 안이거나 병합된 PR 에 담김: 병합됨.
+  # 자기 커밋이 없는 곳(막 만든 빈 브랜치·detached)은 --days 만큼 쉬어야 함. 창이 붙은 곳은 대상 아님(일하는 중일 수 있음)
+  if [ "$LIVE_TERM" = 0 ] && { [ -z "$br" ] || echo "$prs" | jq -e 'length == 0' >/dev/null 2>&1; }; then
+    local how=""
+    if default_merged "$p"; then how=merged_default
+    elif via_pr_merged "$p"; then how=merged_pr; fi
+    if [ -n "$how" ] && { { own_commits "$p" "$br" && [ $(( (NOW - last) / 60 )) -ge "$grace" ]; } || [ "$age" -ge "$DAYS" ]; }; then
+      PR_LABEL="$MERGE_KIND($LOCAL_MERGED_INTO)" PR_DONE=1 CLEANUP_REASON="$how"
       evaluate_pr_done "$p" "$br"; return $?
     fi
   fi
@@ -687,7 +711,7 @@ inbox_add() { # 부모경로 이름 보관경로 파일수
 # PR 닫힘 보관 폴더 <archive>/<폴더>-<YYYYMMDD-HHMM>(같은 분에 이미 있으면 -2, -3 …)
 pr_done_dest() {
   local base n=1 d root="$CFG_ARCHIVE"
-  [ "$CLEANUP_REASON" != merged_default ] || root="$CFG_BACKUP"
+  ! keeps_sources || root="$CFG_BACKUP"
   base="$root/$(basename "$1")-$(date '+%Y%m%d-%H%M')"; d="$base"
   while [ -e "$d" ]; do n=$((n + 1)); d="$base-$n"; done
   printf '%s\n' "$d"
@@ -805,7 +829,7 @@ adopt_orphans() {
 
 # ── 본 흐름 ───────────────────────────────────────────────────────────────────────────────
 : > "$TMP/skips"; : > "$TMP/items.jsonl"; : > "$TMP/keepcode.jsonl"; : > "$TMP/failed.txt"
-N_CAND=0 N_CAND_OUT=0 N_DEL=0 N_DEL_OUT=0 N_FAIL=0 FREED_KB=0 CAND_KB=0 N_PRDONE=0 N_HUBCLOSED=0 N_MERGEDDEF=0
+N_CAND=0 N_CAND_OUT=0 N_DEL=0 N_DEL_OUT=0 N_FAIL=0 FREED_KB=0 CAND_KB=0 N_PRDONE=0 N_HUBCLOSED=0 N_MERGEDDEF=0 N_MERGEDPR=0
 # 작업 공간별 결과 한 줄(--json 의 items). 판정: skip·candidate·deleted·failed
 item() { jq -nc --arg n "$name" --arg p "$p" --arg v "$1" --arg r "$2" --arg d "$3" '{name:$n,path:$p,verdict:$v,reason:$r,detail:$d}' >> "$TMP/items.jsonl"; }
 log "START root=$CFG_ROOT days=$DAYS only=${ONLY:--} path=${ONLYPATH:--} parent=${PARENT:--} merged_ref=${MERGED_REF:--}"
@@ -862,7 +886,8 @@ process_pr_done() {
   local context="PR 닫힘"
   [ "$CLEANUP_REASON" != hub_closed ] || context="마무리 허브"
   [ "$CLEANUP_REASON" != merged_default ] || context="기본 브랜치 포함"
-  case "$CLEANUP_REASON" in hub_closed) N_HUBCLOSED=$((N_HUBCLOSED + 1)) ;; merged_default) N_MERGEDDEF=$((N_MERGEDDEF + 1)) ;; *) N_PRDONE=$((N_PRDONE + 1)) ;; esac
+  [ "$CLEANUP_REASON" != merged_pr ] || context="병합 PR 포함"
+  case "$CLEANUP_REASON" in hub_closed) N_HUBCLOSED=$((N_HUBCLOSED + 1)) ;; merged_default) N_MERGEDDEF=$((N_MERGEDDEF + 1)) ;; merged_pr) N_MERGEDPR=$((N_MERGEDPR + 1)) ;; *) N_PRDONE=$((N_PRDONE + 1)) ;; esac
   if [ "$APPLY" = 0 ]; then
     log "CANDIDATE $name $DETAIL size=$(human "$size_kb")"
     item candidate "$CLEANUP_REASON" "$DETAIL"
@@ -958,6 +983,7 @@ N_KEEP_CODE=$(wc -l < "$TMP/keepcode.jsonl" | tr -d ' ')
 if [ "$APPLY" = 1 ]; then RESULT="삭제 ${N_DEL}개(결과물만 ${N_DEL_OUT}개)·줄인 용량 $(human "$FREED_KB")"; else RESULT="삭제 후보 ${N_CAND}개(결과물만 ${N_CAND_OUT}개)·예상 용량 $(human "$CAND_KB")(시험, 삭제 없음)"; fi
 [ "$N_PRDONE" -gt 0 ] && RESULT="$RESULT · PR 닫힘 즉시 정리 ${N_PRDONE}개"
 [ "$N_MERGEDDEF" -gt 0 ] && RESULT="$RESULT · PR 없이 기본 브랜치 포함 정리 ${N_MERGEDDEF}개"
+[ "$N_MERGEDPR" -gt 0 ] && RESULT="$RESULT · 다른 브랜치 PR 로 병합 정리 ${N_MERGEDPR}개"
 [ "$N_HUBCLOSED" -gt 0 ] && RESULT="$RESULT · 허브 마무리 정리 ${N_HUBCLOSED}개"
 log "END $RESULT 건너뜀 ${N_SKIP}곳: ${SKIP_TXT:-없음} (코드 변경으로 보존 ${N_KEEP_CODE}곳)"
 

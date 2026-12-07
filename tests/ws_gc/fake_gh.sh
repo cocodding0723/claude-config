@@ -5,6 +5,11 @@ D="${FAKE_DIR:?}"
 [ -z "${FAKE_GH_SLEEP:-}" ] || sleep "$FAKE_GH_SLEEP"
 # `gh api repos/{owner}/{repo}/compare/<HEAD>...<oid> --jq .status` 는 FAKE_DIR/compare/<oid> 내용(ahead·diverged 등)을 돌려줌. 없으면 404 처럼 실패
 if [ "$1" = api ]; then
+  # `gh api repos/{owner}/{repo}/commits/<sha>/pulls` 는 FAKE_DIR/pulls/<sha>.json. 없으면 push 안 한 커밋의 422 처럼 실패
+  case "$2" in */commits/*/pulls)
+    c="${2%/pulls}"; c="${c##*/}"; [ -f "$D/pulls/$c.json" ] && { cat "$D/pulls/$c.json"; exit 0; }
+    echo "gh: No commit found for SHA: $c (HTTP 422)" >&2; exit 1 ;;
+  esac
   c="${2##*...}"; [ -f "$D/compare/$c" ] && { cat "$D/compare/$c"; exit 0; }
   echo "gh: Not Found (HTTP 404)" >&2; exit 1
 fi
