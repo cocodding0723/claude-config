@@ -7,7 +7,9 @@ H="$HERE/../../claude/hooks"
 PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
-SB=$(mktemp -d "${TMPDIR:-/tmp}/cc-hooks.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
+SB=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-hooks.XXXXXX")" && pwd -P); trap 'rm -rf "${SB:?}"' EXIT
+# 훅을 저장소 복사본에서 돌림: self_merge_repos.tsv 등 시험이 바꾸는 훅 파일이 원본을 건드리지 않고, 격리 상자(상자 밖 쓰기 막힘)에서도 씀
+mkdir -p "$SB/repo"; (cd "$HERE/../.." && tar --exclude=.git -cf - claude hubs board git) | tar -xf - -C "$SB/repo"; H="$SB/repo/claude/hooks"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 # run <훅> <명령> <cwd> → pass|allow|ask|deny
 run() { local out; out=$(printf '%s' "$(jq -cn --arg c "$2" --arg d "$3" '{tool_input:{command:$c},cwd:$d}')" | HOME="$SB/home" bash "$H/$1" 2>/dev/null); [ -z "$out" ] && { echo pass; return; }; printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision // (if .additionalContext then "warn" else null end)'; }
@@ -374,7 +376,7 @@ exp "pr-create: -R·--head 지정이면 cd 변수 뒤도 판정(통과)" $PD 'cd
 exp "pr-create: 다른 저장소는 거부" $PD 'gh pr create --draft -R Org/RepoB -t t' "$PR" deny
 
 # ---- 구현 단계로 갈 수 있는 기능이면 PR·Jira 훅 승인으로 이어짐(11-20, feature_plan). 12-02 부터 계획 승인이 없어 접수 칸·크기만 보면 됨 ----
-FDESC=$'- 목표: 시험\n- 확인 방법: 시험'
+FDESC=$'- 목표: 시험\n- 확인 방법: 시험\n- 확인하는 사람: 코디네이터\n- 작업 종류: 기능'  # board_flow 접수 칸 전부
 FB_OLD="${BOARD_DIR:-}"; export BOARD_DIR="$SB/fplan-board"; mkdir -p "$BOARD_DIR"; (cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1)
 fepic() { (cd "$BOARD_DIR" && bd create "$1" -t epic -d "$FDESC" --labels "$2" --external-ref "$3" --json 2>/dev/null | jq -r .id); }
 FE1=$(fepic 준비됨 "flow:v1,size:small,branch:wip/fplan,repo:$PR" jira-LRM-500)
