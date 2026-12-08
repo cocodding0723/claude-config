@@ -825,6 +825,10 @@ texp "ws-guard: 연결 명령 안 worktree add 거부" "$(bj 'cd /tmp && git wor
 texp "ws-guard: bash -c 안 worktree add 거부" "$(bj 'bash -c "git worktree add x"' "$TM")" deny
 texp "ws-guard: create_worker_ws.sh 실행은 허용" "$(bj 'bash ~/.claude/skills/orca-hub-create/scripts/create_worker_ws.sh --repo r --name w' "$TM")"
 texp "ws-guard: create_worker_ws.sh 뒤에 붙인 worktree add 는 거부" "$(bj 'create_worker_ws.sh --name w; git worktree add x' "$TM")" deny
+texp "ws-guard: worktree add -b chore/ 허용" "$(bj 'git worktree add ../x -b chore/release-checklist' "$TM")"
+texp "ws-guard: worktree add -b ci/ 허용" "$(bj 'git worktree add ../x -b ci/build-concurrency' "$TM")"
+texp "ws-guard: 이름 없는 chore/ 는 거부" "$(bj 'git worktree add ../x -b chore/' "$TM")" deny
+texp "ws-guard: choreX/ 같은 비슷한 접두어는 거부" "$(bj 'git worktree add ../x -b chores/x' "$TM")" deny
 # 12-08 반복 거부(21회 중 15회): 시험 비교용 임시 체크아웃
 texp "ws-guard: --detach 임시 폴더 worktree add 통과" "$(bj 'git worktree add -q --detach /private/tmp/s/base origin/main' "$TM")"
 texp "ws-guard: 대입 변수 임시 경로 --detach 통과" "$(bj 'S=/private/tmp/x/scratchpad; git worktree add -q --detach $S/base origin/main' "$TM")"

@@ -41,7 +41,9 @@ SAFE_NOTIFY_ARGS = {"--help", "-h", "--dry-run"}
 DURATION_RE = re.compile(r"^\d+(\.\d+)?[smhd]?$")
 WT_ADD_WORDS = ("worktree", "add")
 WT_VALUE_OPTS = {"-b", "-B", "--reason"}
-WT_BRANCH_PREFIXES = ("feat/", "fix/", "hotfix/", "release/")
+# chore/·ci/ 추가(사용자 승인 12-08, 7일 거부 3회: 출시 체크리스트·CI 설정 브랜치). 허용 범위: 이 훅의 worktree add 판정만.
+# 새 브랜치 이름 규칙(git-guard 의 확인 창)·공유 브랜치 보호는 그대로. 접두어 뒤 이름이 비면 허용 안 함
+WT_BRANCH_PREFIXES = ("feat/", "fix/", "hotfix/", "release/", "chore/", "ci/")
 WT_AGENT_DIR = "/.claude/worktrees/"
 WT_DETACH = {"--detach", "-d"}
 # 비교 시험용 임시 체크아웃(--detach + 임시 폴더) 허용. 12-08 기준 7일 worktree-add 거부 21회 중 15회가 scratchpad·mktemp 로 origin/main 을 받아 시험을 비교한 것
@@ -184,7 +186,7 @@ def worktree_add_ok(args, env):
         k += 1
     branch = branch or (pos[1] if len(pos) > 1 else "")
     path = pos[0] if pos else ""
-    if branch.startswith(WT_BRANCH_PREFIXES) or WT_AGENT_DIR in "/" + path:
+    if any(branch.startswith(p) and len(branch) > len(p) for p in WT_BRANCH_PREFIXES) or WT_AGENT_DIR in "/" + path:
         return True
     made = any(a in ("-b", "-B") for a in args)
     return not made and any(a in WT_DETACH for a in args) and bool(path) and temp_path(path, env)
