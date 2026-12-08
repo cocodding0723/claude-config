@@ -336,7 +336,8 @@ def check_ready(arg, repo, here, item=""):
         if pr_doc.sent(r, n, hub_dir()):
             return None
         return "deny", (f"{r}#{n} 변경 문서 전송 기록 없음. doc-kit 으로 HTML·PDF 를 만든 뒤 "
-                        f"python3 ~/.config/lrm-hubs/pr_doc_send.py --repo {r} --pr {n} --file <문서> --hub <허브> 로 보내고 다시 실행")
+                        f"python3 ~/.config/lrm-hubs/pr_doc_send.py --repo {r} --pr {n} --file <문서> --hub <허브> 로 보내고 다시 실행. "
+                        "같은 명령에 전송과 gh pr ready 를 이어 붙이면 전송 전에 판정되어 거부됨 — 전송 성공을 본 뒤 ready 를 따로 실행")
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
         return None
