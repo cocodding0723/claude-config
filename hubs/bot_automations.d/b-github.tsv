@@ -1,4 +1,4 @@
 # 묶음 B(GitHub 이벤트화) PR 봇 자동화. 형식은 hubs/bot_automations.tsv 와 같음
 # 등록할 행이 없음: ai.lrm.cinotify 가 하던 일 중 CI 실패 전달은 기존 PR 봇 자동화(CI 실패 즉시 처리)가 맡고,
-# AI 리뷰 지적 전달은 github-actions 봇 코멘트가 github.comment 이벤트를 일으키지 않아(12-08 실측) 이벤트로 옮길 수 없음.
+# AI 리뷰 지적 전달은 github-actions 봇 코멘트가 github.comment 이벤트를 일으키지 않아(12-08 실측) 기존 'CI 실패 즉시 처리'(github.ci_failed) 프롬프트에 AI Review Gate 실패 처리를 더해 맡김.
 # github.ci_finished·ci_passed 는 PR 하나(subject=)에만 걸려 저장소 전체 감시에 못 씀. 상세: hubs/docs/orca-migration.md 7절
