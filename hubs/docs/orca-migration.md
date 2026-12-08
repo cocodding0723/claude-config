@@ -80,31 +80,37 @@ Orca 자동화 실행 방식은 두 가지다.
 - Orca precheck 는 실행된다(`skipped_precheck` 기록 확인). 시간 제한 최대 600초.
 - precheck 는 사용자 계정·zsh·전체 PATH 로, 봇 폴더(`~/.orca/bots/<봇>`)에서 돈다. 뒤로 돌린 작업(`&`)은 precheck 가 끝난 뒤에도 살아남는다(시험 자동화로 확인 뒤 삭제). 600초를 넘는 작업은 `nohup … &` 로 돌린다.
 
-## 7. 묶음 B 켜기 (GitHub 이벤트화, 12-02 준비만)
+## 7. 묶음 B 결과 (GitHub 이벤트화, 2026-12-08)
 
-현재 상태: 통합 봇·PR 봇 모두 GitHub 연결이 없다(`orca automations trigger-options --bot 통합` 확인). Orca GitHub 앱이 Basakansoft 조직 승인 대기라 이벤트 자동화를 만들 수 없어 launchd 3개(cinotify·ghwatch·featurequeue)는 그대로 둔다. Slack 발송은 묶음 0 스위치로 이미 꺼져 있다.
+GitHub 앱 조직 승인(12-08) 뒤 launchd 3개(cinotify·ghwatch·featurequeue)가 하던 일을 이벤트 자동화로 옮겼다. 이미 같은 일을 하는 자동화는 새로 만들지 않았다.
 
-봇 선택: GitHub 이벤트는 PR 봇이 맡는다(봇 설명이 이 저장소 PR·CI 담당). 통합 봇에 GitHub 을 붙이지 않고 새 봇도 만들지 않는다.
-
-정의: `hubs/bot_automations.d/b-github.tsv`
-
-| 자동화 | 이벤트 | 대신하는 launchd |
+| launchd | 하던 일 | 대신하는 Orca 자동화(봇 · 이벤트) |
 |---|---|---|
-| PR 봇 CI 결론 처리 | `github.ci_finished` → `ci_watch.py` 1회 | ai.lrm.cinotify(5분) |
-| PR 봇 병합 뒤 기능 열기 | `github.pr_merged` → `feature_queue.py --once` | ai.lrm.featurequeue(10분) |
+| ai.lrm.cinotify | CI 실패를 담당 허브에 전달 | 기존 `CI 실패 즉시 처리`(PR리뷰짱짱짱 · `github.ci_failed`) |
+| | AI 리뷰 지적을 담당 허브에 전달 | 옮기지 못함(아래). cinotify 는 켜 둔다 |
+| | 적대적 리뷰(adv_review.py) 시작, CI 통과·ready 알림 | 옮기지 않음(아래) |
+| ai.lrm.ghwatch | 병합 때 작업 공간·카드 정리(`pr_merged_cleanup.sh`)와 작업판 카드 기록 | 새 `개발봇 병합 즉시 정리·카드 기록`(개발짱짱짱 · `github.pr_merged`) |
+| | 병합 뒤 열린 PR 충돌·경고 점검 | 기존 `머지 뒤 열린 PR 충돌·경고 점검`(PR리뷰짱짱짱 · `github.pr_merged`) |
+| | CI 실패·PR 열림 카드 기록, 데스크톱 알림, `gh-state.json` | 옮기지 않음(아래) |
+| ai.lrm.featurequeue | 선행 PR 병합된 대기표 줄을 `feature_open.sh` 로 엶 | 새 `개발봇 병합 뒤 기능 대기열 열기`(개발짱짱짱 · `github.pr_merged`) |
 
-ghwatch: 이벤트가 오면 폴링은 필요 없지만 panel·doc_browser 가 요약 파일을 읽는다. 두 이벤트 자동화가 하루 돌아 본 뒤, 통합 봇에 precheck 자동화(`*/2 * * * *`, precheck `python3 ~/.config/lrm-hubs/gh_watch.py once; exit 1`)를 만들고 내린다.
+정의: `hubs/bot_automations.d/b-github-dev.tsv`(개발봇, 등록은 머리말의 `bot_automations.sh --apply` 명령). `b-github.tsv` 는 옮길 행이 없어 사유만 둔다.
 
-켜는 순서:
+실행 기록(실제 이벤트): `개발봇 병합 뒤 기능 대기열 열기`·`개발봇 병합 즉시 정리·카드 기록` 둘 다 PR #1670·#1672 병합 이벤트로 실행돼 completed. 정리 처리 기록(`pr_merged_cleanup.tsv`)에 #1672 가 올랐다.
 
-1. `orca bot connectors --bot PR --offer github` 로 연결 카드를 받아 연결한다.
-2. `orca automations trigger-options --bot PR` 에 `github.ci_finished`·`github.pr_merged` 가 보이는지 확인한다.
-3. `hubs/scripts/bot_automations.sh --apply --bot PR --table hubs/bot_automations.d/b-github.tsv`
-4. 각 자동화를 `orca automations run --id <id>` 로 1회 돌려 결과 줄을 확인한다. 실제 이벤트 1건(CI 종료·병합)으로 한 번 더 확인한다.
-5. 확인된 것만 내린다: `launchctl bootout gui/$(id -u)/ai.lrm.cinotify` 뒤 plist 를 `~/Library/LaunchAgents/disabled-20261202/` 로 옮긴다(featurequeue 같음). 묶음 A 의 bot_alive 제거가 먼저 끝나야 cinotify 를 내린다.
-6. ghwatch 는 위 precheck 자동화 1회 실행 확인 뒤 같은 방법으로 내린다.
+내림: ai.lrm.ghwatch·ai.lrm.featurequeue 는 `launchctl bootout` 뒤 plist 이름을 `<이름>.plist.disabled-20261208` 로 바꿈(삭제 안 함). ai.lrm.cinotify 는 남김.
 
-되돌리기: `orca automations delete --id <id>`(또는 `--disabled`), launchd 는 5절과 같다.
+옮기지 않은 것과 이유:
+
+- `github.ci_finished`·`ci_passed` 는 PR 하나(`subject=`)에만 걸려 저장소 전체 감시에 쓸 수 없다. 처음 준비한 `PR 봇 CI 결론 처리` 행은 등록할 수 없어 뺐다. CI 실패는 `ci_failed` 가 저장소 전체에 걸려 대신한다. 통과 알림은 Slack 수신 폐기로 받을 곳이 없다.
+- AI 리뷰 지적 전달: 지적은 github-actions 봇이 단 코멘트이고 이 코멘트는 `github.comment` 이벤트를 일으키지 않는다. `PR 봇 AI 리뷰 지적 전달` 을 만들어 두었으나 19:33(KST) 새 AI 리뷰 코멘트 4건에도 실행 기록이 0건이라 지웠다. 기존 `PR 리뷰·댓글 전달 (github.comment)` 도 12-03 생성 뒤 실행 기록이 없다. 이벤트로 옮길 방법이 정해질 때까지 `ci_watch.py`(cinotify)를 켜 둔다.
+- 적대적 리뷰(`ci_watch.py` 의 `start_adv`): draft PR 의 CI 첫 통과가 시작 조건이라 PR 단위 구독이 필요하다. 12-07 09:03 이후 시작 기록이 없는 상태였다. 필요하면 `adv_review.py --pr N --head <sha>` 를 직접 실행한다.
+- 작업판 카드의 CI 실패·PR 열림 기록, 데스크톱 알림: 담당 코디네이터가 CI 실패 전달을 받으므로 뺐다. `pr_opened` 는 내가 연 PR 에 `from=me` 가 필요해 다른 설계가 필요하다.
+- `gh-state.json`: `panel_collect.py` 가 있는지·시각만 읽고, 없으면 "기존 gh 원료 사용"으로 넘어간다.
+
+한계: 병합 이벤트가 한 번 오는 순간에만 대기표를 확인한다. 병합 직후 `gh` 조회가 실패하면 다음 병합까지 기다리므로, 놓친 줄은 `feature_queue.py --once` 를 직접 실행해 연다.
+
+되돌리기: `orca automations remove <id>` 뒤, `~/Library/LaunchAgents/<이름>.disabled-20261208` 을 원래 이름으로 되돌리고 `launchctl bootstrap gui/$(id -u) <plist>`.
 
 ## 8. 묶음 C 결과 (2026-12-02)
 
