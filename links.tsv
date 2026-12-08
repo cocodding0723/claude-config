@@ -25,6 +25,7 @@ claude/hooks/keep-going.sh	.claude/hooks/keep-going.sh	link
 claude/hooks/night-ask.sh	.claude/hooks/night-ask.sh	link
 claude/hooks/usage-limit.sh	.claude/hooks/usage-limit.sh	link
 claude/bin/switch-account	.local/bin/switch-account	link
+tools/fsr-local/fsr-local	.local/bin/fsr-local	link
 claude/hooks/prompt-context.sh	.claude/hooks/prompt-context.sh	link
 claude/hooks/scoped-test.sh	.claude/hooks/scoped-test.sh	link
 claude/hooks/slack-format-guard.sh	.claude/hooks/slack-format-guard.sh	link
