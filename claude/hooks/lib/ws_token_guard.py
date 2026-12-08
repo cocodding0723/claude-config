@@ -35,7 +35,7 @@ COPIERS = {"cp", "mv", "install", "rsync", "scp", "ditto"}  # 마지막 인자�
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "gawk"}  # 첫 위치 인자는 검색 패턴·프로그램
 SEARCHERS = {"grep", "egrep", "fgrep", "rg"}
 # 값 없는 grep 짧은 옵션 묶음 중 l(이름만)·L(안 맞는 이름만)을 포함한 것. 값을 받는 옵션(-e·-f·-m·-A 등)이 섞이면 판정하지 않음
-GREP_NAME_FLAGS = re.compile(r"-[rRiIhHnsqwxvcEFoaz]*[lL][rRiIhHnsqwxvcEFoazlL]*")
+GREP_NAME_FLAGS = re.compile(r"-[rRiIhHnswxvEFoaz]*[lLcq][rRiIhHnsqwxvcEFoazlL]*")
 VALUE_OPTS ={"-A", "-B", "-C", "-m", "-g", "-t", "-T", "-d", "-D", "-j", "--glob", "--type", "--max-count", "--include", "--exclude", "--exclude-dir", "--context"}
 SAFE_NOTIFY_ARGS = {"--help", "-h", "--dry-run"}
 DURATION_RE = re.compile(r"^\d+(\.\d+)?[smhd]?$")
@@ -43,9 +43,15 @@ WT_ADD_WORDS = ("worktree", "add")
 WT_VALUE_OPTS = {"-b", "-B", "--reason"}
 WT_BRANCH_PREFIXES = ("feat/", "fix/", "hotfix/", "release/")
 WT_AGENT_DIR = "/.claude/worktrees/"
+WT_DETACH = {"--detach", "-d"}
+# 비교 시험용 임시 체크아웃(--detach + 임시 폴더) 허용. 12-08 기준 7일 worktree-add 거부 21회 중 15회가 scratchpad·mktemp 로 origin/main 을 받아 시험을 비교한 것
+# 허용 범위: 브랜치를 만들지 않고(-b/-B 없음) 경로가 임시 폴더 아래일 때만. 작업 공간·브랜치 작업 공간은 그대로 create_worker_ws.sh
+TMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
+ASSIGN_RE = re.compile(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|\$\([^)]*\)|[^\s;&|]+)")
 REASON_WORKTREE = ("작업 공간을 직접 만들지 않음(git worktree add 거부, 작업 브랜치 feat/·fix/·hotfix/·release/ 나 .claude/worktrees/ 경로는 허용) —하위 작업 공간은 create_worker_ws.sh, 작업자 배정은 orca orchestration worker-start 로 만들어 부모 허브에 연결함. "
-                   "Orca 밖 저장소는 orca worktree create 를 쓰거나 사용자가 직접 실행")
-REASON_TOKEN = "봇 토큰 파일(slack-bot.env) 내용은 세션에서 읽지 않음 — 전송은 report_sender 등 전송 프로세스가 맡음. 파일 존재 확인은 test -f·ls 로"
+                   "Orca 밖 저장소는 orca worktree create 를 쓰거나 사용자가 직접 실행. 시험 비교용 임시 체크아웃은 --detach 로 scratchpad·$TMPDIR 아래에 만들면 통과")
+REASON_TOKEN = ("봇 토큰 파일(slack-bot.env) 내용은 세션에서 읽지 않음 — 전송은 report_sender 등 전송 프로세스가 맡음. 파일 존재 확인은 test -f·ls 로. "
+                "설정 폴더·*.env 검색은 --exclude=slack-bot.env(rg 는 -g '!slack-bot.env') 를 붙이거나 -l·-c·-q 로 이름·개수만")
 REASON_NOTIFY = "작업자는 slack_notify.sh 를 직접 실행하지 않음 — 보고는 hub_report.py 로 outbox 에 남기면 전송기가 올림"
 
 
@@ -130,16 +136,40 @@ def head(seg):
     return i
 
 
-def is_worktree_add(seg, i):
+def assignments(cmd):
+    """명령 안의 단순 변수 대입(NAME=값). 값의 따옴표는 벗김. $( ) 값은 그대로 둠"""
+    out = {}
+    for m in ASSIGN_RE.finditer(cmd):
+        v = m.group(2)
+        out[m.group(1)] = v[1:-1] if v[:1] in "\"'" and v[-1:] == v[:1] else v
+    return out
+
+
+def temp_path(path, env):
+    """경로가 임시 폴더 아래인지. 같은 명령의 대입·$TMPDIR·mktemp 값을 풀어서 봄. 풀리지 않는 변수는 아님"""
+    if "mktemp" in path:
+        return True
+    for _ in range(3):
+        path = re.sub(r"\$\{?([A-Za-z_]\w*)\}?", lambda m: env.get(m.group(1), m.group(0)), path)
+    if "mktemp" in path:
+        return True
+    if "$" in path or path.startswith("~"):  # 홈 아래는 임시 폴더가 아님(시험 상자는 HOME 을 임시 폴더로 바꿈)
+        return False
+    real = os.path.realpath(expand(path))
+    roots = list(TMP_ROOTS) + ([os.path.realpath(os.environ["TMPDIR"])] if os.environ.get("TMPDIR") else [])
+    return any(real == r or real.startswith(r.rstrip("/") + "/") for r in roots)
+
+
+def is_worktree_add(seg, i, env=None):
     if base(seg[i]) != "git":
         return False
     j = i + 1
     while j < len(seg) and seg[j].startswith("-"):
         j += 2 if seg[j] in ("-C", "-c") else 1
-    return tuple(seg[j:j + 2]) == WT_ADD_WORDS and not worktree_add_ok(seg[j + 2:])
+    return tuple(seg[j:j + 2]) == WT_ADD_WORDS and not worktree_add_ok(seg[j + 2:], env or {})
 
 
-def worktree_add_ok(args):
+def worktree_add_ok(args, env):
     """작업 브랜치(feat/fix/hotfix/release) 또는 에이전트 기본 경로(.claude/worktrees/)면 허용. 여러 워크트리 병렬 작업의 반복 거부(7일 40건) 해소"""
     pos, branch, k = [], "", 0
     while k < len(args):
@@ -154,7 +184,10 @@ def worktree_add_ok(args):
         k += 1
     branch = branch or (pos[1] if len(pos) > 1 else "")
     path = pos[0] if pos else ""
-    return branch.startswith(WT_BRANCH_PREFIXES) or WT_AGENT_DIR in "/" + path
+    if branch.startswith(WT_BRANCH_PREFIXES) or WT_AGENT_DIR in "/" + path:
+        return True
+    made = any(a in ("-b", "-B") for a in args)
+    return not made and any(a in WT_DETACH for a in args) and bool(path) and temp_path(path, env)
 
 
 def is_notify_run(seg, i):
@@ -198,15 +231,23 @@ def reads_token(seg, i):
     safe = cmd in SEARCHERS and (names_only(cmd, args) or skips_token(cmd, args))
     if cmd in PATTERN_FIRST and not safe and any(is_hub_dir(a) for a in files):
         return True  # 설정 폴더 통째 검색
-    return any(TOKEN_RE.search(a) or (not safe and names_token(a)) for a in files)
+    blind = cmd in SEARCHERS and counts_only(args)  # 개수·종료 코드만 내면 토큰 파일을 직접 줘도 내용이 안 나옴(-l 은 기존 계약대로 거부)
+    return any((TOKEN_RE.search(a) and not blind) or (not safe and names_token(a)) for a in files)
+
+
+def counts_only(args):
+    """grep·rg 의 -c·-q 계열인지(줄 내용 없음). 값을 받는 옵션이 섞인 묶음은 아님"""
+    return any(a in ("--count", "--quiet") or (re.fullmatch(r"-[a-zA-Z]*[cq][a-zA-Z]*", a) and not re.search(r"[ABCefmgtTdDj]", a)) for a in args)
 
 
 def names_only(cmd, args):
-    """파일 이름만 출력하는 검색인지(내용이 나오지 않음). rg 의 -L 은 링크 따라가기라 제외"""
+    """파일 이름·개수만 내거나 출력이 없는 검색인지(내용이 나오지 않음). rg 의 -L 은 링크 따라가기라 제외"""
     if any(a in ("--files-with-matches", "--files-without-match") for a in args):
         return True
+    if any(a in ("--count", "--quiet", "--files-with-matches") for a in args):
+        return True
     if cmd == "rg":
-        return "-l" in args
+        return any(a in ("-l", "-c", "-q") for a in args)
     return any(GREP_NAME_FLAGS.fullmatch(a) for a in args)
 
 
@@ -263,11 +304,12 @@ def judge_bash(ev, cmd):
     worker = None
     interp = False
     cwd = ev.get("cwd") or ""
+    env = dict(os.environ, **assignments(clean))
     for seg in segs:
         i = head(seg)
         if i >= len(seg):
             continue
-        if is_worktree_add(seg, i):
+        if is_worktree_add(seg, i, env):
             return REASON_WORKTREE
         if repo_script(seg, i, cwd) and clean == cmd:
             continue  # 저장소·설치 도구 스크립트에 토큰 경로를 넘기는 실행은 통과. 스크립트가 값을 쓰고 세션엔 출력 안 함

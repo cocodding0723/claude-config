@@ -825,6 +825,14 @@ texp "ws-guard: 연결 명령 안 worktree add 거부" "$(bj 'cd /tmp && git wor
 texp "ws-guard: bash -c 안 worktree add 거부" "$(bj 'bash -c "git worktree add x"' "$TM")" deny
 texp "ws-guard: create_worker_ws.sh 실행은 허용" "$(bj 'bash ~/.claude/skills/orca-hub-create/scripts/create_worker_ws.sh --repo r --name w' "$TM")"
 texp "ws-guard: create_worker_ws.sh 뒤에 붙인 worktree add 는 거부" "$(bj 'create_worker_ws.sh --name w; git worktree add x' "$TM")" deny
+# 12-08 반복 거부(21회 중 15회): 시험 비교용 임시 체크아웃
+texp "ws-guard: --detach 임시 폴더 worktree add 통과" "$(bj 'git worktree add -q --detach /private/tmp/s/base origin/main' "$TM")"
+texp "ws-guard: 대입 변수 임시 경로 --detach 통과" "$(bj 'S=/private/tmp/x/scratchpad; git worktree add -q --detach $S/base origin/main' "$TM")"
+texp "ws-guard: mktemp 경로 --detach 통과" "$(bj 'd=$(mktemp -d) && git worktree add -q --detach "$d" origin/main' "$TM")"
+texp "ws-guard: --detach 없는 임시 경로는 거부" "$(bj 'git worktree add -q /private/tmp/s/base origin/main' "$TM")" deny
+texp "ws-guard: 임시 경로라도 -b 새 브랜치는 거부" "$(bj 'git worktree add --detach /tmp/x -b foo/x' "$TM")" deny
+texp "ws-guard: --detach 작업 공간 폴더는 거부" "$(bj 'git worktree add --detach ~/orca/workspaces/r/x origin/dev' "$TM")" deny
+texp "ws-guard: 풀리지 않는 변수 경로는 거부" "$(bj 'git worktree add --detach $W origin/dev' "$TM")" deny
 texp "ws-guard: worktree list·remove 는 통과" "$(bj 'git worktree list && git worktree remove x' "$TM")"
 texp "ws-guard: 커밋 메시지 속 worktree add 문구는 통과" "$(bj 'git commit -m "git worktree add 막는 훅"' "$TM")"
 texp "ws-guard: 무관 명령 통과" "$(bj 'ls -la && git status' "$TM")"
@@ -848,6 +856,10 @@ texp "ws-guard: ORCA_ROLE=main 이면 작업 공간에서도 통과" "$(bj "$NS"
 texp "ws-guard: 깨진 입력은 통과" '{깨진'
 # 11-17 검수(q5o5): 파일을 읽지 않는 이름 언급은 통과
 HD="~/.config/lrm-hubs"
+# 12-08 반복 거부: 개수만·제외 검색은 내용이 안 나옴
+texp "ws-guard: grep -c 토큰 파일 통과" "$(bj "grep -c JIRA_TOKEN= $HD/slack-bot.env" "$TM")"
+texp "ws-guard: grep --exclude 설정 폴더 *.env 통과" "$(bj "grep -n X --exclude=slack-bot.env $HD/*.env" "$TM")"
+texp "ws-guard: 설정 폴더 *.env 내용 검색은 거부" "$(bj "grep -n X $HD/*.env" "$TM")" deny
 texp "ws-guard: 문서 검색 grep -rn '<이름>' docs/ 통과" "$(bj "grep -rn 'slack-bot.env' docs/" "$TM")"
 texp "ws-guard: rg -n <이름> hubs/scripts 통과" "$(bj 'rg -n slack-bot.env hubs/scripts' "$TM")"
 texp "ws-guard: grep -e <이름> 파일 통과" "$(bj 'grep -e slack-bot.env README.md' "$TM")"
