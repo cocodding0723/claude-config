@@ -87,7 +87,7 @@ GitHub 앱 조직 승인(12-08) 뒤 launchd 3개(cinotify·ghwatch·featurequeue
 | launchd | 하던 일 | 대신하는 Orca 자동화(봇 · 이벤트) |
 |---|---|---|
 | ai.lrm.cinotify | CI 실패를 담당 허브에 전달 | 기존 `CI 실패 즉시 처리`(PR리뷰짱짱짱 · `github.ci_failed`) |
-| | AI 리뷰 지적을 담당 허브에 전달 | 옮기지 못함(아래). cinotify 는 켜 둔다 |
+| | AI 리뷰 지적을 담당 허브에 전달 | 기존 `CI 실패 즉시 처리` 프롬프트에 AI 리뷰 지적 전달을 더함(`github.ci_failed`, 체크 `AI Review Gate (3/3)` 실패 때). 통과한 PR 의 권장 개선은 못 받음(아래) |
 | | 적대적 리뷰(adv_review.py) 시작, CI 통과·ready 알림 | 옮기지 않음(아래) |
 | ai.lrm.ghwatch | 병합 때 작업 공간·카드 정리(`pr_merged_cleanup.sh`)와 작업판 카드 기록 | 새 `개발봇 병합 즉시 정리·카드 기록`(개발짱짱짱 · `github.pr_merged`) |
 | | 병합 뒤 열린 PR 충돌·경고 점검 | 기존 `머지 뒤 열린 PR 충돌·경고 점검`(PR리뷰짱짱짱 · `github.pr_merged`) |
@@ -103,7 +103,8 @@ GitHub 앱 조직 승인(12-08) 뒤 launchd 3개(cinotify·ghwatch·featurequeue
 옮기지 않은 것과 이유:
 
 - `github.ci_finished`·`ci_passed` 는 PR 하나(`subject=`)에만 걸려 저장소 전체 감시에 쓸 수 없다. 처음 준비한 `PR 봇 CI 결론 처리` 행은 등록할 수 없어 뺐다. CI 실패는 `ci_failed` 가 저장소 전체에 걸려 대신한다. 통과 알림은 Slack 수신 폐기로 받을 곳이 없다.
-- AI 리뷰 지적 전달: 지적은 github-actions 봇이 단 코멘트이고 이 코멘트는 `github.comment` 이벤트를 일으키지 않는다. `PR 봇 AI 리뷰 지적 전달` 을 만들어 두었으나 19:33(KST) 새 AI 리뷰 코멘트 4건에도 실행 기록이 0건이라 지웠다. 기존 `PR 리뷰·댓글 전달 (github.comment)` 도 12-03 생성 뒤 실행 기록이 없다. 이벤트로 옮길 방법이 정해질 때까지 `ci_watch.py`(cinotify)를 켜 둔다.
+- AI 리뷰 지적 전달: github-actions 봇 코멘트는 `github.comment` 이벤트를 일으키지 않는다(19:33 AI 리뷰 코멘트 4건에 실행 0건, 기존 `PR 리뷰·댓글 전달 (github.comment)` 도 12-03 이후 0건). 대신 게이트(`AI Review Gate (3/3)`)가 FAIL·ERROR·한도 중단이면 실패로 끝나므로 `github.ci_failed` 로 깨어나 PR 의 `lrm-ai-review:<역할>` 코멘트를 gh 로 읽어 담당에게 넘긴다. 웹훅·워크플로 수정안(LoveRevolutionMaker#1673)은 오너 결정으로 닫았다.
+  한계: 게이트가 통과하는 PR 의 권장 개선(위험도 63 미만)은 코멘트만 남고 실패 이벤트가 없다. `ci_passed`·`ci_finished` 는 PR 하나(`subject=`)에만 걸려 저장소 전체에 못 쓴다. draft PR 은 게이트가 설계상 실패하므로 건너뛴다.
 - 적대적 리뷰(`ci_watch.py` 의 `start_adv`): draft PR 의 CI 첫 통과가 시작 조건이라 PR 단위 구독이 필요하다. 12-07 09:03 이후 시작 기록이 없는 상태였다. 필요하면 `adv_review.py --pr N --head <sha>` 를 직접 실행한다.
 - 작업판 카드의 CI 실패·PR 열림 기록, 데스크톱 알림: 담당 코디네이터가 CI 실패 전달을 받으므로 뺐다. `pr_opened` 는 내가 연 PR 에 `from=me` 가 필요해 다른 설계가 필요하다.
 - `gh-state.json`: `panel_collect.py` 가 있는지·시각만 읽고, 없으면 "기존 gh 원료 사용"으로 넘어간다.
