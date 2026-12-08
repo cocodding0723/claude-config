@@ -1,0 +1,10 @@
+{
+    "name": "FsrLocal.Session",
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_EDITOR"
+    ]
+}

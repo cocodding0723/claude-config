@@ -16,6 +16,7 @@ claude-config/
 ├─ git/hooks/           전역 git 훅 9개
 ├─ hubs/                scripts/ roles/ launchd/ mods/(옆 패널 lrm-board) docs/ slack-bot-manifest.yml slack-bot.env.example
 ├─ scripts/             저장소 도구: doctor.sh(의존성 점검), make_dist_zip.sh(배포 zip, 시크릿 검사 후 생성)
+├─ tools/               fsr-local(Unity 작업 공간에 Fast Script Reload 를 로컬로만 켜고 끔, tools/fsr-local/README.md), lrm-verify, metrics
 ├─ values.env.example   로컬 값 양식(실명·채널 ID). 실제 값은 저장소 밖
 ├─ tests/codex_hooks/   Codex 변환기 검증 (test_compat.py)
 ├─ tests/install/       샌드박스 검증 (run.sh)

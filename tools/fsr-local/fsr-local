@@ -1,0 +1,465 @@
+#!/usr/bin/env python3
+"""Fast Script Reload(FSR)를 Unity 작업 공간 하나에만, 커밋되지 않게 켜고 끔. 설명: tools/fsr-local/README.md
+
+FSR 은 Packages/ 가 아니라 Assets/_FsrLocal 에 둠: embedded 패키지는 추적 파일인 packages-lock.json 을 바꿈.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+COMMIT = os.environ.get("LRM_FSR_COMMIT", "51140b71d9e5df1de231b33ec20ee089b18bebec")
+SOURCE = os.environ.get("LRM_FSR_SOURCE", "https://github.com/handzlikchris/FastScriptReload.git")
+CACHE = Path(os.environ.get("LRM_FSR_HOME", Path.home() / ".local/share/lrm-fsr")) / COMMIT[:7]
+SESSION_SRC = Path(os.path.realpath(__file__)).parent / "session"
+
+DEST = "Assets/_FsrLocal"
+MARKER = ".fsr-local.json"  # 점 파일은 Unity 가 가져오지 않음
+# 샘플·테스트·package.json 은 빼고 실행에 필요한 것만
+PAYLOAD = ("LICENSE.md", "LICENSE.md.meta", "Plugins", "Plugins.meta", "Scripts", "Scripts.meta")
+WELCOME = "Scripts/Editor/FastScriptReloadWelcomeScreen.cs"
+RUNTIME_ASMDEF = "Scripts/Runtime/FastScriptReload.Runtime.asmdef"
+FSR_PACKAGE = "com.handzlikchris.fastscriptreload"
+EXCLUDE_BEGIN = "# fsr-local begin (claude-config tools/fsr-local 이 관리)"
+EXCLUDE_END = "# fsr-local end"
+EXCLUDE_LINES = ("/" + DEST + "/", "/" + DEST + ".meta")
+
+OK, FAILED, USAGE, ENV = 0, 1, 2, 3
+
+# 원본이 에디터를 켤 때 하는 두 가지: 업데이트 확인 요청, 전역 자동 새로고침 설정을 바꾸라는 창
+UPDATE_CHECK = re.compile(r"^[ \t]*HandleUnityStartup\(.*?^[ \t]*\);[ \t]*\r?\n", re.M | re.S)
+REFRESH_DIALOG = re.compile(r"^[ \t]*EnsureUserAwareOfAutoRefresh\(\);[ \t]*(\r?\n)", re.M)
+
+
+class Fail(Exception):
+    def __init__(self, message, code=FAILED):
+        super().__init__(message)
+        self.code = code
+
+
+def log(message):
+    print(message, file=sys.stderr)
+
+
+def git(cwd, *args, check=True):
+    done = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(cwd), *args],
+                          capture_output=True, text=True)
+    if check and done.returncode != 0:
+        name = args[2] if args[0] == "-c" else args[0]
+        raise Fail("git %s 실패: %s" % (name, done.stderr.strip()), ENV)
+    return done.stdout
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def hashes(root):
+    return {p.relative_to(root).as_posix(): sha256(p) for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def changed_files(root, recorded):
+    return [rel for rel, digest in recorded.items()
+            if not (root / rel).is_file() or sha256(root / rel) != digest]
+
+
+# ── 손질한 사본 ──
+
+def strip_startup(text):
+    text, updates = UPDATE_CHECK.subn("", text)
+    text, dialogs = REFRESH_DIALOG.subn("", text)
+    if updates != 1 or dialogs != 1:
+        raise Fail("원본이 예상과 다름(업데이트 확인 %d곳, 새로고침 창 %d곳). 고정 커밋 %s 확인 필요"
+                   % (updates, dialogs, COMMIT[:7]))
+    return text
+
+
+def define_constraints(meta_text):
+    block = re.search(r"^  defineConstraints:(.*)\n((?:  - .*\n)*)", meta_text, re.M)
+    if not block:
+        return None
+    return [line[4:].strip().strip("'\"") for line in block.group(2).splitlines()]
+
+
+def editor_only_meta(meta_text):
+    current = define_constraints(meta_text)
+    if current is None:
+        raise Fail("DLL meta 에 defineConstraints 항목이 없음. 원본 형식 확인 필요")
+    kept = [c for c in current if "UNITY_EDITOR" not in c]
+    body = "".join("  - %s\n" % (("'%s'" % c) if "|" in c else c) for c in kept + ["UNITY_EDITOR"])
+    return re.sub(r"^  defineConstraints:.*\n(?:  - .*\n)*", lambda _: "  defineConstraints:\n" + body,
+                  meta_text, count=1, flags=re.M)
+
+
+def restrict_to_editor(root):
+    """플레이어 빌드에서 빠지게 함. DLL 은 플랫폼 설정을 두고 제약만 걸어 에디터 동작은 원본과 같음."""
+    asmdef = root / RUNTIME_ASMDEF
+    data = json.loads(asmdef.read_text(encoding="utf-8-sig"))
+    # 에디터 어셈블리가 아니면 Easy Save 3 가 이름을 추적 파일 ES3Defaults.asset 에 적음
+    data["includePlatforms"] = ["Editor"]
+    data["defineConstraints"] = ["UNITY_EDITOR"]
+    asmdef.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
+    for dll in sorted(root.rglob("*.dll")):
+        meta = dll.with_name(dll.name + ".meta")
+        meta.write_bytes(editor_only_meta(meta.read_bytes().decode("utf-8")).encode("utf-8"))
+
+
+def copy_problems(root):
+    """업데이트 확인이 꺼지고 플레이어에서 빠지는 사본인지 내용으로 검사."""
+    problems = []
+    if not (root / WELCOME).is_file():
+        return ["%s 없음" % WELCOME]
+    for source in sorted(root.rglob("*.cs")):
+        code = re.sub(r"//.*", "", source.read_text(encoding="utf-8-sig", errors="replace"))
+        for call in ("HandleUnityStartup(", "EnsureUserAwareOfAutoRefresh();", "new UnityWebRequest",
+                     "UnityWebRequest.Get("):
+            if re.search(r"(?<!void )" + re.escape(call), code):
+                problems.append("%s 에 %s 호출이 남음" % (source.name, call.rstrip("(;)")))
+    for asmdef in sorted(root.rglob("*.asmdef")):
+        data = json.loads(asmdef.read_text(encoding="utf-8-sig"))
+        if data.get("includePlatforms") != ["Editor"]:
+            problems.append("%s 가 에디터 전용 어셈블리가 아님" % asmdef.name)
+    for dll in sorted(root.rglob("*.dll")):
+        meta = dll.with_name(dll.name + ".meta")
+        if not meta.is_file() or "UNITY_EDITOR" not in (define_constraints(meta.read_text(encoding="utf-8")) or []):
+            problems.append("%s 에 UNITY_EDITOR 제약 없음" % dll.name)
+    return problems
+
+
+def cache_problems():
+    try:
+        recorded = json.loads((CACHE / "manifest.json").read_text())["files"]
+    except (OSError, ValueError, KeyError):
+        return ["manifest.json 없음 또는 손상"]
+    drift = ["바뀌거나 사라진 파일: %s" % rel for rel in changed_files(CACHE / "pkg", recorded)]
+    return drift + copy_problems(CACHE / "pkg")
+
+
+def prepare(force=False):
+    if CACHE.exists() and not force:
+        problems = cache_problems()
+        if problems:
+            raise Fail("사본 검사 실패 %s: %s. 조치: fsr-local prepare --force" % (CACHE, problems[0]))
+        return "ready"
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(dir=str(CACHE.parent), prefix=".build-"))
+    try:
+        log("받는 중: %s @ %s" % (SOURCE, COMMIT[:7]))
+        repo = work / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        git(repo, "-c", "core.autocrlf=false", "fetch", "-q", "--depth", "1", SOURCE, COMMIT)
+        git(repo, "-c", "core.autocrlf=false", "checkout", "-q", COMMIT)
+        out = work / "out"
+        pkg = out / "pkg"
+        pkg.mkdir(parents=True)
+        for name in PAYLOAD:
+            source = repo / "Assets" / name
+            if source.is_dir():
+                shutil.copytree(source, pkg / name)
+            elif source.is_file():
+                shutil.copy2(source, pkg / name)
+            else:
+                raise Fail("원본에 Assets/%s 없음. 고정 커밋 %s 확인 필요" % (name, COMMIT[:7]))
+        welcome = pkg / WELCOME
+        welcome.write_bytes(strip_startup(welcome.read_bytes().decode("utf-8")).encode("utf-8"))
+        restrict_to_editor(pkg)
+        problems = copy_problems(pkg)
+        if problems:
+            raise Fail("손질한 사본 검사 실패: " + "; ".join(problems))
+        (out / "manifest.json").write_text(json.dumps({"commit": COMMIT, "files": hashes(pkg)}, indent=1))
+        shutil.rmtree(CACHE, ignore_errors=True)
+        out.rename(CACHE)
+        return "built"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# ── 작업 공간 ──
+
+def workspace(path):
+    root = Path(path).expanduser()
+    if not root.is_dir():
+        raise Fail("작업 공간 없음: %s" % path, USAGE)
+    root = root.resolve()
+    if not (root / "ProjectSettings/ProjectVersion.txt").is_file() or not (root / "Assets").is_dir():
+        raise Fail("Unity 프로젝트가 아님: %s. Assets/ 와 ProjectSettings/ 가 있는 폴더 지정" % root, USAGE)
+    top = git(root, "rev-parse", "--show-toplevel", check=False).strip()
+    if not top or Path(top).resolve() != root:
+        raise Fail("git 작업 트리 맨 위가 Unity 프로젝트여야 함: %s" % root, USAGE)
+    return root
+
+
+def editor_pids(root):
+    pids = set()
+    ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    for line in ps.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        if "/MacOS/Unity " not in command:
+            continue
+        found = re.search(r"-projectpath[ =](.+?)(?= -[A-Za-z]|$)", command, re.I)
+        if found and os.path.realpath(found.group(1).strip().strip('"')) == str(root):
+            pids.add(int(pid))
+    lock = root / "Temp/UnityLockfile"
+    if lock.exists():
+        lsof = shutil.which("lsof") or "/usr/sbin/lsof"  # 짧은 PATH 에는 /usr/sbin 이 없음
+        held = subprocess.run([lsof, "-t", str(lock)], capture_output=True, text=True).stdout
+        pids.update(int(p) for p in held.split())
+    return sorted(pids)
+
+
+def require_closed(root):
+    pids = editor_pids(root)
+    if pids:
+        raise Fail("에디터가 이 작업 공간을 열고 있음(pid %s). 플레이를 끝내고 에디터를 닫은 뒤 다시 실행"
+                   % ", ".join(map(str, pids)), ENV)
+
+
+def git_status(root):
+    return git(root, "status", "--porcelain", "--untracked-files=all")
+
+
+def exclude_file(root):
+    common = Path(git(root, "rev-parse", "--git-common-dir").strip())
+    return (common if common.is_absolute() else root / common) / "info/exclude"
+
+
+def read_exclude(path):
+    return path.read_bytes().decode("utf-8", "surrogateescape") if path.is_file() else ""
+
+
+def write_exclude(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8", "surrogateescape"))
+
+
+def has_exclude(root):
+    return EXCLUDE_BEGIN in read_exclude(exclude_file(root)).splitlines()
+
+
+def add_exclude(root):
+    if has_exclude(root):
+        return
+    path = exclude_file(root)
+    text = read_exclude(path)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    write_exclude(path, text + "\n".join((EXCLUDE_BEGIN, *EXCLUDE_LINES, EXCLUDE_END)) + "\n")
+
+
+def other_users(root):
+    """info/exclude 는 모든 작업 트리가 함께 씀. 아직 켜 둔 다른 작업 트리 목록."""
+    listing = git(root, "worktree", "list", "--porcelain")
+    trees = [Path(line[len("worktree "):]) for line in listing.splitlines() if line.startswith("worktree ")]
+    return [t for t in trees if t.resolve() != root and (t / DEST).is_dir()]
+
+
+def remove_exclude(root):
+    if not has_exclude(root) or other_users(root):
+        return
+    path = exclude_file(root)
+    block = re.compile("^%s\n.*?^%s\n?" % (re.escape(EXCLUDE_BEGIN), re.escape(EXCLUDE_END)), re.M | re.S)
+    write_exclude(path, block.sub("", read_exclude(path)))
+
+
+def read_marker(root):
+    try:
+        return json.loads((root / DEST / MARKER).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def installed_problems(root):
+    marker = read_marker(root)
+    if marker is None:
+        return ["%s 가 있는데 %s 표시가 없음(이 명령이 만든 폴더가 아님)" % (DEST, MARKER)]
+    problems = ["바뀌거나 사라진 파일: %s" % rel for rel in changed_files(root / DEST, marker["files"])]
+    problems += copy_problems(root / DEST)
+    if not has_exclude(root):
+        problems.append("info/exclude 에 제외 줄 없음. 커밋에 섞일 수 있음")
+    return problems
+
+
+def conflicts(root):
+    manifest = root / "Packages/manifest.json"
+    if manifest.is_file() and FSR_PACKAGE in manifest.read_text(encoding="utf-8-sig"):
+        return "Packages/manifest.json 에 %s 가 이미 있음" % FSR_PACKAGE
+    for rel in ("Packages/" + FSR_PACKAGE, "Assets/FastScriptReload"):
+        if (root / rel).exists():
+            return "%s 가 이미 있음" % rel
+    if git(root, "ls-files", "--", DEST, DEST + ".meta").strip():
+        return "%s 를 git 이 추적 중" % DEST
+    return None
+
+
+def cmd_on(root, dry_run):
+    require_closed(root)
+    if (root / DEST).exists():
+        problems = installed_problems(root)
+        marker = read_marker(root)
+        if marker is None:
+            raise Fail(problems[0] + ". 직접 확인 뒤 옮기거나 지움")
+        if not problems and marker.get("commit") == COMMIT:
+            return {"state": "on", "changed": False, "message": "이미 켜짐"}
+        raise Fail("켜진 상태가 어긋남: %s. 조치: fsr-local off 후 다시 on" % (problems or ["다른 커밋"])[0])
+    conflict = conflicts(root)
+    if conflict:
+        raise Fail(conflict + ". 그것을 먼저 정리")
+    if dry_run:
+        return {"state": "off", "changed": False,
+                "message": "미리보기: %s 생성, %s 에 제외 2줄 추가" % (DEST, exclude_file(root))}
+    prepare()
+    before = git_status(root)
+    staging = root / "Temp" / ("fsr-local-%d" % os.getpid())
+    try:
+        shutil.copytree(CACHE / "pkg", staging)
+        shutil.copytree(SESSION_SRC, staging / "Session")
+        marker = {"commit": COMMIT, "installedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "files": hashes(staging)}
+        (staging / MARKER).write_text(json.dumps(marker, indent=1))
+        add_exclude(root)
+        staging.rename(root / DEST)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    if git_status(root) != before:
+        shutil.rmtree(root / DEST)
+        remove_exclude(root)
+        raise Fail("켜니 git status 가 달라져 되돌림. 제외 규칙(.gitignore 의 ! 줄 등) 확인 필요")
+    return {"state": "on", "changed": True,
+            "message": "켬. 에디터를 열면 Debug 최적화·자동 새로고침 끔이 그 세션에만 적용됨(저장 반영은 플레이 중에만)"}
+
+
+def cmd_off(root, dry_run):
+    require_closed(root)
+    folder, meta = root / DEST, root / (DEST + ".meta")
+    present = folder.exists() or meta.exists()
+    if folder.exists() and read_marker(root) is None:
+        raise Fail("%s 에 %s 표시가 없음(이 명령이 만든 폴더가 아님). 직접 확인 뒤 지움" % (DEST, MARKER))
+    if git(root, "ls-files", "--", DEST, DEST + ".meta").strip():
+        raise Fail("%s 를 git 이 추적 중이라 지우지 않음. 커밋 이력 확인 필요" % DEST)
+    if dry_run:
+        return {"state": "on" if folder.exists() else "off", "changed": False,
+                "message": "미리보기: %s 삭제, 다른 작업 공간이 안 쓰면 제외 줄 삭제" % DEST if present else "이미 꺼짐"}
+    had_exclude = has_exclude(root)
+    if folder.exists():
+        shutil.rmtree(folder)
+    if meta.exists():
+        meta.unlink()
+    remove_exclude(root)
+    changed = present or had_exclude != has_exclude(root)
+    left = git_status(root).splitlines()
+    message = "끔" if changed else "이미 꺼짐"
+    if left:
+        message += ". git status 에 남은 항목 %d개는 이 명령이 만든 것이 아님: %s" % (len(left), "; ".join(left[:5]))
+    return {"state": "off", "changed": changed, "message": message, "gitStatus": left}
+
+
+def cmd_status(root):
+    folder = root / DEST
+    problems = installed_problems(root) if folder.exists() else []
+    if not folder.exists() and (root / (DEST + ".meta")).exists():
+        problems = ["폴더 없이 %s.meta 만 남음. 조치: fsr-local off" % DEST]
+    state = "broken" if problems else ("on" if folder.exists() else "off")
+    marker = read_marker(root) or {}
+    lines = git_status(root).splitlines()
+    return {
+        "state": state,
+        "changed": False,
+        "message": {"on": "켜짐", "off": "꺼짐", "broken": "어긋남"}[state],
+        "folder": "%s %s" % (DEST, "있음" if folder.exists() else "없음"),
+        "commit": marker.get("commit", "")[:7],
+        "installedAt": marker.get("installedAt", ""),
+        "exclude": "있음" if has_exclude(root) else "없음",
+        "editorPids": editor_pids(root),
+        "gitStatus": lines,
+        "problems": problems,
+    }
+
+
+def show(result, root):
+    print("%s — %s" % (result["message"], root))
+    if "folder" in result:
+        print("  폴더: %s%s" % (result["folder"],
+                              " (커밋 %s, %s)" % (result["commit"], result["installedAt"]) if result["commit"] else ""))
+        print("  info/exclude 제외 줄: %s" % result["exclude"])
+        if result["state"] == "on":
+            print("  사본 검사: 파일 해시 일치, 업데이트 확인 호출 없음, 어셈블리·DLL 모두 에디터 전용")
+        print("  에디터: %s" % ("열림 pid %s" % result["editorPids"] if result["editorPids"] else "닫힘"))
+        print("  git status 항목: %d개" % len(result["gitStatus"]))
+        for problem in result["problems"][:10]:
+            print("  문제: %s" % problem)
+
+
+CODES = "종료 코드: 0 성공, 1 검사 실패·거절, 2 사용법 오류, 3 환경 문제(에디터 열림·git·네트워크)"
+
+
+def parser():
+    raw = argparse.RawDescriptionHelpFormatter
+    top = argparse.ArgumentParser(
+        prog="fsr-local", formatter_class=raw,
+        description="Fast Script Reload 를 Unity 작업 공간 하나에만 켜고 끔(커밋·앱 빌드에 안 들어감).",
+        epilog="예시:\n  fsr-local on ~/orca/workspaces/LoveRevolutionMaker/seafan\n"
+               "  fsr-local status .\n  fsr-local off .\n\n" + CODES)
+    sub = top.add_subparsers(dest="command", metavar="<명령>")
+    for name, text, example in (
+            ("on", "켜기(에디터를 닫고 실행)", "fsr-local on .\n  fsr-local on . --dry-run"),
+            ("off", "끄고 원래대로(에디터를 닫고 실행)", "fsr-local off .\n  fsr-local off . --dry-run"),
+            ("status", "켜짐 여부와 근거", "fsr-local status .\n  fsr-local status . --json"),
+            ("prepare", "손질한 FSR 사본 만들기(on 이 알아서 부름)",
+             "fsr-local prepare\n  fsr-local prepare --force --source ~/src/FastScriptReload")):
+        cmd = sub.add_parser(name, help=text, description=text, formatter_class=raw,
+                             epilog="예시:\n  %s\n\n%s" % (example, CODES))
+        if name == "prepare":
+            cmd.add_argument("--force", action="store_true", help="사본을 지우고 다시 만듦")
+            cmd.add_argument("--source", help="원본 git 주소나 로컬 clone (기본 GitHub)")
+        else:
+            cmd.add_argument("workspace", help="Unity 작업 공간 경로")
+            if name != "status":
+                cmd.add_argument("--dry-run", action="store_true", help="바꾸지 않고 계획만 출력")
+        cmd.add_argument("--json", action="store_true", help="결과를 JSON 한 객체로 출력")
+    return top
+
+
+def main(argv):
+    global SOURCE
+    top = parser()
+    args = top.parse_args(argv)
+    if not args.command:
+        top.print_help(sys.stderr)
+        return USAGE
+    try:
+        if args.command == "prepare":
+            SOURCE = args.source or SOURCE
+            done = prepare(args.force)
+            result = {"state": done, "path": str(CACHE),
+                      "message": "사본 만듦" if done == "built" else "이미 준비됨"}
+            root = CACHE
+        else:
+            root = workspace(args.workspace)
+            if args.command == "status":
+                result = cmd_status(root)
+            else:
+                result = (cmd_on if args.command == "on" else cmd_off)(root, args.dry_run)
+    except Fail as error:
+        if args.json:
+            print(json.dumps({"state": "error", "message": str(error)}, ensure_ascii=False))
+        log("오류: %s" % error)
+        return error.code
+    except OSError as error:
+        log("오류: 파일 작업 실패 %s. 권한·디스크 확인" % error)
+        return ENV
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        show(result, root)
+    return FAILED if result["state"] == "broken" else OK
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
