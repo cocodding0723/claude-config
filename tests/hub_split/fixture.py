@@ -51,8 +51,7 @@ class Base(unittest.TestCase):
         self.root = os.path.join(self.d, "ws")
         env = {"LRM_HUB_DIR": self.d, "LRM_WS_ROOT": self.root, "LRM_HUBS_TSV": "", "LRM_INTAKE_ROUTES": "",
                "LRM_INTAKE_LOG": "", "LRM_HUB_SPLIT_STATE": "", "LRM_WS_GC": os.path.join(self.d, "no-gc"),
-               "LRM_LEDGER": os.path.join(self.d, "ledger.tsv"), "LRM_REPORT_OUTBOX": os.path.join(self.d, "outbox.jsonl"),
-               "LRM_SLACK_INBOX": os.path.join(self.d, "slack-inbox.jsonl")}
+               "LRM_LEDGER": os.path.join(self.d, "ledger.tsv"), "LRM_REPORT_OUTBOX": os.path.join(self.d, "outbox.jsonl")}
         self._old = {k: os.environ.get(k) for k in env}
         os.environ.update(env)
         self.write_hubs(self.HUBS)

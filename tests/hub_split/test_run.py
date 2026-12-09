@@ -69,9 +69,21 @@ class RunBase(Base):
         self.run.replies["terminal send"] = send
         self.run.replies["terminal show"] = (1, None)  # 화면 확인 불가 → 불확실로 남김
 
-    def approve(self, did, pick=1, at=None, type_="button", action="pick", **extra):
-        wr(os.environ["LRM_SLACK_INBOX"], json.dumps({"type": type_, "decision_id": did, "action": action, "pick": pick,
-                                                      "received_at": at if at is not None else time.time() + 1, **extra}) + "\n", "a")
+    def approve(self, did, pick=1, at=None, text=None):
+        """결정 카드 항목에 owner 답. pick 1=승인·2=보류, text 를 주면 직접 쓴 답"""
+        bf = hs.board_flow()
+        if not hasattr(self, "answers"):
+            self.answers = []
+            card = lambda: bf.last_card(self.d, did) or {}  # noqa: E731
+            events = lambda iid: [{"id": "q", "kind": "commented", "actor": {"kind": "bot"}, "at": float(card().get("at") or 0) * 1000,  # noqa: E731
+                                   "data": {"text": f"{did}\n제안", "ask": {"context": did}}}] + self.answers
+            for name, fn in (("item_id", lambda hub, c: "I"), ("item_events", events)):
+                p = mock.patch.object(bf, name, fn)
+                p.start()
+                self.addCleanup(p.stop)
+        said = text if text is not None else {1: "승인", 2: "보류"}.get(pick, str(pick))
+        self.answers.append({"id": f"a{len(self.answers)}", "kind": "commented", "actor": {"kind": "owner"},
+                             "at": (at if at is not None else time.time() + 1) * 1000, "data": {"text": said, "answers": "q"}})
 
     def status(self, slug, workers, hours_ago=0, **extra):
         data = {"slug": slug, "updatedAt": iso(hours_ago), "tasks": [], "branches": [], "blockers": [], "workers": workers, **extra}
@@ -214,11 +226,9 @@ class Split(RunBase):
     def test_reaction_and_reply_answers(self):
         self.propose(approve=False)
         self.go(apply=False)
-        cases = [({"type_": "thread_reply", "action": "free", "pick": None}, 4),
-                 ({"type_": "reaction", "action": "hold", "pick": None}, 4),
-                 ({"type_": "thread_reply", "action": "approve", "pick": 1, "conflict": True, "choices": ["1", "hold"]}, 4),
-                 ({"type_": "reaction", "action": "approve", "pick": 2}, 4),
-                 ({"type_": "thread_reply", "action": "approve", "pick": 1}, 0)]
+        cases = [({"text": "이건 좀 더 보자"}, 4),
+                 ({"pick": 2}, 4),
+                 ({"pick": 1}, 0)]
         for kw, want in cases:
             self.approve("D-S1", **kw)
             rc, _, err = self.go()
@@ -227,10 +237,10 @@ class Split(RunBase):
     def test_custom_input_after_approval_refused(self):
         self.propose()  # 버튼 승인
         self.go(apply=False)
-        self.approve("D-S1", pick=None, action="custom", text="보류")  # 뒤이어 '직접 입력' 버튼으로 보류
+        self.approve("D-S1", text="잠깐 멈춰")  # 뒤이어 직접 쓴 답
         rc, _, err = self.go()
         self.assertEqual(rc, 4, err)
-        self.assertIn("직접 입력", err)
+        self.assertIn("직접 쓴 답", err)
         self.assertEqual(rd(hs.hubs_tsv()), self.hubs_before)
 
     def test_routes_failure_restores_routes(self):
