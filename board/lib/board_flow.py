@@ -7,7 +7,7 @@ board-claim(집기)과 board-stage(단계 옮기기)가 같이 씀. 규칙을 �
 보통은 사용자 검수를 모아 받되 녹화는 요구함. 작음은 다른 모델 검수·녹화 없이 반영으로 가고, 사용자 검수는 반영 뒤 모아 받음(board-done --review-batch).
 적용 대상: 기능 카드(epic)에 label flow:v1 이 있는 기능만. 옛 방식으로 떠 있는 기능은 막지 않음.
 
-계획 승인(PLAN_GATE 에 크기를 넣었을 때만 검사) = 그 기능의 계획 승인 카드(결정 번호 plan_id(기능 카드 id), 1번 선택지가 '승인')에 사용자가 Slack·문서 사이트에서 1번이나 추천대로를 고른 것,
+계획 승인(PLAN_GATE 에 크기를 넣었을 때만 검사) = 그 기능의 계획 승인 카드(결정 번호 plan_id(기능 카드 id), 1번 선택지가 '승인')에 사용자가 Orca 항목에서 1번을 답한 것,
 또는 사용자가 그 기능 코디네이터 창에 '승인'·'스킵'으로 시작하는 글을 직접 친 것(세션 기록에서 읽음, board_said).
 터미널에서 남긴 답은 세지 않음: 코디네이터가 스스로 승인할 수 있게 되기 때문.
 
@@ -37,10 +37,11 @@ ID_BODY_MAX = 16 - len("PLAN")  # 결정 번호는 D- 뒤 16자까지(hub_report
 APPROVE_WORD = "승인"            # 계획 승인 카드의 1번 선택지는 이 말로 시작
 REVIEW_HEAD = "D-REVW"           # 검수 결정 번호 머리글자. D-PLAN 과 겹치지 않음. 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
 PASS_WORD = "통과"               # 검수 결정 카드의 1번 선택지는 이 말로 시작
-REVIEW_LABEL = "review:v1"       # 검수 단계로 넘어갈 때(board-done --epic) 붙음. 이 표시가 있는 기능만 통과 답을 Slack 기록과 대조
-USER_SOURCES = ("slack", "docsite", "discord")  # 사용자가 직접 낸 답만(discord 는 폴러만 씀). 터미널 기록은 코디네이터가 쓸 수 있음
-POLLED_TYPES = ("reaction", "thread_reply")  # 폴러가 Slack 에서 읽어 온 사용자 반응·카드 스레드 글(출처 칸 없이 기록됨)
-SENT_NAME, INBOX_NAME = "slack-sent.jsonl", "slack-inbox.jsonl"
+REVIEW_LABEL = "review:v1"       # 검수 단계로 넘어갈 때(board-done --epic) 붙음. 이 표시가 있는 기능만 통과 답을 Orca 항목 답과 대조
+ITEM_MAPS = ("orca-items.json", "orca-items-feature.json")  # 주제 → Orca 항목 id(hubs/scripts/orca_item.STREAMS 와 같은 이름)
+DID_RE = re.compile(r"\bD-[A-Z0-9]{3,}")  # 질문 글 속 결정 번호(hub_report.DECISION_ID_RE 의 느슨한 꼴)
+ANSWER_ARROW = "→"  # 선택지를 고른 owner 답은 "<질문> → <선택지 문구>" 모양(12-09 실제 답)
+OPTION_RE = re.compile(r"(\d+)=([^,]+?)(?:\s*=>[^,]*)?(?:,|$)")  # 보고 기록의 options 글 "1=통과 => 설명,2=..."
 
 # 검수 카드 올리기(ask_review): 보고 도구(hub_report.py add --kind decide)를 하위 프로세스로 불러 결정 카드를 대기열에 넣음
 REPORT_ENV, REPORT_NAME = "LRM_HUB_REPORT", "hub_report.py"  # 보고 도구 경로 덮어쓰기(feature_open.sh 와 같은 이름). 기본은 허브 폴더 아래
@@ -64,7 +65,7 @@ DONE_KIND = "done"
 DONE_TAIL = " 완료"
 REVIEW_TERMS = "없음"
 REVIEW_NOTE_HEAD = "확인할 것"
-# 이해 확인(UNDERSTAND_GATE 에 든 크기만): 설계 이상으로 옮기기 전 사용자가 이해 확인 카드 1번을 눌러야 함. Slack 답만 인정(계획서 결정)
+# 이해 확인(UNDERSTAND_GATE 에 든 크기만): 설계 이상으로 옮기기 전 사용자가 이해 확인 카드 1번을 눌러야 함. Orca 항목 답만 인정(계획서 결정)
 # 12-02 사용자 결정으로 비움(사용자 승인은 push·PR·병합만). 되살리면 board-stage 가 카드를 올리고 종료 16 으로 막음
 UNDERSTAND_GATE = ()
 UNDERSTAND_HEAD = "D-UNDR"       # 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
@@ -92,7 +93,6 @@ BATCH_BACKGROUND = "작은 기능은 다른 모델 검수·녹화 없이 반영 
 BATCH_LIST_HEAD = "기능"
 BATCH_MAX = 4  # 카드 한 장에 싣는 기능 수. 결정 카드 본문 8줄 상한 - 머리 4줄(제목·배경·용어·목록 머리)
 LABEL_PREFIX = re.compile(r"^\s*\[[^\]]*\]\s*")  # 카드 제목 앞 '[LRM-782]' 같은 티켓 머리표
-SENT_TITLE_HEAD = re.compile(r"^\s*:[^\s:]+:\s*")  # 보낸 카드 기록 제목 앞 슬랙 이모지 코드
 # 코디네이터 창에 직접 친 승인·건너뛰기: 글이 이 말로 시작할 때만("승인", "계획 승인한다", "스킵하고 진행", "전부 추천", "ㅇㅇ 추천대로 가자").
 # "진행해"·"ㄱㄱ" 같은 말은 세지 않음: 다른 얘기 끝에 붙는 말이라 뜻하지 않은 승인이 됨
 # 앞의 맞장구("ㅇㅇ"·"네")는 허용. 11-19~20 실제 입력에서 "전부 추천"·"추천대로"가 승인으로 안 읽혀 Slack 카드를 다시 기다렸음
@@ -398,8 +398,8 @@ def understand_block(epic: "dict | None", target: str, hub_dir: str) -> str:
     if understood(hub_dir, did) or board_delegation.autopilot([feature_hub(epic), feature_name(epic)], did,
                                                               f"이해 확인: {feature_name(epic) or epic['id']}", hub_dir):
         return ""
-    return (f"{SIZES[size_of(epic)]} 기능 {epic['id']} 의 이해 확인 결정 카드 {did} 에 사용자의 1번('{CONFIRM_WORD}') 답이 Slack 기록에 없음 — "
-            f"카드에 사용자가 1번을 누른 뒤 다시 실행. 급한 일이면 사용자가 이해를 건너뛰게 함(board-skip)")
+    return (f"{SIZES[size_of(epic)]} 기능 {epic['id']} 의 이해 확인 결정 카드 {did} 에 사용자의 1번('{CONFIRM_WORD}') 답이 Orca 항목에 없음 — "
+            f"항목에 사용자가 1번을 답한 뒤 다시 실행. 급한 일이면 사용자가 이해를 건너뛰게 함(board-skip)")
 
 
 def read_jsonl(path: str) -> list:
@@ -432,13 +432,12 @@ def review_passed(hub_dir: str, did: str) -> bool:
 
 
 def first_option_picked(hub_dir: str, did: str, word: str) -> bool:
-    """그 번호의 가장 최근 카드 1번 선택지가 word 로 시작하고, 그 카드에 사용자가 낸 가장 최근 답이 1번인가"""
+    """그 번호로 가장 최근에 올린 결정 카드의 1번 선택지가 word 로 시작하고, 그 카드에 owner 가 낸 가장 최근 답이 1번인가"""
     card = last_card(hub_dir, did)
-    if card is None or not card.get("ts") or not str(card["options"].get("1", "")).strip().startswith(word):
+    if card is None or not options_of(card).get(1, "").startswith(word):
         return False
     last = last_answer(hub_dir, did, card)
-    # 추천대로(approve)도 pick 에 추천 번호가 들어 있음. 1번일 때만 인정
-    return last is not None and last["action"] in ("pick", "approve") and last.get("pick") == 1
+    return last is not None and last["action"] == "pick" and last.get("pick") == 1
 
 
 def review_block(epic: "dict | None", hub_dir: str) -> str:
@@ -452,30 +451,95 @@ def review_block(epic: "dict | None", hub_dir: str) -> str:
     if board_delegation.delegated("review", [feature_hub(epic), feature_name(epic)], did, f"검수 통과: {feature_name(epic) or epic['id']}",
                                   coordinator_ws(epic), hub_dir):
         return ""
-    return (f"기능 {epic['id']} 의 검수 결정 카드 {did} 에 사용자의 통과 답(1번)이 Slack 기록에 없음 — 검수 결정 카드를 번호 {did}, "
-            f"1번 선택지 '{PASS_WORD}'(2번 '고칠 점 있음')으로 올리고 사용자가 1번을 누른 뒤 다시 실행. "
+    return (f"기능 {epic['id']} 의 검수 결정 카드 {did} 에 사용자의 통과 답(1번)이 Orca 항목에 없음 — 검수 결정 카드를 번호 {did}, "
+            f"1번 선택지 '{PASS_WORD}'(2번 '고칠 점 있음')으로 올리고 사용자가 항목에서 1번을 답한 뒤 다시 실행. "
             f"번호는 board-stage {epic['id']} 가 보여 줌. 사용자가 코디네이터 창에 '통과'라고 직접 쳤으면 --user-ok-typed")
 
 
+def outbox(hub_dir: str) -> list:
+    return read_jsonl(os.environ.get("LRM_REPORT_OUTBOX") or os.path.join(hub_dir, OUTBOX_NAME))
+
+
 def last_card(hub_dir: str, did: str) -> "dict | None":
-    """그 결정 번호로 가장 최근에 올린 결정 카드 기록"""
-    return next((s for s in reversed(read_jsonl(os.path.join(hub_dir, SENT_NAME)))
-                 if s.get("decision_id") == did and s.get("form_kind") == "decide" and isinstance(s.get("options"), dict)), None)
+    """그 결정 번호로 가장 최근에 올린 결정 카드(보고 대기열 기록). 같은 번호로 다시 올리면 새 기록이 기준"""
+    return next((r for r in reversed(outbox(hub_dir)) if r.get("decision_id") == did and r.get("kind") == "decide"), None)
 
 
-def queued_at(hub_dir: str, did: str) -> "float | None":
-    """그 결정 번호로 접수했지만 아직 Slack 에 없을 수 있는 보고 중 가장 최근 것의 접수 시각. 전송이 밀리는 동안 창에 친 승인을 놓치지 않으려고 봄"""
-    outbox = os.environ.get("LRM_REPORT_OUTBOX") or os.path.join(hub_dir, OUTBOX_NAME)
-    ats = [float(r["at"]) for r in read_jsonl(outbox)
-           if r.get("decision_id") == did and isinstance(r.get("at"), (int, float)) and not isinstance(r.get("at"), bool)]
-    return max(ats, default=None)
+def options_of(card: dict) -> dict:
+    """보고 기록의 선택지 글 → {번호: 문구}"""
+    return {int(n): label.strip() for n, label in OPTION_RE.findall(str(card.get("options") or ""))}
+
+
+def item_id(hub_dir: str, card: dict) -> str:
+    """결정 카드가 붙은 Orca 항목 id. 주제는 hubs/scripts/orca_item.topic_of 와 같은 규칙(card → task → hub)"""
+    if card.get("card"):
+        topic = f"card:{card['card']}"
+    elif card.get("task") and card["task"] != REVIEW_TASK:
+        topic = f"task:{card['task']}"
+    else:
+        topic = f"hub:{card.get('hub', '')}"
+    for name in ITEM_MAPS:
+        try:
+            with open(os.path.join(hub_dir, name), encoding="utf-8") as f:
+                iid = json.load(f).get(topic)
+        except (OSError, ValueError, AttributeError):
+            continue
+        if iid:
+            return str(iid)
+    return ""
+
+
+def item_events(iid: str) -> list:
+    """항목 이벤트 전부(쪽 넘김). 못 읽으면 []: 답 없음으로 봄"""
+    # orca_item 은 훅용·허브용 두 모듈이 이름이 같아 먼저 올라온 쪽이 잡힘. 쪽 넘김 규칙만 item_asked 것을 씀
+    try:
+        import item_asked
+        return item_asked.events_of(iid)
+    except Exception:  # 모듈 없음·orca 오류는 모두 답 없음(관문을 여는 쪽으로 실패하지 않음)
+        return []
+
+
+def pick_of(text: str, options: dict) -> int:
+    """owner 답 글 → 고른 번호. 선택지 문구로 시작하거나 '<번호>.'·'<번호>번'이면 그 번호, 아니면 0(직접 쓴 답)"""
+    head = text.strip().split("\n", 1)[0]  # 선택지 답 뒤 줄은 덧붙인 말
+    said = head.rsplit(ANSWER_ARROW, 1)[-1].strip() if ANSWER_ARROW in head else head
+    said = re.sub(r"\s*\(recommended\)\s*$", "", said, flags=re.I)
+    m = re.match(r"^(\d+)\s*(?:[.)]|번|$)", said)
+    if m and int(m.group(1)) in options:
+        return int(m.group(1))
+    return next((n for n, label in sorted(options.items()) if label and said.startswith(label)), 0)
 
 
 def last_answer(hub_dir: str, did: str, card: dict) -> "dict | None":
-    """그 카드에 사용자가 낸 가장 최근 답"""
-    return next((r for r in reversed(read_jsonl(os.path.join(hub_dir, INBOX_NAME)))
-                 if r.get("decision_id") == did and r.get("parent_ts") == card.get("ts") and by_user(r)
-                 and r.get("action") in ("pick", "approve", "custom", "hold")), None)
+    """그 카드에 owner 가 낸 가장 최근 답: {action: pick|custom, pick, text, received_at}. 카드를 올린 뒤 그 번호를 담은 질문에 단 답만 봄.
+    봇·코디네이터가 쓴 댓글은 owner 답이 아니라 세지 않음"""
+    iid = item_id(hub_dir, card)
+    if not iid:
+        return None
+    since = num(card.get("at")) * 1000
+    events = item_events(iid)
+    own, follow, opened = set(), set(), False
+    for e in events:
+        text = str((e.get("data") or {}).get("text") or "")
+        if e.get("kind") != "commented" or not (e.get("data") or {}).get("ask") or num(e.get("at")) < since:
+            continue
+        opened = opened or did in text
+        if did in text:
+            own.add(e.get("id"))
+        elif opened and not DID_RE.search(text):
+            follow.add(e.get("id"))
+    options = options_of(card)
+    for e in reversed(events):
+        asked = (e.get("data") or {}).get("answers")
+        if e.get("kind") != "commented" or (e.get("actor") or {}).get("kind") != "owner" or asked not in own | follow:
+            continue
+        text = str((e.get("data") or {}).get("text") or "").strip()
+        n = pick_of(text, options)
+        # 카드 뒤 번호 없이 이어 물은 질문(12-09: 보고서 보강 뒤 '통과로 볼까요?')은 이 카드 선택지를 고른 답만 셈.
+        # 같은 항목의 다른 질문(기기 대기 등)에 단 답이 검수 답을 덮지 않게
+        if asked in own or n:
+            return {"action": "pick" if n else "custom", "pick": n, "text": text, "received_at": num(e.get("at")) / 1000}
+    return None
 
 
 def coordinator_ws(epic: "dict | None") -> str:
@@ -498,14 +562,9 @@ def feature_name(epic: "dict | None") -> str:
 def review_title(hub_dir: str, did: str, epic: "dict | None", tail: str = TITLE_TAIL) -> str:
     """결정 카드 제목(본문 첫 줄). 그 번호로 앞서 올린 카드가 있으면 그 제목 그대로: 보고 도구가 같은 번호의 제목이 달라지면 거부함.
     앞 카드가 없으면 '<기능 이름><tail>'을 TITLE_MAX 안으로 맞춤"""
-    outbox = os.environ.get("LRM_REPORT_OUTBOX") or os.path.join(hub_dir, OUTBOX_NAME)
-    for r in reversed(read_jsonl(outbox)):
+    for r in reversed(outbox(hub_dir)):
         first = str(r.get("text") or "").split("\n", 1)[0].strip()
         if r.get("decision_id") == did and r.get("kind") == "decide" and first:
-            return first
-    for r in reversed(read_jsonl(os.path.join(hub_dir, SENT_NAME))):
-        first = SENT_TITLE_HEAD.sub("", str(r.get("title") or "")).strip()
-        if r.get("decision_id") == did and r.get("form_kind") == "decide" and first:
             return first
     name = feature_name(epic)
     room = TITLE_MAX - len(tail)
@@ -523,14 +582,9 @@ def num(v) -> float:
 
 
 def review_pending(hub_dir: str, did: str) -> bool:
-    """그 번호의 결정 카드가 답을 기다리는가: 보낸 카드에 사용자 답이 아직 없거나, 보낸 뒤 대기열에 새로 들어가 아직 안 나간 카드가 있음"""
+    """그 번호로 올린 가장 최근 결정 카드에 owner 답이 아직 없는가"""
     card = last_card(hub_dir, did)
-    if card is not None and last_answer(hub_dir, did, card) is None:
-        return True
-    since = num(card.get("at")) if card is not None else 0.0
-    outbox = os.environ.get("LRM_REPORT_OUTBOX") or os.path.join(hub_dir, OUTBOX_NAME)
-    return any(r.get("decision_id") == did and r.get("kind") == "decide" and num(r.get("at")) > since
-               for r in read_jsonl(outbox))
+    return card is not None and last_answer(hub_dir, did, card) is None
 
 
 def result_doc(comments) -> str:
@@ -574,7 +628,7 @@ def ask_review(epic: dict, hub_dir: str, note: str = "", dry_run: bool = False, 
 def ask_understand(epic: dict, hub_dir: str, note: str = "", dry_run: bool = False, run=subprocess.run) -> dict:
     """이해 확인 결정 카드(1=확인, 2=다시 설명)를 보고 대기열에 올림. 반환 키는 ask_review 와 같음"""
     did = understand_id(str(epic.get("id") or ""))
-    n = sum(1 for s in read_jsonl(os.path.join(hub_dir, SENT_NAME)) if s.get("decision_id") == did and s.get("form_kind") == "decide") + 1
+    n = sum(1 for r in outbox(hub_dir) if r.get("decision_id") == did and r.get("kind") == "decide") + 1
     return ask_decide(epic, hub_dir, did, UNDERSTAND_TAIL, UNDERSTAND_BACKGROUND, UNDERSTAND_OPTIONS, "이해 확인", note, dry_run, run,
                       UNDERSTAND_ROUND.format(n=n))
 
@@ -645,22 +699,15 @@ def batch_did(comments) -> str:
 
 
 def batch_verdict(hub_dir: str, did: str) -> tuple:
-    """모아 받기 카드의 사용자 답 → ('pass'|'fix'|'', 답글 원문). 판정은 최근 카드의 최근 사용자 답(터미널 대필 제외).
-    답글(custom)은 고칠 점을 적은 것으로 봄. 보류(hold)·답 없음은 ''"""
+    """모아 받기 카드의 owner 답 → ('pass'|'fix'|'', 답 원문). 판정은 최근 카드의 최근 owner 답.
+    직접 쓴 답(custom)은 고칠 점을 적은 것으로 봄. 답 없음은 ''"""
     card = last_card(hub_dir, did)
-    if card is None or not card.get("ts"):
-        return "", ""
-    last = last_answer(hub_dir, did, card)
+    last = last_answer(hub_dir, did, card) if card is not None else None
     if last is None:
         return "", ""
-    text = next((str(r.get("text") or "").strip() for r in reversed(read_jsonl(os.path.join(hub_dir, INBOX_NAME)))
-                 if r.get("decision_id") == did and r.get("parent_ts") == card.get("ts") and by_user(r)
-                 and str(r.get("text") or "").strip()), "")
-    if last["action"] in ("pick", "approve") and last.get("pick") == 1:
+    if last["pick"] == 1:
         return "pass", ""
-    if (last["action"] in ("pick", "approve") and last.get("pick") == 2) or last["action"] == "custom":
-        return "fix", text
-    return "", ""
+    return "fix", last["text"]
 
 
 def batch_command(report: str, hub: str, ws: str, epics: list, did: str) -> list:
@@ -691,10 +738,9 @@ def ask_review_batch(epics: list, hub_dir: str, day: str, dry_run: bool = False,
 
 
 def typed_approval(hub_dir: str, did: str, epic: "dict | None", typed=board_said.typed) -> bool:
-    """사용자가 그 기능 코디네이터 창에 승인·건너뛰기를 직접 쳤는가(11-19: Slack 버튼을 기다리지 않고 진행하는 길).
+    """사용자가 그 기능 코디네이터 창에 승인·건너뛰기를 직접 쳤는가(11-19: 카드 답을 기다리지 않고 진행하는 길).
     가장 최근 계획 카드를 올린 뒤에 친 글만 봄(카드를 다시 올리면 그 전 승인은 새 계획의 승인이 아님).
-    카드가 아직 Slack 에 없으면 전송 대기 중인 계획 보고를 접수한 뒤의 글, 그것도 없으면 기능을 연 뒤의 건너뛰기 글만.
-    그 카드에 Slack 으로 수정 요청을 했으면 그 뒤에 친 글만 봄(나중 답이 기준)"""
+    카드가 없으면 기능을 연 뒤의 건너뛰기 글만. 그 카드에 항목으로 수정 요청을 했으면 그 뒤에 친 글만 봄(나중 답이 기준)"""
     ws = coordinator_ws(epic)
     if not ws:
         return False
@@ -707,9 +753,6 @@ def typed_approval(hub_dir: str, did: str, epic: "dict | None", typed=board_said
         if ans is not None and isinstance(ans.get("received_at"), (int, float)):
             since = max(since, float(ans["received_at"]))
         return any(typed_plan_ok(text) for _, text in typed(ws, since))
-    queued = queued_at(hub_dir, did)
-    if queued is not None:
-        return any(typed_plan_ok(text) for _, text in typed(ws, max(since, queued)))
     return any(typed_plan_ok(text, TYPED_SKIP) for _, text in typed(ws, since))
 
 
@@ -725,20 +768,13 @@ def typed_review(epic: "dict | None", typed=board_said.typed) -> str:
 
 
 def approval(hub_dir: str, epic: "dict | None"):
-    """계획 승인 조회 함수(결정 번호 -> bool): Slack·문서 사이트 답, 또는 코디네이터 창에 직접 친 승인·건너뛰기"""
+    """계획 승인 조회 함수(결정 번호 -> bool): Orca 항목 답, 또는 코디네이터 창에 직접 친 승인·건너뛰기"""
     return lambda did: (plan_approved(hub_dir, did) or typed_approval(hub_dir, did, epic)
                         or board_delegation.delegated("plan", [feature_hub(epic), feature_name(epic)], did,
                                                       f"계획 승인: {feature_name(epic) or (epic or {}).get('id', '')}", coordinator_ws(epic), hub_dir)
                         or board_delegation.autopilot([feature_hub(epic), feature_name(epic)], did,
                                                       f"계획 승인: {feature_name(epic) or (epic or {}).get('id', '')}", hub_dir))
 
-
-def by_user(rec: dict) -> bool:
-    """사용자가 직접 낸 답인가. 버튼·문서 사이트 답은 출처 칸으로, 이모지 반응·카드 스레드 글은 폴러가 출처 칸 없이 쓴 기록 종류로 앎.
-    둘 다 수신 프로세스만 쓰는 기록이라 세션이 만들 수 없음. 터미널에서 남긴 답(source terminal)과 출처를 모르는 버튼 기록은 세지 않음"""
-    if rec.get("source") in USER_SOURCES:
-        return True
-    return "source" not in rec and rec.get("type") in POLLED_TYPES
 
 
 def claim_block(card: dict, epic: "dict | None", approved) -> str:

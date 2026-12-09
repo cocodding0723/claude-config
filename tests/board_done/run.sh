@@ -11,6 +11,7 @@ ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/bdone-test.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
 export BOARD_VERIFY=off  # 자가 검증 게이트는 아래 전용 시험에서만 켬
 export BOARD_DIR="$SB/board" LRM_HUB_DIR="$SB/hub" BD_LAST_TOUCHED_FALLBACK=0
+export ORCA_BIN="$HERE/../board_flow/fake_items.py"
 mkdir -p "$SB/hub"
 mkdir -p "$BOARD_DIR" "$SB/ev" && cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1 \
   || { echo "bd init 실패"; exit 1; }
@@ -23,10 +24,11 @@ new_card() { bd create "$1" --labels "${2:+$2,}$BL" --json | python3 -c 'import 
 claim() { BD_ACTOR="$2" bd update "$1" --claim --json >/dev/null; sleep 1; }
 ev() { bd comments add "$1" "evidence:$2 commit=$HEAD_W" >/dev/null; }
 status() { bd show "$1" --json | python3 -c 'import json,sys;d=json.load(sys.stdin);print((d[0] if isinstance(d,list) else d)["status"])'; }
-# 검수 결정 카드 기록(가짜 Slack 기록): sent <번호> <ts> <1번 선택지>, reply <번호> <ts> <source> <pick>
+# 검수 결정 카드(가짜 항목): sent <번호> <올린 시각> <1번 선택지>, reply <번호> <ts(안 씀)> <owner|terminal> <답 글·번호>
 rid() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.review_id(sys.argv[2]))' "$REPO/board/lib" "$1"; }
-sent() { printf '{"decision_id":"%s","ts":"%s","form_kind":"decide","options":{"1":"%s","2":"고칠 점 있음"}}\n' "$1" "$2" "$3" >> "$SB/hub/slack-sent.jsonl"; }
-reply() { printf '{"type":"button","decision_id":"%s","parent_ts":"%s","action":"pick","pick":%s,"source":"%s"}\n' "$1" "$2" "$4" "$3" >> "$SB/hub/slack-inbox.jsonl"; }
+FAKE="$HERE/../board_flow/fake_items.py"  # 결정 카드·owner 답 재료와 가짜 orca
+sent() { "$FAKE" card "$SB/hub" "$1" "$2" "$3"; }
+reply() { local who=owner; [ "$3" = terminal ] && who=bot; "$FAKE" reply "$SB/hub" "$1" "$who" "$4"; }  # terminal = 사람 아닌 대필
 # expect <이름> <기대 종료 코드> <명령...>
 expect() {
   local name=$1 want=$2; shift 2
@@ -163,12 +165,12 @@ expect "검수 카드 답이 없으면 --user-ok 거부(4)" 4 "$BIN" --epic "$e"
 grep -q "$RV" "$SB/out" && grep -q -- '--user-ok-typed' "$SB/out" && ok "거부 글에 번호와 창에 친 통과 안내가 있음" || ko "거부 안내" "$(cat "$SB/out")"
 sent "$RV" 1.1 "통과"; reply "$RV" 1.1 terminal 1
 expect "터미널에서 남긴 답은 거부(4)" 4 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
-reply "$RV" 1.1 slack 2
+reply "$RV" 1.1 owner 2
 expect "'고칠 점' 답은 거부(4)" 4 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
-reply "$RV" 1.1 slack 1; sent "$RV" 2.2 "통과"
+reply "$RV" 1.1 owner 1; sent "$RV" 2.2 "통과"
 expect "검수 카드를 다시 올리면 옛 카드의 통과는 거부(4)" 4 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
 bd show "$e" --json | grep -q '"stage:ship"' && ko "거부했는데 반영 단계로 넘어감" || ok "거부하면 단계가 그대로"
-reply "$RV" 2.2 slack 1
+reply "$RV" 2.2 owner 1
 expect "--user-ok 로 검수 대기 해제" 0 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
 bd show "$e" --json | grep -q '"stage:review"' && ko "검수 대기 해제" || ok "검수 대기 label 떼짐"
 bd show "$e" --json | grep -q '"stage:ship"' && ok "검수 통과 뒤에는 반영 단계 label" || ko "반영 단계 label"
@@ -208,8 +210,8 @@ expect "ask-review: 새 검수 증거가 있으면 모아 올림" 0 "$BIN" --epi
 grep -q '고친 것: .*툴팁 글자 잘림' "$SB/out" && ok "ask-review: 고친 것이 검수 카드 본문에 모임" || ko "고친 것 모음" "$(cat "$SB/out")"
 grep -q '이미 답을 기다리는' "$SB/out" && [ "$(calls)" = $((n0 + 1)) ] && ok "ask-review: 대기열 카드가 있으면 건너뜀" || ko "중복 카드 방지" "$(cat "$SB/out") calls=$(calls)"
 # 고칠 점 답을 받은 뒤 다시 올림: 보낸 카드 기록과 사용자 답이 있어야 '답 기다리는 카드' 가 아님. 제목은 앞 카드 그대로
-printf '{"decision_id":"%s","ts":"9.1","at":"%s","form_kind":"decide","options":{"1":"통과","2":"고칠 점 있음"}}\n' "$RR" "$(( $(date +%s) + 60 ))" >> "$SB/hub/slack-sent.jsonl"
-reply "$RR" 9.1 slack 2
+"$FAKE" ask "$SB/hub" "$RR" "$(date +%s)"
+reply "$RR" 9.1 owner 2
 expect "ask-review: 고칠 점 답 뒤 다시 올림" 0 "$BIN" --epic "$re_" lead --ask-review --json
 python3 - "$SB/out" "$SB/hub/calls.jsonl" "$RR" <<'PY' && ok "ask-review: --json 에 번호·제목·올림 여부, 제목은 앞 카드 그대로" || ko "ask-review --json" "$(cat "$SB/out")"
 import json, sys
@@ -507,9 +509,9 @@ s3=$(sm_epic "아이콘 여백" sd small); s4=$(sm_epic "탭 순서" se small)
 for x in "$s3" "$s4"; do bd label add "$x" review:batched >/dev/null; bd label add "$x" stage:ship >/dev/null; done
 bd comments add "$s3" "모아 받기 카드: D-BTCHX3" >/dev/null; bd comments add "$s4" "모아 받기 카드: D-BTCHX4" >/dev/null
 sent "$BD1" 7.1 "통과"; reply "$BD1" 7.1 terminal 1          # s1·s2: 터미널 대필만
-sent D-BTCHX3 7.3 "통과"; reply D-BTCHX3 7.3 slack 1         # s3: 통과
-sent D-BTCHX4 7.4 "통과"; reply D-BTCHX4 7.4 slack 2         # s4: 고칠 점 + 스레드 답글
-printf '{"type":"thread_reply","decision_id":"D-BTCHX4","parent_ts":"7.4","action":"custom","text":"탭 순서가 반대"}\n' >> "$SB/hub/slack-inbox.jsonl"
+sent D-BTCHX3 7.3 "통과"; reply D-BTCHX3 7.3 owner 1         # s3: 통과
+sent D-BTCHX4 7.4 "통과"; reply D-BTCHX4 7.4 owner 2         # s4: 고칠 점 + 스레드 답글
+reply D-BTCHX4 7.4 owner "탭 순서가 반대"
 expect "batch-answers --dry-run" 0 "$BIN" --review-batch-answers --dry-run --json
 case ",$(labs "$s3"),$(labs "$s4")," in *,stage:review,*) ko "dry-run 이 씀" "$(labs "$s4")";; *,review:batched,*review:batched,*) ok "batch-answers --dry-run: 표시를 바꾸지 않음";; *) ko "dry-run 이 씀" "$(labs "$s3")";; esac
 python3 -c 'import json,sys;d={a["id"]:a["verdict"] for a in json.load(open(sys.argv[1]))["answers"]};assert d[sys.argv[2]]=="pass" and d[sys.argv[3]]=="fix" and d[sys.argv[4]] is None,d' "$SB/out" "$s3" "$s4" "$s1" && ok "batch-answers --dry-run: 판정 json" || ko "dry-run json" "$(cat "$SB/out")"
