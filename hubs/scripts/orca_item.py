@@ -13,6 +13,8 @@ info·done·warn·block → 항목 댓글, decide → 항목을 needs-you 로 �
 환경: ORCA_BIN orca 실행 파일(시험은 가짜로 교체) · LRM_HUB_DIR 작업 폴더 · LRM_FEATURE_BOT FEATURE_BOT 재정의(빈 값 = 끔)
 종료 코드: 0 성공, 1 orca 호출 실패, 2 인자 오류
 """
+from __future__ import annotations  # 시스템 python3 3.9(자동화 precheck)에서 `X | None` 주석 허용
+
 import argparse
 import contextlib
 import fcntl
@@ -32,6 +34,7 @@ FAIL_BACKOFF_S = 1800  # 실패한 줄을 다시 시도하기까지 쉬는 시�
 FAIL_LIMIT = 2  # 같은 줄이 이만큼 실패하면 재시도를 접고 오너 확인 항목 1건
 CLOSED = ("done", "canceled")
 FEATURE_HUB = "feat-"  # 기능 코디네이터 허브 이름 앞부분
+APPROVAL_TOPIC = "approval:"  # approval_request.TOPIC 과 같은 값
 # 알림 줄(create_worker_ws·feature_open·release_ws 가 남김): 항목을 새로 만들지 않고 기능 항목 댓글로만(12-07, 알림 항목이 목록을 덮음)
 NOTICES = ("작업 공간 시작", "기능 시작", "끝. 이후 답은")
 FEATURE_END = "기능 마무리"  # feature_close 마무리 보고. 기능 항목을 닫고 딸린 카드 항목을 정리
@@ -449,8 +452,10 @@ def _set_pos(n: int, stream: str = "main") -> None:
 
 
 def _is_feature(i: int, rep: dict, on: bool, start: int) -> bool:
-    """feature 흐름 몫인지. 켜져 있으면 feat-* 전부, 꺼져 있으면 feature 흐름이 이미 지난 줄만(통합 봇에 다시 안 보냄)"""
-    return str(rep.get("hub", "")).startswith(FEATURE_HUB) and (on or i < start)
+    """feature 흐름 몫인지. 켜져 있으면 feat-* 전부, 꺼져 있으면 feature 흐름이 이미 지난 줄만(통합 봇에 다시 안 보냄).
+    훅 승인 요청(approval:)도 켜져 있으면 feature 흐름: 통합 봇이 없는 컴퓨터에서 main 흐름은 아무도 옮기지 않음(12-09 D-MRG336)"""
+    mine = str(rep.get("hub", "")).startswith(FEATURE_HUB) or str(rep.get("topic", "")).startswith(APPROVAL_TOPIC)
+    return mine and (on or i < start)
 
 
 def pending(stream: str = "main") -> list:

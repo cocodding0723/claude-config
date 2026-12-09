@@ -22,6 +22,8 @@ auto 답은 사람 승인이 아님: 훅(pr_guard·jira_guard)과 작업판 관�
   decide_tier.py settle [--dry-run]                                        proceed 확정·무응답 만료(폴러가 회차마다 부름)
 종료 코드: 0 정상, 1 기록·전송 실패, 2 인자 오류·상한 위반.
 """
+from __future__ import annotations  # 시스템 python3 3.9(자동화 precheck)에서 `X | None` 주석 허용
+
 import argparse
 import datetime
 import json

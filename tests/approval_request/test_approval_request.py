@@ -1,4 +1,5 @@
 """거부 → 봇 항목 승인 질문 → 답 기록 → 재시도 통과 시험. orca 는 부르지 않고 항목 JSON 을 넘김. 임시 작업 폴더만 씀."""
+import io
 import json
 import os
 import sys
@@ -74,6 +75,19 @@ class RequestTest(Base):
             self.assertEqual(json.load(f)["approval:D-RDY12"], "it-1")
 
 
+    def test_feature_bot_drain_records_id_and_answer_passes(self):
+        """통합 봇이 없는 컴퓨터(FEATURE_BOT 만 켬): 승인 요청이 기능 흐름으로 옮겨져 id 가 남고 owner 답이 승인으로 읽힘(12-09 D-MRG336)"""
+        areq.request("D-MRG336", "PR #336 병합 승인", "사유", self.tmp, SCRIPTS, CTX)
+        import orca_item
+        with mock.patch.object(orca_item, "run", return_value={"item": {"uid": "it-9"}}), \
+             mock.patch.object(orca_item, "feature_bot", return_value="개발봇"):
+            self.assertEqual(orca_item.pending("main"), [])
+            self.assertEqual(orca_item.drain(stream="feature"), (1, ""))
+        with open(os.path.join(self.tmp, "orca-items-feature.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["approval:D-MRG336"], "it-9")
+        self.assertTrue(areq.approved("D-MRG336", self.store, self.tmp, show=lambda i: item("승인 (recommended)") if i == "it-9" else None))
+
+
 class CardTest(Base):
     def test_card_has_context_and_did_last(self):
         areq.request("D-RDY12", "PR #12 검토 시작 승인", "사유", self.tmp, SCRIPTS, CTX)
@@ -101,6 +115,10 @@ class ApprovedTest(Base):
         self.assertTrue(areq.approved("D-RDY12", self.store, self.tmp, show=lambda i: item("승인")))
         self.assertIn("card:D-RDY12", self.store.approvals())
         self.assertTrue(areq.approved("D-RDY12", self.store, self.tmp, show=lambda i: None))
+
+    def test_recommended_suffix_is_approval(self):
+        self.prep()
+        self.assertTrue(areq.approved("D-RDY12", self.store, self.tmp, show=lambda i: item("승인 (recommended)")))
 
     def test_no_answer_refusal_or_bot(self):
         self.prep()
@@ -169,3 +187,32 @@ class AutoGrantTest(Base):
         self.assertFalse(areq.auto_grant("D-MRG3", "dev 병합 묶음", SCRIPTS))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "approval-auto.jsonl")))
 
+
+
+class StrikeTest(unittest.TestCase):
+    """같은 거부 3회 멈춤(deny_hint)은 거부에만 셈: 승인 뒤 통과한 재시도는 세지도 멈추지도 않음"""
+
+    def test_pass_after_three_denies_not_stopped(self):
+        import deny_hint
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"CLAUDE_HOOKS_STATE": d}):
+            reason = "PR 검토 시작(ready)은 사용자 승인 뒤에만"
+            stops = [deny_hint.rewrite(reason, "s1")[1] for _ in range(3)]
+            self.assertEqual(stops, [False, False, True])
+            allow = json.dumps({"hookSpecificOutput": {"permissionDecision": "allow"}})
+            with mock.patch.object(sys, "stdin", io.StringIO(allow)), mock.patch.object(sys, "argv", ["x", "s1"]), \
+                 mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                deny_hint.main()
+            self.assertNotIn("continue", out.getvalue())
+            with open(os.path.join(d, "sessions", "s1.denies"), encoding="utf-8") as f:
+                self.assertIn("approval\t3", f.read())
+
+
+class Py39Test(unittest.TestCase):
+    """자동화 precheck 는 시스템 python3(3.9)로 돎: 옮기기 모듈이 import 되어야 drain 이 돔(12-06~12-09 멈춤 원인)"""
+
+    @unittest.skipUnless(os.path.exists("/usr/bin/python3"), "시스템 python3 없음")
+    def test_import_on_system_python(self):
+        import subprocess
+        for m in ("orca_item", "approval_tier", "decide_tier"):
+            r = subprocess.run(["/usr/bin/python3", "-c", f"import {m}"], cwd=SCRIPTS, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, f"{m}: {r.stderr[-200:]}")

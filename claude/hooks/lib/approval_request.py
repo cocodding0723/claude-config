@@ -20,6 +20,7 @@ TOPIC = "approval:"
 FIELDS = {"ws": "작업 공간", "work": "요청한 기능", "pr": "PR", "why": "왜 지금", "yes": "승인하면", "no": "거절하면"}
 YES = re.compile(r"^\s*(1|승인|진행|ok|yes|ㅇㅇ|응)\W*$", re.I)
 NO = re.compile(r"거절|보류|하지\s*마|말아|취소|금지|no\b", re.I)
+RECOMMENDED = re.compile(r"\s*\(recommended\)\s*$", re.I)  # 추천 선택지를 고르면 orca 가 답 끝에 붙임(12-09 실제 답 형식)
 KEY = "card:"  # answer_store 승인 기록 키 앞머리(pr: 키와 섞이지 않게)
 WAIT = "승인 요청을 Orca 항목에 올렸다(결정 {did}). 같은 명령을 다시 치지 말고 사용자 답을 기다려라 — 승인 답이 오면 재시도가 통과"
 SENT = "승인 요청이 이미 Orca 항목에 있음(결정 {did}). 사용자 답을 기다려라 — 승인 답이 오면 재시도가 통과"
@@ -105,6 +106,7 @@ def item_answer(item):
             last = str((e.get("data") or {}).get("text") or "")
     if last is None:
         return None
+    last = RECOMMENDED.sub("", last)
     if NO.search(last):
         return False
     return True if YES.search(last) else None
