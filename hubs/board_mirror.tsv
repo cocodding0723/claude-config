@@ -1,7 +1,6 @@
 # 카드 기록 거름·표현 규칙. 빈 줄·# 줄 제외, 키와 값은 탭 구분
 flow_label	flow:v1
 feature_prefix	feature:
-thread_prefix	slack-thread:
 ws_prefixes	ws:,repo:
 hub_prefix	feat-
 skip_pattern	^(?:Slack 결정 (?:답|질문):|Slack 스레드 .* 연결\.|Slack 피드백\(원문|Slack 답글:|Slack 답:)

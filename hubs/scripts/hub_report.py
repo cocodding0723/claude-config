@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
 """허브 진행 보고 기록 CLI. 허브가 메인 세션을 거치지 않고 보고를 outbox 에 한 줄 남김.
 
-outbox 는 '통합' 봇 자동화가 orca_item.py drain 으로 Orca 봇 항목(댓글·needs-you 결정)에 옮김(values.env FEATURE_BOT 이 있으면 feat-* 허브 보고는 그 봇이). LRM_REPORT_SINK=slack 이면 예전처럼 report_sender.py 가 Slack 에 올림.
+outbox 는 '통합' 봇 자동화가 orca_item.py drain 으로 Orca 봇 항목(댓글·needs-you 결정)에 옮김(values.env FEATURE_BOT 이 있으면 feat-* 허브 보고는 그 봇이).
 outbox: 한 줄 = 보고 1건(JSON). 쓰기는 flock 아래 추가 전용이라 허브 여러 개가 동시에 기록해도 줄이 섞이지 않음.
 같은 내용(허브·작업·종류·본문·증거·결정 필드)은 id 가 같아 두 번째부터 무시함. 비밀 값(hub_status 와 같은 패턴)이 있으면 거부.
 
-첨부 복사: 전송기는 launchd 백그라운드에서 돌아 macOS 개인정보 보호(TCC)가 ~/Documents·~/Desktop·~/Downloads 읽기를 막음(curl 종료 코드 26).
-이 CLI 는 사용자 터미널·허브 세션에서 돌아 읽을 수 있으므로, add 가 접수 때 첨부를 <outbox 폴더>/outbox-files/<보고 id>/<번호>/<원본 이름> 으로 복사하고
-기록의 staged(원본 경로 → 복사본 경로)에 남김. 전송기는 복사본을 올리고 끝나면 지움.
-카드 주제(--card): 작업판 카드 하나 = Slack 스레드 하나. 같은 카드의 보고는 그 카드 스레드의 답글로 감(전송기가 첫 보고 때 스레드를 열고 카드에 label slack-thread:<ts> 를 붙임).
-결정 카드(decide)도 --card 를 주면 그 스레드 안에 올라감.
-알림: 스레드 답글은 팔로우해야 알림이 옴. BROADCAST_KINDS 의 보고와 --broadcast 를 준 보고는 DM 목록에도 보임. 진행 보고(info)는 스레드에만.
-스레드 답글 본문은 전송기가 사용자를 불러(--mention) 어느 스레드에 달렸는지 보이게 함.
-작업 공간 카드는 --ws 로 담당 작업 공간 경로를 같이 남김(스레드 답을 그 세션에 전달하는 근거). 봇 토큰은 이 CLI 도 작업자도 보지 않음.
+첨부 복사: add 가 접수 때 첨부를 <outbox 폴더>/outbox-files/<보고 id>/<번호>/<원본 이름> 으로 복사하고 기록의 staged 에 남김(백그라운드 실행의 TCC 읽기 차단 회피).
 환경: LRM_HUB_DIR 작업 폴더(기본 ~/.config/lrm-hubs) · LRM_REPORT_OUTBOX outbox 경로(기본 <작업 폴더>/hub-reports.jsonl) · LRM_REPORT_FILES 첨부 복사 폴더(기본 <outbox 폴더>/outbox-files)
 종료 코드: 0 기록(중복 무시 포함), 1 파일 읽기·쓰기 실패, 2 인자·입력 오류(비밀 값 포함)
 """
@@ -24,7 +17,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 import unicodedata
@@ -692,42 +684,6 @@ def add(path: str, rep: dict, now: float, dry: bool, stage: bool = False) -> tup
     return rep, True
 
 
-POLLER_LABEL = "ai.lrm.slackpoll"
-
-
-def wake_poller(path: str) -> None:
-    """결정 카드 접수 직후 폴러를 깨움(회차 사이 2분 대기를 없앰). 이미 도는 중이면 launchd 가 무시하고, 실패해도 다음 회차가 올림.
-    기본 outbox 일 때만: 시험·복사 설치의 임시 outbox 가 실제 폴러를 깨우지 않게"""
-    if os.path.realpath(path) != os.path.realpath(os.path.expanduser(f"~/.config/lrm-hubs/{OUTBOX_NAME}")):
-        return
-    with contextlib.suppress(OSError):
-        subprocess.Popen(["/bin/launchctl", "kickstart", f"gui/{os.getuid()}/{POLLER_LABEL}"], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-
-
-def send_now() -> None:
-    """기록 직후 전송기 1회. 잠금을 못 잡으면(busy) 다음 폴러 회차가 올림. 전송 실패·예외는 기록을 되돌리지 않고 안내만 출력(종료 코드 0)"""
-    import report_sender  # 지연 import: report_sender 가 이 모듈을 import 함
-
-    try:
-        res = report_sender.run(report_sender.Conf())
-    except Exception as err:  # noqa: BLE001 — 기록은 이미 끝났으므로 전송 오류가 호출자를 실패시키지 않음
-        print(f"즉시 전송 건너뜀({type(err).__name__}) — 다음 폴러 회차에 올라감")
-        return
-    note = {"busy": "다른 전송기가 실행 중 — 다음 폴러 회차에 올라감", "halted": "전송 중단 — report_sender.py 오류 안내 확인"}.get(res["status"])
-    print("즉시 전송: " + (note or f"전송 {res['sent']} · 실패 {res['failed']}" + (" — 실패분은 다음 회차에 재시도" if res["failed"] else "")))
-    for ln in res["lines"]:
-        print(ln)
-
-
-def slack_sink(path: str) -> bool:
-    """예전 Slack 전송 경로(즉시 전송·폴러 깨우기)를 쓸지. 기본 outbox 는 Orca 봇 자동화가 옮겨 감(시험의 임시 outbox 는 기존 경로).
-    LRM_REPORT_SINK=orca|slack 이 우선. 되돌리기: LRM_REPORT_SINK=slack"""
-    if sink := os.environ.get("LRM_REPORT_SINK", ""):
-        return sink == "slack"
-    return os.path.realpath(path) != os.path.realpath(os.path.expanduser(f"~/.config/lrm-hubs/{OUTBOX_NAME}"))
-
-
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         sys.stderr.write(f"오류: {message} — --help 참고\n")
@@ -737,15 +693,14 @@ class Parser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     p = Parser(
         prog="hub_report.py", formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="허브 진행 보고를 outbox 에 한 줄 기록. Slack 호출 없음 — report_sender.py 가 주제 스레드에 올림.",
+        description="허브 진행 보고를 outbox 에 한 줄 기록. Orca 봇 자동화(orca_item.py drain)가 봇 항목으로 옮김.",
         epilog="예:\n"
                "  hub_report.py add --hub ui-layer --task C0012 --kind done --text '버튼 정렬 수정 완료' --file docs/ui.html\n"
                "  hub_report.py add --hub ui-layer --task 없음 --kind info --text '리뷰 대기 중'\n"
                "  hub_report.py add --hub ui-layer --task C0012 --kind decide --no-doc --text $'알림 시각 정하기\\n배경: 알림 개편 중, 시각이 화면마다 달라 하나로 맞추려 함\\n용어: 푸시 — 앱 밖 알림' \\\n"
                "      --options '1=오전 9시 => 출근 전에 도착,2=오전 10시 => 업무 시작 뒤에 도착' --recommend 1 --decision-id D-0101\n"
                "  hub_report.py add --hub ui-layer --task 없음 --kind info --reply-to 1730790000.123456 --text 'Slack 질문 답: 원인은 캐시'\n"
-               "  hub_report.py add --hub ci-hub --task 없음 --kind warn --thread 1730790000.123456 --text 'CI 실패 원인: 시험 X' --now\n"
-               "  hub_report.py add --hub feat-mail --task 없음 --kind info --card lrm-q5o.4 --ws ~/orca/workspaces/claude-config/feat-x --text '시작: 작업 공간 열림'\n"
+                              "  hub_report.py add --hub feat-mail --task 없음 --kind info --card lrm-q5o.4 --ws ~/orca/workspaces/claude-config/feat-x --text '시작: 작업 공간 열림'\n"
                "환경: LRM_HUB_DIR, LRM_REPORT_OUTBOX\n"
                "종료 코드: 0 기록(중복 무시 포함), 1 파일 읽기·쓰기 실패, 2 인자·입력 오류(비밀 값 포함)")
     sub = p.add_subparsers(dest="cmd", required=True, parser_class=Parser)
@@ -766,7 +721,6 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--top", action="store_true", help="(decide 전용) 결정 카드를 스레드 안이 아니라 새 메시지로 올림. 사용자가 '새 메시지로 올려'라고 했을 때만. --card·--ws 는 그대로 줘서 답이 이 세션으로 오게 함")
     a.add_argument("--ws", help="(--card 와 함께) 담당 작업 공간 절대 경로. 카드 스레드 답을 그 작업 공간 세션에 전달하는 근거")
     a.add_argument("--no-doc", action="store_true", help="(decide) 근거 문서 없는 결정임을 명시. decide 는 --file 없이는 이게 있어야 기록됨")
-    a.add_argument("--now", action="store_true", help="기록 직후 전송기를 1회 실행. 다른 전송기가 돌고 있으면 다음 폴러 회차가 올림")
     a.add_argument("--dry-run", action="store_true", help="쓰지 않고 기록될 보고만 출력")
     a.add_argument("--auto", action="store_true", help="자동 감시기용: 내부 용어를 감쌀 때 stderr 안내를 내지 않음. 사람이 쓰는 보고에는 쓰지 않음")
     a.add_argument("--json", action="store_true", help="결과를 JSON 한 줄로 출력")
@@ -813,12 +767,6 @@ def main(argv=None) -> int:
                 print(f"중복 무시: {rep['id']} — 같은 내용이 이미 기록됨")
             else:
                 print(("[dry-run] " if args.dry_run else "") + f"기록: {rep['id']} {rep['hub']} {rep['task']} {rep['kind']}")
-            if not slack_sink(path):
-                pass  # Orca 봇 자동화(orca_item.py drain)가 옮김
-            elif args.now and not args.dry_run:
-                send_now()
-            elif args.kind == "decide" and fresh and not args.dry_run:
-                wake_poller(path)
         elif args.cmd == "bullet-body":
             sys.stdout.write(bullet_body(sys.stdin.read()))
         elif args.cmd == "check-decide":

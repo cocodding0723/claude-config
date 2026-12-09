@@ -1,5 +1,0 @@
-# 진행 알림(hub_report --kind info) 묶음 주기 표. 판정은 hubs/scripts/report_sender.py. 값은 여기 한 곳에만 둠
-# 허브<TAB>묶음 주기(분). '*' 행은 표에 없는 허브의 기본값. 0 = 묶지 않고 바로 보냄
-# 묶는 것: info 중 --thread(질문 답)·--broadcast·--file·--ws(작업 공간 스레드 개설)가 없는 것. done·block·warn·decide 는 늘 바로 보냄
-# 묶음 한 글 안에서 같은 내용(작업·정규화 본문)은 1줄 ×N 으로, 직전 묶음과 같은 줄은 빼고 보냄
-*	30
