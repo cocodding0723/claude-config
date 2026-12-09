@@ -98,6 +98,7 @@ git/hooks/prepare-commit-msg	.config/git/hooks/prepare-commit-msg	link
 hubs/scripts/close_dup_sessions.sh	.config/lrm-hubs/close_dup_sessions.sh	link
 hubs/scripts/confirm_items.py	.config/lrm-hubs/confirm_items.py	link
 hubs/scripts/doc_confirm.py	.config/lrm-hubs/doc_confirm.py	link
+hubs/scripts/hub_tell.py	.config/lrm-hubs/hub_tell.py	link
 hubs/scripts/html_preview.sh	.config/lrm-hubs/html_preview.sh	link
 hubs/scripts/html_pdf.sh	.config/lrm-hubs/html_pdf.sh	link
 hubs/scripts/orphan_check.sh	.config/lrm-hubs/orphan_check.sh	link
@@ -111,12 +112,10 @@ hubs/scripts/worker_start.sh	.config/lrm-hubs/worker_start.sh	link
 hubs/scripts/hub_dups.py	.config/lrm-hubs/hub_dups.py	link
 hubs/scripts/hub_split.py	.config/lrm-hubs/hub_split.py	link
 hubs/scripts/card_actions.py	.config/lrm-hubs/card_actions.py	link
-hubs/scripts/answer_store.py	.config/lrm-hubs/answer_store.py	link
 hubs/scripts/approval_ledger.py	.config/lrm-hubs/approval_ledger.py	link
 hubs/scripts/pending_judge.py	.config/lrm-hubs/pending_judge.py	link
 hubs/scripts/test-box	.config/lrm-hubs/test-box	link
 hubs/scripts/test-box.sb	.config/lrm-hubs/test-box.sb	link
-hubs/scripts/answer_route.py	.config/lrm-hubs/answer_route.py	link
 hubs/scripts/restart_watch.py	.config/lrm-hubs/restart_watch.py	link
 hubs/docs/restart-watch.md	.config/lrm-hubs/docs/restart-watch.md	link
 hubs/scripts/stall_watch.py	.config/lrm-hubs/stall_watch.py	link
@@ -238,7 +237,6 @@ hubs/docs/session-gc.md	.config/lrm-hubs/docs/session-gc.md	link
 hubs/launchd/ai.lrm.sessiongc.plist	Library/LaunchAgents/ai.lrm.sessiongc.plist	copy
 hubs/scripts/doc_index.py	.config/lrm-hubs/doc_index.py	link
 hubs/scripts/doc_send.py	.config/lrm-hubs/doc_send.py	link
-hubs/scripts/doc_decide.py	.config/lrm-hubs/doc_decide.py	link
 hubs/scripts/doc_browser.py	.config/lrm-hubs/doc_browser.py	link
 hubs/scripts/doc_approve.py	.config/lrm-hubs/doc_approve.py	link
 hubs/scripts/doc_browser_ui.html	.config/lrm-hubs/doc_browser_ui.html	link
