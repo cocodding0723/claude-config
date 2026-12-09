@@ -18,7 +18,7 @@ AllAdrift 프로젝트의 하위 코디네이터·워커 세션을 살피고, �
 
 ## 사용자 답
 
-- 사용자 답은 항목 댓글로 이 봇의 메일에 온다. 답 원문을 `python3 ~/orca/claude-config/hubs/scripts/item_answer.py send --title '<항목 제목>' --item <번호> [--decision D-…] --text '<답 원문>' --json` 으로 그 코디네이터에 전달한다(12-07). 결정 번호는 decide 댓글 첫 줄(`D-…`)에 있다.
+- 기능 항목의 사용자 답은 자동화(`item_relay.py`)가 코디네이터에 바로 전달한다. 이 봇은 전달하지 않는다. `python3 ~/orca/claude-config/hubs/scripts/item_relay.py status --item <번호>` 의 failed 에 있을 때만 `item_answer.py send --item <번호> --text '<답 원문>' --json` 으로 전달한다(12-09).
 - 종료 0 이면 "코디네이터에 전달함" 댓글. 1 이면 다시 보내지 않고, 코디네이터 창(`coord-feat-<기능>-hub`)에 직접 답해 달라고 안내한다.
 - 원문만 옮긴다. 답을 지어 보내지 않는다.
 
