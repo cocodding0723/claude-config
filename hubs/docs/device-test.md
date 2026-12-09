@@ -51,7 +51,7 @@ origin/dev 로컬 개발 APK 는 설치·실행은 되지만 로딩 10% 에서 "
 
 - 앱은 개발 저장소 `versions/<앱 버전>/addressables/Android` 의 원격 카탈로그를 받아 쓴다.
 - 그 카탈로그는 CI 가 만든 번들 이름을 가리키고, 로컬 빌드 APK 안의 번들은 이름이 달라 열리지 않는다.
-- 그래서 실기기 확인에는 CI 가 만든 개발 APK(release-build 의 `android-dev-build-*` 산출물)를 쓴다.
+- 그래서 실기기 확인에는 CI 가 만든 개발 APK(release-build 의 `android-dev-build-*` 산출물)를 쓴다. `install` 에 `--apk` 를 주지 않으면 가장 최신 CI 개발 APK 를 받아 설치한다(12-09 오너 결정, 야간 CI 빌드는 추가하지 않음). CI 개발 APK 는 CI 개발 키로 서명돼 이 맥 디버그 키로 서명된 앱 위에 덮어 깔리지 않는다. 승인받은 기기는 `--wipe` 로 개발 앱만 지우고 설치한다.
 
 ## 실측 (12-09, 이 Mac M5 Max)
 
@@ -61,7 +61,17 @@ origin/dev 로컬 개발 APK 는 설치·실행은 되지만 로딩 10% 에서 "
 | 두 번째 빌드(증분, 버전 코드만 바꿈) | Unity 258초 + 슬롯 대기 394초 | 최대 RSS 3.3GB |
 | A42 설치(224MB, 무선) | 52.1초 | |
 | A42 앱 시작(`am start -W`) | 1.4초 | |
-| A42 첫 화면 | 도달 못 함 | 위 원격 카탈로그 불일치 |
+| A42 첫 화면(로컬 빌드) | 도달 못 함 | 위 원격 카탈로그 불일치 |
+| CI 개발 APK 받기(217MB) | 87.6초 | `fetch`, 한 번 받아 재사용 |
+| CI APK 지우고 설치 | S24 81.5초 / A42 126.1초 | `install --wipe`, 1.0.4(366) |
+| 앱 시작 | S24 0.4초 / A42 1.6초 | |
+| 추가 리소스 94.3MB 받기 | S24 36초 / A42 46초 | 확인 창 `tap --x 0.72 --y 0.58` |
+| 계정 질문 → 로그인 창 | 즉시 | 아니요 `tap --x 0.33 --y 0.58` |
+| 익명 로그인 → 첫 화면 | 불가 | 로그인 창에 익명 버튼이 없음 |
+
+## 익명 로그인이 앱에서 안 된다 (12-09)
+
+로그인 창(`SignInDialog`)의 익명 버튼은 프리팹에서 꺼져 있다. 켜는 곳은 PlayMode 시험(`IngameFlowSmokeTest`)과 에디터 메뉴(`AutomaSpurtDebugMenu`)뿐이라, 실기기에서는 Google·Apple 로그인만 보인다. 실계정 없이 첫 화면까지 가려면 게임 저장소에서 개발 빌드(`DEVELOPMENT_BUILD` 또는 `LRM_CHEAT`)일 때 익명 버튼을 켜는 변경이 필요하다. 범위는 `SignInDialog` 초기화에서 버튼 활성 한 줄과 그 시험이다.
 
 ## 치트·디버그 메뉴
 
@@ -76,7 +86,8 @@ origin/dev 로컬 개발 APK 는 설치·실행은 되지만 로딩 10% 에서 "
 |---|---|---|
 | 이벤트 건너뛰기 미리보기(EventSkipPreview) | `Assets/Game/Cheat/EventSkip*.cs` `#if UNITY_EDITOR` | 없음 |
 | 플레이 모드 종료 처리 | `TutorialController` | 해당 없음 |
-| 자동 로그인 | `EntryPointViewModel.DefaultSignIn` | 안드로이드는 Play 게임즈 자동 로그인을 먼저 시도한다. 실패하면 로그인 창의 익명 버튼을 쓴다 |
+| 익명 로그인 버튼 | `SignInDialog`(꺼짐), 켜는 곳은 `IngameFlowSmokeTest`·`AutomaSpurtDebugMenu` | 없음. Google·Apple 만 |
+| 자동 로그인 | `EntryPointViewModel.DefaultSignIn` | 안드로이드는 Play 게임즈 자동 로그인을 먼저 시도한다. 12-09 두 기기 모두 실패해 로그인 창으로 갔다 |
 | 스토리 테스터 확인 | `EntryInitializationManager_AuthenticatedLate` `STORY_TEST && !UNITY_EDITOR` | 스토리 테스트 빌드만 |
 
 ## 기존 도구와의 관계

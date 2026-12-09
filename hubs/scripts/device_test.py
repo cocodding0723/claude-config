@@ -27,6 +27,8 @@ UNITY_TAGS = ["Unity:V", "CRASH:V", "AndroidRuntime:V", "DEBUG:V", "libc:V", "Ac
 # 기기 표: 시리얼<TAB>IP:포트(선택)<TAB>이름. 있으면 허용 목록(표에 없는 기기는 잡지 않음)이자 mDNS 가 안 보일 때 붙을 주소
 TABLE = os.environ.get("LRM_DEVICE_TABLE", os.path.expanduser("~/.config/lrm-hubs/devices.tsv"))
 
+FETCH_DIR = os.path.expanduser("~/.cache/lrm-device-test/apk")
+
 EXIT_USAGE, EXIT_BUSY, EXIT_HELD, EXIT_ADB = 2, 3, 4, 5
 
 EXAMPLES = """예:
@@ -361,9 +363,20 @@ def cmd_lock(a, adb):
 
 def cmd_install(a, adb):
     need(a.serial, a.owner)
+    fetched = None
+    if not a.apk:
+        # 기본은 가장 최신 CI 개발 APK(12-09 오너: "가장 최신 빌드로"). 로컬 빌드는 원격 카탈로그 불일치로 첫 화면 못 감
+        fetched = cmd_fetch(argparse.Namespace(repo=a.repo, workflow="release-build.yml", branch=None, run=None,
+                                                prefix="android-dev-build-", out=FETCH_DIR), adb)
+        a.apk = fetched["apk"]
     if not os.path.isfile(a.apk):
         raise Fail(EXIT_USAGE, f"APK 없음: {a.apk}")
     tid = target(adb, a.serial)
+    wiped = False
+    if a.wipe and APP in adb.run("shell", "pm", "list", "packages", APP, serial=tid, check=False).stdout:
+        # 개발 앱만 지움. 출시 앱 패키지는 APP 와 달라 건드리지 않음
+        adb.run("uninstall", APP, serial=tid, timeout=120)
+        wiped = True
     t0 = time.time()
     p = adb.run("install", "-r", "-t", *(["-d"] if a.downgrade else []), a.apk, serial=tid, check=False, timeout=900)
     sec = round(time.time() - t0, 1)
@@ -377,7 +390,9 @@ def cmd_install(a, adb):
         raise Fail(EXIT_ADB, f"설치 실패(rc={p.returncode}): {text[-300:] or '출력 없음, adb 서버 끊김 의심'}" + (f". {hint}" if hint else ""), sec=sec)
     ver = adb.run("shell", "dumpsys", "package", APP, serial=tid, check=False).stdout
     m = re.search(r"versionName=(\S+)", ver)
-    return {"serial": a.serial, "installed": APP, "version": m.group(1) if m else None, "sec": sec}
+    c = re.search(r"versionCode=(\d+)", ver)
+    return {"serial": a.serial, "installed": APP, "version": m.group(1) if m else None,
+            "code": int(c.group(1)) if c else None, "sec": sec, "wiped": wiped, "fetched": fetched}
 
 
 def cmd_launch(a, adb):
@@ -522,6 +537,17 @@ def cmd_fetch(a, adb):
     return {"run": run, "artifact": name, "apk": apk, "sec": round(time.time() - t0, 1)}
 
 
+def cmd_tap(a, adb):
+    """화면 비율 좌표(0~1)로 누름. 기기 해상도가 달라도 같은 버튼을 누르게."""
+    need(a.serial, a.owner)
+    tid = target(adb, a.serial)
+    m = re.search(r"(\d+)x(\d+)", adb.run("shell", "wm", "size", serial=tid).stdout.splitlines()[-1])
+    w, h = int(m.group(1)), int(m.group(2))
+    x, y = int(w * a.x), int(h * a.y)
+    adb.run("shell", "input", "tap", str(x), str(y), serial=tid)
+    return {"serial": a.serial, "x": x, "y": y, "size": f"{w}x{h}"}
+
+
 def parser():
     p = argparse.ArgumentParser(prog="device_test.py", description=__doc__, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -546,9 +572,11 @@ def parser():
     s.add_argument("--branch", help="예: release/v1.0.4 (없으면 가장 최근 개발 빌드)")
     s.add_argument("--run", help="실행 ID 직접 지정")
     s.add_argument("--prefix", default="android-dev-build-")
-    s.add_argument("--out", default=os.path.expanduser("~/.cache/lrm-device-test/apk"))
+    s.add_argument("--out", default=FETCH_DIR)
     s = dev(sub.add_parser("install", help="APK 설치(-r). 앱을 지우지 않음, 서명 충돌은 원인·조치로 실패"))
-    s.add_argument("--apk", required=True)
+    s.add_argument("--apk", help="없으면 가장 최신 CI 개발 APK 를 받아 설치")
+    s.add_argument("--repo", default="Basakansoft/LoveRevolutionMaker")
+    s.add_argument("--wipe", action="store_true", help=f"설치 전 {APP} 를 데이터째 지움. 사람 승인을 받은 기기에만")
     s.add_argument("--downgrade", action="store_true", help="낮은 버전 코드로 덮어 설치(-d, 데이터 유지). 설치된 앱이 디버그 빌드일 때만 됨")
     s = dev(sub.add_parser("launch", help="앱 실행(am start -W), 시작 시간 ms 출력"))
     s.add_argument("--clear-log", action="store_true", help="실행 전 logcat 비움")
@@ -566,6 +594,9 @@ def parser():
     s = dev(sub.add_parser("logs", help="logcat 저장. --filter app(앱 pid)|unity(Unity·크래시 태그)|all"))
     s.add_argument("--out", required=True)
     s.add_argument("--filter", choices=["app", "unity", "all"], default="unity")
+    s = dev(sub.add_parser("tap", help="화면 비율 좌표로 누르기. 예: --x 0.78 --y 0.58"))
+    s.add_argument("--x", type=float, required=True)
+    s.add_argument("--y", type=float, required=True)
     s = dev(sub.add_parser("screenshot", help="PNG 스크린샷"))
     s.add_argument("--out", required=True)
     return p
