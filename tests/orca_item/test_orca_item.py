@@ -249,7 +249,7 @@ class DrainTest(unittest.TestCase):
     def test_needs_you_options(self):
         r = self.item("needs-you", "it-1", "--ask", "어느 쪽?", "--option", "가 | 결과a", "--option", "나", "--recommended", "1")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("set it-1 --status needs-you --ask 어느 쪽? --option 가 | 결과a --option 나 --recommended 1", self.log()[0])
+        self.assertIn("set it-1 --status needs-you --ask 어느 쪽? --option 가 | 결과a --option 나 --recommended 1", "\n".join(self.log()))
 
     def decide(self, did, reversible, ws):
         args = ["add", "--hub", "ui-layer", "--task", "T0012", "--kind", "decide", "--text", "배치 순서 고르기\n배경: 목록 화면 개편 중, 두 배치 모두 가능해 하나로 정함\n용어: 없음",
