@@ -112,8 +112,8 @@ hubs/scripts/hub_dups.py	.config/lrm-hubs/hub_dups.py	link
 hubs/scripts/hub_split.py	.config/lrm-hubs/hub_split.py	link
 hubs/scripts/card_actions.py	.config/lrm-hubs/card_actions.py	link
 hubs/scripts/answer_store.py	.config/lrm-hubs/answer_store.py	link
+hubs/scripts/approval_ledger.py	.config/lrm-hubs/approval_ledger.py	link
 hubs/scripts/pending_judge.py	.config/lrm-hubs/pending_judge.py	link
-hubs/scripts/decide-answer	.config/lrm-hubs/decide-answer	link
 hubs/scripts/test-box	.config/lrm-hubs/test-box	link
 hubs/scripts/test-box.sb	.config/lrm-hubs/test-box.sb	link
 hubs/scripts/answer_route.py	.config/lrm-hubs/answer_route.py	link
@@ -138,7 +138,6 @@ hubs/scripts/host_watch.py	.config/lrm-hubs/host_watch.py	link
 hubs/docs/host-watch.md	.config/lrm-hubs/docs/host-watch.md	link
 hubs/scripts/board_cards.py	.config/lrm-hubs/board_cards.py	link
 hubs/scripts/board-ask	.config/lrm-hubs/board-ask	link
-hubs/scripts/board-answer	.config/lrm-hubs/board-answer	link
 hubs/scripts/board_slack.py	.config/lrm-hubs/board_slack.py	link
 hubs/scripts/feedback_route.py	.config/lrm-hubs/feedback_route.py	link
 hubs/scripts/plan_check.py	.config/lrm-hubs/plan_check.py	link

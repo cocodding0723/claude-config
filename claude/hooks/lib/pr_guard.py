@@ -40,7 +40,6 @@ BOOL_SHORT = re.compile(r"^-[fwed]*d[fwed]*$")  # -d 단독·불리언 짧은 �
 PR_URL = re.compile(r"^https?://[^/]+/([\w.\-]+/[\w.\-]+)/pull/(\d+)")
 API_PULL = re.compile(r"repos/([\w.\-]+/[\w.\-]+)/pulls(?:/(\d+))?/?$")
 REPO_RE = re.compile(r"[\w.\-]+/[\w.\-]+")
-CARD_REPO_RE = re.compile(r"([\w.\-]+/[\w.\-]+)#\d+")
 RDY_PREFIX = "D-RDY"
 PR_PREFIX = "D-PR"
 MRG_PREFIX = "D-MRG"  # 훅이 올리는 병합 승인 질문 번호
@@ -83,7 +82,7 @@ def ask_human(did, title, reason, here="", repo="", num="", why="", yes="", no="
            "pr": (f"{repo}#{num} 「{info[0]}」 ({info[1]})" if info else f"{repo}#{num} (상태 미확인)") if str(num).isdigit()
            else f"{repo} 새 PR(아직 없음)",
            "why": why or reason, "yes": yes or "훅이 같은 명령의 다음 재시도를 통과시킴", "no": no or "명령은 계속 막히고 세션은 다른 방법을 찾음"}
-    note = areq.request(did, title, reason, hub_dir(), store_module_dir(), ctx) if store_module_dir() else ""
+    note = areq.request(did, title, reason, hub_dir(), store_module_dir(), ctx, repo) if store_module_dir() else ""
     return f"{reason} — {note}" if note else reason
 
 
@@ -105,9 +104,9 @@ def hub_dir():
 
 
 def store_module_dir():
-    """answer_store.py 위치. 이 저장소의 hubs/scripts → 설치된 ~/.config/lrm-hubs 순"""
+    """approval_ledger.py 위치. 이 저장소의 hubs/scripts → 설치된 ~/.config/lrm-hubs 순"""
     for d in (os.environ.get("LRM_HUB_SCRIPTS"), os.path.join(HERE, "..", "..", "..", "hubs", "scripts"), os.path.join(HOME, ".config", "lrm-hubs")):
-        if d and os.path.isfile(os.path.join(d, "answer_store.py")):
+        if d and os.path.isfile(os.path.join(d, "approval_ledger.py")):
             return os.path.realpath(d)
     return ""
 
@@ -122,39 +121,19 @@ def origin_repo(d):
 
 
 def open_store():
-    """승인 기록 저장소(읽기 전용). 모듈·폴더·파일을 못 읽으면 Unknown"""
+    """승인 장부(읽기 전용). 모듈·폴더·파일을 못 읽으면 Unknown"""
     mod = store_module_dir()
     if not mod:
-        raise Unknown("승인 기록 모듈(answer_store.py)을 찾지 못함")
+        raise Unknown("승인 장부 모듈(approval_ledger.py)을 찾지 못함")
     d = hub_dir()
     if not os.path.isdir(d):
         raise Unknown(f"승인 기록 폴더 없음: {d}")
-    for name in ("slack-inbox.jsonl", "pr-approve.jsonl"):
-        p = os.path.join(d, name)
-        if os.path.exists(p) and not (os.path.isfile(p) and os.access(p, os.R_OK)):
-            raise Unknown(f"승인 기록을 읽지 못함: {p}")
     sys.path.insert(0, mod)
-    import answer_store
-    return answer_store.AnswerStore(d)
-
-
-AUTO_SOURCE = "auto"  # answer_store.AUTO. 설치본 모듈이 옛 판이어도 같은 값으로 거름
-
-
-def card_ok(store, did, repo=""):
-    """결정 카드 did 의 가장 최근 답이 approve 또는 pick 1 이면 True. repo 를 주면 제목에 다른 저장소#번호만 적힌 카드는 무시"""
-    recs = [r for r in store.read_inbox() if r.get("decision_id") == did and r.get("kind") == "decide" and r.get("parent_ts")]
-    done, last = store.read_done(), None
-    for ts in dict.fromkeys(r["parent_ts"] for r in recs):  # 올라온 순서 유지
-        _, rec = store.judge(store.read_inbox(), done, did, ts)
-        if not rec or rec.get("source") == AUTO_SOURCE:  # 결정 등급 auto 의 자동 진행 기록은 사람 승인이 아님
-            continue
-        card = store.find_card(did, ts) or {}
-        named = CARD_REPO_RE.findall(f"{card.get('title', '')} {rec.get('title', '')}")
-        if repo and named and repo not in named:
-            continue  # 다른 저장소의 같은 번호 카드
-        last = rec
-    return bool(last) and (last.get("action") == "approve" or str(last.get("pick")) == "1")
+    import approval_ledger
+    p = os.path.join(d, approval_ledger.NAME)
+    if os.path.exists(p) and not (os.path.isfile(p) and os.access(p, os.R_OK)):
+        raise Unknown(f"승인 기록을 읽지 못함: {p}")
+    return approval_ledger.Ledger(d)
 
 
 def prompt_ok(kind):
@@ -174,10 +153,9 @@ def plan_ok(find, *args):
 
 
 def decided(did, repo=""):
-    """card_ok 의 안전한 입구. 기록 형식·모듈 오류는 Unknown"""
+    """결정 did 의 owner 승인(Orca 항목 답, 12-09 결정: 승인 원천은 항목 답만). 기록 형식·모듈 오류는 Unknown"""
     try:
-        store = open_store()
-        return card_ok(store, did, repo) or areq.approved(did, store, hub_dir())
+        return areq.approved(did, open_store(), hub_dir(), repo=repo)
     except Unknown:
         raise
     except Exception as e:  # noqa: BLE001
@@ -190,7 +168,7 @@ def approved(repo, num):
         store = open_store()
         if f"pr:{repo}#{num}" in store.approvals():
             return True
-        return card_ok(store, f"{RDY_PREFIX}{num}", repo) or areq.approved(f"{RDY_PREFIX}{num}", store, hub_dir())
+        return areq.approved(f"{RDY_PREFIX}{num}", store, hub_dir(), repo=repo)
     except Unknown:
         raise
     except Exception as e:  # noqa: BLE001 기록 형식·모듈 오류는 판정 불가

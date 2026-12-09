@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""결정 답 공용 기록. 문서 사이트(doc_browser.py)·터미널(decide-answer, board-answer)이 같은 지점에서 답을 남김.
+"""결정 답 공용 기록. 문서 사이트(doc_browser.py)·자동 결정이 같은 지점에서 답을 남김.
 
 한 카드(parent_ts)에는 먼저 온 답만 인정함. 같은 번호로 다시 올린 카드는 새 카드라 따로 판정함.
 판정·기록은 flock 아래 한 번에 하므로 두 입구가 겹쳐도 한쪽만 이김.
@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import card_actions as actions  # noqa: E402
+import approval_ledger as ledger  # noqa: E402
 
 SLACK, DOCSITE, TERMINAL, DISCORD = "slack", "docsite", "terminal", "discord"
 SUPERSEDED = "superseded"  # 같은 번호로 다시 올린 뒤 카드에서 답함. 앞 카드는 답 기록이 없어도 닫힌 것으로 봄
@@ -34,8 +35,7 @@ QUESTION_RE = re.compile(r"[?？]\s*$|(?:뭐야|뭔데|어떻게|왜|인가|나�
 ANSWER_KINDS = ("pick", "approve")  # 이 동작의 반응·글은 답. 보류(hold)는 카드가 열려 있어 답이 아님
 DELIVERY_NAME = "answer-delivery.jsonl"
 PENDING = "pending"
-APPROVE_NAME = "pr-approve.jsonl"  # PR 병합 승인 기록(종류 pr-approve)
-APPROVE_KIND = "pr-approve"
+APPROVE_NAME, APPROVE_KIND = ledger.NAME, ledger.KIND  # PR 병합 승인 기록(approval_ledger 한 곳)
 PENDING_TTL_S = max(300, actions.BLOCK_WINDOW_S + 120)  # 이 시간이 지나도 전달 결과가 없으면 전달 전에 종료된 것으로 봄. 막힘 재시도 중(BLOCK_WINDOW_S)에는 넘지 않게
 LABEL_MAX = 80  # inbox option_text 길이 상한(Slack 버튼 때와 같음)
 
@@ -101,7 +101,6 @@ class AnswerStore:
         self.sent = os.path.join(self.dir, "slack-sent.jsonl")
         self.lock = os.path.join(self.dir, "answer-store.lock")
         self.delivery = os.path.join(self.dir, DELIVERY_NAME)
-        self.approvals_path = os.path.join(self.dir, APPROVE_NAME)
 
     def claim(self, ans: Answer, now: float | None = None) -> Claim:
         """첫 답이면 inbox·done 에 기록하고 감시기 카드 등록을 꺼냄(card-actions). 늦은 답은 기록 없이 Late.
@@ -147,7 +146,7 @@ class AnswerStore:
     def judge(inbox: list, done: set, did: str, ts: str) -> tuple:
         """카드 한 장의 답 판정. 버튼 답은 그 자체로 확정(충돌 카드를 버튼으로 정리할 수 있음). 그다음 done 에 ts 가 있으면(사용자가 직접 닫음) 답한 것으로 봄.
         그 밖에 반응·스레드의 pick/approve 가 한 가지면 답, 서로 다르거나 conflict 표시가 있으면 충돌이라 답 없음.
-        스레드에 글로 쓴 답(action free)은 답으로 보지 않음: "잠깐만" 같은 글에 카드가 닫히면 그 뒤 버튼이 늦은 답으로 거절됨. 담당이 읽고 decide-answer 로 닫음.
+        스레드에 글로 쓴 답(action free)은 답으로 보지 않음: "잠깐만" 같은 글에 카드가 닫히면 그 뒤 버튼이 늦은 답으로 거절됨. 담당이 Orca 항목 답으로 받음.
         source 가 없는 옛 기록은 Slack 에서 온 것"""
         recs = [d for d in inbox if d.get("decision_id") == did and d.get("kind") == "decide" and d.get("parent_ts") == ts]
         src = lambda d: d.get("source") if d.get("source") in SOURCE_NAME else SLACK  # noqa: E731
@@ -196,32 +195,11 @@ class AnswerStore:
 
     # ---- PR 병합 승인 ----
     def approve(self, key: str, source: str, now: float | None = None, since: float = 0.0, head: str = "") -> bool:
-        """PR 키의 승인 한 줄. head 는 승인 시점 PR 헤드 커밋(승인은 이 헤드에만 유효).
-        since(이번 출현의 처음 본 시각) 이후 같은 헤드의 승인이 이미 있으면 False(먼저 온 것만 인정). 헤드가 다른 옛 승인은 낡은 것으로 보고 새로 기록.
-        병합은 하지 않음 — 기록만. 판정·기록은 flock 아래 한 번에"""
-        with actions.flock(self.lock):
-            rec = self.approvals().get(key)
-            if rec and rec.get("at", 0) >= int(since) and rec.get("head", "") == head:
-                return False
-            line = {"kind": APPROVE_KIND, "key": key, "source": source, "head": head, "at": int(time.time() if now is None else now)}
-            self.append(self.approvals_path, json.dumps(line, ensure_ascii=False) + "\n")
-        return True
+        """승인 장부(approval_ledger)에 위임"""
+        return ledger.Ledger(self.dir).approve(key, source, now, since, head)
 
     def approvals(self) -> dict:
-        """키 → 가장 최근 승인 기록. 깨진 줄은 건너뜀"""
-        out = {}
-        try:
-            with open(self.approvals_path, encoding="utf-8") as f:
-                for line in f:
-                    try:
-                        d = json.loads(line)
-                    except ValueError:
-                        continue
-                    if isinstance(d, dict) and d.get("kind") == APPROVE_KIND and isinstance(d.get("key"), str):
-                        out[d["key"]] = d
-        except OSError:
-            pass
-        return out
+        return ledger.Ledger(self.dir).approvals()
 
     # ---- 전달 기록 ----
     def mark(self, did: str, ts: str, state: str, ok, now: float | None = None, retry: bool = False) -> None:

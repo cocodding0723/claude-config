@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 작업판(bd) 원료와 board-ask·board-answer 시험. mktemp -d 임시 작업판만 씀(실제 ~/orca/board 는 열지 않음).
+# 작업판(bd) 원료와 board-ask 시험. mktemp -d 임시 작업판만 씀(실제 ~/orca/board 는 열지 않음).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 SCRIPTS="${COLLECT_DIR:-$HERE/../../hubs/scripts}"
@@ -151,14 +151,6 @@ sf() { echo "$PS" | jq -r --arg e "$1" ".sources.board.value.features[] | select
 PN=$(collect_stage env PANEL_BOARD_LIB="$SB/nolib")
 [ "$(echo "$PN" | jq -r '.sources.board.ok')" = true ] && [ "$(echo "$PN" | jq -r --arg e "$SB_BUILD" '.sources.board.value.features[] | select(.id==$e) | "\(.stage)/\(.next)/\(.done)/\(.total)"')" = "null/null/0/0" ] \
   && ok "board_flow 를 못 읽으면 단계·다음 차례 null 로 내고 수집은 계속" || ko "board_flow 없음" "$(echo "$PN" | jq -c .sources.board.ok)"
-
-# board-answer
-R=$("$SCRIPTS/board-answer" "$D" "옮김. Slack 칸은 숨겨" --json)
-[ "$(echo "$R" | jq -r .closed)" = true ] && [ "$(b show "$D" --json | jq -r 'if type=="array" then .[0] else . end | .status')" = closed ] && ok "board-answer: 코멘트 + 닫음" || ko "board-answer" "$R"
-b comments "$D" --json | jq -r '.[].text' | grep -q '사용자 답: 옮김. Slack 칸은 숨겨' && ok "board-answer: 원문 그대로 코멘트" || ko "코멘트 원문" ""
-R2=$("$SCRIPTS/board-answer" "$D" "다시" --json); [ "$(echo "$R2" | jq -r .already)" = true ] && [ "$(b comments "$D" --json | jq length)" = 1 ] && ok "board-answer: 이미 닫힌 카드는 그대로(반복 안전)" || ko "반복" "$R2"
-"$SCRIPTS/board-answer" t-nope "x" >/dev/null 2>&1; [ $? = 4 ] && ok "board-answer: 없는 카드 → 종료 4" || ko "없는 카드" ""
-"$SCRIPTS/board-answer" "$T" "내일" --keep-open >/dev/null; [ "$(b show "$T" --json | jq -r 'if type=="array" then .[0] else . end | .status')" = open ] && ok "board-answer --keep-open: 코멘트만" || ko "keep-open" ""
 
 # 작업판 없음 → 원료 실패, 다른 칸은 그대로
 P=$(env -u PANEL_GH_REPOS PANEL_BOARD_DIR="$SB/none" PANEL_ORCA=/usr/bin/false LRM_HUB_DIR="$SB/hub" bash "$SCRIPTS/panel_collect.sh" --print 2>/dev/null)

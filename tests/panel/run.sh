@@ -291,7 +291,7 @@ fi
 if command -v bd >/dev/null; then
   out=$(bash "$HERE/board_beads.sh" 2>&1); rc=$?
   echo "$out" | grep -E '^(PASS|FAIL) ' | sed 's/^/  /'
-  [ "$rc" = 0 ] && ok "작업판 원료·board-ask·board-answer 시험 통과" || ko "작업판 시험" "$(echo "$out" | grep -m2 '^FAIL' | tr '\n' ' ')"
+  [ "$rc" = 0 ] && ok "작업판 원료·board-ask 시험 통과" || ko "작업판 시험" "$(echo "$out" | grep -m2 '^FAIL' | tr '\n' ' ')"
 else
   printf 'SKIP  작업판 시험 — bd 없음\n'
 fi

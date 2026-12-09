@@ -68,7 +68,7 @@ bd list --status blocked                         # 막힌 카드
 | 결정 올리기 | `$HUB_SCRIPTS/board-ask "<질문>" --options "A => 결과\|B => 결과" --recommend A --runnable no --background "<배경>" --terms "<용어>" --doc <설명서.html> [--parent <epic>]` — 설명서 요건: 배경 상세 절·도식 SVG·선택지별 결과·추천 이유, 한 줄 한 사실. 하나라도 없으면 종료 2. 여러 카드 한 파일은 `--doc 경로#카드id`, 뼈대: `tests/board_cards/fixtures/standard.html` |
 | 승인 성격 | `board-ask "<무엇>" --gate approval --recommend 승인 --background "<배경>" --terms "<용어>" --doc <설명서.html> [--parent <epic>]` (패널에 ✋ 승인 배지) |
 | 사용자 할 일 | `board-ask "<할 일>" --kind user-todo --why "<이유>"`, 끝나면 `bd close <id>` |
-| 사용자 답 기록 | `$HUB_SCRIPTS/board-answer <id> "<사용자 원문>"` (보류면 `--keep-open`) |
+| 사용자 답 기록 | 사용자가 Orca 항목에서 답함. 작업판 카드는 `bd close <id> --reason "답: <원문>"` |
 
 두 도우미는 같은 제목의 열린 카드·이미 닫힌 카드를 다시 만들거나 닫지 않아 반복해도 안전하다. `--json`·`--dry-run`·`--help` 를 지원한다.
 
