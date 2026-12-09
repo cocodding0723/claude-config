@@ -84,11 +84,11 @@ class Run(unittest.TestCase):
         tool = FakeTool()
         self.go(tool, devices=["A42"])
         names = [c[1] if c[1] not in ("record", "lock") else f"{c[1]} {c[2]}" for c in tool.calls if c[0] == "R5CR30EPYZF"]
-        self.assertEqual(names, ["lock acquire", "install", "stop", "record start", "launch", "screenshot", "record stop", "logs", "stop",
+        self.assertEqual(names, ["lock acquire", "install", "stop", "record start", "launch", "screenshot", "screenshot", "record stop", "logs", "stop",
                                  "lock release"])
         r = self.run_json(1, "A42")
         self.assertEqual((r["status"], r["seed"]), ("ran", 1))
-        self.assertEqual(r["files"], {"screen": "screen.png", "video": "video.mp4", "logcat": "logcat.txt", "exit_info": "exit-info.txt"})
+        self.assertEqual(r["files"], {"boot": "boot.png", "screen": "screen.png", "video": "video.mp4", "logcat": "logcat.txt", "exit_info": "exit-info.txt"})
         monkey = [a for a in tool.adbs if "monkey" in a]
         self.assertIn("-s", monkey[0])
         self.assertIn("com.basakansoft.loverevolutionmaker.dev", monkey[0])

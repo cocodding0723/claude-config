@@ -60,6 +60,10 @@ excerpt_lines	20	티켓·보고에 싣는 오류 줄 수
 screen_diff_max	0.25	기대 화면(기준 이미지) 대비 다른 칸 비율 상한. 넘으면 실패
 baseline_dir	~/.config/lrm-hubs/qa/pr-smoke-baseline	입구 id 별 기준 화면(<입구>-<기기 이름>.png). 없으면 비교 안 함
 image_python	~/.cache/lrm-qa/venv/bin/python	기준 화면 비교용 Pillow 가 있는 python
+login_screen	account-ask	로그인 창 기준 화면 이름(baseline_dir/<이름>-<기기 이름>.png). 부팅 직후·끝 화면이 같으면 그 기기는 확인 불가. account-ask 는 계정 보유 질문 창
+login_screen	sign-in	Google·Apple 로그인 창(CI 개발 APK 는 익명 로그인 버튼이 꺼져 있음, 12-09 v1.0.4 366)
+login_diff_max	0.05	로그인 기준 화면과 같다고 보는 다른 칸 비율 상한(12-09 실측: 같은 창 0, 두 창 사이 0.19, 다른 화면 0.87)
+login_why	로그인 창에서 멈춤, 익명 로그인 버튼 없음	로그인 창 판정 사유 문구(보고·티켓에 그대로 나감)
 # ---- 실패 처리 ----
 jira_parent	LRM-1133	발급 티켓의 상위 에픽
 jira_labels	pr-smoke	발급 티켓 라벨

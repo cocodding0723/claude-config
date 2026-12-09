@@ -82,6 +82,7 @@ M -> P : send --url → hub_report 3줄
 | 오류 로그 | logcat 에서 `log_error` 정규식, `log_ignore` 제외 | `log_error_max`(0) 초과 |
 | 기대 화면 | `baseline_dir/<입구>-<기기>.png` 와 32×32 칸 비교 | 다른 칸 비율 `screen_diff_max`(0.25) 초과. 기준 이미지가 없으면 비교 안 함 |
 | 부팅 실패 | logcat `boot_fail`(`[RemoteAddressable] 원격 리소스 받기 실패`) | 튕김이 없으면 그 기기는 확인 불가 |
+| 로그인 창 | 부팅 직후(`boot.png`)·끝(`screen.png`) 화면이 `login_screen` 기준 화면과 `login_diff_max` 이하로 다름 | 튕김이 없으면 그 기기는 확인 불가. 로그인 창은 logcat 에 표시가 없어 화면으로 봄 |
 | 빌드 공통 오류 | 같은 기기 실행의 80% 이상에 같은 지문 | PR 판정에서 빼고 보고에 따로 |
 | 점검 항목 | 사람 말이라 자동 조작하지 않음 | 실패로 만들지 않고 `확인 불가` 로 보고 |
 

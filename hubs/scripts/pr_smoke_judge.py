@@ -8,6 +8,7 @@
          빌드 공통 오류: 그 기기에서 돈 실행 대부분(common_ratio)에 같은 지문으로 나온 오류. PR 판정에서 빼고 verdicts.json common 에 남김
   screen 기준 화면(baseline_dir/<입구>-<기기>.png)과 다른 칸 비율이 screen_diff_max 초과. 기준이 없으면 비교 안 함
   boot   boot_fail 정규식 줄이 있으면(로딩 멈춤) 튕김이 없는 한 그 기기는 확인 불가
+  login  부팅 직후·끝 화면이 로그인 기준 화면(baseline_dir/<login_screen>-<기기>.png)과 같으면 튕김이 없는 한 확인 불가
   item   점검 항목은 조작하지 않아 '확인 불가'로 남김(사람·입구 시나리오가 볼 것). 판정을 실패로 만들지 않음
 PR 판정: 한 기기라도 실패면 fail. 모든 기기가 돌지 못했으면(오류·빌드 미포함·잠금 실패) na. route skip 이면 skip. 그 밖 pass.
 화면 비교는 Pillow 가 있는 image_python 으로 이 파일의 diff 하위 명령을 따로 띄움(이 저장소 python 에 Pillow 의존 없음).
@@ -110,6 +111,16 @@ def screen_diff(pol: core.Policy, shot: str, base: str, run=subprocess.run) -> f
         return -1
 
 
+def login_gate(pol: core.Policy, rd: str, device: str) -> str:
+    """로그인 창에 멈춘 화면이면 그 기준 이름. 로그인 창은 logcat 에 표시가 없어 화면으로 봄"""
+    for shot in ("boot.png", "screen.png"):
+        for name in pol.lists["login_screen"]:
+            ratio = screen_diff(pol, os.path.join(rd, shot), os.path.join(pol.path("baseline_dir"), f"{name}-{device}.png"))
+            if 0 <= ratio <= pol.real("login_diff_max"):
+                return name
+    return ""
+
+
 def read(path: str) -> str:
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -136,6 +147,9 @@ def judge_device(pol: core.Policy, scen: dict, rd: str, device: str, common: set
     boot = [ln for ln in read(os.path.join(rd, "logcat.txt")).splitlines() if any(re.search(b, ln) for b in pol.lists["boot_fail"])]
     if boot and not events:  # 첫 화면 전에 멈추면 PR 화면을 못 봤으므로 통과·실패가 아니라 확인 불가
         return dict(out, verdict=NA, why=["부팅 실패(로딩에서 멈춤)"], excerpt=boot[:pol.num("excerpt_lines")])
+    gate = login_gate(pol, rd, device)
+    if gate and not events:  # 로그인 창을 넘지 못하면 무작위 조작 결과가 깨끗해도 PR 화면을 본 것이 아님
+        return dict(out, verdict=NA, why=[f"{pol.text('login_why')}({gate})"])
     shared = [ev for ev in errs if signature(ev) in common]
     errs = [ev for ev in errs if signature(ev) not in common]
     out["common_errors"] = len(shared)
@@ -196,7 +210,7 @@ def diff(a: str, b: str) -> float:
     from PIL import Image
     x = Image.open(a).convert("L").resize((GRID, GRID))
     y = Image.open(b).convert("L").resize((GRID, GRID))
-    px, py = list(x.getdata()), list(y.getdata())
+    px, py = x.tobytes(), y.tobytes()
     return sum(abs(p - q) > CELL_DIFF for p, q in zip(px, py)) / len(px)
 
 

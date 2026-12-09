@@ -190,6 +190,7 @@ class DeviceRun:
         ok = recording and self.step(res, "launch", lambda: self.dt("launch", "--clear-log", "--restart")) and ok
         if ok:
             self.sleep(p.num("boot_wait"))
+            self.step(res, "boot_screen", lambda: self.dt("screenshot", "--out", self.file(res, "boot", rd, "boot.png")))
             ok = self.step(res, "drive", lambda: self.drive(s))
         self.step(res, "screen", lambda: self.dt("screenshot", "--out", self.file(res, "screen", rd, "screen.png")))
         if recording:

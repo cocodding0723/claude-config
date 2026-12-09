@@ -2,6 +2,7 @@
 """pr_smoke_judge 시험: exit-info 시각 거르기(crash·ANR)·logcat 오류·무시 규칙·기기 합산·건너뜀·확인 불가·점검 항목 상태."""
 import os
 import unittest
+from unittest import mock
 
 import helpers
 import pr_smoke_core as core
@@ -122,6 +123,17 @@ class Judge(unittest.TestCase):
         _, v = self.verdicts()
         self.assertEqual(v[1]["verdict"], judge.NA)
         self.assertEqual(v[1]["devices"][0]["why"], ["부팅 실패(로딩에서 멈춤)"])
+
+    def test_login_screen_is_na_unless_crash(self):
+        self.put(1, "S24")
+        self.put(1, "A42", exit_info=EXIT)
+        same = lambda pol, shot, ref: 0.0 if os.path.basename(ref).startswith("sign-in-S24") and shot.endswith("boot.png") else 0.9
+        with mock.patch.object(judge, "screen_diff", same):
+            _, v = self.verdicts()
+        s24, a42 = v[1]["devices"]
+        self.assertEqual((s24["verdict"], a42["verdict"]), (judge.NA, judge.FAIL))
+        self.assertIn("sign-in", s24["why"][0])
+        self.assertEqual(v[1]["verdict"], judge.FAIL)
 
     def test_missing_logcat_is_na_not_pass(self):
         self.put(1, "S24")

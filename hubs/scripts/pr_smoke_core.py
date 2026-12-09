@@ -21,7 +21,7 @@ import qa_policy
 OFF, DRY, ON = "off", "dry", "on"
 MODE_FILE = "qa-pr-smoke.mode"
 POLICY_FILE = "pr-smoke.tsv"
-LIST_KEYS = ("qa_heading", "skip_path", "skip_ext", "area_rule", "device", "log_error", "log_ignore", "jira_labels", "boot_fail")
+LIST_KEYS = ("qa_heading", "skip_path", "skip_ext", "area_rule", "device", "log_error", "log_ignore", "jira_labels", "boot_fail", "login_screen")
 OPTIONAL = {"entry_cmd": "", "apk_branch": ""}
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
