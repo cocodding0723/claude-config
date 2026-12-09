@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 
+import orca_item
+
 APPROVE = re.compile(r"(병합|병합해\s*줘?|merge)\W*$", re.I)  # 답이 병합으로 끝남('병합', '7건 모두 병합')
 # ready(draft 해제, 12-03): 병합 승인도 ready 를 포함. 승인 요청 질문의 1번 선택지 문구('승인')도 인정
 APPROVE_READY = re.compile(r"(병합|병합해\s*줘?|merge|ready|승인|열어\s*줘?|올려\s*줘?|진행)\W*$", re.I)
@@ -15,11 +17,7 @@ BOTS_DIR = os.path.join(os.path.expanduser("~"), ".orca", "bots")
 
 def load(num):
     """항목 JSON(result). 실패는 None"""
-    try:
-        out = subprocess.run(["orca", "bot", "item", "show", str(num), "--json"], capture_output=True, text=True, timeout=15)
-        return json.loads(out.stdout)["result"] if out.returncode == 0 else None
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        return None
+    return orca_item.show(num, orca="orca")
 
 
 def bot_session(cwd, item):
