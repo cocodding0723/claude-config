@@ -27,6 +27,7 @@ WATCH_FILE = DIR / "ci-watch.txt"
 STATE = DIR / "ci-watch.state.json"
 GH = os.environ.get("LRM_GH", "gh")
 NOTIFY = os.environ.get("LRM_NOTIFY", str(DIR / "slack_notify.sh"))
+HUB_REPORT = os.environ.get("LRM_HUB_REPORT", str(Path(__file__).resolve().parent / "hub_report.py"))  # 리뷰 전달 실패 경고 경로(Orca 항목)
 ORCA = mt.find_orca()  # launchd 의 짧은 PATH 에서도 찾음(LRM_ORCA 우선)
 HUBS_TSV = DIR / "hubs.tsv"
 QA_SLUG = os.environ.get("LRM_QA_HUB_SLUG", "test-qa")  # 공통 원인 담당 허브
@@ -219,8 +220,9 @@ def relay_review(pr, checks, prev, baseline, dry, state):
             return
         path = review.write_summary(REVIEW_OUT, pr, hub, new)
         if not send_main(review.relay_text(pr, hub, len(new), path), "review"):
-            # 메인 전달 실패: Slack 경고로 알리고 다음 주기에 다시 전달
-            subprocess.run([NOTIFY, "--kind", "warn", "--tag", "ci-review", f"AI 리뷰 지적 메인 전달 실패\n\n• 무엇: PR #{pr['number']} 지적 {len(new)}건\n• 왜: 메인 받은 편지함 쓰기 실패\n• 결과: 다음 주기에 다시 보냄\n\n👉 답: hub-inbox 폴더 권한·디스크 확인\n\n참고: {path}"])
+            # 메인 전달 실패: Orca 항목 경고로 알리고 다음 주기에 다시 전달
+            subprocess.run([sys.executable, "-I", HUB_REPORT, "add", "--hub", "ci-review", "--task", "없음", "--kind", "warn",
+                            "--text", f"AI 리뷰 지적 메인 전달 실패: PR #{pr['number']} 지적 {len(new)}건\n왜: 메인 받은 편지함 쓰기 실패, 다음 주기에 다시 보냄\n답: hub-inbox 폴더 권한·디스크 확인 (`{path}`)"])
             return
     prev[SEEN] = sorted(seen | {f["id"] for f in new})
 

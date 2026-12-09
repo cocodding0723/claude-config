@@ -6,7 +6,7 @@ PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); echo "PASS  $1"; }
 ko() { FAIL=$((FAIL + 1)); echo "FAIL  $1 — ${2:-}"; }
 D=$(mktemp -d "${TMPDIR:-/tmp}/cc-ciwatch.XXXXXX"); trap 'rm -rf "$D"' EXIT
-export FAKE_DIR="$D" LRM_HUB_DIR="$D" LRM_GH="$HERE/fake_gh.sh" LRM_NOTIFY="$HERE/fake_send.sh" LRM_ORCA="$HERE/fake_orca.sh" LRM_MAIN_ENV="$D/main.env"
+export FAKE_DIR="$D" LRM_HUB_DIR="$D" LRM_GH="$HERE/fake_gh.sh" LRM_NOTIFY="$HERE/fake_send.sh" LRM_HUB_REPORT="$HERE/fake_hub_report.py" LRM_ORCA="$HERE/fake_orca.sh" LRM_MAIN_ENV="$D/main.env"
 printf 'OTHER=x\nMAIN_TERMINAL=term_abc\n' > "$D/main.env"  # 핸들이 있어도 메인 터미널 send 는 없어야 함
 MJ="$D/hub-inbox/main.jsonl"
 chmod +x "$HERE"/fake_*.sh
@@ -65,7 +65,7 @@ body "1:옛 지적,새 지적 A:널 검사 빠짐"; rv pending; run; [ ! -s "$MJ
 rv pass; run; grep -q "\[CI→메인\] AI 리뷰 지적 2건 PR#700 · 담당 허브 VFX 허브(vfx)" "$MJ" && ! grep -q "^terminal send" "$D/orca.log" && grep -q '"source":"ci_watch"' "$MJ" && ok "새 지적 2건(권장+필수) → 메인 받은 편지함(터미널 send 없음), VFX 허브 매핑" || ko "메인 전달" "$(cat "$MJ")"
 f=$(ls "$D"/ci-review/PR-700-*.md 2>/dev/null | head -1); grep -q "\[필수·correctness\] 널 검사 빠짐" "$f" && grep -q "강제 push·dev 병합 금지" "$f" && ! grep -q "옛 지적" "$f" && ok "요약 파일: 새 지적만, 처리 규칙 포함" || ko "요약 파일" "$f"
 : > "$D/orca.log"; rm -f "$MJ"; run; [ ! -s "$D/orca.log" ] && ok "같은 지적 재전달 없음" || ko "중복 전달"
-body "1:옛 지적,새 지적 A,셋째:널 검사 빠짐"; rm -rf "$D/hub-inbox"; : > "$D/hub-inbox"; run; rm -f "$D/hub-inbox"; grep -q "메인 전달 실패" "$D/sent.log" && ok "편지함 쓰기 실패 → Slack 경고" || ko "실패 경고"
+body "1:옛 지적,새 지적 A,셋째:널 검사 빠짐"; rm -rf "$D/hub-inbox"; : > "$D/hub-inbox"; run; rm -f "$D/hub-inbox"; grep -q "add --hub ci-review --task 없음 --kind warn --text AI 리뷰 지적 메인 전달 실패" "$D/report.log" && ! grep -q "메인 전달 실패" "$D/sent.log" && ok "편지함 쓰기 실패 → Orca 항목 경고(Slack 없음)" || ko "실패 경고" "$(cat "$D/report.log" 2>/dev/null)"
 run; grep -q "지적 1건" "$MJ" && ok "실패분 다음 주기 재전달" || ko "재전달" "$(cat "$MJ")"
 python3 -c '
 import sys;sys.path.insert(0,sys.argv[1]);import ci_review as r
