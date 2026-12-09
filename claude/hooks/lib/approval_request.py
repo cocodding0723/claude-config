@@ -13,6 +13,8 @@ import subprocess
 import sys
 import time
 
+import orca_item
+
 STATE = "approval-requests.json"
 HUB = "hook-approval"  # outbox 보고의 허브 이름(봇 항목 제목 앞머리)
 TOPIC = "approval:"
@@ -113,12 +115,7 @@ def item_answer(item):
 
 
 def _show(iid):
-    try:
-        out = subprocess.run([os.environ.get("ORCA_BIN", "orca"), "bot", "item", "show", iid, "--json"],
-                             capture_output=True, text=True, timeout=15)
-        return json.loads(out.stdout)["result"] if out.returncode == 0 else None
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        return None
+    return orca_item.show(iid)
 
 
 def _item_id(hub_dir, did):
