@@ -22,6 +22,7 @@ FAKE = textwrap.dedent("""\
           "getprop ro.serialno") echo S1 ;;
           *dumpsys*) echo "versionName=9.9" ;;
         esac ;;
+      connect) echo "$2" > "$FAKE_CONNECT_LOG"; echo "failed to connect" ;;
       install) if [ -n "$FAKE_INSTALL_FAIL" ]; then echo "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]" >&2; exit 1; fi; echo Success ;;
     esac
     """)
@@ -89,6 +90,18 @@ class DeviceTest(unittest.TestCase):
         rc, r = self.run_tool("install", "--serial", "S2", "--owner", "a", "--apk", self.apk, FAKE_INSTALL_FAIL="1")
         self.assertEqual(rc, 5)
         self.assertIn("서명", r["error"])
+
+    def test_missing_device_tries_saved_addr(self):
+        log = os.path.join(self.tmp.name, "connect.log")
+        os.makedirs(os.path.join(self.env["LRM_DEVICE_LOCK_DIR"], ".addr"))
+        with open(os.path.join(self.env["LRM_DEVICE_LOCK_DIR"], ".addr", "GONE"), "w") as f:
+            f.write("10.0.0.9:5555")
+        self.run_tool("lock", "acquire", "--serial", "GONE", "--owner", "a")
+        rc, r = self.run_tool("screenshot", "--serial", "GONE", "--owner", "a", "--out", os.path.join(self.tmp.name, "s.png"), FAKE_CONNECT_LOG=log)
+        self.assertEqual(rc, 3)
+        self.assertIn("원인", r["error"])
+        with open(log) as f:
+            self.assertEqual(f.read().strip(), "10.0.0.9:5555")
 
     def test_usage_errors(self):
         self.assertEqual(self.run_tool("lock", "acquire", "--serial", "S1")[0], 2)

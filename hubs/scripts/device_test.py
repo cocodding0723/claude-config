@@ -128,13 +128,82 @@ def devices(adb):
     return sorted(by.values(), key=lambda d: d["serial"])
 
 
+def addr_file(serial):
+    return os.path.join(LOCK_DIR, ".addr", serial)
+
+
+def remember_addrs(adb):
+    """무선 기기의 IP:포트를 저장. 연결이 끊겨 목록에서 빠져도 다시 adb connect 할 수 있게."""
+    os.makedirs(os.path.dirname(addr_file("x")), exist_ok=True)
+    for line in adb.run("mdns", "services", check=False, timeout=15).stdout.splitlines():
+        m = re.match(r"^adb-([A-Za-z0-9]+)-\S+\s+_adb-tls-connect\._tcp\s+([\d.]+:\d+)", line)
+        if m:
+            with open(addr_file(m.group(1)), "w") as f:
+                f.write(m.group(2))
+
+
+def reconnect(adb, serial):
+    try:
+        with open(addr_file(serial)) as f:
+            addr = f.read().strip()
+    except OSError:
+        return None
+    r = adb.run("connect", addr, check=False, timeout=20)
+    return addr if "connected" in (r.stdout or "") else None
+
+
 def target(adb, serial):
-    for d in devices(adb):
-        if d["serial"] == serial:
-            if not d["id"]:
-                raise Fail(EXIT_BUSY, f"기기 {serial} 상태 {d['state']}. 조치: 화면 잠금 해제·USB 디버깅 허용 확인")
-            return d["id"]
-    raise Fail(EXIT_BUSY, f"기기 {serial} 없음. 조치: device_test.py devices 로 시리얼 확인, 무선이면 adb connect")
+    found = None
+    for attempt in range(2):
+        found = next((d for d in devices(adb) if d["serial"] == serial), None)
+        if found and found["id"]:
+            remember_addrs(adb)
+            return found["id"]
+        # 무선 기기가 빠지면 저장된 주소로 한 번 다시 붙음(밤샘 실행 대비)
+        if attempt == 0 and not reconnect(adb, serial):
+            break
+        time.sleep(3)
+    if found:
+        raise Fail(EXIT_BUSY, f"기기 {serial} 상태 {found['state']}. 원인: 화면 잠금·디버깅 허용 대기. 조치: 화면 잠금 해제·USB 디버깅 허용 확인")
+    raise Fail(EXIT_BUSY, f"기기 {serial} 연결 끊김(목록·mDNS 에 없음, 저장 주소 재연결 실패). 원인: 무선 디버깅 꺼짐·Wi-Fi 절전 추정. "
+               "조치: 기기에서 무선 디버깅 다시 켜기 또는 USB 연결 뒤 device_test.py devices")
+
+
+STAYON = "stayon.json"
+
+
+def stay_on(adb, serial):
+    """점검 중 화면 꺼짐 방지. 이전 값을 잠금 폴더에 두고 반납 때 되돌림."""
+    try:
+        tid = target(adb, serial)
+    except Fail:
+        return
+    prev = adb.run("shell", "settings", "get", "global", "stay_on_while_plugged_in", serial=tid, check=False).stdout.strip()
+    with open(os.path.join(lock_path(serial), STAYON), "w") as f:
+        json.dump({"prev": prev}, f)
+    adb.run("shell", "svc", "power", "stayon", "true", serial=tid, check=False)
+    adb.run("shell", "input", "keyevent", "KEYCODE_WAKEUP", serial=tid, check=False)
+
+
+def restore_stay(adb, serial):
+    try:
+        with open(os.path.join(lock_path(serial), STAYON)) as f:
+            prev = json.load(f)["prev"]
+    except (OSError, ValueError, KeyError):
+        return
+    try:
+        tid = target(adb, serial)
+    except Fail:
+        return
+    if prev.isdigit():
+        adb.run("shell", "settings", "put", "global", "stay_on_while_plugged_in", prev, serial=tid, check=False)
+    else:
+        adb.run("shell", "svc", "power", "stayon", "false", serial=tid, check=False)
+
+
+def release(adb, serial):
+    restore_stay(adb, serial)
+    shutil.rmtree(lock_path(serial), ignore_errors=True)
 
 
 # ---------- 잠금 ----------
@@ -237,19 +306,22 @@ def cmd_lock(a, adb):
     if a.command:
         cmd = a.command
         lk = acquire(adb, a.serial, a.owner, a.wait, pid=os.getpid())
+        stay_on(adb, lk["serial"])
         t0 = time.time()
         try:
             rc = subprocess.call(cmd, env=dict(os.environ, LRM_DEVICE_SERIAL=lk["serial"]))
         finally:
-            shutil.rmtree(lock_path(lk["serial"]), ignore_errors=True)
+            release(adb, lk["serial"])
         return {"serial": lk["serial"], "rc": rc, "sec": round(time.time() - t0, 1), "_rc": rc}
     if a.op == "acquire":
-        return {"lock": acquire(adb, a.serial, a.owner, a.wait)}
+        lk = acquire(adb, a.serial, a.owner, a.wait)
+        stay_on(adb, lk["serial"])
+        return {"lock": lk}
     if a.op == "release":
         lk = read_lock(a.serial)
         if lk and lk.get("owner") != a.owner and not stale(lk):
             raise Fail(EXIT_HELD, f"{lk.get('owner')} 의 잠금이라 반납 안 함", holder=lk.get("owner"))
-        shutil.rmtree(lock_path(a.serial), ignore_errors=True)
+        release(adb, a.serial)
         return {"released": a.serial}
     if a.op == "status":
         return {"locks": [d for d in (read_lock(s) for s in sorted(os.listdir(LOCK_DIR)) if os.path.isdir(lock_path(s))) if d] if os.path.isdir(LOCK_DIR) else []}
