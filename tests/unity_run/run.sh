@@ -123,5 +123,12 @@ LRM_ACCEL=0 LRM_DEFAULTS="$SB/defaults" LRM_ACCEL_ENDPOINT="$EP" bash "$UR" --na
 [ ! -f "$SB/writes" ] && ok "LRM_ACCEL=0 이면 설정 안 씀" || ko "끄기" "$(cat "$SB/writes")"
 kill "$srv" 2>/dev/null; wait "$srv" 2>/dev/null
 
+# 12-09: open 으로 넘겨도 바이너리 직접 실행(child 가 Unity), -logFile 없으면 작업 공간 Logs/Editor.log
+printf '#!/bin/bash\necho "$@" > "%s"\n' "$SB/args" > "$FU/Unity"; mkdir -p "$SB/ws/p"; rm -f "$SB/args"
+LRM_ACCEL=0 bash "$UR" --name t:open -- open -g -n -a "$SB/fake/Unity.app" --args -projectPath "$SB/ws/p" 2>/dev/null
+[ "$(cat "$SB/args" 2>/dev/null)" = "-projectPath $SB/ws/p -logFile $SB/ws/p/Logs/Editor.log" ] && ok "open → Unity 직접 실행 + 작업 공간 로그" || ko "open 바꾸기" "$(cat "$SB/args" 2>/dev/null)"
+LRM_ACCEL=0 bash "$UR" --name t:log -- "$FU/Unity" -projectPath "$SB/ws/p" -logFile - 2>/dev/null
+[ "$(cat "$SB/args")" = "-projectPath $SB/ws/p -logFile -" ] && ok "-logFile 을 준 경우 그대로" || ko "logFile 유지" "$(cat "$SB/args")"
+
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
