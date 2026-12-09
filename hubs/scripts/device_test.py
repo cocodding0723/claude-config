@@ -61,16 +61,24 @@ class Adb:
 
     def run(self, *args, serial=None, check=True, timeout=120, binary=False):
         cmd = self.base + (["-s", serial] if serial else []) + list(args)
+        for i in range(int(os.environ.get("LRM_ADB_RETRY", "3"))):
+            p = self._once(cmd, args, timeout, binary)
+            err = p.stderr if isinstance(p.stderr, str) else p.stderr.decode(errors="replace")
+            # 다른 작업(Unity 번들 adb 등)이 서버를 죽이면 무선 기기가 다시 붙기까지 몇 초. 그 사이 실패는 재시도
+            if p.returncode == 0 or not re.search(r"not found|daemon not running|device offline|no devices", err):
+                break
+            time.sleep(6)
+        if check and p.returncode != 0:
+            raise Fail(EXIT_ADB, f"adb 실패: {' '.join(args[:3])} — {err.strip()[:300]}")
+        return p
+
+    def _once(self, cmd, args, timeout, binary):
         try:
-            p = subprocess.run(cmd, capture_output=True, timeout=timeout, text=not binary)
+            return subprocess.run(cmd, capture_output=True, timeout=timeout, text=not binary)
         except FileNotFoundError:
             raise Fail(EXIT_ADB, "adb 없음. 조치: Android SDK platform-tools 를 PATH 에 넣거나 LRM_ADB 지정")
         except subprocess.TimeoutExpired:
             raise Fail(EXIT_ADB, f"adb 응답 없음({timeout}초): {' '.join(args[:3])}. 조치: 기기 화면 잠금·연결 확인 뒤 다시")
-        if check and p.returncode != 0:
-            err = (p.stderr or b"" if binary else p.stderr or "").strip()
-            raise Fail(EXIT_ADB, f"adb 실패: {' '.join(args[:3])} — {str(err)[:300]}")
-        return p
 
     def popen(self, *args, serial=None):
         cmd = self.base + (["-s", serial] if serial else []) + list(args)
@@ -263,7 +271,7 @@ def cmd_install(a, adb):
             hint = "기존 앱과 서명이 다름. 조치: 사람 승인 뒤 adb uninstall(데이터 삭제됨) 또는 다른 기기·에뮬레이터 사용. 이 도구는 앱을 지우지 않음"
         elif "VERSION_DOWNGRADE" in text:
             hint = "설치된 버전이 더 높음. 조치: 사람 승인 뒤 지우고 설치"
-        raise Fail(EXIT_ADB, f"설치 실패: {text[-300:]}" + (f". {hint}" if hint else ""), sec=sec)
+        raise Fail(EXIT_ADB, f"설치 실패(rc={p.returncode}): {text[-300:] or '출력 없음, adb 서버 끊김 의심'}" + (f". {hint}" if hint else ""), sec=sec)
     ver = adb.run("shell", "dumpsys", "package", APP, serial=tid, check=False).stdout
     m = re.search(r"versionName=(\S+)", ver)
     return {"serial": a.serial, "installed": APP, "version": m.group(1) if m else None, "sec": sec}
