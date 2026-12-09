@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""이 컴퓨터의 설정 값(values.env) 읽기. 셸 쪽은 lib/chat.sh 가 같은 파일을 읽음.
+"""이 컴퓨터의 설정 값(values.env) 읽기.
 파일: CLAUDE_CONFIG_VALUES(시험용) → ~/.config/claude-config/values.env. 없거나 못 읽으면 빈 값."""
 import contextlib
 import os
