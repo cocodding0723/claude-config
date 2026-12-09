@@ -1,0 +1,100 @@
+"""device_test.py 시험: 시리얼 묶기·잠금·설치 실패 안내·사용법 오류. 가짜 adb 와 임시 잠금 폴더만 씀."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
+TOOL = os.path.join(REPO, "hubs", "scripts", "device_test.py")
+
+# 같은 기기 S1 이 mDNS·IP 두 줄, S2 는 USB 한 줄
+FAKE = textwrap.dedent("""\
+    #!/bin/sh
+    [ "$1" = "-s" ] && { DEV="$2"; shift 2; }
+    case "$1" in
+      devices) printf 'List of devices attached\\nadb-S1-abc._adb-tls-connect._tcp device model:A\\n10.0.0.5:4000 device model:A\\nS2 device model:B\\n' ;;
+      shell)
+        shift
+        case "$*" in
+          "getprop ro.serialno") echo S1 ;;
+          *dumpsys*) echo "versionName=9.9" ;;
+        esac ;;
+      install) if [ -n "$FAKE_INSTALL_FAIL" ]; then echo "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]" >&2; exit 1; fi; echo Success ;;
+    esac
+    """)
+
+
+class DeviceTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        adb = os.path.join(self.tmp.name, "adb")
+        with open(adb, "w") as f:
+            f.write(FAKE)
+        os.chmod(adb, 0o755)
+        self.apk = os.path.join(self.tmp.name, "a.apk")
+        open(self.apk, "w").close()
+        self.env = dict(os.environ, LRM_ADB=adb, LRM_DEVICE_LOCK_DIR=os.path.join(self.tmp.name, "locks"), LRM_DEVICE_RETRY_S="0")
+        self.env.pop("LRM_ADB_PORT", None)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_tool(self, *args, **env):
+        p = subprocess.run([sys.executable, TOOL, *args], capture_output=True, text=True, env=dict(self.env, **env))
+        return p.returncode, (json.loads(p.stdout) if p.stdout.strip() else {})
+
+    def test_same_device_two_lines_is_one(self):
+        rc, r = self.run_tool("devices")
+        self.assertEqual(rc, 0)
+        self.assertEqual([d["serial"] for d in r["devices"]], ["S1", "S2"])
+        s1 = r["devices"][0]
+        self.assertEqual(len(s1["transports"]), 2)
+        self.assertEqual(s1["id"], "adb-S1-abc._adb-tls-connect._tcp")  # mDNS 를 IP 보다 먼저
+
+    def test_lock_excludes_other_owner(self):
+        self.assertEqual(self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "a")[0], 0)
+        rc, r = self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "b")
+        self.assertEqual(rc, 3)
+        self.assertIn("조치", r["error"])
+        rc, _ = self.run_tool("install", "--serial", "S1", "--owner", "b", "--apk", self.apk)
+        self.assertEqual(rc, 4)
+        self.assertEqual(self.run_tool("lock", "release", "--serial", "S1", "--owner", "b")[0], 4)
+        self.assertEqual(self.run_tool("lock", "release", "--serial", "S1", "--owner", "a")[0], 0)
+        self.assertEqual(self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "b")[0], 0)
+
+    def test_any_picks_free_device(self):
+        self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "a")
+        rc, r = self.run_tool("lock", "acquire", "--serial", "any", "--owner", "b")
+        self.assertEqual((rc, r["lock"]["serial"]), (0, "S2"))
+        rc, _ = self.run_tool("lock", "acquire", "--serial", "any", "--owner", "c")
+        self.assertEqual(rc, 3)
+
+    def test_expired_lease_is_taken(self):
+        self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "a", LRM_DEVICE_LEASE_S="-1")
+        self.assertEqual(self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "b")[0], 0)
+
+    def test_wrap_releases_and_passes_rc(self):
+        rc, r = self.run_tool("lock", "--serial", "S2", "--owner", "w", "--", "sh", "-c", 'test "$LRM_DEVICE_SERIAL" = S2 && exit 7')
+        self.assertEqual((rc, r["rc"]), (7, 7))
+        self.assertEqual(self.run_tool("lock", "status")[1]["locks"], [])
+
+    def test_install_needs_lock_and_reports_signature(self):
+        self.assertEqual(self.run_tool("install", "--serial", "S2", "--owner", "a", "--apk", self.apk)[0], 4)
+        self.run_tool("lock", "acquire", "--serial", "S2", "--owner", "a")
+        rc, r = self.run_tool("install", "--serial", "S2", "--owner", "a", "--apk", self.apk)
+        self.assertEqual((rc, r["version"]), (0, "9.9"))
+        rc, r = self.run_tool("install", "--serial", "S2", "--owner", "a", "--apk", self.apk, FAKE_INSTALL_FAIL="1")
+        self.assertEqual(rc, 5)
+        self.assertIn("서명", r["error"])
+
+    def test_usage_errors(self):
+        self.assertEqual(self.run_tool("lock", "acquire", "--serial", "S1")[0], 2)
+        p = subprocess.run([sys.executable, TOOL, "--help"], capture_output=True, text=True)
+        self.assertIn("종료:", p.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
