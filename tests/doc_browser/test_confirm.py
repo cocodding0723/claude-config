@@ -5,7 +5,7 @@ import os
 import time
 import unittest
 
-import test_decide as td
+from fake_hub import HUBH, FakeHub
 from test_server import ServerBase
 
 KEY_CMD, KEY_WIN, KEY_SHEET = "hub:alpha:1", "hub:alpha:3", "hub:alpha:2"
@@ -17,12 +17,10 @@ SNAP_ITEMS = [
 ]
 
 
-class ConfirmTest(ServerBase):
-    prepare_hub = td.DecideTest.prepare
-    fwrite, sends, hub_sends, main_sends = td.DecideTest.fwrite, td.DecideTest.sends, td.DecideTest.hub_sends, td.DecideTest.main_sends
-
+class ConfirmTest(FakeHub, ServerBase):
     def prepare(self):
         self.prepare_hub()
+        self.env.jsonl("hub-reports.jsonl", [{"decision_id": "D-0001", "hub": "alpha"}])
         self.snap = os.path.join(self.env.hub, "progress.json")
         os.environ.update({"LRM_PROGRESS": self.snap, "LRM_DIGEST_REPOS": "Org/Repo", "LRM_DIGEST_GH": os.path.join(self.env.tmp.name, "no-gh"),
                            "LRM_LEDGER": os.path.join(self.env.hub, "no-ledger.tsv")})
@@ -59,10 +57,11 @@ class ConfirmTest(ServerBase):
         j = json.loads(self.req("GET", "/api/confirm")[2])
         by = {i["key"]: i for i in j["items"]}
         self.assertEqual({k: v["kind"] for k, v in by.items()}, {"decision:D-0001": "decision", KEY_CMD: "command", KEY_SHEET: "sheet", KEY_WIN: "window"})
-        self.assertEqual((j["todo"], j["done"]), (4, 0))
+        self.assertEqual((j["todo"], j["done"]), (3, 1))  # 결정은 Orca 항목이 추적해 이 목록에서는 끝난 것으로 봄(12-09)
+        self.assertEqual((by["decision:D-0001"]["state"], by["decision:D-0001"]["basis"]), ("done", "Orca 항목에서 답함"))
         self.assertEqual(by[KEY_CMD]["command"], "bash run.sh")
         self.assertTrue(by[KEY_WIN]["confirmable"] and not by["decision:D-0001"]["confirmable"])
-        self.assertEqual(j["items"][0]["kind"], "decision")  # 종류 순서
+        self.assertEqual(j["items"][0]["kind"], "command")  # 종류 순서(안 함 먼저)
 
     def test_related_docs_link_by_decision_id(self):
         self.env.write(self.env.docs, "dec.html", "<!doctype html><title>결정 문서</title><h1>결정 문서</h1>D-0001")
@@ -101,64 +100,14 @@ class ConfirmTest(ServerBase):
         self.assertEqual(self.sends(), [])
 
     def test_hub_failure_falls_back_to_main_and_keeps_record(self):
-        os.environ["FAKE_SEND_FAIL"] = f"{td.HUBH}:terminal_handle_stale"
+        os.environ["FAKE_SEND_FAIL"] = f"{HUBH}:terminal_handle_stale"
         st, j = self.confirm(KEY_WIN)
         self.assertEqual((st, j["via"]), (200, "proxy"))
         self.assertEqual(self.items()[KEY_WIN]["state"], "done")
 
-    # ---- 전달 기록·재전달 ----
-    def deliveries(self):
-        with open(os.path.join(self.env.hub, "answer-delivery.jsonl"), encoding="utf-8") as f:
-            return [json.loads(x) for x in f if x.strip()]
-
-    def confirm_ts(self, key=KEY_CMD):
-        with open(os.path.join(self.env.hub, "confirm-log.jsonl"), encoding="utf-8") as f:
-            return str([json.loads(x) for x in f if json.loads(x)["key"] == key][-1]["at"])
-
-    def seed_delivery(self, state, ok, at, key=KEY_CMD):
-        """확인 직후 성공으로 남은 전달 기록을 시험용 상태로 바꿈"""
-        self.env.jsonl("answer-delivery.jsonl", [{"decision_id": key, "parent_ts": self.confirm_ts(key), "state": state, "ok": ok, "at": at}])
-        os.path.exists(self.env.hub)
-
-    def test_delivery_result_is_recorded_pending_then_result(self):
-        self.confirm(KEY_CMD)
-        self.assertEqual([(d["state"], d["ok"]) for d in self.deliveries()], [("pending", None), ("hub", True)])
-        self.assertEqual(self.deliveries()[0]["parent_ts"], self.confirm_ts())
-
     def test_second_press_after_success_does_not_resend(self):
         self.confirm(KEY_CMD)
         self.confirm(KEY_CMD)
-        self.assertEqual(len(self.hub_sends()), 1)
-
-    def test_failed_delivery_is_redelivered_once_on_second_press(self):
-        self.confirm(KEY_CMD)
-        self.seed_delivery("lost", False, int(time.time()))
-        st, j = self.confirm(KEY_CMD)
-        self.assertEqual((st, j["ok"], j.get("already")), (200, True, None))
-        self.assertEqual(len(self.hub_sends()), 2)
-        self.assertEqual(self.audit()[-1]["result"], "redeliver:hub:ok")
-        self.assertTrue(self.confirm(KEY_CMD)[1]["already"])  # 재전달은 1회뿐
-        self.assertEqual(len(self.hub_sends()), 2)
-
-    def test_stale_pending_is_redelivered_but_fresh_pending_is_not(self):
-        self.confirm(KEY_CMD)
-        self.seed_delivery("pending", None, int(time.time()))
-        self.assertTrue(self.confirm(KEY_CMD)[1]["already"])
-        self.assertEqual(len(self.hub_sends()), 1)
-        self.seed_delivery("pending", None, 1)
-        self.assertEqual(self.confirm(KEY_CMD)[1]["via"], "hub")
-        self.assertEqual(len(self.hub_sends()), 2)
-
-    def test_timeout_unknown_is_never_redelivered(self):
-        self.confirm(KEY_CMD)
-        self.seed_delivery("unknown", False, 1)
-        self.assertTrue(self.confirm(KEY_CMD)[1]["already"])
-        self.assertEqual(len(self.hub_sends()), 1)
-
-    def test_confirm_without_delivery_rows_is_not_resent(self):
-        self.confirm(KEY_CMD)
-        os.remove(os.path.join(self.env.hub, "answer-delivery.jsonl"))
-        self.assertTrue(self.confirm(KEY_CMD)[1]["already"])
         self.assertEqual(len(self.hub_sends()), 1)
 
     # ---- 원천 읽기 실패 ----
@@ -215,7 +164,7 @@ class ConfirmTest(ServerBase):
     def test_ui_sends_only_item_key_and_has_per_kind_actions(self):
         ui = open(os.path.join(os.path.dirname(self.db.__file__), "doc_browser_ui.html"), encoding="utf-8").read()
         self.assertIn('JSON.stringify({id: it.key})', ui)
-        for needle in ('"/api/confirm"', 'openDecision(it.did, it.ts)', "PR 열기", "복사", "했음", 'rel: "noopener noreferrer"'):
+        for needle in ('"/api/confirm"', 'Orca 항목에서 답', "PR 열기", "복사", "했음", 'rel: "noopener noreferrer"'):
             self.assertIn(needle, ui)
 
 

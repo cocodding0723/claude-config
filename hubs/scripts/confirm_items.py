@@ -4,7 +4,7 @@
 항목 = 종류 + 상태(todo|done) + 근거. 종류 6개: 결정 카드 · PR 병합 · 검수 자료 · 직접 실행 명령 · 시트/콘솔 작업 · 창 승인.
 행 규칙·근거 조회는 todo_items·todo_facts 를 그대로 씀(복사 없음). 이 모듈이 더하는 것은 직접 입력 3분류, 확인 기록, 사라진 항목의 완료 판정.
 근거(상태가 done 인 이유):
-  결정  카드 닫힘(answer_store 기록: 문서 사이트·Slack 어느 쪽 답인지 표기)
+  결정  Orca 항목이 추적(12-09). 이 목록에서는 끝난 것으로 봄
   PR    gh 병합·닫힘(저장소별 키 pr:owner/name#N)
   그 밖  확인 기록(confirm-log.jsonl, 사용자가 '했음'을 누름) 또는 허브 상태에서 사라짐(허브 보고)
 사라진 항목을 기억하는 명부(confirm-seen.json)가 있어야 병합된 PR·끝난 허브 항목을 '함' 으로 보여 줌. 근거 없이 사라진 결정·PR 은 목록에서 뺌.
@@ -20,7 +20,6 @@ import time
 from dataclasses import dataclass, field, fields
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import answer_store  # noqa: E402
 import card_actions as actions  # noqa: E402
 import todo_facts  # noqa: E402
 import todo_items  # noqa: E402
@@ -28,6 +27,7 @@ import todo_items  # noqa: E402
 DECISION, MERGE, REVIEW, COMMAND, SHEET, WINDOW = "decision", "merge", "review", "command", "sheet", "window"
 KINDS = ((DECISION, "🙋 결정 카드"), (MERGE, "🔀 PR 병합"), (REVIEW, "👀 검수 자료"), (COMMAND, "⌨️ 직접 실행 명령"), (SHEET, "📋 시트·콘솔 작업"), (WINDOW, "🪟 창 승인"))
 KIND_LABEL = dict(KINDS)
+SOURCE_NAME = {"docsite": "문서 사이트"}  # 확인 기록 source → 보이는 이름
 KIND_ORDER = tuple(k for k, _ in KINDS)
 TODO, DONE = "todo", "done"
 CONFIRMABLE = (REVIEW, COMMAND, SHEET, WINDOW)  # '했음' 버튼으로 확인 기록을 남길 수 있는 종류. 결정·병합은 근거가 따로 있음
@@ -112,7 +112,7 @@ class Store:
             if valid_log(self.confirmed(), key, since):
                 return False
             rec = {"key": key, "source": source, "at": int(time.time() if now is None else now)}
-            answer_store.AnswerStore.append(self.log, json.dumps(rec, ensure_ascii=False) + "\n")
+            actions.append_line(self.log, json.dumps(rec, ensure_ascii=False) + "\n")
         return True
 
     def confirmed(self) -> dict:
@@ -160,20 +160,11 @@ class Store:
             raise
 
 
-def decision_basis(did: str, store_dir: str) -> str:
-    """결정 카드가 닫힌 근거 문장. 답 기록이 있으면 어느 쪽 답인지, 없으면 카드 닫힘만"""
-    st = answer_store.AnswerStore(store_dir)
-    card = st.find_card(did)
-    by = st.first_answer(did, card["ts"]) if card else ""
-    return answer_store.LATE_TEXT.get(by, "") if by else "결정 카드 닫힘"
-
-
 def closed_basis(targets, facts, store_dir: str) -> str:
     """끝난 대상의 근거 문장(첫 대상 기준)"""
     for t in targets:
-        m = _DECISION_KEY.match(t)
-        if m:
-            return decision_basis(m.group(1), store_dir)
+        if _DECISION_KEY.match(t):
+            return "Orca 항목에서 답함"
         if t.startswith(todo_facts.PR_PREFIX):
             info = facts.pr(t[len(todo_facts.PR_PREFIX):]) or {}
             return f"#{t[len(todo_facts.PR_PREFIX):]} {'병합됨' if info.get('state') == 'MERGED' else '닫힘'}"
@@ -183,7 +174,7 @@ def closed_basis(targets, facts, store_dir: str) -> str:
 
 
 def log_basis(rec: dict) -> str:
-    src = answer_store.SOURCE_NAME.get(rec.get("source"), str(rec.get("source") or ""))
+    src = SOURCE_NAME.get(rec.get("source"), str(rec.get("source") or ""))
     return f"사용자 확인 — {src} {time.strftime('%m-%d %H:%M', time.localtime(rec.get('at', 0)))}"
 
 
@@ -194,39 +185,6 @@ def from_row(row, raw_title: str) -> Item:
     return Item(row.key, kind, TODO, row.title, row.hub, row.urgency, row.since, row.answer, tuple(row.targets), row=row,
                 command=cmd.group(1).strip() if cmd and kind == COMMAND else "", url=pr_url(row.key),
                 did=m.group(1) if m else next((t[len("decision:"):] for t in row.targets if t.startswith("decision:")), ""))
-
-
-def link_cards(it: Item, raw_title: str, st: answer_store.AnswerStore) -> list:
-    """결정 항목의 카드 기록 목록. 번호는 항목이 가진 것, 없으면 원문에서 D-번호를 찾되 카드 기록이 있을 때만 연결함"""
-    for did in dict.fromkeys(([it.did] if it.did else []) + todo_items._CODE.findall(raw_title)):
-        cards = st.cards(did)
-        if cards:
-            return cards
-    return []
-
-
-def expand(items: list, titles: dict, store_dir: str) -> list:
-    """결정 항목을 카드 단위로 펼침. 판정은 answer_store(카드의 답 여부) 한 곳만 씀 — 이 모듈은 따로 판정하지 않음.
-    카드가 하나면 키·제목 그대로, 여럿(같은 번호로 다시 올림)이면 카드마다 별개 항목(키 '<키>@<ts>', 제목은 그 카드 제목).
-    카드 기록이 없으면 ts 가 빈 채로 둠"""
-    st, out = answer_store.AnswerStore(store_dir), []
-    for it in items:
-        cards = link_cards(it, titles.get(it.key, it.title), st) if it.kind == DECISION else []
-        for c in cards:
-            multi = len(cards) > 1
-            n = Item(**{f.name: getattr(it, f.name) for f in fields(Item)})
-            n.did, n.ts = c["decision_id"], c["ts"]
-            if multi:
-                n.key = f"{it.key}@{c['ts']}"
-                n.title = todo_items.cut(todo_items._CARD_HEAD.sub("", str(c.get("title") or n.did), count=1).strip() or n.did)
-            if c["by"]:
-                n.state, n.basis = DONE, answer_store.LATE_TEXT.get(c["by"], "이미 답함")
-            else:
-                n.state, n.basis, n.done_at = TODO, "", 0.0
-            out.append(n)
-        if not cards:
-            out.append(it)
-    return out
 
 
 def sort_key(it: Item) -> tuple:
@@ -280,7 +238,6 @@ def build(raw, now: float, facts, store: Store, persist: bool = True) -> list:
         for it in done:
             it.done_at = it.done_at or now
         base = {it.key for it in items}
-        items = expand(items, titles, store.dir)
         for it in items:
             if it.state == DONE:
                 it.done_at = it.done_at or now
@@ -302,11 +259,9 @@ def build(raw, now: float, facts, store: Store, persist: bool = True) -> list:
 
 
 def unsure(targets, facts) -> bool:
-    """대상 중 끝났는지 알 수 없는 것이 있나. PR 은 조회 결과가 없을 때, 결정은 카드 기록에 없을 때"""
+    """대상 중 끝났는지 알 수 없는 것이 있나. PR 은 조회 결과가 없을 때"""
     for t in targets:
         if t.startswith(todo_facts.PR_PREFIX) and facts.pr(t[len(todo_facts.PR_PREFIX):]) is None:
-            return True
-        if t.startswith(todo_facts.DEC_PREFIX) and t[len(todo_facts.DEC_PREFIX):] not in facts.cards:
             return True
     return False
 
