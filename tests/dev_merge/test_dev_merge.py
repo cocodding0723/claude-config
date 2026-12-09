@@ -73,13 +73,13 @@ class MergeTest(unittest.TestCase):
 
 
 class GuardTest(unittest.TestCase):
-    """pr_guard 연결: 조건 충족만 통과, 미충족·API 병합은 지금처럼 거부"""
+    """pr_guard 연결(12-09): 조건을 채워도 ready·병합은 오너 승인 없이 거부"""
     def run_cmd(self, cmd, info):
         with mock.patch.object(dm, "fetch", return_value=info):
             return pr_guard.check_cmd(cmd, "/tmp")
 
-    def test_merge_ok(self):
-        self.assertIsNone(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr()))
+    def test_merge_met_still_denied(self):
+        self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())[0], "deny")
 
     def test_merge_unmet_denied(self):
         self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(unresolved=1))[0], "deny")
@@ -87,10 +87,10 @@ class GuardTest(unittest.TestCase):
     def test_api_merge_denied(self):
         self.assertEqual(self.run_cmd(f"gh api -X PUT repos/{R}/pulls/1/merge", pr())[0], "deny")
 
-    def test_ready_ok(self):
+    def test_ready_met_still_denied(self):
         with mock.patch.object(pr_guard, "approved", return_value=False), \
-             mock.patch.object(pr_guard.pr_doc, "sent", return_value=True):
-            self.assertIsNone(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, checks=CI)))
+             mock.patch.object(pr_guard.auto_ready, "why_not", return_value="x"):
+            self.assertEqual(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, checks=CI))[0], "deny")
 
     def test_ready_unmet_falls_back(self):
         with mock.patch.object(pr_guard, "approved", return_value=False), \

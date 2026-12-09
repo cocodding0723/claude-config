@@ -1,2 +1,2 @@
-# 사람 없이 ready·병합을 허용하는 (저장소, 대상 브랜치). 조건은 dev_merge.py(사용자 12-03). main·release·hotfix 대상은 넣지 않음
+# ready 자동 통과(D-RDY auto)에서 빼는 (저장소, 대상 브랜치). ready·병합은 오너 승인(12-09 자동 병합 폐지)
 Basakansoft/LoveRevolutionMaker	dev

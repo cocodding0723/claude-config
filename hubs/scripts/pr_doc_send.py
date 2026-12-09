@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """기능 PR 변경 문서(doc-kit HTML·PDF)를 Orca 봇 항목 첨부로 보내고 전송 기록을 남김.
-dev 자동 병합 PR 은 이 기록이 있어야 pr-draft-guard 가 ready 를 허용함(사용자 12-03).
+훅 검사는 12-09 dev 자동 병합 폐지로 없어짐. 기록만 남김.
 경로: hub_report.py add --file → 기능 보고 옮기기(orca_item drain) → orca bot item comment --file → Orca 모바일.
 사용: pr_doc_send.py --repo <owner/name> --pr <번호> --file <문서.html|pdf> --hub <허브 slug> [--card <epic>] [--ws <작업 공간>] [--dry-run]
 종료: 0 전송·기록 / 1 보고 기록 실패 / 2 인자·파일 오류"""

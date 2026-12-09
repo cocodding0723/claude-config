@@ -23,8 +23,7 @@ import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
 import auto_ready  # noqa: E402  카드 없는 ready 판정(12-01)
 import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
-import dev_merge  # noqa: E402  dev 대상 조건 충족 PR 자동 ready·병합(12-03)
-import pr_doc  # noqa: E402  기능 PR 변경 문서 전송 기록(12-03)
+import dev_merge  # noqa: E402  ready 자동 통과 제외 저장소 표(12-09 자동 ready·병합 폐지)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -330,18 +329,11 @@ def check_ready(arg, repo, here, item=""):
     # 허용 범위: 그 저장소#번호를 링크로 단 봇 항목의 owner 답만(bot_merge.linked_approval). 다른 PR·글자 언급은 통과 안 함
     if bot_merge.linked_approval(r, n, "ready"):
         return None
-    # dev 자동 ready 는 사람 확인 없이 병합까지 가므로, 변경 문서(HTML·PDF)를 Orca 항목으로 보낸 기록(pr_doc_send.py)이 있을 때만 허용(사용자 12-03).
-    # 허용 범위: dev_merge 경로만. 사용자 승인·봇 항목 승인·auto_ready 경로는 이 검사를 받지 않음
-    if dev_merge.covers(r) and not dev_merge.why_not_ready(r, n):  # dev 대상·CI·리뷰 지적 해결(12-03)
-        if pr_doc.sent(r, n, hub_dir()):
-            return None
-        return "deny", (f"{r}#{n} 변경 문서 전송 기록 없음. doc-kit 으로 HTML·PDF 를 만든 뒤 "
-                        f"python3 ~/.config/lrm-hubs/pr_doc_send.py --repo {r} --pr {n} --file <문서> --hub <허브> 로 보내고 다시 실행")
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
         return None
-    # 승인 등급 auto(사장님 12-06): ready 는 사후 보고로 통과. 허용 범위: dev 자동 병합 대상(dev_merge.covers)이 아닌 저장소만 —
-    # dev 대상 ready 는 곧 병합이라 위 변경 문서 검사를 그대로 받음. 병합 자체는 merge 검사(D-MRG owner)가 따로 막음
+    # 승인 등급 auto(사장님 12-06): ready 는 사후 보고로 통과. 허용 범위: dev_merge_repos.tsv 밖 저장소만 —
+    # 표 안 저장소는 ready·병합 모두 오너 승인(12-09 dev 자동 병합 폐지). 병합은 merge 검사(D-MRG owner)가 막음
     if not dev_merge.covers(r) and store_module_dir() and areq.auto_grant(f"{RDY_PREFIX}{n}", f"{r}#{n} ready 전환", store_module_dir()):
         return None
     return "deny", ask_human(f"{RDY_PREFIX}{n}", f"PR #{n} 검토 시작(ready) 승인", READY_REASON.format(num=n) + f" [{r}#{n}] (자동 통과 안 됨: {why})",
@@ -384,7 +376,7 @@ def api_checks(toks, here):
             return ("ask", API_CREATE_REASON) if "draft=true" in kv else ("deny", CREATE_REASON)
         return None
     if method in ("PATCH", "PUT") and "draft=false" in kv:
-        # 승인 등급 auto(12-06): check_ready 와 같은 범위(dev 자동 병합 대상 저장소 제외)
+        # 승인 등급 auto(12-06): check_ready 와 같은 범위(dev_merge_repos.tsv 저장소 제외)
         auto = not dev_merge.covers(m.group(1)) and store_module_dir() and areq.auto_grant(
             f"{RDY_PREFIX}{m.group(2)}", f"{m.group(1)}#{m.group(2)} ready 전환", store_module_dir())
         if not auto and not approved(m.group(1), m.group(2)):
@@ -436,12 +428,6 @@ def check_segment(toks, here, depth=0):
             if num.isdigit() and target and admin_ok(target, num):
                 return None
             return "deny", MERGE_REASON + f" (--admin 은 PR #{num or '?'} 승인 기록(결정 카드 {MRG_PREFIX}{num or '<번호>'}·pr: 승인)이 있을 때 한 번만)"
-        if dev_merge.covers(target):  # dev 대상 조건 충족 병합(12-03). 미충족이면 사유를 붙여 아래 길로
-            why = dev_merge.why_not_merge(target, (pos[2] if len(pos) > 2 else "").split("/")[-1].lstrip("#"), flags)
-            if not why:
-                return None
-            if not item.isdigit():
-                return "deny", MERGE_REASON + f" (dev 자동 병합 조건 미충족: {why})"
         return check_bot_merge(item, pos[2] if len(pos) > 2 else "", target, here)
     if pos[:2] in (["pr", "create"], ["pr", "new"]):
         return check_create(rest, flags, repo, here)
