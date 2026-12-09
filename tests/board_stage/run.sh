@@ -8,7 +8,9 @@ PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/bstage-test.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
-export BOARD_DIR="$SB/board" LRM_HUB_DIR="$SB/hub" BD_LAST_TOUCHED_FALLBACK=0
+FAKE="$HERE/../board_flow/fake_items.py"  # 결정 카드·owner 답 재료와 가짜 orca
+export BOARD_DIR="$SB/board" LRM_HUB_DIR="$SB/hub" BD_LAST_TOUCHED_FALLBACK=0 ORCA_BIN="$FAKE"
+unset LRM_REPORT_OUTBOX
 mkdir -p "$BOARD_DIR" "$LRM_HUB_DIR" && cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1 || { echo "bd init 실패"; exit 1; }
 expect() { local name=$1 want=$2; shift 2; "$@" >"$SB/out" 2>&1; local got=$?; [ "$got" = "$want" ] && ok "$name" || ko "$name" "종료 $got(기대 $want): $(head -c 300 "$SB/out")"; }
 labels() { bd show "$1" --json | jq -r '(if type=="array" then .[0] else . end).labels // [] | sort | join(",")'; }
@@ -26,8 +28,8 @@ bd comments "$E" --json | jq -r '.[].text' | grep -q '단계: 1 이해 — 기�
 expect "번호로도 옮김(2 = 설계)" 0 "$BIN" "$E" 2 co
 [ "$(labels "$E")" = "feature:end,flow:v1,play:기능,size:normal,stage:design" ] && ok "단계 label 은 하나만 남음" || ko "단계 하나" "$(labels "$E")"
 expect "보통 크기는 계획 승인 없이 구현으로(12-01)" 0 "$BIN" "$E" build co
-printf '{"decision_id":"%s","ts":"9.1","form_kind":"decide","options":{"1":"승인","2":"수정 요청"}}\n' "$(planid "$E")" > "$LRM_HUB_DIR/slack-sent.jsonl"
-printf '{"type":"button","decision_id":"%s","parent_ts":"9.1","action":"pick","pick":1,"source":"slack"}\n' "$(planid "$E")" > "$LRM_HUB_DIR/slack-inbox.jsonl"
+"$FAKE" card "$LRM_HUB_DIR" "$(planid "$E")" 100 승인 "수정 요청"
+"$FAKE" reply "$LRM_HUB_DIR" "$(planid "$E")" owner 승인
 expect "사용자가 승인하면 구현으로" 0 "$BIN" "$E" 구현 co
 expect "검수 단계는 손으로 못 옮김(2)" 2 "$BIN" "$E" review co
 # 크기를 낮추면 사용자 확인(건별 검수·녹화)이 줄어들므로 코디네이터 혼자 못 낮춤. 사용자 원문을 함께 줄 때만
@@ -42,8 +44,8 @@ expect "작음에서 보통으로 올리기는 그냥 됨" 0 "$BIN" "$E" build c
 [ "$(jq -r '[.stage,.size,(.plan_needed|tostring),(.plan_approved|tostring),.plan_id]|join(",")' "$SB/out")" = "build,normal,false,true,$(planid "$E")" ] && ok "--json 조회" || ko "json" "$(cat "$SB/out")"
 RID=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.review_id(sys.argv[2]))' "$LIB" "$E")
 [ "$(jq -r '[.review_id,(.review_passed|tostring)]|join(",")' "$SB/out")" = "$RID,false" ] && ok "조회가 검수 결정 번호와 통과 여부(아직 안 됨)를 보여 줌" || ko "검수 번호 json" "$(cat "$SB/out")"
-printf '{"decision_id":"%s","ts":"7.1","form_kind":"decide","options":{"1":"통과","2":"고칠 점 있음"}}\n' "$RID" >> "$LRM_HUB_DIR/slack-sent.jsonl"
-printf '{"type":"button","decision_id":"%s","parent_ts":"7.1","action":"pick","pick":1,"source":"slack"}\n' "$RID" >> "$LRM_HUB_DIR/slack-inbox.jsonl"
+"$FAKE" card "$LRM_HUB_DIR" "$RID" 200 통과
+"$FAKE" reply "$LRM_HUB_DIR" "$RID" owner 통과
 "$BIN" "$E" --json >"$SB/out" 2>&1
 [ "$(jq -r '.review_passed|tostring' "$SB/out")" = "true" ] && ok "사용자가 1번을 누르면 검수 통과로 보임" || ko "검수 통과 json" "$(cat "$SB/out")"
 "$BIN" "$E" >"$SB/out" 2>&1; grep -q "검수 통과: 됨 ($RID" "$SB/out" && ok "글 출력에도 검수 결정 번호가 나옴" || ko "검수 번호 글" "$(cat "$SB/out")"
@@ -57,7 +59,7 @@ expect "없는 카드는 2" 2 "$BIN" "no-such-card" build co
 T=$(bd create "하위 작업" --parent "$S" --json | jq -r .id)
 expect "기능 카드가 아니면 2" 2 "$BIN" "$T" build co
 
-# 사용자가 코디네이터 창에 직접 친 승인·건너뛰기: Slack 버튼 없이도 구현으로 넘어감(글 판정 경우는 tests/board_flow/test_said.py)
+# 사용자가 코디네이터 창에 직접 친 승인·건너뛰기: 카드 답 없이도 구현으로 넘어감(글 판정 경우는 tests/board_flow/test_said.py)
 export BOARD_CLAUDE_DIRS="$SB/claude"; TDIR="$SB/claude/projects/-w-coord-feat-typed-hub"; mkdir -p "$TDIR"
 typed() { python3 -c 'import json,sys,datetime,time; print(json.dumps({"type":"user","timestamp":datetime.datetime.fromtimestamp(time.time()+float(sys.argv[1]),datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),"message":{"role":"user","content":sys.argv[2]}},ensure_ascii=False))' "$1" "$2" >> "$TDIR/s.jsonl"; }
 Y=$(bd create "[LRM-3] 창에서 승인" -t epic --labels "feature:typed,flow:v1" -d $'- 목표: 창에서 승인한다\n- 확인 방법: 단계가 구현으로 넘어간다\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 기능 코디네이터 허브: /w/coord-feat-typed-hub' --json | jq -r .id)

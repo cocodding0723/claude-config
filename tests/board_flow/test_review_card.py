@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.join(HERE, "..", "..")
 sys.path.insert(0, os.path.join(REPO, "board", "lib"))
 import board_flow as bf  # noqa: E402
+import item_fixture as fx  # noqa: E402
 
 EPIC = {"id": "lrm-abc", "title": "[LRM-9] 우편함", "labels": ["feature:mail"], "description": "- 기능 코디네이터 허브: /w/coord-feat-mail-hub"}
 DID = bf.review_id("lrm-abc")
@@ -90,35 +91,25 @@ class AskReview(unittest.TestCase):
         self.assertLessEqual(len(t), bf.TITLE_MAX)
         self.assertTrue(t.endswith(bf.TITLE_TAIL))
 
-    def test_title_reused_from_outbox_then_sent(self):
+    def test_title_reused_from_outbox(self):
         write(os.path.join(self.hub, bf.OUTBOX_NAME), {"decision_id": DID, "kind": "decide", "text": "옛 제목\n배경: x", "at": 1})
         self.assertEqual(bf.review_title(self.hub, DID, EPIC), "옛 제목")
-        os.remove(os.path.join(self.hub, bf.OUTBOX_NAME))
-        write(os.path.join(self.hub, bf.SENT_NAME), {"decision_id": DID, "form_kind": "decide", "title": ":비서-선택해주세요: 보낸 제목", "ts": "1.1", "at": "5"})
-        self.assertEqual(bf.review_title(self.hub, DID, EPIC), "보낸 제목")
 
     def test_pending_card_not_reposted(self):
-        write(os.path.join(self.hub, bf.SENT_NAME), {"decision_id": DID, "form_kind": "decide", "title": "t", "ts": "1.1", "at": "5", "options": {"1": "통과"}})
-        fake = Fake()
-        r = bf.ask_review(EPIC, self.hub, run=fake)
+        with fx.hub(self.hub, [fx.card(DID, 5, fx.REVIEW_OPTIONS, epic="lrm-abc")]):
+            fake = Fake()
+            r = bf.ask_review(EPIC, self.hub, run=fake)
         self.assertTrue(r["skipped"] and not r["posted"] and not r["failed"])
         self.assertEqual(fake.calls, [])
 
     def test_repost_after_fix_answer(self):
-        write(os.path.join(self.hub, bf.SENT_NAME), {"decision_id": DID, "form_kind": "decide", "title": "t", "ts": "1.1", "at": "5", "options": {"1": "통과"}})
-        write(os.path.join(self.hub, bf.INBOX_NAME), {"decision_id": DID, "parent_ts": "1.1", "action": "pick", "pick": 2, "source": "slack"})
-        fake = Fake()
-        self.assertTrue(bf.ask_review(EPIC, self.hub, run=fake)["posted"])
+        with fx.hub(self.hub, [fx.card(DID, 5, fx.REVIEW_OPTIONS, epic="lrm-abc")], [fx.answer(0, "고칠 점 있음")]):
+            self.assertFalse(bf.review_pending(self.hub, DID))
+            self.assertTrue(bf.ask_review(EPIC, self.hub, run=Fake())["posted"])
 
-    def test_queued_but_unsent_card_counts_as_pending(self):
+    def test_queued_card_without_item_counts_as_pending(self):
         write(os.path.join(self.hub, bf.OUTBOX_NAME), {"decision_id": DID, "kind": "decide", "text": "t", "at": 10})
         self.assertTrue(bf.ask_review(EPIC, self.hub, run=Fake())["skipped"])
-
-    def test_old_outbox_before_answered_card_is_not_pending(self):
-        write(os.path.join(self.hub, bf.OUTBOX_NAME), {"decision_id": DID, "kind": "decide", "text": "t", "at": 1})
-        write(os.path.join(self.hub, bf.SENT_NAME), {"decision_id": DID, "form_kind": "decide", "title": "t", "ts": "1.1", "at": "5", "options": {"1": "통과"}})
-        write(os.path.join(self.hub, bf.INBOX_NAME), {"decision_id": DID, "parent_ts": "1.1", "action": "pick", "pick": 2, "source": "slack"})
-        self.assertFalse(bf.review_pending(self.hub, DID))
 
     def test_tool_failure_returns_failed_with_manual_command(self):
         r = bf.ask_review(EPIC, self.hub, run=Fake(2, "오류: 양식"))

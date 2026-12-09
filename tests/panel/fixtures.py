@@ -1,5 +1,5 @@
 """시험용 원료 파일 생성. 사용: fixtures.py <가짜 orca 폴더> <작업 폴더> <화면 표식> <토큰 모양 문자열>
-화면 표식·토큰 문자열은 preview 와 Slack 기록에 심어 두고, 시험이 산출물에 새지 않는지 확인함."""
+화면 표식·토큰 문자열은 preview 에 심어 두고, 시험이 산출물에 새지 않는지 확인함."""
 import json
 import os
 import sys
@@ -83,23 +83,13 @@ json.dump(prs, open(os.path.join(fake, "prs.json"), "w"), ensure_ascii=False)
 json.dump([{"number": n, "statusCheckRollup": []} for n in range(100)], open(os.path.join(fake, "prs_many.json"), "w"))
 
 now = int(time.time())
-sent = [
-    {"at": now - 600, "channel": "C1", "ts": "1.1", "thread_ts": "", "title": "🙋 결정 A 고르기", "kind": "decide"},
-    {"at": now - 300, "channel": "C1", "ts": "1.2", "thread_ts": "", "title": "🙋 결정 B 반응함", "kind": "decide"},
-    {"at": now - 200, "channel": "C1", "ts": "1.3", "thread_ts": "", "title": "🙋 결정 C 완료 기록", "kind": "decide"},
-    {"at": now - 100, "channel": "C1", "ts": "1.4", "thread_ts": "1.1", "title": "결정 답글", "kind": "text"},
-    {"at": now - 90, "channel": "C1", "ts": "1.5", "thread_ts": "", "title": "📄 문서 공유", "kind": "doc"},
-    {"at": now - 80, "channel": "C1", "ts": "1.6", "thread_ts": "", "title": "🙋 결정 A 고르기", "kind": "decide"},
-    {"at": now - 60, "channel": "C1", "ts": "1.7", "thread_ts": "", "title": "🙋 결정 D " + "나" * 60, "kind": "decide"},
-]
-with open(os.path.join(hub, "slack-sent.jsonl"), "w", encoding="utf-8") as f:
-    for s in sent:
-        f.write(json.dumps(s, ensure_ascii=False) + "\n")
-    f.write("깨진 줄\n")
-with open(os.path.join(hub, "slack-inbox.jsonl"), "w", encoding="utf-8") as f:
-    f.write(json.dumps({"type": "reaction", "parent_ts": "1.2", "text": f"{mark} 반응 본문"}, ensure_ascii=False) + "\n")
-    f.write(json.dumps({"type": "note", "text": f"{mark} 사용자 원문 {tok}"}, ensure_ascii=False) + "\n")
-open(os.path.join(hub, "slack-done.txt"), "w").write("1.3\n")
+json.dump({"ok": True, "result": {"bots": [{"name": "봇가"}, {"name": "봇나"}, {"id": "이름 없음"}]}},
+          open(os.path.join(fake, "bots.json"), "w"), ensure_ascii=False)
+json.dump({"ok": True, "result": {"items": [{"number": 11, "title": "결정 A 고르기", "updatedAt": (now - 600) * 1000, "status": "needs_you"}]}},
+          open(os.path.join(fake, "items_봇가.json"), "w"), ensure_ascii=False)
+json.dump({"ok": True, "result": {"items": [{"number": 12, "title": "결정 D " + "나" * 60, "updatedAt": (now - 60) * 1000, "status": "needs_you"},
+                                            {"number": 13, "title": "시각 없음"}]}},
+          open(os.path.join(fake, "items_봇나.json"), "w"), ensure_ascii=False)
 with open(os.path.join(hub, "slack-push.log"), "w", encoding="utf-8") as f:
     for i, line in enumerate([
         "push ok n=1 lines=1-1 mark=1",

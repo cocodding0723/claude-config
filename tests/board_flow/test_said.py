@@ -10,6 +10,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
 import board_flow as bf  # noqa: E402
 import board_said as said  # noqa: E402
+import item_fixture as fx  # noqa: E402
+
+os.environ.pop("LRM_REPORT_OUTBOX", None)
 
 WS = "/w/coord-feat-x-hub"
 T0 = 1795050000.0
@@ -102,9 +105,9 @@ class TypedApprovalTest(unittest.TestCase):
         self.epic = {"id": "t-e", "created_at": iso(T0), "description": f"- 목표: x\n- 기능 코디네이터 허브: {WS}\n"}
 
     def post(self, at=None):
-        with open(os.path.join(self.hub, bf.SENT_NAME), "a", encoding="utf-8") as f:
-            f.write(json.dumps({"decision_id": self.DID, "ts": f"{at or self.CARD_AT:.6f}", "at": at or self.CARD_AT, "form_kind": "decide",
-                                "options": {"1": "승인", "2": "수정 요청"}}, ensure_ascii=False) + "\n")
+        with open(os.path.join(self.hub, bf.OUTBOX_NAME), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"decision_id": self.DID, "at": at or self.CARD_AT, "kind": "decide", "card": "t-e",
+                                "options": fx.PLAN_OPTIONS}, ensure_ascii=False) + "\n")
 
     def ok(self, texts, epic=None):
         typed = lambda ws, since: [(self.CARD_AT + dt, t) for dt, t in texts if self.CARD_AT + dt > since and ws == WS]  # noqa: E731
@@ -141,13 +144,11 @@ class TypedApprovalTest(unittest.TestCase):
         self.assertTrue(self.ok([(10, "승인")]))
         self.assertFalse(self.ok([(-10, "승인")]), "보고를 접수하기 전에 친 글")
 
-    def test_later_change_request_on_slack_overrides_an_earlier_typed_approval(self):
-        self.post()
-        with open(os.path.join(self.hub, bf.INBOX_NAME), "a", encoding="utf-8") as f:
-            f.write(json.dumps({"type": "button", "decision_id": self.DID, "parent_ts": f"{self.CARD_AT:.6f}", "action": "pick", "pick": 2,
-                                "source": "slack", "received_at": self.CARD_AT + 50}) + "\n")
-        self.assertFalse(self.ok([(10, "승인")]))
-        self.assertTrue(self.ok([(10, "승인"), (60, "승인")]))
+    def test_later_change_request_on_item_overrides_an_earlier_typed_approval(self):
+        with fx.hub(self.hub, [fx.card(self.DID, self.CARD_AT, fx.PLAN_OPTIONS, epic="t-e")],
+                    [fx.answer(0, "수정 요청", at=self.CARD_AT + 50)]):
+            self.assertFalse(self.ok([(10, "승인")]))
+            self.assertTrue(self.ok([(10, "승인"), (60, "승인")]))
 
     def test_feature_without_coordinator_workspace_line_cannot_be_approved_this_way(self):
         self.post()

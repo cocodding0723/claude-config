@@ -1,5 +1,5 @@
 """이해 확인(board_flow.understand_block·ask_understand) 시험. 12-02 부터 어느 크기도 막지 않음(UNDERSTAND_GATE 빈 값).
-관문 장치는 큰 기능을 UNDERSTAND_GATE 에 넣고 봄: 설계 이상에서 막고, 최근 카드의 1번 Slack 답만 인정, 대기 중이면 재발행 안 함."""
+관문 장치는 큰 기능을 UNDERSTAND_GATE 에 넣고 봄: 설계 이상에서 막고, 최근 카드의 1번 owner 항목 답만 인정, 대기 중이면 재발행 안 함."""
 import hashlib
 import json
 import os
@@ -13,6 +13,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
 import board_flow as bf  # noqa: E402
+import item_fixture as fx  # noqa: E402
 
 DESC = "- 목표: x\n- 확인 방법: y\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 기능 코디네이터 허브: /w/coord-feat-mail-hub"
 DID = bf.understand_id("lrm-big")
@@ -47,13 +48,22 @@ class Understand(unittest.TestCase):
         open(os.path.join(self.hub, bf.REPORT_NAME), "w").close()
         self._env = {k: os.environ.pop(k, None) for k in (bf.REPORT_ENV, "LRM_REPORT_OUTBOX")}
         self.addCleanup(lambda: [os.environ.__setitem__(k, v) for k, v in self._env.items() if v is not None])
+        self.cards, self.answers = [], []
+        p = mock.patch.object(bf, "item_events", lambda iid: fx.events(self.cards, self.answers))
+        p.start()
+        self.addCleanup(p.stop)
 
     def card(self, ts, first=f"{bf.CONFIRM_WORD} => 설계"):
-        write(os.path.join(self.hub, bf.SENT_NAME),
-              {"decision_id": DID, "form_kind": "decide", "title": "t", "ts": ts, "at": "5", "options": {"1": first, "2": "다시 설명"}})
+        """ts 는 카드를 올린 순서(작을수록 먼저)"""
+        self.cards.append(fx.card(DID, float(ts), f"1={first},2=다시 설명", epic="lrm-big"))
+        write(os.path.join(self.hub, bf.OUTBOX_NAME), {"decision_id": DID, "kind": "decide", "card": "lrm-big", "at": float(ts),
+                                                       "options": self.cards[-1]["options"]})
+        with open(os.path.join(self.hub, "orca-items.json"), "w", encoding="utf-8") as f:
+            json.dump({"card:lrm-big": fx.ITEM}, f)
 
-    def answer(self, ts, pick, source="slack"):
-        write(os.path.join(self.hub, bf.INBOX_NAME), {"decision_id": DID, "parent_ts": ts, "action": "pick", "pick": pick, "source": source})
+    def answer(self, ts, pick, actor="owner"):
+        n = next(i for i, c in enumerate(self.cards) if c["at"] == float(ts))
+        self.answers.append(fx.answer(n, str(pick), actor=actor))
 
     def test_large_blocked_from_design_up(self):
         for target in ("design", "build", "verify"):
@@ -84,7 +94,7 @@ class Understand(unittest.TestCase):
 
     def test_terminal_answer_blocks(self):
         self.card("1.1")
-        self.answer("1.1", 1, source="terminal")
+        self.answer("1.1", 1, actor="bot")
         self.assertTrue(bf.understand_block(epic(), "design", self.hub))
 
     def test_old_card_answer_blocks(self):
@@ -107,7 +117,6 @@ class Understand(unittest.TestCase):
         run = lambda c, **k: calls.append(c) or subprocess.CompletedProcess(c, 0, "", "")  # noqa: E731
         self.card("1.1")
         self.assertTrue(bf.ask_understand(epic(), self.hub, run=run)["skipped"])
-        os.remove(os.path.join(self.hub, bf.SENT_NAME))
         write(os.path.join(self.hub, bf.OUTBOX_NAME), {"decision_id": DID, "kind": "decide", "text": "우편함 이해 확인", "at": 9})
         self.assertTrue(bf.ask_understand(epic(), self.hub, run=run)["skipped"])
         self.assertEqual(calls, [])

@@ -27,7 +27,6 @@ HOLIDAYS = DIR / "scrum-holidays.txt"  # 한 줄에 YYYY-MM-DD, # 주석. 없으
 CUTOFF_HOUR = 10  # 하루의 경계 시각(스크럼 시각)
 HANDOFF_MAX_CHARS = 2000
 HANDOFF_MAX_FILES = 3
-INBOX_HOURS = 24
 CMD_TIMEOUT = 60
 COMMIT_MAX = 150  # 프롬프트 크기 상한. 최신순으로 자름
 HUB_STATUS_DIR = DIR / "hub-status"  # <허브>.json: tasks·branches·next·blockers
@@ -132,9 +131,10 @@ def num(v):
 
 
 def collect_hub_reports(since):
+    """허브 보고 대기열(hub-reports.jsonl). 제목은 본문 첫 줄"""
     ts = since.timestamp()
-    return [{"title": r.get("title", ""), "kind": r.get("form_kind") or r.get("kind", ""), "tag": r.get("tag", "")}
-            for r in jsonl(DIR / "slack-sent.jsonl") if num(r.get("at")) >= ts and r.get("tag") != "scrum"]
+    return [{"title": str(r.get("text") or "").split("\n", 1)[0], "kind": r.get("kind", ""), "tag": r.get("tag", "")}
+            for r in jsonl(DIR / "hub-reports.jsonl") if num(r.get("at")) >= ts and r.get("tag") != "scrum"]
 
 
 def clip(v, n=FIELD_MAX):
@@ -316,15 +316,8 @@ def collect_handoffs(since):
             for _, p in found[:HANDOFF_MAX_FILES]]
 
 
-def collect_instructions(now):
-    ts = now.timestamp() - INBOX_HOURS * 3600
-    return [r.get("text", "") for r in jsonl(DIR / "slack-inbox.jsonl")
-            if num(r.get("received_at")) >= ts and r.get("text")]
-
-
 def collect(date, since):
     data = {"date": date.isoformat(), "since": since.isoformat(), "errors": []}
-    now = dt.datetime.combine(date, dt.time(CUTOFF_HOUR)).astimezone()
     try:
         data["commits"], failed, scanned = collect_commits(since)
         if failed and len(failed) == scanned:  # 전부 실패: 'commits' 출처 자체가 빠짐(필수 출처 판정 대상)
@@ -336,8 +329,7 @@ def collect(date, since):
         data["errors"].append("commits: %s" % e)
     for key, fn, arg in (("attachments", collect_attachments, date), ("prs", collect_prs, since),
                          ("hub_reports", collect_hub_reports, since), ("handoffs", collect_handoffs, since),
-                         ("hub_progress", collect_hub_progress, since),
-                         ("instructions", collect_instructions, now)):
+                         ("hub_progress", collect_hub_progress, since)):
         try:
             data[key] = fn(arg)
         except (RuntimeError, OSError, ValueError, TypeError, subprocess.TimeoutExpired) as e:

@@ -4,8 +4,7 @@
 수집 위치(DEFAULT_PATTERNS 한 곳): 정리기록 폴더, 허브 보고함(hub-inbox), 작업 공간의 docs/out. LRM_DOC_ROOTS 로 재정의(os.pathsep 구분 glob).
 허브 이름: 작업 공간 폴더 coord-<slug>-hub 의 slug, 정리기록은 '정리기록', hub-inbox 는 하위 폴더 이름.
 도식 유무: doc-kit check.py 의 diagram_info 를 불러 씀(규칙 복제 없음). 검사기가 없거나 옛 버전이면 diagrams=None(판정 불가).
-결정 번호·답 상태: slack-sent.jsonl 에서 문서 파일 첨부 기록(path)을 찾아 그 스레드 부모 카드의 decision_id 를 잇고,
-답 상태는 panel_collect.card_state 규칙(slack-inbox.jsonl 의 반응)을 그대로 씀. 이름이 안 맞는 문서는 결정 없음.
+결정 번호·답 상태: 12-10 부터 문서와 결정을 잇지 않음(답은 Orca 항목에서). decisions 는 늘 빈 목록(화면 칸 호환).
 파일 파싱 결과는 (mtime, size) 키로 캐시(doc-index-cache.json)해 다음 회차에 바뀐 파일만 다시 읽음.
 """
 from __future__ import annotations
@@ -31,7 +30,6 @@ DEFAULT_PATTERNS = (
 )
 CHECKER = os.environ.get("LRM_DOC_CHECK") or os.path.expanduser("~/.claude/skills/doc-kit/scripts/check.py")
 CACHE = os.path.join(HUB_DIR, "doc-index-cache.json")
-SENT, INBOX, DONE = (os.path.join(HUB_DIR, n) for n in ("slack-sent.jsonl", "slack-inbox.jsonl", "slack-done.txt"))
 PARSE_MAX = 8 << 20          # 이보다 큰 문서는 도식 판정·썸네일 생략(이미지 내장 문서)
 TITLE_HEAD = 64 << 10
 SVG_RE = re.compile(r"<svg\b.*?</svg>", re.S | re.I)
@@ -41,7 +39,6 @@ TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.S | re.I)
 H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.S | re.I)
 TAG_RE = re.compile(r"<[^>]+>")
 SLUG_RE = re.compile(r"^coord-(.+)-hub$")
-STATE_TEXT = {"closed": "답함", "hold": "보류", "conflict": "충돌", None: "대기"}
 
 
 @dataclass
@@ -163,58 +160,6 @@ def parse_file(path: str, st: os.stat_result, checker) -> dict:
     return meta
 
 
-def jsonl(path: str) -> list[dict]:
-    out = []
-    try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(d, dict):
-                    out.append(d)
-    except OSError:
-        pass
-    return out
-
-
-def decision_map(paths: list[str]) -> dict[str, list[dict]]:
-    """경로 → [{id, state}]. 첨부 기록의 파일 이름이 문서 이름과 같거나 '<접두사>-<문서 이름>' 이면 같은 문서로 봄(접수 때 복사본 이름)"""
-    import panel_collect as pc  # 답 상태 판정 재사용. 불러오기만 하고 수집은 돌리지 않음
-    sent, inbox = jsonl(SENT), jsonl(INBOX)
-    cards = {s["ts"]: s for s in sent if isinstance(s.get("ts"), str) and s.get("form_kind") == "decide"
-             and isinstance(s.get("decision_id"), str) and pc.DECISION_ID_RE.fullmatch(s["decision_id"])}
-    reactions = {}
-    for d in inbox:
-        # 버튼 답(type=button)도 이모지 답과 같은 pick 기록. panel_collect 는 반응만 세므로 여기서 둘 다 넘김
-        if d.get("type") in ("reaction", "button") and isinstance(d.get("parent_ts"), str):
-            reactions.setdefault(d["parent_ts"], []).append(d)
-    try:
-        with open(DONE, encoding="utf-8") as f:
-            done = set(f.read().split())  # 사용자가 직접 닫은 카드
-    except OSError:
-        done = set()
-    by_name: dict[str, set] = {}
-    for s in sent:
-        if s.get("kind") != "file" or not s.get("path"):
-            continue
-        card = cards.get(s.get("thread_ts") or "")
-        if card:
-            by_name.setdefault(os.path.basename(s["path"]), set()).add(card["ts"])
-    out = {}
-    for p in paths:
-        base, found = os.path.basename(p), {}
-        for name, tss in by_name.items():
-            if name == base or name.endswith("-" + base):
-                for ts in tss:
-                    c = cards[ts]
-                    st = pc.card_state(c, reactions.get(ts, []))
-                    found[c["decision_id"]] = STATE_TEXT["closed" if st is None and ts in done else st]
-        out[p] = [{"id": k, "state": v} for k, v in sorted(found.items())]
-    return out
-
-
 class Index:
     """스레드 안전 목록. refresh() 가 바뀐 파일만 다시 읽음"""
 
@@ -257,12 +202,6 @@ class Index:
             recs.append(DocRecord(id=doc_id(p), path=p, title=meta["title"], mtime=st.st_mtime, hub=hub_of(p),
                                   kind=meta.get("kind", ""), diagrams=meta.get("diagrams"),
                                   no_diagram_reason=meta.get("no_diagram_reason"), thumb=meta.get("thumb", False)))
-        try:
-            dm = decision_map([r.path for r in recs])
-        except Exception:
-            dm = {}
-        for r in recs:
-            r.decisions = dm.get(r.path, [])
         recs.sort(key=lambda r: r.mtime, reverse=True)
         with self._lock:
             self._docs, self._paths, self._cache = recs, {r.id: r.path for r in recs}, cache

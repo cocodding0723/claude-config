@@ -444,10 +444,6 @@ def run_dir(did: str) -> str:
     return os.path.join(hub_dir(), "hub-split-runs", did)
 
 
-def slack_inbox() -> str:
-    return env_path("LRM_SLACK_INBOX", "slack-inbox.jsonl")
-
-
 def write_text(path: str, text: str) -> None:
     tmp = f"{path}.tmp-{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -484,44 +480,37 @@ def py_tool(var: str, name: str, *args) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, tool(var, name), *args], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
 
 
-ANSWER_TYPES = ("button", "reaction", "thread_reply")  # 결정 답 레코드. action 은 기록된 값을 그대로 씀
+def board_flow():
+    """작업판 결정 답 판정(board_flow). 저장소 안 경로 → 설치된 작업판 순"""
+    here = os.path.dirname(os.path.realpath(__file__))
+    for d in (os.path.join(here, "..", "..", "board", "lib"), os.path.join(os.environ.get("BOARD_DIR") or os.path.expanduser("~/orca/board"), "lib")):
+        if os.path.isfile(os.path.join(d, "board_flow.py")):
+            sys.path.insert(0, d)
+            import board_flow as bf
+            return bf
+    raise SplitError("작업판 board_flow.py 없음 — install.sh 로 ~/orca/board 설치 확인", EXIT_USAGE)
 
 
 def card_answer(did: str, since: float):
-    """결정 카드 답 중 제안 뒤 마지막 것(레코드 dict). 답 없으면 None. free·hold·conflict 판단은 호출 쪽"""
-    last = None
-    try:
-        with open(slack_inbox(), encoding="utf-8") as f:
-            for ln in f:
-                try:
-                    d = json.loads(ln)
-                except ValueError:
-                    continue
-                if (isinstance(d, dict) and d.get("decision_id") == did and d.get("type") in ANSWER_TYPES
-                        and d.get("action") in ("pick", "approve", "hold", "free", "custom")
-                        and float(d.get("received_at") or 0) >= since):
-                    last = d
-    except OSError:
-        pass
-    return last
+    """결정 카드(보고 대기열의 마지막 카드)에 owner 가 Orca 항목으로 낸 마지막 답. 제안 전 답·답 없음은 None"""
+    bf = board_flow()
+    card = bf.last_card(hub_dir(), did)
+    ans = bf.last_answer(hub_dir(), did, card) if card else None
+    return ans if ans and ans["received_at"] >= since else None
 
 
 def check_approved(did: str, prop: dict) -> None:
-    """승인 = 마지막 답이 pick·approve 이고 선택이 1(승인), 충돌 없음. hold 는 보류, free 는 사람 확인 필요"""
+    """승인 = Orca 항목의 owner 마지막 답이 1번(승인). 직접 쓴 답은 사람 확인 필요"""
     d = card_answer(did, float(prop.get("at") or 0))
     if d is None:
         why = "답 없음"
-    elif d.get("conflict"):
-        why = f"답이 갈림({d.get('choices')}) — 사용자에게 다시 확인"
-    elif d["action"] == "hold":
-        why = "보류 답"
-    elif d["action"] in ("free", "custom"):  # custom = 카드 '직접 입력' 버튼. 내용은 사람이 읽어야 함
-        why = "자유 글·직접 입력 답 — 메인이 사용자 뜻을 확인해 카드 버튼·✅ 로 다시 받음"
+    elif d["action"] == "custom":
+        why = "직접 쓴 답 — 메인이 사용자 뜻을 확인해 항목에서 1번(승인)으로 다시 받음"
     elif d.get("pick") != APPROVE_PICK:
         why = f"선택 {d.get('pick')}(승인 아님)"
     else:
         return
-    raise SplitError(f"결정 {did} 승인 확인 실패: {why} — 사용자가 카드에서 '승인'을 고른 뒤 실행", EXIT_REFUSED)
+    raise SplitError(f"결정 {did} 승인 확인 실패: {why} — 사용자가 Orca 항목에서 '승인'을 고른 뒤 실행", EXIT_REFUSED)
 
 
 def hub_live(run, path: str):
@@ -1030,7 +1019,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr.set_defaults(fn=cmd_propose)
     r = sub.add_parser("run", help="분할·병합 실행(기본 --dry-run)", epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter,
                        description="문서의 이관 순서대로 실행. 기본은 할 일만 출력. --apply 는 propose --record 로 남긴 결정 번호만 받음. "
-                                   "--apply 조건: 결정 카드에 사용자가 '승인'을 고른 답(slack-inbox), 제안 뒤 계획 불변, 같은 입력의 시험 실행 기록. "
+                                   "--apply 조건: 결정 카드에 사용자가 '승인'을 고른 답(Orca 항목), 제안 뒤 계획 불변, 같은 입력의 시험 실행 기록. "
                                    "첫 --apply 가 run.json(불변 계획)을 남기고, 끝난 단계·전송·장부 이관을 progress.json 에 기록해 재실행 시 이어감. 실패 단계는 설계의 되돌리기를 실제로 수행.")
     r.add_argument("--decision-id", required=True, help="승인받은 결정 번호")
     r.add_argument("--move", action="append", default=[], metavar="ID", help="(split) 부모 허브가 보고한 미착수 작업 번호(반복)")

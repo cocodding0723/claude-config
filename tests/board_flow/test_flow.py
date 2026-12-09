@@ -1,4 +1,4 @@
-"""작업 흐름 규칙(board_flow) 시험. 경우는 표 한 줄씩. 작업판·Slack 을 쓰지 않음(받은 기록은 임시 파일).
+"""작업 흐름 규칙(board_flow) 시험. 경우는 표 한 줄씩. 작업판·orca 를 부르지 않음(카드·답은 임시 파일과 바꿔 끼운 항목 이벤트).
 규칙: 새 흐름을 쓰는 기능(label flow:v1)은 크기를 정해야 하고, 계획 승인은 12-02 부터 어느 크기에도 요구하지 않음.
 PLAN_GATE 에 크기를 넣으면 그 크기는 계획 승인(작업 스레드 버튼 답) 뒤에만 구현 카드를 집음. 그 장치는 GatedTest 가 PLAN_GATE 를 바꿔 시험."""
 import hashlib
@@ -12,6 +12,9 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
 import board_flow as bf  # noqa: E402
+import item_fixture as fx  # noqa: E402
+
+os.environ.pop("LRM_REPORT_OUTBOX", None)  # 대기열은 시험 폴더 것만
 
 EPIC = {"id": "lrm-spn", "issue_type": "epic", "labels": ["feature:mail", "flow:v1", "size:normal"]}
 PLAN = "D-PLANLRMSPN"
@@ -47,36 +50,29 @@ PLAN_ID_CASES = [
 ]
 
 
-def answer(did=PLAN, source="slack", parent="1.1", **over):
-    """받은 답 한 줄. 기본은 첫 계획 카드(메시지 1.1)에 Slack 버튼으로 1번. source=None 이면 그 칸이 없는 기록(폴러가 쓴 반응·스레드 글)"""
-    out = {"type": "button", "decision_id": did, "kind": "decide", "action": "pick", "pick": 1, "source": source, "parent_ts": parent, **over}
-    return {k: v for k, v in out.items() if not (k == "source" and v is None)}
+SENT_OK = fx.card(PLAN, 100, fx.PLAN_OPTIONS)
+SENT_AGAIN = fx.card(PLAN, 200, fx.PLAN_OPTIONS)  # 계획을 고쳐 같은 번호로 다시 올린 카드
+OTHER = fx.card("D-OTHER", 100, fx.PLAN_OPTIONS)
+A = fx.answer
 
-
-SENT_OK = {"decision_id": PLAN, "ts": "1.1", "form_kind": "decide", "options": {"1": "승인", "2": "수정 요청"}}
-SENT_AGAIN = {**SENT_OK, "ts": "2.2"}  # 계획을 고쳐 같은 번호로 다시 올린 카드
-
-# (설명, 보낸 기록들, 받은 기록들, 승인으로 보나)
+# (설명, 올린 카드들, owner 답들, 승인으로 보나)
 APPROVAL_CASES = [
-    ("Slack 버튼으로 1번(승인)", [SENT_OK], [answer()], True),
-    ("추천대로(1번이 추천)", [SENT_OK], [answer(action="approve")], True),
-    ("추천대로인데 추천이 2번인 카드", [SENT_OK], [answer(action="approve", pick=2)], False),
-    ("2번(수정 요청)", [SENT_OK], [answer(pick=2)], False),
+    ("선택지 1번(승인)을 고름", [SENT_OK], [A(0, "계획 승인? → 승인 — 구현으로 간다")], True),
+    ("번호로 답함", [SENT_OK], [A(0, "1")], True),
+    ("추천 표시가 붙은 답", [SENT_OK], [A(0, "승인 (recommended)")], True),
+    ("2번(수정 요청)", [SENT_OK], [A(0, "수정 요청")], False),
     ("답 없음", [SENT_OK], [], False),
-    ("다른 결정의 답", [SENT_OK], [answer(did="D-OTHER")], False),
-    ("Discord 반응 ✅(폴러가 source=discord 로 기록)", [SENT_OK], [answer(source="discord", type="reaction", action="approve")], True),
-    ("Discord 반응 1️⃣", [SENT_OK], [answer(source="discord", type="reaction")], True),
-    ("터미널에서 남긴 답은 승인이 아님(코디네이터가 스스로 승인하지 못하게)", [SENT_OK], [answer(source="terminal")], False),
-    ("직접 입력 글은 승인이 아님", [SENT_OK], [answer(action="custom", pick=None, text="좋아요")], False),
-    ("1번이 '승인'이 아닌 카드는 계획 승인 카드가 아님", [{**SENT_OK, "options": {"1": "보류", "2": "승인"}}], [answer()], False),
-    ("보낸 기록이 없으면 승인 아님", [], [answer()], False),
-    ("승인한 뒤 수정 요청으로 바꿈(같은 카드의 최근 답이 기준)", [SENT_OK], [answer(), answer(pick=2)], False),
-    ("계획을 고쳐 다시 올리면 옛 카드의 승인은 새 계획의 승인이 아님", [SENT_OK, SENT_AGAIN], [answer()], False),
-    ("다시 올린 카드에 승인", [SENT_OK, SENT_AGAIN], [answer(), answer(parent="2.2")], True),
-    ("다시 올린 카드에 수정 요청(옛 카드의 승인은 남아 있어도)", [SENT_OK, SENT_AGAIN], [answer(), answer(parent="2.2", pick=2)], False),
-    ("카드에 단 이모지 반응 ✅(폴러 기록, 출처 칸 없음)", [SENT_OK], [answer(source=None, type="reaction", action="approve")], True),
-    ("카드 스레드에 쓴 '1'(폴러 기록, 출처 칸 없음)", [SENT_OK], [answer(source=None, type="thread_reply")], True),
-    ("출처를 모르는 버튼 기록은 세지 않음", [SENT_OK], [answer(source=None)], False),
+    ("다른 결정의 답", [SENT_OK, OTHER], [A(1, "승인")], False),
+    ("봇·코디네이터가 쓴 답은 승인이 아님(스스로 승인하지 못하게)", [SENT_OK], [A(0, "승인", actor="bot")], False),
+    ("직접 쓴 글은 승인이 아님", [SENT_OK], [A(0, "좋아요")], False),
+    ("1번이 '승인'이 아닌 카드는 계획 승인 카드가 아님", [fx.card(PLAN, 100, "1=보류,2=승인")], [A(0, "1")], False),
+    ("올린 카드가 없으면 승인 아님", [], [], False),
+    ("승인한 뒤 수정 요청으로 바꿈(최근 답이 기준)", [SENT_OK], [A(0, "승인"), A(0, "수정 요청")], False),
+    ("계획을 고쳐 다시 올리면 옛 카드의 승인은 새 계획의 승인이 아님", [SENT_OK, SENT_AGAIN], [A(0, "승인")], False),
+    ("다시 올린 카드에 승인", [SENT_OK, SENT_AGAIN], [A(0, "승인"), A(1, "승인")], True),
+    ("다시 올린 카드에 수정 요청(옛 카드의 승인은 남아 있어도)", [SENT_OK, SENT_AGAIN], [A(0, "승인"), A(1, "수정 요청")], False),
+    ("카드 뒤 번호 없이 이어 물은 질문에 1번 선택지로 답", [SENT_OK], [A(0, "보고서 더 보여 줘"), A(0, "승인", follow=True)], True),
+    ("이어 물은 다른 질문의 답은 카드 답을 덮지 않음", [SENT_OK], [A(0, "승인"), A(0, "기다림", follow=True)], True),
 ]
 
 
@@ -110,21 +106,20 @@ STAGE_CASES = [
 ]
 
 REVIEW = "D-REVWLRMSPN"
-REVIEW_SENT = {"decision_id": REVIEW, "ts": "1.1", "form_kind": "decide", "options": {"1": "통과", "2": "고칠 점 있음"}}
-REVIEW_AGAIN = {**REVIEW_SENT, "ts": "2.2"}
+REVIEW_SENT = fx.card(REVIEW, 100, fx.REVIEW_OPTIONS)
+REVIEW_AGAIN = fx.card(REVIEW, 200, fx.REVIEW_OPTIONS)
 
-# (설명, 보낸 기록들, 받은 기록들, 통과로 보나)
+# (설명, 올린 카드들, owner 답들, 통과로 보나)
 REVIEW_CASES = [
-    ("Slack 버튼으로 1번(통과)", [REVIEW_SENT], [answer(REVIEW)], True),
+    ("1번(통과)", [REVIEW_SENT], [A(0, "검수: 통과로 볼까요? → 통과 — 반영으로 간다\n덧붙인 말")], True),
     ("답 없음", [REVIEW_SENT], [], False),
-    ("2번(고칠 점 있음)", [REVIEW_SENT], [answer(REVIEW, pick=2)], False),
-    ("통과 뒤 고칠 점으로 바꿈(최근 답이 기준)", [REVIEW_SENT], [answer(REVIEW), answer(REVIEW, pick=2)], False),
-    ("다시 올린 카드에는 옛 카드의 통과를 쓰지 않음", [REVIEW_SENT, REVIEW_AGAIN], [answer(REVIEW)], False),
-    ("다시 올린 카드에 통과", [REVIEW_SENT, REVIEW_AGAIN], [answer(REVIEW), answer(REVIEW, parent="2.2")], True),
-    ("사용자가 아닌 답(터미널)", [REVIEW_SENT], [answer(REVIEW, source="terminal")], False),
-    ("1번이 '통과'가 아닌 카드는 검수 카드가 아님", [{**REVIEW_SENT, "options": {"1": "승인", "2": "통과"}}], [answer(REVIEW)], False),
-    ("계획 승인 번호의 답은 검수 통과가 아님", [REVIEW_SENT, {**SENT_OK}], [answer(PLAN)], False),
-    ("보낸 기록 없음", [], [answer(REVIEW)], False),
+    ("2번(고칠 점 있음)", [REVIEW_SENT], [A(0, "고칠 점 있음")], False),
+    ("통과 뒤 고칠 점으로 바꿈(최근 답이 기준)", [REVIEW_SENT], [A(0, "통과"), A(0, "2번")], False),
+    ("다시 올린 카드에는 옛 카드의 통과를 쓰지 않음", [REVIEW_SENT, REVIEW_AGAIN], [A(0, "통과")], False),
+    ("다시 올린 카드에 통과", [REVIEW_SENT, REVIEW_AGAIN], [A(0, "통과"), A(1, "통과")], True),
+    ("owner 가 아닌 답", [REVIEW_SENT], [A(0, "통과", actor="bot")], False),
+    ("1번이 '통과'가 아닌 카드는 검수 카드가 아님", [fx.card(REVIEW, 100, "1=승인,2=통과")], [A(0, "1")], False),
+    ("계획 승인 번호의 답은 검수 통과가 아님", [REVIEW_SENT, fx.card(PLAN, 150, fx.PLAN_OPTIONS)], [A(1, "1")], False),
 ]
 
 # 하위 카드에 복사된 기능 표시는 기능 판정에서 무시함. (설명, 카드, 단계 key 또는 None, 크기, 잘못 붙은 표시)
@@ -189,11 +184,8 @@ class FlowTest(unittest.TestCase):
                 self.assertLessEqual(len(want) - 2, 16)
 
     def test_what_counts_as_plan_approval(self):
-        for name, sent, inbox, want in APPROVAL_CASES:
-            with self.subTest(name), tempfile.TemporaryDirectory(prefix="cc-flow-") as d:
-                for fname, rows in (("slack-sent.jsonl", sent), ("slack-inbox.jsonl", inbox)):
-                    with open(os.path.join(d, fname), "w", encoding="utf-8") as f:
-                        f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows) + "깨진 줄\n")
+        for name, cards, answers, want in APPROVAL_CASES:
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix="cc-flow-") as d, fx.hub(d, cards, answers):
                 self.assertEqual(bf.plan_approved(d, PLAN), want)
 
     def test_missing_records_mean_not_approved(self):
@@ -208,11 +200,8 @@ class FlowTest(unittest.TestCase):
         self.assertNotEqual(bf.review_id(long_id), bf.review_id(long_id + "x"))
 
     def test_what_counts_as_review_pass(self):
-        for name, sent, inbox, want in REVIEW_CASES:
-            with self.subTest(name), tempfile.TemporaryDirectory(prefix="cc-flow-") as d:
-                for fname, rows in (("slack-sent.jsonl", sent), ("slack-inbox.jsonl", inbox)):
-                    with open(os.path.join(d, fname), "w", encoding="utf-8") as f:
-                        f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+        for name, cards, answers, want in REVIEW_CASES:
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix="cc-flow-") as d, fx.hub(d, cards, answers):
                 self.assertEqual(bf.review_passed(d, REVIEW), want)
 
     def test_only_marked_features_need_the_review_card(self):
