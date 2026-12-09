@@ -36,15 +36,6 @@ class NightFieldsTest(Base):
         row = self.rows()[0]
         self.assertFalse({"gate", "goal", "after", "questions", "uses", "night"} & set(row))
 
-    def test_night_header_marks_inbox_row(self):
-        with open(self.inbox, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"type": "note", "ts": "1793858800.000001", "text": "야간: 문서 이름 정리"}, ensure_ascii=False) + "\n"
-                    + json.dumps({"type": "note", "ts": "1793858801.000001", "text": "낮 지시"}, ensure_ascii=False) + "\n")
-        rc, _, err = run("import-inbox", "--inbox", self.inbox, "--routes", tl.os.path.join(tl.os.path.dirname(__file__), "..", "..", "hubs", "intake-routes.tsv"))
-        self.assertEqual(rc, 0, err)
-        night, day = self.rows()
-        self.assertTrue(tl.is_night(night) and not tl.is_night(day))
-
     def test_routes_table_has_night_header(self):
         """intake-routes.tsv 의 머리말 행과 task_ledger.NIGHT_HEADER 가 같은 이름"""
         with open(os.path.join(os.path.dirname(__file__), "..", "..", "hubs", "intake-routes.tsv"), encoding="utf-8") as f:

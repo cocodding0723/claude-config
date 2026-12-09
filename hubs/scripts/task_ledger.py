@@ -12,9 +12,9 @@
 상태: 미분류 → 배정 → 진행 ↔ 막힘 → 완료 | 버림. 완료는 증거(PR #n·owner/repo#n·커밋 해시 7자 이상·URL), 버림은 사유(--reason) 없이 못 바꿈.
 needs 는 장부에 있는 id 만, 순환 금지. 같은 source(kind+ref)는 한 번만 반입(멱등). 완료 PR 은 pr:<번호> 전역 키로 중복 제거.
 쓰기는 ledger.py 의 flock 잠금·원자적 교체를 그대로 씀. 읽기는 깨진 줄을 경고 후 건너뛰고, 쓰기는 깨진 줄을 .bad 로 옮김.
-피드백 장부(feedback-ledger.tsv)·ledger_sync·intake 는 건드리지 않음(Slack 진행 스레드가 읽음).
+피드백 장부(feedback-ledger.tsv)는 읽기만 함.
 
-환경: LRM_TASKS 장부 경로(기본 ~/.config/lrm-hubs/tasks.jsonl) · LRM_HUB_DIR 작업 폴더 · LRM_INBOX · LRM_LEDGER 피드백 장부 · LRM_HUBS_TABLE hubs.tsv
+환경: LRM_TASKS 장부 경로(기본 ~/.config/lrm-hubs/tasks.jsonl) · LRM_HUB_DIR 작업 폴더 · LRM_LEDGER 피드백 장부 · LRM_HUBS_TABLE hubs.tsv
 종료 코드: 0 성공, 1 파일 읽기·쓰기 실패, 2 인자·입력 오류(증거 없는 완료·없는 id·순환 포함), 3 대상 없음·중복
 """
 import argparse
@@ -59,11 +59,7 @@ TODO_GROUPS = {"me": (ASSIGNED, "사용자", ""), "hub": (DOING, "", ""), "q": (
 PR_NUM = re.compile(r"#(\d+)")
 
 # ---------- 반입·증거 규칙(한 곳) ----------
-# Slack 이 봇·앱 중계 글에 붙이는 문구. inbox 에 bot_id 가 있으면 그것이 우선, user 가 있으면 사람 글로 보고 문구 검사 생략
-BOT_PHRASES = ("다음을 사용하여 보냄", "Sent using")
 LOOSE_MIN = 4  # 중복 후보 비교에 필요한 최소 글자 수(공백·숫자·기호 뺀 뒤)
-QUESTION_TAIL = re.compile(r"(?:[?？]|까요|인가요|나요|할까|인지)\s*$")
-ACK_ONLY = re.compile(r"^(?:ㅇㅋ|ㅇㅇ|네+|넵|넹|예|응|좋아요?|감사(?:합니다)?|ㄱㅅ|ok(?:ay)?|확인|ㅋ+|ㅎ+)[\s.!~]*$", re.I)
 HINT_QUESTION, HINT_DISCARD = "질문", "버림후보"
 # 증거로 인정하는 형식. 번호·해시 없는 서술은 증거가 아님
 EVIDENCE_FORMS = (r"PR #\d+", r"[\w.-]+/[\w.-]+#\d+", r"[0-9a-fA-F]{7,40}", r"https?://\S+")
@@ -459,10 +455,6 @@ def enter_state(row: dict, state: str, at: str, kind: str = "", note: str = "", 
         row.pop("dropped_reason", None)
 
 
-def hint_for(text: str) -> str:
-    return HINT_DISCARD if ACK_ONLY.match(text) else HINT_QUESTION if QUESTION_TAIL.search(text) else ""
-
-
 def new_row(rows: list, text: str, now: float, **kw) -> dict:
     """새 행. 값 검사는 write_rows 의 check_rows 가 함. state_at 은 상태에 들어간 시각(반입 원본의 시각)"""
     text = ledger.clean(text)
@@ -606,74 +598,6 @@ def set_row(path: str, rid: str, now: float, dry: bool, state=None, hub=None, ne
 
 # ---------- 반입 ----------
 
-def read_jsonl_loose(path: str) -> list:
-    """inbox 같은 외부 JSONL. 파일이 없으면 오류, 깨진 줄은 건너뜀"""
-    try:
-        with open(path, encoding="utf-8") as f:
-            raw = f.read().splitlines()
-    except OSError as err:
-        raise LedgerError(f"읽기 실패({path}: {err.strerror}) — 경로·권한 확인", EXIT_IO)
-    out = []
-    for ln in raw:
-        try:
-            d = json.loads(ln)
-        except ValueError:
-            continue
-        if isinstance(d, dict):
-            out.append(d)
-    return out
-
-
-def parent_titles(items: list) -> dict:
-    """parent_ts → 부모 제목. 같은 parent_ts 를 가진 줄 중 제목이 있는 첫 값"""
-    out = {}
-    for it in items:
-        if it.get("parent_ts") and it.get("title"):
-            out.setdefault(str(it["parent_ts"]), ledger.clean(it["title"]))
-    return out
-
-
-def is_bot(it: dict) -> bool:
-    """봇·AI 중계 글. bot_id 가 있으면 봇, user 가 있으면 사람, 둘 다 없을 때만 BOT_PHRASES 로 판정"""
-    if it.get("bot_id"):
-        return True
-    if it.get("user"):
-        return False
-    return any(p in (it.get("text") or "") for p in BOT_PHRASES)
-
-
-def inbox_candidates(items: list, is_reply) -> list:
-    """사용자 지시 → [(ts, text, context, received)]. 결정 카드 답(kind=decide)은 포함. 봇 즉답 명령·봇 중계 글·버튼·반응·빈 글 제외"""
-    titles = parent_titles(items)
-    out = []
-    for it in items:
-        kind = it.get("type")
-        text = (it.get("text") or "").strip()
-        if kind not in ("note", "thread_reply") or not text or not it.get("ts") or is_reply(text) or is_bot(it):
-            continue
-        ctx = ""
-        if kind == "thread_reply":
-            ctx = ledger.clean(it.get("title") or titles.get(str(it.get("parent_ts") or ""), ""))
-            if it.get("kind") == "decide" or it.get("decision_id"):
-                ctx = f"{ctx} · kind=decide" if ctx else "kind=decide"
-        try:
-            recv = float(it["ts"])
-        except ValueError:
-            recv = float(it.get("received_at") or 0)
-        out.append((str(it["ts"]), text, ctx, recv))
-    return out
-
-
-def routes_reply(path: str):
-    """intake 의 즉답 명령 표를 그대로 씀(대기·PR 등). 표를 못 읽으면 오류"""
-    import intake  # 지연 가져오기: 무거운 모듈이라 반입 때만
-    return intake.load_routes(path).is_reply
-
-
-def default_routes() -> str:
-    return os.environ.get("LRM_INTAKE_ROUTES") or os.path.join(HUB_DIR, "intake-routes.tsv")
-
-
 class Pool:
     """반입 중 중복 판정용 색인: 느슨한 문장 키 → 행 id, PR 키 → 행"""
 
@@ -713,26 +637,6 @@ def commit_import(path: str, now: float, dry: bool, build) -> dict:
             "discard_candidates": sum(1 for r in fresh if r.get("hint") == HINT_DISCARD),
             "questions": sum(1 for r in fresh if r.get("hint") == HINT_QUESTION),
             "sample": [{"id": r["id"], "state": r["state"], "text": r["text"][:60], "context": r["sources"][0].get("context", "")} for r in fresh[:5]]}
-
-
-def import_inbox(path: str, inbox: str, routes: str, now: float, dry: bool) -> dict:
-    cands = inbox_candidates(read_jsonl_loose(inbox), routes_reply(routes))
-
-    def build(rows, pool):
-        fresh, skipped, seen = [], 0, set()
-        for ts, text, ctx, recv in cands:
-            if ts in seen or has_source(rows, "inbox", ts):
-                skipped += 1
-                continue
-            seen.add(ts)
-            row = new_row(rows + fresh, text, now, source_kind="inbox", source_ref=ts, context=ctx, received_at=stamp(recv or now),
-                          state_at=stamp(recv or now), hint=hint_for(text), note="Slack inbox 에서 반입")
-            pool.similar(row["text"], ts)
-            pool.add(row)
-            fresh.append(row)
-        return fresh, skipped
-
-    return commit_import(path, now, dry, build)
 
 
 def import_feedback(path: str, feedback: str, now: float, dry: bool) -> dict:
@@ -898,7 +802,6 @@ def build_parser() -> argparse.ArgumentParser:
                       "  task_ledger.py add --text '야간: 문서 정리' --hub docs --state 배정 --gate auto --goal '문서 이름 규칙 반영' --question '파일 이름?|A|쉬움' --uses unity\n"
                       "  task_ledger.py list --night-unapproved --json   # 15시 초안 후보\n"
                       "  task_ledger.py approve-night T0003 --card D-NQ0003-1116\n"
-                      "  task_ledger.py import-inbox --dry-run --json\n"
                       "상태: " + "|".join(STATES) + "\n"
                       "증거 형식: " + EVIDENCE_HELP + "\n"
                       "--json 출력: list 는 배열(각 행에 blocks_count·blocked_by 추가), 나머지 명령은 객체. 오류도 {error, code, hint} 객체(stdout).\n"
@@ -968,12 +871,6 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--night-unapproved", action="store_true", help="야간 대상 중 미승인만(15시 초안 후보)")
     ls.add_argument("--gate", choices=GATES, metavar="|".join(GATES))
     js(ls)
-    i = sub.add_parser("import-inbox", help="Slack inbox 사용자 글을 미분류로 반입",
-                       description="slack-inbox.jsonl 의 note·thread_reply(결정 카드 답 포함, 문맥에 kind=decide 표시)를 미분류 행으로. 봇 즉답 명령·봇 중계 글·버튼·반응 제외. 스레드 답글은 부모 제목을 문맥으로 붙임. ts 로 멱등. 비슷한 문장은 dup_candidates 로 표시.")
-    i.add_argument("--inbox", default=os.environ.get("LRM_INBOX") or os.path.join(HUB_DIR, "slack-inbox.jsonl"), help="inbox 경로(기본 LRM_INBOX 또는 작업 폴더)")
-    i.add_argument("--routes", default=None, help="즉답 명령 표(기본 LRM_INTAKE_ROUTES 또는 작업 폴더 intake-routes.tsv)")
-    dry(i)
-    js(i)
     f = sub.add_parser("import-feedback", help="피드백 장부 행을 1회 반입",
                        description="feedback-ledger.tsv 행을 상태 대응(접수→미분류, 진행→진행, 완료→완료, 보류→막힘)으로 반입. 피드백 id 로 멱등. 증거 형식이 없는 완료는 진행으로 반입(demoted). 같은 PR 의 todo 자동 행은 출처만 합침.")
     f.add_argument("--feedback", default=os.environ.get("LRM_LEDGER") or ledger.DEFAULT_PATH, help="피드백 장부 경로(기본 LRM_LEDGER)")
@@ -1041,9 +938,7 @@ def main(argv=None) -> int:
             picked = [r for _, r in sorted(enumerate(picked), key=lambda p: (p[1].get("order", float("inf")), p[0]))]
             emit(args, with_derived(picked, rows), "\n".join(f"{EMOJI.get(r['state'], '·')} {r['id']}\t{r['state']}\t{r.get('hub') or '-'}\t{r['text'][:70]}" for r in picked))
         else:
-            if args.cmd == "import-inbox":
-                res = import_inbox(path, args.inbox, args.routes or default_routes(), now, args.dry_run)
-            elif args.cmd == "import-feedback":
+            if args.cmd == "import-feedback":
                 res = import_feedback(path, args.feedback, now, args.dry_run)
             else:
                 res = import_todo(path, args.html, now, args.dry_run)

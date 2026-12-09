@@ -1,6 +1,6 @@
 """계획 승인 기록·승인 원장 쓰기 판정(PreToolUse).
 - 계획 승인 기록 <허브>/plan-approvals/*.json: 메인 세션만 씀(main_role.is_main).
-- 원장 slack-inbox.jsonl(Slack 수신기만)·user-approvals.jsonl(사용자 '!' 실행 board-approve 만)·세션 기록(projects/*/*.jsonl):
+- 원장 user-approvals.jsonl(사용자 '!' 실행 board-approve 만)·세션 기록(projects/*/*.jsonl):
   승인 인용 대조의 근거라 모든 Claude 세션에서 거부.
 - 기간 위임: 원장 delegations.jsonl 은 위 원장과 같이 거부, Slack 인용 위임 기록 delegations/*.json 은 메인만(delegation.py).
 - board-approve·board-delegate 실행: 사용자가 프롬프트에서 '!' 로만 실행(모델 호출 거부). '!' 실행은 이 훅을 거치지 않음.
@@ -23,11 +23,12 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import main_role  # noqa: E402
 
 DIR = "plan-approvals"
-LEDGERS = ("slack-inbox.jsonl", "user-approvals.jsonl", "delegations.jsonl", "self_merge_repos.tsv")  # 마지막: 승인 없이 병합할 저장소 목록(사용자만 고침)
+# 보호 범위: 사람이 낸 승인의 원장만. slack-inbox.jsonl 은 승인 원천에서 빠져(12-10, 승인은 Orca 항목 답·승인 장부) 보호하지 않고 보관 폴더로 옮김
+LEDGERS = ("user-approvals.jsonl", "delegations.jsonl", "self_merge_repos.tsv")  # 마지막: 승인 없이 병합할 저장소 목록(사용자만 고침)
 DELEG_DIR = "delegations"  # Slack 인용 위임 기록. 계획 승인 기록처럼 메인만 씀
 APPROVE_CMDS = ("board-approve", "board-delegate")  # 사용자 '!' 전용 기록 도구
 FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
-FRAGMENTS = re.compile(r"plan[-_]?appr|slack[-_]?inbox|user[-_]?approv|board[-_]?approve|delegations|board[-_]?delegate|projects/[^\s/]+/[^\s/]*\.jsonl", re.I)
+FRAGMENTS = re.compile(r"plan[-_]?appr|user[-_]?approv|board[-_]?approve|delegations|board[-_]?delegate|projects/[^\s/]+/[^\s/]*\.jsonl", re.I)
 ALL_ARGS = {"rm", "rmdir", "touch", "mkdir", "chmod", "chown", "truncate", "tee", "sponge", "unlink", "shred", "mv"}
 LAST_ARG = {"cp", "ln", "install", "rsync", "scp", "ditto"}
 INPLACE = {"sed", "perl", "gsed"}
@@ -43,7 +44,7 @@ CODE_WRITE = re.compile(r"open\([^)]*['\"][wax+]|write_text|write_bytes|\.write\
                         r"json\.dump\(|writeFile|appendFile|\bFile\.write|>\s*\S|\b(cp|mv|rm|tee|touch)\b")
 REASON_PLAN = ("계획 승인 기록은 메인 코디네이터만 씀 — 사용자 컨펌 원문을 메인에 전달하면 메인이 "
                "~/.config/lrm-hubs/plan-approvals/<plan-id>.json 에 기록함. 메인 세션은 메인 체크아웃에서 시작한 세션(또는 ORCA_ROLE=main)")
-REASON_LEDGER = ("{name} 은 사람이 낸 승인의 원장이라 세션에서 쓰지 않음(slack-inbox 는 Slack 수신기, user-approvals 는 사용자 '!' board-approve). "
+REASON_LEDGER = ("{name} 은 사람이 낸 승인의 원장이라 세션에서 쓰지 않음(user-approvals 는 사용자 '!' board-approve). "
                  "시험은 임시 HOME 에서")
 REASON_TRANSCRIPT = "세션 기록(projects/*/*.jsonl)은 사용자 '!' 승인 대조의 근거라 세션에서 고치지 않음"
 REASON_APPROVE = ("board-approve·board-delegate 는 사용자가 프롬프트에서 직접 '! ~/orca/board/bin/board-approve <repo> <branch> \"<원문>\"' "

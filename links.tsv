@@ -111,6 +111,7 @@ hubs/scripts/model_for.sh	.config/lrm-hubs/model_for.sh	link
 hubs/scripts/worker_start.sh	.config/lrm-hubs/worker_start.sh	link
 hubs/scripts/hub_dups.py	.config/lrm-hubs/hub_dups.py	link
 hubs/scripts/hub_split.py	.config/lrm-hubs/hub_split.py	link
+hubs/scripts/hub_term.py	.config/lrm-hubs/hub_term.py	link
 hubs/scripts/card_actions.py	.config/lrm-hubs/card_actions.py	link
 hubs/scripts/approval_ledger.py	.config/lrm-hubs/approval_ledger.py	link
 hubs/scripts/pending_judge.py	.config/lrm-hubs/pending_judge.py	link
@@ -202,10 +203,8 @@ hubs/qa-bot.json	.config/lrm-hubs/qa-bot.json	link
 hubs/scripts/board_notify.py	.config/lrm-hubs/board_notify.py	link
 hubs/main-route	.config/lrm-hubs/main-route	link
 hubs/scripts/ledger.py	.config/lrm-hubs/ledger.py	copy
-hubs/scripts/ledger_sync.py	.config/lrm-hubs/ledger_sync.py	copy
 hubs/scripts/task_ledger.py	.config/lrm-hubs/task_ledger.py	copy
 hubs/scripts/ledger_merged.py	.config/lrm-hubs/ledger_merged.py	copy
-hubs/scripts/intake.py	.config/lrm-hubs/intake.py	copy
 hubs/scripts/bot_chat.py	.config/lrm-hubs/bot_chat.py	copy
 hubs/scripts/hub_report.py	.config/lrm-hubs/hub_report.py	copy
 hubs/scripts/pr_doc_send.py	.config/lrm-hubs/pr_doc_send.py	link
