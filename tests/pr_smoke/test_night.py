@@ -17,7 +17,7 @@ class Night(unittest.TestCase):
         apk = os.path.join(self.root, "app.apk")
         open(apk, "w").close()
         os.utime(apk, (2000000000, 2000000000))
-        helpers.edit_policy(self.root, apk=apk)
+        helpers.edit_policy(self.root, apk=apk, apk_fetch_branch=None)
         self.gh = helpers.FakeGh([helpers.pr(1, "2026-12-09T03:00:00Z"), helpers.pr(2, "2026-12-09T04:00:00Z", files=("docs/a.md",))])
 
     def test_off(self):
@@ -48,6 +48,18 @@ class Night(unittest.TestCase):
         self.assertIn("기기 도구", bad)
         self.assertIn("모드 off", bad)
         self.assertNotIn("개발 APK", bad)
+
+    def test_precheck_ci_apk_missing(self):
+        class NoCi(FakeTool):
+            def tid(self, serial):
+                return "id"
+
+            def fetch(self, branch, repo):
+                raise pr_smoke.pr_smoke_run.StepError("성공한 개발 빌드 없음")
+        helpers.edit_policy(self.root, apk_fetch_branch="dev")
+        res = pr_smoke.precheck(self.root, run=lambda *a, **k: type("P", (), {"returncode": 0})(), tool=NoCi())
+        bad = {c["name"]: c.get("fix", "") for c in res["checks"] if not c["ok"]}
+        self.assertIn("성공한 개발 빌드 없음", bad["CI 개발 APK(dev)"])
 
 
 class Precheck(unittest.TestCase):

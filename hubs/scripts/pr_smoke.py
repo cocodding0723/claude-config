@@ -84,8 +84,16 @@ def precheck(root: str, run=subprocess.run, tool=None) -> dict:
                 add(f"기기 {d.name}", True)
             except pr_smoke_run.StepError as err:
                 add(f"기기 {d.name}", False, f"{err} — 무선 디버깅 켜기·adb -P {pol.text('adb_port')} connect")
-    apk = pol.path("apk")
-    add("개발 APK", os.path.isfile(apk), f"{apk} 없음 — 오늘 dev 개발 빌드를 만들거나 pr-smoke.tsv apk 수정")
+    branch = pol.text("apk_fetch_branch")
+    if branch and not missing:
+        try:
+            tool.fetch(branch, pol.text("repo"))
+            add(f"CI 개발 APK({branch})", True)
+        except pr_smoke_run.StepError as err:
+            add(f"CI 개발 APK({branch})", False, f"{err} — release-build 를 {branch} 에 개발 빌드로 실행")
+    elif not branch:
+        apk = pol.path("apk")
+        add("개발 APK", os.path.isfile(apk), f"{apk} 없음 — pr-smoke.tsv apk_fetch_branch 또는 apk 확인")
     add("ffmpeg", shutil.which("ffmpeg"), "brew install ffmpeg")
     add("Pillow python", os.path.isfile(pol.path("image_python")), "기준 화면 비교만 빠짐(입구 없을 땐 영향 없음)")
     jira_env = os.path.isfile(os.path.join(root, "slack-bot.env")) and os.path.isfile(os.environ.get("LRM_QA_CONF", os.path.join(root, "qa-bot.json")))

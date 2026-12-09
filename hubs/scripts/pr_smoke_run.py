@@ -67,6 +67,27 @@ class Tool:
             raise StepError(str(res.get("error") or (p.stderr or "").strip()[-200:] or f"종료 {p.returncode}"))
         return res
 
+    def fetch(self, branch: str, repo: str) -> tuple:
+        """CI 개발 APK 받기(device_test fetch). (APK 경로, 빌드 소스 커밋). 커밋은 PR 포함 판정에 씀. 모르면 빈 문자열"""
+        res = self.call("fetch", "--branch", branch, "--repo", repo, timeout=1800)
+        try:
+            head = self._run(["gh", "run", "view", str(res["run"]), "-R", repo, "--json", "headSha", "-q", ".headSha"],
+                             capture_output=True, text=True, timeout=self.timeout).stdout.strip()
+        except (subprocess.SubprocessError, OSError):
+            head = ""
+        return res["apk"], head
+
+    def contains(self, repo: str, head: str, sha: str) -> bool:
+        """sha(PR 병합 커밋)가 head(빌드 소스)의 조상인가. 확인 못 하면 False(통과로 잘못 적지 않게)"""
+        if not (head and sha):
+            return False
+        try:
+            st = self._run(["gh", "api", f"repos/{repo}/compare/{sha}...{head}", "-q", ".status"],
+                           capture_output=True, text=True, timeout=self.timeout).stdout.strip()
+        except (subprocess.SubprocessError, OSError):
+            return False
+        return st in ("ahead", "identical")
+
     def tid(self, serial: str) -> str:
         if serial not in self._ids:
             for d in self.call("devices").get("devices", []):
@@ -91,8 +112,9 @@ class DeviceRun:
     """기기 1대 회차. 결과는 runs/<pr>-<기기>/run.json 과 runs/device-<기기>.json"""
 
     def __init__(self, pol: core.Policy, tool: Tool, dev: core.Device, day_path: str, scen: list, owner: str,
-                 sleep=time.sleep, clock=time.time) -> None:
+                 sleep=time.sleep, clock=time.time, apk: tuple = None) -> None:
         self.pol, self.tool, self.dev, self.day_path, self.scen, self.owner = pol, tool, dev, day_path, scen, owner
+        self.apk, self.head = apk or (pol.path("apk"), None)
         self.sleep, self.clock = sleep, clock
         self.out = {"device": dev.name, "serial": dev.serial, "lock": False, "install": "", "wiped": False, "prs": {}}
         self.stop = threading.Event()
@@ -128,8 +150,7 @@ class DeviceRun:
         return self.out
 
     def install(self) -> None:
-        apk = self.pol.path("apk")
-        args = ("install", "--apk", apk)
+        args = ("install", "--apk", self.apk)
         try:
             self.out["install"] = self.dt(*args, timeout=self.pol.num("install_timeout")).get("version") or "ok"
             return
@@ -157,8 +178,11 @@ class DeviceRun:
         return {"status": res["status"], "dir": rd}
 
     def in_build(self, s: dict) -> bool:
+        """CI APK 는 빌드 소스 커밋에 PR 병합 커밋이 들었는지, 파일 APK 는 수정 시각이 병합보다 늦은지"""
+        if self.head is not None:
+            return self.tool.contains(self.pol.text("repo"), self.head, s.get("sha", ""))
         try:
-            built = os.path.getmtime(self.pol.path("apk"))
+            built = os.path.getmtime(self.apk)
         except OSError:
             return False
         merged = datetime.datetime.fromisoformat(s["merged_at"].replace("Z", "+00:00")).timestamp()
@@ -237,7 +261,14 @@ def run(root: str, day: str, tool: Tool = None, prs: list = None, devices: list 
     devs = [d for d in pol.devices if not devices or d.name in devices]
     owner = pol.text("lock_owner").format(day=day)
     path = core.day_dir(root, day)
-    runners = [DeviceRun(pol, tool, d, path, scen, owner, sleep, clock) for d in devs]
+    branch = pol.text("apk_fetch_branch")
+    apk = None
+    if branch:  # CI 개발 APK. 로컬 빌드는 개발 서버 원격 카탈로그와 번들 이름이 달라 로딩에서 멈춤(12-09)
+        try:
+            apk = tool.fetch(branch, pol.text("repo"))
+        except StepError as err:
+            raise qa_policy.PolicyError(f"CI 개발 APK 받기 실패: {err}") from None
+    runners = [DeviceRun(pol, tool, d, path, scen, owner, sleep, clock, apk) for d in devs]
     threads = [threading.Thread(target=r.run, name=r.dev.name, daemon=True) for r in runners]
     try:
         for t in threads:

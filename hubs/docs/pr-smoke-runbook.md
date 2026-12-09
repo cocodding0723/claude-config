@@ -67,7 +67,8 @@ M -> P : send --url → hub_report 3줄
 2. `device_test.py install --apk <apk>` 1회. 서명 충돌이나 버전 하향(먼저 깔린 빌드의 versionCode 가 더 큼)이면 `wipe` 기기만 `.dev` 앱을 데이터째 지우고 다시 설치한다. 12-09 오너 허락으로 S24·A42 둘 다 `wipe` 다(A42 에는 디버그 키로 서명한 로컬 빌드가 깔려 있었다). `keep` 기기는 지우지 않고 그 기기를 실패로 남긴다.
 3. PR 마다: 앱 정지 → 녹화 시작 → `launch --clear-log --restart` → 25초 대기 → 조작 → 스크린샷 → 녹화 끝 → `logs --filter all` → `dumpsys activity exit-info` → 앱 정지.
    - 조작: `entry` 면 `entry_cmd` 로 그 화면 진입 뒤 90초 대기. `explore` 면 `monkey -p <앱> -s <PR 번호>` 무작위 조작 400회(시스템 키·앱 전환 0%). seed 가 PR 번호라 같은 명령으로 재현된다.
-   - APK 수정 시각이 PR 병합보다 이르면 그 PR 은 `not_in_build` 로 남기고 기기를 쓰지 않는다.
+   - 설치 APK 는 `apk_fetch_branch`(기본 `dev`) 의 CI 개발 빌드(`release-build` 의 `android-dev-build-*`)를 `device_test.py fetch` 로 받는다. 로컬 Unity 빌드는 개발 서버 원격 카탈로그와 번들 이름이 달라 로딩 10% 에서 멈춘다(12-09 실측).
+   - PR 병합 커밋이 CI 빌드 소스 커밋의 조상이 아니면(GitHub compare) 그 PR 은 `not_in_build` 로 남기고 기기를 쓰지 않는다. `apk_fetch_branch` 를 비우면 `apk` 파일을 쓰고 수정 시각으로 판정한다.
 4. 반납. 중간 실패·SIGTERM 에도 반납한다(임대 30분이 지나면 잠금은 자동으로 풀린다).
 
 녹화는 실행 전에 시작해 부팅 중 튕김도 찍는다. 녹화 끝·로그 수집은 앞 단계가 실패해도 시도한다.
@@ -80,6 +81,8 @@ M -> P : send --url → hub_report 3줄
 | ANR | exit-info `reason=6` 또는 logcat `ANR in <앱>` | 1건 이상 |
 | 오류 로그 | logcat 에서 `log_error` 정규식, `log_ignore` 제외 | `log_error_max`(0) 초과 |
 | 기대 화면 | `baseline_dir/<입구>-<기기>.png` 와 32×32 칸 비교 | 다른 칸 비율 `screen_diff_max`(0.25) 초과. 기준 이미지가 없으면 비교 안 함 |
+| 부팅 실패 | logcat `boot_fail`(`[RemoteAddressable] 원격 리소스 받기 실패`) | 튕김이 없으면 그 기기는 확인 불가 |
+| 빌드 공통 오류 | 같은 기기 실행의 80% 이상에 같은 지문 | PR 판정에서 빼고 보고에 따로 |
 | 점검 항목 | 사람 말이라 자동 조작하지 않음 | 실패로 만들지 않고 `확인 불가` 로 보고 |
 
 PR 판정: 한 기기라도 실패면 실패. 돈 기기가 하나도 없으면 확인 불가. 경로 `skip` 은 건너뜀.
@@ -161,7 +164,7 @@ python3 ~/.config/lrm-hubs/pr_smoke_report.py send --day <전날> --url <Artifac
 | 의존 | 상태 | 이 런북의 대응 |
 |---|---|---|
 | 기기 잠금·설치·녹화 | `device_test.py`(claude-config `feat/device-test`, 미병합). 잠금·녹화·스크린샷은 두 기기 통과, install 은 확인 중 | `device_tool` 경로로 부름. 설치 전 `~/.config/lrm-hubs/device_test.py` 에 없으면 precheck·실행 실패 |
-| 개발 APK | 매일 dev 를 빌드하는 경로 없음. 12-09 는 `device-test-probe` 작업 공간에서 수동 빌드 | `apk` 경로 한 곳. 낡으면 PR 별 `not_in_build` |
+| 개발 APK | `release-build.yml` 에 dev 브랜치 성공 개발 빌드가 없음(12-09). 로컬 빌드는 로딩에서 멈춤 | `apk_fetch_branch dev` 로 받음. 없으면 실행 단계 실패, precheck 가 알림 |
 | 기능 바로 진입 입구(LRM-1134) | 계획 단계, 코드 없음 | `entry_cmd` 비움 → `monkey` 로 대체 |
 | 기존 크롤러(`device-crawl.sh`) | 크롤러 원본 작업 공간이 지워져 실행 불가 | 대체하지 않고 `monkey` 사용 |
 
