@@ -12,7 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from push_targets import HOME, drop_heredoc, expand, resolve, segments  # noqa: E402
 
 # 병합 조각과 한 명령에 둬도 되는 것: 이동·읽기 전용 git·출력 자르기. 그 밖은 호출측이 기존 판정으로 넘김
-SAFE_GIT = {"status", "log", "diff", "show", "fetch", "rev-parse"}
+# merge-base: 사례 C15 — merge --abort 뒤 조상 확인을 같은 줄에 두면 확인 창이 뜸
+SAFE_GIT = {"status", "log", "diff", "show", "fetch", "rev-parse", "merge-base", "rev-list", "cat-file", "ls-tree", "show-ref"}
 SAFE_CMD = {"pwd", "true", "tail", "head", "cat", "wc", "cut", "grep", "echo"}
 CONTROL = {"--abort", "--continue", "--quit"}
 VALUE_FLAGS = {"-m", "--message"}   # 값을 따로 받는 병합 옵션(병합 메시지)

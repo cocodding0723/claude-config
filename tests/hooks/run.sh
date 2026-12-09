@@ -71,6 +71,10 @@ exp "git-guard: 읽기 명령과 묶은 받기 허용(wc)" $GG 'git status --sho
 exp "git-guard: 읽기 명령과 묶은 받기 허용(stash list·tail)" $GG "cd $R && git status -sb | head -3; git stash list | head -3; git merge --no-edit origin/dev 2>&1 | tail -3; git log --oneline -3" "$SB" allow
 exp "git-guard: 출력 grep·cut 연결 허용" $GG 'git merge origin/main 2>&1 | grep -i conflict | cut -c1-80' "$R" allow
 exp "git-guard: -C merge --abort 허용" $GG "git -C $R merge --abort" "$SB" allow
+exp "git-guard: merge --abort 뒤 show·grep 허용" $GG 'git merge --abort; git show dev:a.cs | grep -c Queue' "$R" allow
+exp "git-guard: merge --abort 뒤 merge-base 허용" $GG 'git merge --abort; git merge-base --is-ancestor HEAD dev' "$R" allow
+exp "git-guard: merge-base 와 묶어도 FETCH_HEAD 병합은 확인" $GG 'git merge-base --is-ancestor HEAD dev; git merge FETCH_HEAD' "$R" ask
+exp "git-guard: merge --abort 뒤 reset 은 확인" $GG 'git merge --abort; git reset --hard HEAD' "$R" ask
 exp "git-guard: merge --continue 허용" $GG 'git merge --continue' "$R" allow
 exp "git-guard: stash pop 섞이면 확인" $GG 'git stash pop; git merge origin/dev' "$R" ask
 exp "git-guard: 로컬 dev 와 작업 브랜치 함께 허용" $GG 'git merge dev feat/other' "$R" allow
