@@ -59,12 +59,31 @@ def classify(reason: str):
     return None, None
 
 
+def _path(session: str) -> str:
+    d = os.path.join(os.environ.get("CLAUDE_HOOKS_STATE") or os.path.expanduser("~/.claude/hooks/state"), "sessions")
+    return os.path.join(d, f"{session}.denies")
+
+
+def reset(session: str, code: str) -> None:
+    """code 횟수를 지움. 승인으로 통과한 뒤 같은 세션의 다음 승인 거부가 이전 횟수로 멈추지 않게(12-10 pr_guard)"""
+    if not session or not re.fullmatch(r"[\w.-]+", session):
+        return
+    path = _path(session)
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [ln for ln in f if ln.partition("\t")[0] != code]
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(rows)
+    except OSError:
+        pass
+
+
 def bump(session: str, code: str) -> int:
     """이번 거부까지 센 횟수. 상태를 못 쓰면 1(첫 안내)"""
     if not session or not re.fullmatch(r"[\w.-]+", session):
         return 1
-    d = os.path.join(os.environ.get("CLAUDE_HOOKS_STATE") or os.path.expanduser("~/.claude/hooks/state"), "sessions")
-    path = os.path.join(d, f"{session}.denies")
+    path = _path(session)
+    d = os.path.dirname(path)
     counts = {}
     try:
         with open(path, encoding="utf-8") as f:

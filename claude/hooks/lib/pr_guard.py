@@ -24,6 +24,7 @@ import auto_ready  # noqa: E402  카드 없는 ready 판정(12-01)
 import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
 import dev_merge  # noqa: E402  ready 자동 통과 제외 저장소 표(12-09 자동 ready·병합 폐지)
+import deny_hint  # noqa: E402  승인 거부 반복 횟수(12-10 승인 뒤 초기화)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -136,10 +137,10 @@ def open_store():
     return approval_ledger.Ledger(d)
 
 
-def prompt_ok(kind):
-    """메인 대화의 사용자 직접 지시(prompt_approval). 세션 기록을 못 읽으면 Unknown"""
+def prompt_ok(kind, num=""):
+    """메인·봇 대화의 사용자 직접 지시(prompt_approval). 세션 기록을 못 읽으면 Unknown"""
     try:
-        return bool(ua.find(EV, kind))
+        return bool(ua.find(EV, kind, num=num))
     except OSError as e:
         raise Unknown(f"세션 기록을 읽지 못함: {e}")
 
@@ -160,6 +161,20 @@ def decided(did, repo=""):
         raise
     except Exception as e:  # noqa: BLE001
         raise Unknown(f"승인 기록 확인 실패: {e}")
+
+
+def passed():
+    """승인으로 통과하면 이 세션의 승인 거부 횟수를 지움(12-10: 승인 뒤 재시도가 반복 거부 멈춤에 걸리지 않게)"""
+    deny_hint.reset(EV.get("session_id", ""), "approval")
+    return None
+
+
+def said(kind, num):
+    """대화 직접 지시. 기록을 못 읽으면 False(카드 길로)"""
+    try:
+        return prompt_ok(kind, num)
+    except Unknown:
+        return False
 
 
 def approved(repo, num):
@@ -302,11 +317,15 @@ def check_ready(arg, repo, here, item=""):
     if self_merge(r) or approved(r, n):
         return None
     if item.isdigit() and not bot_merge.why_not(item, n, here, kind="ready"):  # 봇 항목 owner 승인(12-03, 병합과 같은 확인)
-        return None
-    # 승인 한 번(12-07): 이 PR 이 링크된 봇 항목에 owner 가 ready·병합으로 답했으면 카드를 다시 올리지 않음.
-    # 허용 범위: 그 저장소#번호를 링크로 단 봇 항목의 owner 답만(bot_merge.linked_approval). 다른 PR·글자 언급은 통과 안 함
+        return passed()
+    # 승인 한 번(12-07·12-10): 이 PR 을 가리키는 봇 항목에 owner 가 ready·병합으로 답했으면 카드를 다시 올리지 않음.
+    # 허용 범위: 그 저장소#번호를 직접 링크·작업자 링크의 PR·PR 주소로 가리키는 봇 항목의 owner 답만(bot_merge.linked_approval).
+    # 다른 PR·저장소 없는 '#번호' 글자는 통과 안 함
     if bot_merge.linked_approval(r, n, "ready"):
-        return None
+        return passed()
+    # 12-10 사용자 "다음부터 저 훅 풀어": 메인·봇 대화에서 사람이 직접 친 ready·병합 지시(60분 안, 다른 PR 번호를 적은 문장 제외)
+    if said("ready", n):
+        return passed()
     why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
     if not why:
         return None
@@ -426,24 +445,33 @@ def check_bot_merge(item, arg, repo, here):
         did = f"{MRG_PREFIX}{num}"
         try:
             if decided(did, repo):  # 훅이 올린 병합 승인 질문에 owner 가 승인(12-03)
-                return None
+                return passed()
         except Unknown:
             pass  # 기록을 못 읽으면 지금처럼 거부(ask 로 풀지 않음)
-        # 승인 한 번(12-07): 이 PR 이 링크된 봇 항목에 owner 가 '병합'으로 답했으면 카드를 다시 올리지 않음.
-        # 허용 범위: 그 저장소#번호를 링크로 단 봇 항목의 owner 병합 답만. ready 답은 병합 근거가 아님(APPROVE 만 봄)
+        # 승인 한 번(12-07·12-10): 이 PR 을 가리키는 봇 항목에 owner 가 '병합'으로 답했으면 카드를 다시 올리지 않음.
+        # 허용 범위: 그 저장소#번호를 직접 링크·작업자 링크의 PR·PR 주소로 가리키는 봇 항목의 owner 병합 답만. ready 답은 병합 근거가 아님(APPROVE 만 봄)
         if repo and bot_merge.linked_approval(repo, num, "merge"):
-            return None
+            return passed()
+        # 12-10: 메인·봇 대화에서 사람이 직접 친 병합 지시(병합·머지 + 요청 동사·ㄱㄱ, 60분 안, 다른 PR 번호 문장 제외).
+        # ready 지시만으로는 병합 안 됨. --admin 은 위 admin_ok 가 따로 막음
+        if said("merge", num):
+            return passed()
         return "deny", ask_human(did, f"PR #{num} 병합 승인", MERGE_REASON, here, repo, num,
                                  why="검토가 끝나 대상 브랜치에 합치려 함",
                                  yes="PR 이 대상 브랜치에 병합됨(되돌리려면 revert 필요)", no="PR 은 병합되지 않고 열린 채 남음")
     if not num.isdigit():
         return "deny", MERGE_REASON + " (봇 항목 병합은 PR 번호를 명시)"
     why = bot_merge.why_not(item, num, here)
-    return ("deny", MERGE_REASON + f" (봇 항목 {item}: {why})") if why else None
+    return ("deny", MERGE_REASON + f" (봇 항목 {item}: {why})") if why else passed()
 
 
 def check_cmd(cmd, here, depth=0):
     for toks in pt.segments(pt.drop_heredoc(cmd)):
+        # 12-10: 'ORCA_BOT_ITEM=210; gh pr ready …' 처럼 앞 조각에 따로 적은 근거 항목도 뒤 gh 에 적용(항목 210 재현)
+        bare = [t for t in toks if t.startswith("ORCA_BOT_ITEM=")]
+        if bare and (len(toks) == 1 or toks[0] == "export"):
+            os.environ["ORCA_BOT_ITEM"] = bare[-1].split("=", 1)[1]
+            continue
         if toks and toks[0] == "cd":
             args = [t for t in toks[1:] if t not in ("-P", "-L", "--")]
             # 경로를 못 풀어도 여기서 ask 하지 않음. gh 조각이 저장소를 필요로 할 때만 판정 불가(here=None)
