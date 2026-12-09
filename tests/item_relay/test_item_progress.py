@@ -1,0 +1,54 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "hubs", "scripts"))
+import item_progress as ip  # noqa: E402
+
+from test_item_relay import DESC, Base  # noqa: E402
+
+
+BOARD = """🔴 막힘 매점 자판기
+
+- 단계: 0 접수 → 1 이해 → ▶ 2 설계 → 3 구현
+- 결과: 하위 카드 3/5 완료
+- ⏳ C9 칸 수
+- ⏳ C10 가격 띠
+- 지금: 막힘: 스모크 증거 없음
+👉 사용자 할 일: 없음
+- 최근 갱신: 2026-12-09 09:15:00 UTC
+"""
+
+
+class Progress(Base):
+    def test_block_has_stage_left_reason_time(self):
+        text = ip.block(BOARD)
+        for part in ("🔴 막힘", "2 설계 (4단계 중)", "남은 카드: 2개 (전체 5개)", "막힌 이유: 막힘: 스모크 증거 없음", "마지막 갱신:"):
+            self.assertIn(part, text)
+
+    def test_splice_replaces_only_progress_part(self):
+        once = ip.splice(DESC, "## 진행 (자동 갱신)\n- 상태: A")
+        twice = ip.splice(once, "## 진행 (자동 갱신)\n- 상태: B")
+        self.assertTrue(twice.startswith("## 진행 (자동 갱신)\n- 상태: B"))
+        self.assertNotIn("상태: A", twice)
+        self.assertIn(DESC, twice)
+
+    def test_collect_queues_only_changes_and_flush_writes_once(self):
+        board = [BOARD]
+        self.assertEqual(ip.collect("봇", lister=self.fake.list, reader=lambda e: board[0])["changed"], ["7"])
+        self.assertEqual(ip.collect("봇", lister=self.fake.list, reader=lambda e: board[0])["changed"], [])
+        calls = []
+
+        def runner(args):
+            calls.append(args)
+            return {"item": {"description": DESC}} if args[0] == "show" else {}
+
+        self.assertEqual(ip.flush(runner=runner), (1, ""))
+        self.assertEqual([c[0] for c in calls], ["show", "set"])
+        self.assertEqual(ip.flush(runner=runner), (0, ""), "바뀐 게 없으면 쓰지 않음")
+        board[0] = BOARD.replace("3/5", "4/5")
+        self.assertEqual(ip.collect("봇", lister=self.fake.list, reader=lambda e: board[0])["changed"], ["7"])
+
+
+if __name__ == "__main__":
+    unittest.main()

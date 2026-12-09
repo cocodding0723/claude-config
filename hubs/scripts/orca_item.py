@@ -7,6 +7,7 @@ info·done·warn·block → 항목 댓글, decide → 항목을 needs-you 로 �
   orca-deadlines.json 에 남김. expire 가 기한 지난 것을 추천안으로 진행 기록(항목 댓글·작업 공간 decisions.tsv). block(병합·ready·삭제·외부 게시)은 기한 없음.
   tier auto 결정은 질문 없이 댓글로 진행 기록만.
 항목 쓰기는 봇 채팅 실행 안에서만 됨 → '통합' 봇 자동화가 precheck(pending) 뒤 drain 을 부름.
+진행 칸(12-09): item_progress collect 가 바뀐 기능 현황만 대기 표에 넣고, 기능 항목 봇의 drain 이 그 칸을 항목 설명에 씀.
 흐름(--stream): values.env FEATURE_BOT 이 있으면 기능 허브(feat-*) 보고는 feature 흐름 → 그 봇의 자동화가 옮김(12-02).
   흐름마다 주제 표·옮긴 위치를 따로 둠(항목 id 가 봇마다 다름).
 환경: ORCA_BIN orca 실행 파일(시험은 가짜로 교체) · LRM_HUB_DIR 작업 폴더 · LRM_FEATURE_BOT FEATURE_BOT 재정의(빈 값 = 끔)
@@ -554,9 +555,25 @@ def drain(limit: int = 20, stream: str = "main") -> tuple:
     return done, " · ".join(why)
 
 
+def progress_stream() -> str:
+    """진행 칸을 쓸 흐름: 기능 항목을 가진 봇의 drain"""
+    return "feature" if feature_bot() else "main"
+
+
+def progress_pending() -> bool:
+    """기능 항목 진행 칸(item_progress collect 가 바뀐 것만 넣음)에 쓸 것이 있는지. 읽기 실패는 없음으로"""
+    import item_progress
+
+    with contextlib.suppress(OSError, ValueError):
+        return bool(item_progress.pending())
+    return False
+
+
 def has_work(stream: str = "main") -> bool:
     """자동화 precheck 판정: 옮길 기록(최근 실패 줄 제외)이나 기한 지난 결정이 있으면 True"""
     if stream == "main" and (due() or due(name=WAITS)):
+        return True
+    if stream == progress_stream() and progress_pending():
         return True
     return bool(pending(stream)) or bool(retries(stream))
 
@@ -603,8 +620,12 @@ def main(argv=None) -> int:
         elif args.cmd == "drain":
             n, why = drain(args.limit, args.stream)
             x, xwhy = expire() if args.stream == "main" else (0, "")
-            print(f"옮김 {n}건" + (f" · 기한 진행 {x}건" if x else "") + (f" · 실패 {why or xwhy}" if why or xwhy else ""))
-            return 1 if why or xwhy else 0
+            import item_progress
+
+            g, gwhy = item_progress.flush(runner=run) if args.stream == progress_stream() else (0, "")
+            why = " · ".join(w for w in (why, xwhy, gwhy) if w)
+            print(f"옮김 {n}건" + (f" · 기한 진행 {x}건" if x else "") + (f" · 진행 칸 {g}건" if g else "") + (f" · 실패 {why}" if why else ""))
+            return 1 if why else 0
         elif args.cmd == "expire":
             n, why = expire()
             print(f"기한 진행 {n}건" + (f" · 멈춤 {why}" if why else ""))
