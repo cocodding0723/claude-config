@@ -73,7 +73,7 @@ symptom_log	etc
 symptom_screen	display
 symptom_item	block
 # ---- 보고 ----
-video_args	-vf scale=-2:640 -c:v libx264 -preset veryfast -crf 32 -an -movflags +faststart	보고용 영상 압축 ffmpeg 인자(Artifact 파일 15MB 상한)
+video_args	-map 0:v:0 -vf scale=-2:640,fps=30 -c:v libx264 -preset veryfast -crf 32 -an -movflags +faststart	보고용 영상 압축 ffmpeg 인자(Artifact 파일 15MB 상한). fps=30 은 A42 screenrecord 의 어긋난 시각 정보로 mux 가 실패하는 것을 막음
 report_hub	qa-pr-smoke	아침 보고 허브 이름(hub_report --hub)
 report_channel	alert	아침 보고 채널(slack-channels.json channels 키)
 report_title	PR 스모크 {day}	Artifact 제목

@@ -328,3 +328,4 @@ hubs/pr-smoke.tsv	.config/lrm-hubs/pr-smoke.tsv	link
 hubs/scripts/pr_smoke_run.py	.config/lrm-hubs/pr_smoke_run.py	link
 hubs/scripts/pr_smoke_judge.py	.config/lrm-hubs/pr_smoke_judge.py	link
 hubs/scripts/pr_smoke_file.py	.config/lrm-hubs/pr_smoke_file.py	link
+hubs/scripts/pr_smoke_report.py	.config/lrm-hubs/pr_smoke_report.py	link

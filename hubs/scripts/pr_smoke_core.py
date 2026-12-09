@@ -8,6 +8,7 @@
   report/         아침 보고 페이지(index.html·videos/)
 day 는 수집 시각의 로컬 날짜. 23:00 회차가 다음 날 07:00 보고까지 같은 day 를 씀(--day 로 지정).
 """
+import contextlib
 import datetime
 import json
 import os
@@ -122,7 +123,8 @@ def run_dir(day_path: str, pr: int, device_name: str) -> str:
 
 
 def compress(pol: Policy, src: str, dst: str, run=None) -> str:
-    """보고·티켓용 영상 압축(ffmpeg, video_args). 이미 있으면 다시 만들지 않음. 실패하면 빈 문자열"""
+    """보고·티켓용 영상 압축(ffmpeg, video_args). 이미 있으면 다시 만들지 않음. 실패하면 빈 문자열.
+    임시 파일에 쓰고 성공해야 옮김: 실패한 반쪽 파일이 다음 회차에 완성본으로 쓰이지 않게"""
     import shlex
     import subprocess
     if os.path.isfile(dst):
@@ -130,12 +132,16 @@ def compress(pol: Policy, src: str, dst: str, run=None) -> str:
     if not os.path.isfile(src):
         return ""
     os.makedirs(os.path.dirname(dst), exist_ok=True)
+    part = dst + ".part.mp4"
     try:
-        (run or subprocess.run)(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", src, *shlex.split(pol.text("video_args")), dst],
+        (run or subprocess.run)(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", src, *shlex.split(pol.text("video_args")), part],
                                 check=True, capture_output=True, timeout=600)
+        os.replace(part, dst)
     except (subprocess.SubprocessError, OSError):
+        with contextlib.suppress(OSError):
+            os.remove(part)
         return ""
-    return dst if os.path.isfile(dst) else ""
+    return dst
 
 
 def clip_name(pr: int, device: str) -> str:
