@@ -32,8 +32,8 @@ Orca 에서 받은 요청을 정리해 기능 코디네이터를 열고 닫는 �
 
 ## 항목 답 전달
 
-- 기능 항목(설명 참고 칸 `허브: feat-<기능>`, 옛 항목은 제목 머리 `[feat-<기능>]`)에 사용자 답이 오면 `python3 ~/orca/claude-config/hubs/scripts/item_answer.py send --title '<항목 제목>' --item <번호> [--decision D-…] --text '<답 원문>' --json` 으로 그 코디네이터에 전달한다.
-- 종료 0: 항목에 "코디네이터에 전달함" 댓글. 1: 다시 보내지 않고 사용자에게 코디네이터 창(`coord-feat-<기능>-hub`)에 직접 답해 달라고 안내. 2: 기능 항목 아님, 전달 안 함.
+- 기능 항목(설명 참고 칸 `허브: feat-<기능>`, 옛 항목은 제목 머리 `[feat-<기능>]`)의 사용자 답은 자동화(`item_relay.py`)가 코디네이터에 바로 전달한다. 이 봇은 전달하지 않고 댓글도 달지 않는다(12-09).
+- `python3 ~/orca/claude-config/hubs/scripts/item_relay.py status --item <번호>` 의 failed 에 그 답이 있을 때만 `item_answer.py send --title '<항목 제목>' --item <번호> [--decision D-…] --text '<답 원문>' --json` 으로 전달한다. 종료 1 이면 다시 보내지 않고 사용자에게 코디네이터 창(`coord-feat-<기능>-hub`)에 직접 답해 달라고 안내한다.
 - 답을 대신 정하거나 고쳐 쓰지 않는다.
 
 ## 보고
