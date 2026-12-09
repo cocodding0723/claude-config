@@ -11,6 +11,8 @@ owner 병합(dev/main)·외부 메시지·기획 판단. 12:00·18:00 결재 묶
   approval_tier.py batch [--dry-run]                결재 묶음 항목 1개(봇 채팅 실행 안에서. --dry-run 은 본문만 출력)
 종료 코드: 0 정상, 1 보낼 것 없음·orca 실패, 2 인자 오류
 """
+from __future__ import annotations  # 시스템 python3 3.9(자동화 precheck)에서 `X | None` 주석 허용
+
 import argparse
 import datetime
 import json
