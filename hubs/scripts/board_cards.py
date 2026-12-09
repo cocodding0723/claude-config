@@ -69,7 +69,6 @@ RUNNABLE_REFUSE = ("돌려 보면 알 수 있는 질문은 결정 카드로 묻�
 
 ASK_HELP = """결정·할 일 카드를 작업판에 만든다. 같은 종류·같은 제목의 열린 카드가 있으면 새로 만들지 않고 그 id 를 낸다.
 승인 성격은 --gate approval(결정 카드 + label gate:approval, 선택지를 안 주면 승인|보류).
-Slack 자동 보내기 스위치(~/.config/lrm-hubs/.board-slack.on)가 켜져 있으면 새 결정 카드를 바로 Slack 번호 카드로 보냄(board_slack.py).
 
 예:
   board-ask "패널 정본을 작업판으로 옮길까?" --runnable no --parent lrm-q5o \\
@@ -432,9 +431,6 @@ def ask(a):
     made = made[0] if isinstance(made, list) else made
     if not isinstance(made, dict) or "id" not in made:
         raise Fail(3, "bd create 결과에 id 없음. 조치: bd list 로 카드가 생겼는지 확인")
-    if a.kind == "decision":
-        import board_slack  # 서로 참조라 호출 때 불러옴
-        board_slack.auto_push(made["id"])
     return {"id": made["id"], "created": True, "kind": a.kind, "gate": a.gate}
 
 

@@ -169,18 +169,6 @@
 - `bd comments add` 는 `last-touched` 를 고치지 않는다. 코멘트만 단 변화는 다음 60초 회차에 반영된다. `bd show` 도 `last-touched` 를 고쳐 회차가 더 돌 수 있으나 launchd 10초 간격 제한이 있다.
 - Slack 번호 카드(`sources.pending`)·Slack→메인 전달(`sources.push`)은 수집만 하고 화면에 그리지 않는다. 봇을 다시 켜도 결정은 작업판 카드가 원천이라 결정 대기 칸 하나면 된다.
 
-## 7-1. Slack 봇 재가동 때 작업판 연결 (11-17)
-
-봇은 꺼 둔 채 연결 코드만 넣었다. 켤 때 순서:
-
-1. 소켓 수신기·폴러를 켠다(설치 안내 `install-orca-main.md`).
-2. `touch ~/.config/lrm-hubs/.board-slack.on` — 이 파일이 있을 때만 `board-ask` 가 새 결정 카드를 Slack 번호 카드로 바로 보낸다(`board_slack.py push`). 이미 있는 카드는 `board_slack.py push <id>` 로 하나씩 보낸다.
-3. 보낸 카드에는 label `slack:<결정 번호>`(카드 id 로 만든 `D-B…`)가 붙는다. 같은 카드를 다시 보내지 않는다.
-4. 버튼 답·직접 입력은 소켓 수신기가 결정 번호로 카드를 찾아 원문 코멘트 + 닫기(`board-answer` 와 같은 처리). 직접 입력이 질문이면 코멘트만 남기고 카드를 열어 둔다. 허브·메인 받은 편지함으로는 보내지 않는다. 전달 기록 `answer-delivery.jsonl` 의 state 는 `board`.
-5. 끄기: `.board-slack.on` 을 지운다. 작업판 카드가 아닌 옛 결정 번호(`D-RDY…` 등)는 지금처럼 허브·메인 경로를 탄다.
-
-필수 칸(배경·용어·선택지 결과·추천)이 없는 카드는 보내지 않고 원인·조치를 낸다. 이모지 반응·스레드 글 답은 아직 작업판으로 옮기지 않았다(버튼 답만).
-
 ## 7-2. 메인 입력은 사용자만 — 자동 알림은 작업판 카드로 (11-17)
 
 - `~/.config/lrm-hubs/main-route`(저장소 `hubs/main-route`, 값 `board`)가 있으면 허브 보고·CI·리뷰·Slack 답·멈춤 같은 메인 대상 자동 알림이 `hub-inbox/main.jsonl` 대신 작업판 카드 코멘트가 된다(`board_notify.py`, 호출처는 그대로 `main_inbox.py`).
