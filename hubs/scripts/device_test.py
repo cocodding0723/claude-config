@@ -24,6 +24,9 @@ REC_REMOTE = "/sdcard/lrm-device-test.mp4"
 # Unity 로그 태그 + 크래시 관련 태그. 앱 pid 필터와 함께 씀
 UNITY_TAGS = ["Unity:V", "CRASH:V", "AndroidRuntime:V", "DEBUG:V", "libc:V", "ActivityManager:I", "*:S"]
 
+# 기기 표: 시리얼<TAB>IP:포트(선택)<TAB>이름. 있으면 허용 목록(표에 없는 기기는 잡지 않음)이자 mDNS 가 안 보일 때 붙을 주소
+TABLE = os.environ.get("LRM_DEVICE_TABLE", os.path.expanduser("~/.config/lrm-hubs/devices.tsv"))
+
 EXIT_USAGE, EXIT_BUSY, EXIT_HELD, EXIT_ADB = 2, 3, 4, 5
 
 EXAMPLES = """예:
@@ -38,7 +41,8 @@ EXAMPLES = """예:
   device_test.py lock release --serial R5CR30EPYZF --owner lrm:LRM-1
   device_test.py lock --serial any --owner crawl -- bash device-crawl.sh 60   # 명령이 끝날 때까지 잡고 자동 반납
 종료: 0 성공 / 2 사용법 / 3 빈 기기 없음·대기 초과 / 4 다른 작업이 잡은 기기 / 5 adb 실패
-환경: LRM_ADB(adb 명령, 기본 adb) LRM_ADB_PORT(서버 포트, 기본 5038 = device-crawl 과 같음, 0 이면 5037) LRM_DEVICE_APP(패키지) LRM_DEVICE_LOCK_DIR LRM_DEVICE_LEASE_S(1800)"""
+환경: LRM_ADB(adb 명령, 기본 adb) LRM_ADB_PORT(서버 포트, 기본 5038 = device-crawl 과 같음, 0 이면 5037) LRM_DEVICE_APP(패키지) LRM_DEVICE_LOCK_DIR LRM_DEVICE_LEASE_S(1800)
+      LRM_DEVICE_TABLE(기기 표, 기본 ~/.config/lrm-hubs/devices.tsv: 시리얼<TAB>IP:포트<TAB>이름. 있으면 허용 목록)"""
 
 
 class Fail(Exception):
@@ -125,7 +129,26 @@ def devices(adb):
         d["state"] = "device" if ok else d["transports"][0]["state"]
         lk = read_lock(d["serial"])
         d["lock"] = lk if lk and not stale(lk) else None
+        d["allowed"] = allowed(d["serial"])
     return sorted(by.values(), key=lambda d: d["serial"])
+
+
+def table():
+    rows = {}
+    try:
+        with open(TABLE) as f:
+            for line in f:
+                if line.strip() and not line.startswith("#"):
+                    c = line.rstrip("\n").split("\t")
+                    rows[c[0]] = {"addr": c[1] if len(c) > 1 else "", "name": c[2] if len(c) > 2 else ""}
+    except OSError:
+        return None
+    return rows
+
+
+def allowed(serial):
+    t = table()
+    return t is None or serial in t
 
 
 def addr_file(serial):
@@ -143,13 +166,18 @@ def remember_addrs(adb):
 
 
 def reconnect(adb, serial):
+    """표의 주소 먼저, 다음 mDNS 로 마지막에 본 주소. mDNS 광고가 안 나오는 기기도 있음(12-09 A42)."""
+    addrs = [((table() or {}).get(serial) or {}).get("addr", "")]
     try:
         with open(addr_file(serial)) as f:
-            addr = f.read().strip()
+            addrs.append(f.read().strip())
     except OSError:
-        return None
-    r = adb.run("connect", addr, check=False, timeout=20)
-    return addr if "connected" in (r.stdout or "") else None
+        pass
+    for addr in filter(None, dict.fromkeys(addrs)):
+        r = adb.run("connect", addr, check=False, timeout=20)
+        if "connected" in (r.stdout or ""):
+            return addr
+    return None
 
 
 def target(adb, serial):
@@ -272,7 +300,9 @@ def acquire(adb, serial, owner, wait, pid=None):
     """serial=any 면 잠기지 않은 연결 기기 중 하나. wait 초 동안 기다린 뒤 실패."""
     end = time.time() + wait
     while True:
-        cands = [d for d in devices(adb) if d["id"]] if serial == "any" else None
+        if serial != "any" and not allowed(serial):
+            raise Fail(EXIT_USAGE, f"기기 {serial} 는 기기 표({TABLE})에 없음. 원인: 우리 기기가 아니거나 표 누락. 조치: 표에 시리얼 추가")
+        cands = [d for d in devices(adb) if d["id"] and allowed(d["serial"])] if serial == "any" else None
         names = [d["serial"] for d in cands] if cands is not None else [serial]
         for s in names:
             lk = try_lock(s, owner, pid)

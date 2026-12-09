@@ -37,7 +37,7 @@ class DeviceTest(unittest.TestCase):
         os.chmod(adb, 0o755)
         self.apk = os.path.join(self.tmp.name, "a.apk")
         open(self.apk, "w").close()
-        self.env = dict(os.environ, LRM_ADB=adb, LRM_DEVICE_LOCK_DIR=os.path.join(self.tmp.name, "locks"), LRM_DEVICE_RETRY_S="0")
+        self.env = dict(os.environ, LRM_ADB=adb, LRM_DEVICE_LOCK_DIR=os.path.join(self.tmp.name, "locks"), LRM_DEVICE_RETRY_S="0", LRM_DEVICE_TABLE=os.path.join(self.tmp.name, "none.tsv"))
         self.env["LRM_ADB_PORT"] = "0"
 
     def tearDown(self):
@@ -102,6 +102,20 @@ class DeviceTest(unittest.TestCase):
         self.assertIn("원인", r["error"])
         with open(log) as f:
             self.assertEqual(f.read().strip(), "10.0.0.9:5555")
+
+    def test_table_is_allowlist_and_addr_source(self):
+        tbl = os.path.join(self.tmp.name, "dev.tsv")
+        log = os.path.join(self.tmp.name, "connect.log")
+        with open(tbl, "w") as f:
+            f.write("S2\t\tB\nGONE\t10.0.0.7:4444\tX\n")
+        rc, r = self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "a", LRM_DEVICE_TABLE=tbl)
+        self.assertEqual(rc, 2)
+        rc, r = self.run_tool("lock", "acquire", "--serial", "any", "--owner", "a", LRM_DEVICE_TABLE=tbl)
+        self.assertEqual(r["lock"]["serial"], "S2")
+        self.run_tool("lock", "acquire", "--serial", "GONE", "--owner", "a", LRM_DEVICE_TABLE=tbl)
+        self.run_tool("stop", "--serial", "GONE", "--owner", "a", LRM_DEVICE_TABLE=tbl, FAKE_CONNECT_LOG=log)
+        with open(log) as f:
+            self.assertEqual(f.read().strip(), "10.0.0.7:4444")
 
     def test_usage_errors(self):
         self.assertEqual(self.run_tool("lock", "acquire", "--serial", "S1")[0], 2)
