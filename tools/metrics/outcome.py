@@ -1,6 +1,6 @@
 """5단계: 결과 지표 — 카드 수명·기능당 사용자 접점·재작업률·검수 대기 수·메인 접점 → outcome.json
 투입량(1~4단계)과 달리 사용자가 받은 결과를 잼. 카드 수명은 카드 생성→닫힘이라 사용자 지시부터의 시간이 아님(카드는 일을 시작할 때 만들어지는 경우가 많음). 재작업률과 같이 봄(한쪽만 좋아지면 개선 아님). 표본 10 미만은 판단 보류.
-자료: 작업판(bd list·bd history), 작업 장부 tasks.jsonl, 허브 보고 hub-reports.jsonl, 답 전달 answer-delivery.jsonl, git log, 메인 세션 기록.
+자료: 작업판(bd list·bd history), 작업 장부 tasks.jsonl, 허브 보고 hub-reports.jsonl, git log, 메인 세션 기록.
 환경: METRICS_BOARD_DIR(기본 ~/orca/board) · METRICS_BD(bd) · LRM_HUB_DIR(기본 ~/.config/lrm-hubs) ·
       METRICS_REPOS(':' 구분, 기본 ~/orca/LoveRevolutionMaker:~/orca/claude-config) · METRICS_INCIDENTS(사고 기록, 기본 <작업판>/incidents.jsonl) · METRICS_HISTORY_MAX(다시 연 카드 조회 상한 200)"""
 import calendar
@@ -183,7 +183,7 @@ def ledger_part(hub_dir, lo, hi):
             if prev.get("state") == REDO_FROM and cur.get("state") not in (REDO_FROM, "버림") and at is not None and lo <= at < hi:
                 redo += 1
     hub_of, touch = {}, C.Counter()
-    for name in ("hub-reports.jsonl", "answer-delivery.jsonl"):
+    for name in ("hub-reports.jsonl",):  # 답 전달 기록은 Slack 시절 것이라 12-09 부터 읽지 않음
         try:
             with open(os.path.join(hub_dir, name), encoding="utf-8") as fh:
                 for x in fh:
@@ -196,8 +196,6 @@ def ledger_part(hub_dir, lo, hi):
                         hub_of[r.get("decision_id")] = r.get("hub") or "?"
                         if isinstance(at, (int, float)) and lo <= at < hi:
                             touch[r.get("hub") or "?"] += 1
-                    elif name == "answer-delivery.jsonl" and r.get("state") != "pending" and isinstance(at, (int, float)) and lo <= at < hi:
-                        touch[hub_of.get(r.get("decision_id"), "?")] += 1
         except OSError:
             continue
     return {"lead": spread(lead), "done": done, "redo": redo, "touch": dict(touch)}

@@ -2,8 +2,8 @@
 기록은 사용자 본인 입력으로만 생김. 길은 둘이고 둘 다 대조로 확인함(기록 파일만으로는 인정하지 않음):
 1. 터미널: 사용자가 '! board-delegate …' 로 실행 → <허브>/delegations.jsonl 한 줄. 같은 세션 기록에 사용자가 친 같은 '!' 명령이 있어야 인정
    (user_approval 방식). 원장 쓰기·board-delegate 실행은 모든 세션에서 훅(plan_write_guard)이 거부.
-2. Slack: 메인이 <허브>/delegations/<id>.json 에 사용자 답 원문 인용을 기록. slack-inbox.jsonl 의 그 ts 답 본문에 인용이 들어 있고,
-   인용에 '위임' 이 있고, 만료가 그 답 시각부터 24시간 안이어야 인정(plan_approval 방식). 폴더 쓰기는 메인만.
+2. 항목: 메인이 <허브>/delegations/<id>.json 에 사용자 답 원문 인용과 그 Orca 항목 번호(source.item)를 기록. 그 항목의 owner 답에
+   인용이 들어 있고, 인용에 '위임' 이 있고, 만료가 그 답 시각부터 24시간 안이어야 인정(plan_approval 방식, 12-09 Slack 답 대신). 폴더 쓰기는 메인만.
 병합은 위임 불가(KINDS 에 없음, board-delegate 도 거부). 만료 필수, 기록 시각부터 최대 24시간(autopilot 은 7일).
 autopilot(자율주행, 12-02): 중간 관문(계획 승인·이해 확인·되돌리기 쉬움/보통 카드)을 사람 없이 통과. 범위는 hubs/decide_tiers.tsv 의 autopilot 줄.
 조건 근거가 생기기 전(계획 단계)에 쓰여 조건은 any 만. 최종 검수·병합·Jira·시트는 범위 밖이라 그대로 사람에게 감.
@@ -101,11 +101,11 @@ def _terminal(hub):
     return out
 
 
-def _slack(hub):
+def _item(hub, show=None):
     d = os.path.join(hub, DIR)
     if not os.path.isdir(d):
         return []
-    texts, out = plan_approval.inbox_texts(hub), []
+    out = []
     for f in sorted(glob.glob(os.path.join(d, "*.json"))):
         try:
             with open(f, encoding="utf-8") as fh:
@@ -114,14 +114,14 @@ def _slack(hub):
             continue
         if not isinstance(rec, dict) or rec.get("id") != os.path.basename(f)[:-5]:
             continue
-        src = rec.get("source") if isinstance(rec.get("source"), dict) else {}
-        try:
-            rec["at_ts"] = float(src.get("slack_ts") or 0)
-        except ValueError:
-            continue
         q = plan_approval.norm(rec.get("approver_quote"))
-        rec["type"] = "slack"
-        if q and SLACK_WORD in q and plan_approval.quoted(rec, texts) and _shape_ok(rec):
+        if not (q and SLACK_WORD in q):
+            continue
+        at = plan_approval.owner_said(rec, show or plan_approval.show_item)
+        if at is None:
+            continue
+        rec["at_ts"], rec["type"] = at, "item"
+        if _shape_ok(rec):
             out.append(rec)
     return out
 
@@ -129,7 +129,7 @@ def _slack(hub):
 def records(hub=None):
     """인정된 위임·취소 기록(시각순). 원장을 못 읽으면 OSError"""
     hub = hub or hub_dir()
-    return sorted(_terminal(hub) + _slack(hub), key=lambda r: r["at_ts"])
+    return sorted(_terminal(hub) + _item(hub), key=lambda r: r["at_ts"])
 
 
 def active(kind, projects, hub=None, now=None):

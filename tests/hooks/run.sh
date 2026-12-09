@@ -440,8 +440,11 @@ PA="$HUB/plan-approvals"; mkdir -p "$PA"
 plan() { printf '%s' "${2//@NOW@/$NOW}" > "$PA/$1.json"; }
 NOW=$(python3 -c 'import datetime;print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=1)).isoformat(timespec="seconds"))')
 OLD=$(python3 -c 'import datetime;print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=8)).isoformat(timespec="seconds"))')
-printf '%s\n' '{"type":"thread_reply","ts":"900.1","text":"네  전부 추천대로 진행해"}' '{"type":"reaction","ts":"900.2","text":"좋아"}' >> "$HUB/slack-inbox.jsonl"
-plan P1 '{"plan_id":"P1","source":{"slack_ts":"900.1"},"approved_at":"@NOW@","approver_quote":"전부 추천대로","tickets":[{"summary":"계획 티켓 하나"}],"prs":[{"repo":"Org/RepoA","branch":"wip/plan"}],"jira_transitions":[{"key":"LRM-77","to":"진행 중"}]}'
+# 승인 원천은 Orca 항목 owner 답(12-09). 가짜 orca 가 $SB/items/<번호>.json 을 돌려줌
+mkdir -p "$SB/items"; printf '#!/bin/bash\n[ "$1 $2 $3" = "bot item show" ] && [ -f "%s/items/$4.json" ] && exec cat "%s/items/$4.json"\nexit 1\n' "$SB" "$SB" > "$SB/orca-items"; chmod +x "$SB/orca-items"
+export ORCA_BIN="$SB/orca-items"
+printf '%s' '{"result":{"events":[{"id":"e1","kind":"commented","actor":{"kind":"owner"},"data":{"text":"네  전부 추천대로 진행해"},"at":1},{"id":"e2","kind":"commented","actor":{"kind":"bot"},"data":{"text":"좋아"},"at":2}]}}' > "$SB/items/9001.json"
+plan P1 '{"plan_id":"P1","source":{"item":9001},"approved_at":"@NOW@","approver_quote":"전부 추천대로","tickets":[{"summary":"계획 티켓 하나"}],"prs":[{"repo":"Org/RepoA","branch":"wip/plan"}],"jira_transitions":[{"key":"LRM-77","to":"진행 중"}]}'
 exp "plan: 계획에 적힌 repo:branch 는 카드 없이 draft PR 생성 통과" $PD 'gh pr create --draft -R Org/RepoA --head wip/plan -t t' "$PR"
 exp "plan: 계획 승인이어도 --draft 없으면 거부" $PD 'gh pr create -R Org/RepoA --head wip/plan -t t' "$PR" deny
 exp "plan: 계획에 없는 브랜치는 거부" $PD 'gh pr create --draft -R Org/RepoA --head wip/other -t t' "$PR" deny
@@ -471,20 +474,20 @@ plan P3 '{"plan_id":"다른이름","approved_at":"x","approver_quote":"좋아","
 plan P4 '{"plan_id":"P4","approver_quote":"좋아","prs":[{"repo":"Org/RepoA","branch":"wip/notime"}]}'
 printf '{깨진' > "$PA/P5.json"
 plan PS1 '{"plan_id":"PS1","approved_at":"@NOW@","approver_quote":"전부 추천대로","prs":[{"repo":"Org/RepoA","branch":"wip/nosrc"}]}'
-plan PS2 '{"plan_id":"PS2","approved_at":"@NOW@","approver_quote":"전부 다 해","source":{"slack_ts":"900.1"},"prs":[{"repo":"Org/RepoA","branch":"wip/badquote"}]}'
-plan PS3 '{"plan_id":"PS3","approved_at":"@NOW@","approver_quote":"좋아","source":{"slack_ts":"900.2"},"prs":[{"repo":"Org/RepoA","branch":"wip/reaction"}]}'
-plan PS4 '{"plan_id":"PS4","approved_at":"@NOW@","approver_quote":"전부 추천대로","source":{"slack_ts":"999.9"},"prs":[{"repo":"Org/RepoA","branch":"wip/nots"}]}'
-plan P6 "{\"plan_id\":\"P6\",\"approved_at\":\"$OLD\",\"approver_quote\":\"전부 추천대로\",\"source\":{\"slack_ts\":\"900.1\"},\"prs\":[{\"repo\":\"Org/RepoA\",\"branch\":\"wip/old\"}]}"
-plan P7 '{"plan_id":"P7","approved_at":"2026-11-16T10:00:00","approver_quote":"전부 추천대로","source":{"slack_ts":"900.1"},"prs":[{"repo":"Org/RepoA","branch":"wip/notz"}]}'
-plan P8 '{"plan_id":"P8","approved_at":"2999-01-01T00:00:00+00:00","approver_quote":"전부 추천대로","source":{"slack_ts":"900.1"},"prs":[{"repo":"Org/RepoA","branch":"wip/future"}]}'
+plan PS2 '{"plan_id":"PS2","approved_at":"@NOW@","approver_quote":"전부 다 해","source":{"item":9001},"prs":[{"repo":"Org/RepoA","branch":"wip/badquote"}]}'
+plan PS3 '{"plan_id":"PS3","approved_at":"@NOW@","approver_quote":"좋아","source":{"item":9001,"event":"e2"},"prs":[{"repo":"Org/RepoA","branch":"wip/reaction"}]}'
+plan PS4 '{"plan_id":"PS4","approved_at":"@NOW@","approver_quote":"전부 추천대로","source":{"item":9999},"prs":[{"repo":"Org/RepoA","branch":"wip/nots"}]}'
+plan P6 "{\"plan_id\":\"P6\",\"approved_at\":\"$OLD\",\"approver_quote\":\"전부 추천대로\",\"source\":{\"item\":9001},\"prs\":[{\"repo\":\"Org/RepoA\",\"branch\":\"wip/old\"}]}"
+plan P7 '{"plan_id":"P7","approved_at":"2026-11-16T10:00:00","approver_quote":"전부 추천대로","source":{"item":9001},"prs":[{"repo":"Org/RepoA","branch":"wip/notz"}]}'
+plan P8 '{"plan_id":"P8","approved_at":"2999-01-01T00:00:00+00:00","approver_quote":"전부 추천대로","source":{"item":9001},"prs":[{"repo":"Org/RepoA","branch":"wip/future"}]}'
 jexp "plan: 사용자 원문 인용 없는 기록은 무효(상태 전환)" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-79","transition":{"id":"41"}}}' deny
 exp "plan: 인용 없는 기록의 PR 은 거부" $PD 'gh pr create --draft -R Org/RepoA --head wip/noquote -t t' "$PR" deny
 exp "plan: plan_id 가 파일 이름과 다르면 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/badid -t t' "$PR" deny
 exp "plan: approved_at 없으면 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/notime -t t' "$PR" deny
 exp "plan: source 없는 기록은 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/nosrc -t t' "$PR" deny
-exp "plan: Slack 답 본문에 없는 인용은 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/badquote -t t' "$PR" deny
-exp "plan: 반응(이모지)은 답으로 치지 않음" $PD 'gh pr create --draft -R Org/RepoA --head wip/reaction -t t' "$PR" deny
-exp "plan: 원장에 없는 ts 는 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/nots -t t' "$PR" deny
+exp "plan: 항목 owner 답에 없는 인용은 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/badquote -t t' "$PR" deny
+exp "plan: 봇이 단 글은 답으로 치지 않음" $PD 'gh pr create --draft -R Org/RepoA --head wip/reaction -t t' "$PR" deny
+exp "plan: 없는 항목은 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/nots -t t' "$PR" deny
 exp "plan: 7일 지난 기록은 만료" $PD 'gh pr create --draft -R Org/RepoA --head wip/old -t t' "$PR" deny
 exp "plan: 시간대 없는 approved_at 은 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/notz -t t' "$PR" deny
 exp "plan: 미래 approved_at 은 무효" $PD 'gh pr create --draft -R Org/RepoA --head wip/future -t t' "$PR" deny
@@ -508,7 +511,7 @@ exp "glob: 패턴에 맞는 브랜치 + --base dev 는 통과" $PD 'gh pr create
 exp "glob: --base 가 다르면 거부" $PD 'gh pr create --draft -R Org/RepoA --head run-20261117/fix-lrm-77 --base main -t t' "$PR" deny
 exp "glob: 패턴 밖 브랜치는 거부" $PD 'gh pr create --draft -R Org/RepoA --head run-20261117/feat-x --base dev -t t' "$PR" deny
 exp "glob: draft 아니면 거부" $PD 'gh pr create -R Org/RepoA --head run-20261117/fix-lrm-77 --base dev -t t' "$PR" deny
-plan PG '{"plan_id":"PG","source":{"slack_ts":"900.1"},"approved_at":"@NOW@","approver_quote":"전부 추천대로","prs":[{"repo":"Org/RepoB","branch_glob":"run-*/fix-lrm-*","base":"dev","draft":true}]}'
+plan PG '{"plan_id":"PG","source":{"item":9001},"approved_at":"@NOW@","approver_quote":"전부 추천대로","prs":[{"repo":"Org/RepoB","branch_glob":"run-*/fix-lrm-*","base":"dev","draft":true}]}'
 exp "glob: 계획 기록의 branch_glob 도 통과" $PD 'gh pr create --draft -R Org/RepoB --head run-1/fix-lrm-9 --base dev -t t' "$PR"
 exp "glob: 계획 기록 branch_glob base 불일치 거부" $PD 'gh pr create --draft -R Org/RepoB --head sprint-1/fix-lrm-9 --base release/v1 -t t' "$PR" deny
 # Orca 하위 작업 공간(사용자 11-17). 12-01 부터 작업 브랜치 draft 는 공간 판정 없이 통과하므로 아래 거부 경우도 통과
