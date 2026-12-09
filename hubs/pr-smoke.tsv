@@ -27,9 +27,9 @@ area_rule	Scenario:스토리:story
 area_rule	Main:메인 화면:main
 area_default	메인 화면	규칙에 안 걸린 PR 의 영역(입구 없음)
 # ---- 실행 ----
-# 기기: 시리얼:이름:wipe. wipe 면 설치 서명 충돌 때 .dev 앱을 데이터째 지우고 다시 설치(오너 허락 12-09, S24 만)
+# 기기: 시리얼:이름:wipe|keep. wipe 면 설치 서명 충돌·버전 하향 때 .dev 앱을 데이터째 지우고 다시 설치(오너 허락 12-09: S24, 같은 날 A42 도 — 로컬 디버그 키 빌드가 깔려 있어 CI APK 와 서명이 다름)
 device	R3CX40MTWQT:S24:wipe
-device	R5CR30EPYZF:A42:keep
+device	R5CR30EPYZF:A42:wipe
 device_tool	~/.config/lrm-hubs/device_test.py	기기 잠금·설치·실행·녹화·logcat 명령(claude-config feat/device-test). 없으면 실행 단계 실패로 보고
 adb_port	5038	device_test·adb 가 쓰는 전용 adb 서버 포트(Unity 번들 adb 재시작 영향 회피)
 app	com.basakansoft.loverevolutionmaker.dev	개발 빌드 패키지
