@@ -398,3 +398,4 @@ hubs/scripts/pr_smoke_run.py	.config/lrm-hubs/pr_smoke_run.py	link
 hubs/scripts/pr_smoke_judge.py	.config/lrm-hubs/pr_smoke_judge.py	link
 hubs/scripts/pr_smoke_file.py	.config/lrm-hubs/pr_smoke_file.py	link
 hubs/scripts/pr_smoke_report.py	.config/lrm-hubs/pr_smoke_report.py	link
+hubs/scripts/pr_smoke.py	.config/lrm-hubs/pr_smoke.py	link
