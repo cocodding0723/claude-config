@@ -1,12 +1,10 @@
 # 옛 이름 치환 대상. 열: 기준<TAB>상대경로
 # 기준: repo = 이 저장소, mem = 프로젝트 메모리 폴더(--memory-dir)
-# 저장소 13곳: 전역 설정 2, 허브 역할 파일 4, orca-hub-create 참고 2, 다른 스킬 5
+# 저장소 11곳: 전역 설정 2, 허브 역할 파일 2, orca-hub-create 참고 2, 다른 스킬 5
 repo	claude/CLAUDE.md
 repo	claude/meat-proxy/WORKFLOW.md
-repo	hubs/roles/role-arch.txt
 repo	hubs/roles/role-config.txt
 repo	hubs/roles/role-docs.txt.tmpl
-repo	hubs/roles/role-server.txt
 repo	skills/orca-hub-create/references/common-rules.txt.tmpl
 repo	skills/orca-hub-create/references/role-prompt.md
 repo	skills/catch-up/SKILL.md

@@ -487,21 +487,6 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(1, p.returncode)
         self.assertIn("BudgetExpired", (self.home / "board-mirror.log").read_text())
 
-    def test_poller_recomputes_mirror_budget_after_sender(self):
-        script = (ROOT / "hubs/scripts/slack_poll.sh").read_text()
-        tail = script[script.index('left=$((TOTAL', script.index('# 허브 보고 전송')):script.rindex('exit "$RC"')]
-        clock = self.home / "clock"
-        budget = self.home / "mirror-budget"
-        py = self.home / "fake-python"
-        py.write_text('#!/bin/bash\ncase "$2" in *report_sender.py) echo 5 > "$LRM_HUB_DIR/clock";; '
-                      '*) echo "$5" > "$LRM_HUB_DIR/mirror-budget";; esac\n')
-        py.chmod(0o755)
-        clock.write_text("0")
-        setup = 'TOTAL=10; T0=0; DIR="$1"; PY="$2"; date() { cat "$DIR/clock"; };\n'
-        p = subprocess.run(["bash", "-c", setup + tail, "test", str(self.home), str(py)], capture_output=True)
-        self.assertEqual(0, p.returncode, p.stderr)
-        self.assertEqual("3", budget.read_text().strip())
-
     def test_pending_baseline_sends_records_after_cutoff(self):
         self.add("과거 기록")
         mirror = self.mirror()
@@ -539,20 +524,6 @@ class MirrorTest(unittest.TestCase):
         self.assertGreater(state["_baseline_tracking_at"], 0)
         self.assertEqual(["id-2"], state["_skipped_ids"]["lrm-test.1"])
         self.assertEqual([], self.queue())
-
-    def test_poller_skips_mirror_without_reserve(self):
-        script = (ROOT / "hubs/scripts/slack_poll.sh").read_text()
-        tail = script[script.index('left=$((TOTAL', script.index('# 허브 보고 전송')):script.rindex('exit "$RC"')]
-        for left in (1, 2, 3, 40):
-            capture = self.home / "calls"
-            setup = 'TOTAL="$1"; T0=0; DIR="$2"; PY=python_call; date() { echo 0; }; python_call() { echo "$*" >> "$DIR/calls"; };\n'
-            subprocess.run(["bash", "-c", setup + tail, "test", str(left), str(self.home)], check=True)
-            calls = capture.read_text()
-            self.assertEqual(left > 2, "board_mirror.py" in calls)
-            if left > 2:
-                self.assertIn(f"--budget-seconds {left - 2}", calls)
-            capture.unlink()
-
 
 if __name__ == "__main__":
     unittest.main()

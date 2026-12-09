@@ -484,7 +484,7 @@ def py_tool(var: str, name: str, *args) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, tool(var, name), *args], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
 
 
-ANSWER_TYPES = ("button", "reaction", "thread_reply")  # 결정 답 레코드. action 해석은 slack_poll.sh·slack_socket.py 가 붙인 값을 그대로 씀
+ANSWER_TYPES = ("button", "reaction", "thread_reply")  # 결정 답 레코드. action 은 기록된 값을 그대로 씀
 
 
 def card_answer(did: str, since: float):

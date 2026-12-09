@@ -1,4 +1,4 @@
-"""번호 카드 형식(slack_notify.sh --options·slack_poll.sh 번호 반응 해석) Slack 기록 생성. 사용: fixtures_cards.py <작업 폴더> <화면 표식>
+"""번호 카드 형식(slack_notify.sh --options) Slack 기록 생성. 사용: fixtures_cards.py <작업 폴더> <화면 표식>
 main 형식(fixtures.py)과 섞어 둠: 옛 결정 카드 2건 + 번호 카드 10건(결정 번호 손상·누락 2건 포함). 화면 표식은 답 문구에 심어 산출물에 새지 않는지 봄."""
 import json
 import os

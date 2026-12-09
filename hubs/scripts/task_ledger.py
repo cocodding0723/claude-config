@@ -666,7 +666,7 @@ def inbox_candidates(items: list, is_reply) -> list:
 
 def routes_reply(path: str):
     """intake 의 즉답 명령 표를 그대로 씀(대기·PR 등). 표를 못 읽으면 오류"""
-    import intake  # 지연 가져오기: slack_push 등을 끌고 오므로 반입 때만
+    import intake  # 지연 가져오기: 무거운 모듈이라 반입 때만
     return intake.load_routes(path).is_reply
 
 

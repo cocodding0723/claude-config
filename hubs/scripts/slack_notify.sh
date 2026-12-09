@@ -1,7 +1,7 @@
 #!/bin/bash
 # 봇으로 채널 표(channel_table.py)의 종류별 채널에 글·파일 게시(스레드 답글·--update 는 원글 채널, --to-user 만 그 사람 DM). 토큰은 slack-bot.env(SLACK_BOT_TOKEN, SLACK_USER_ID)에서만 읽음, 출력 금지.
 # 환경 변수 LRM_CHANNELS 로 표 경로 재정의(기본 ~/.config/lrm-hubs/slack-channels.json). 표·원글 채널을 모르면 DM 으로 되돌리지 않고 종료 코드 2.
-# 보낸 메시지 ts·channel 은 slack-sent.jsonl 에 기록(slack_poll.sh 가 스레드 답글·반응 수집에 사용).
+# 보낸 메시지 ts·channel 은 slack-sent.jsonl 에 기록.
 # --kind 를 주면 메시지 양식 A(hubs/docs/slack-format.md)를 검사하고, 종류별 색 띠(attachment)에 본문을 담아 보냄.
 # --kind 없는 기존 호출은 검사·출력·페이로드 모두 불변. 파일 첨부 호출은 Slack API 한계로 색 띠 없음.
 set -eu
@@ -11,7 +11,6 @@ lrm_slack_on || { echo "ok skipped=slack-off"; exit 0; }  # Slack 발송 차단(
 # 설정: 파일 메시지 ts 조회(files.info). 파일 공유는 비동기라 바로 안 나올 수 있어 짧게 재시도. 환경 변수는 시험용 재정의
 FILE_TS_TRIES="${LRM_FILE_TS_TRIES:-5}" FILE_TS_WAIT="${LRM_FILE_TS_WAIT:-1}"
 CARD_ID_RE='^[a-z][a-z0-9]{1,15}-[a-z0-9]{1,12}(\.[0-9]{1,3})*$'  # 작업판 카드 id(예 lrm-q5o.2)
-. "$(dirname "$0")/lib/chat.sh"; lrm_chat_route discord_notify.py "$@"  # CHAT=discord 면 여기서 넘김
 usage() {
   cat <<'EOF'
 사용: slack_notify.sh [--tag 허브] [--title 제목] [--thread TS] [--kind 종류 [--choices N] [--emoji-set 종류]] [--card 카드id] [--no-check] "메시지" [파일경로 …]
@@ -292,7 +291,7 @@ KIND_COLOR = {
     "progress": "#2F80ED",
     "done": "#27AE60", "doc": "#27AE60",
 }
-# 번호 카드 이모지. 이름은 slack_poll.sh 의 PICK_EMOJI 와 같아야 함
+# 번호 카드 이모지
 OPT_EMOJI = {1: ":one:", 2: ":two:", 3: ":three:", 4: ":four:"}
 OPT_TEXT_MAX = 80
 DUP_DAYS = 7  # 같은 결정 번호 재사용을 경고하는 기간
@@ -416,7 +415,7 @@ SECTION_MAX = 3000  # Block Kit section text 상한
 BUTTON_TEXT_MAX = 75  # 버튼 글자 상한
 
 def buttons(spec):
-    """번호 카드 → actions 블록. 추천은 primary, 끝에 '직접 입력'. value 는 '결정번호|번호'(slack_socket.py 가 해석)"""
+    """번호 카드 → actions 블록. 추천은 primary, 끝에 '직접 입력'. value 는 '결정번호|번호'"""
     did, rec = spec["decision_id"], spec["recommended"]
     els = []
     for n in sorted(int(k) for k in spec["options"]):
@@ -428,7 +427,7 @@ def buttons(spec):
         els.append(b)
     els.append({"type": "button", "action_id": "custom", "value": "%s|custom" % did,
                 "text": {"type": "plain_text", "text": "직접 입력", "emoji": True}})
-    if spec.get("hold"):  # proceed 카드: 먼저 진행을 멈추고 사람 답을 기다리게 함(slack_socket.py 가 답으로 치지 않음)
+    if spec.get("hold"):  # proceed 카드: 먼저 진행을 멈추고 사람 답을 기다리게 함
         els.append({"type": "button", "action_id": "hold", "value": "%s|hold" % did, "style": "danger",
                     "text": {"type": "plain_text", "text": "내가 볼게(멈춤)", "emoji": True}})
     return {"type": "actions", "block_id": "lrm_decide:%s" % did, "elements": els}
@@ -445,7 +444,7 @@ def revert_rows():
 REVERT_MAX = 20  # Slack 메시지 블록 50개 상한 안
 
 def revert_block(row):
-    """묶음 보고 한 줄의 되돌리기 버튼. block_id·value 는 결정 카드 버튼과 같은 꼴이라 slack_socket.py 가 평소 답으로 처리"""
+    """묶음 보고 한 줄의 되돌리기 버튼. block_id·value 는 결정 카드 버튼과 같은 꼴"""
     did = row["decision_id"]
     els = [{"type": "button", "action_id": "pick_%s" % n, "value": "%s|%s" % (did, n),
             "text": {"type": "plain_text", "text": ("되돌리기 %s. %s · %s" % (n, t, row.get("line", "")))[:BUTTON_TEXT_MAX], "emoji": True}}
@@ -634,7 +633,7 @@ if [ "$OPT_SET" = 1 ]; then "$PY" -c "$FORM_PY" dup "$SENT" "$DECISION_ID" < /de
 GUIDED=0  # 답 줄을 도구가 붙이면 no-answer 검사 생략
 if [ "$CHOICES_SET" = 1 ] || [ -n "$CARD_JSON" ]; then GUIDED=1; fi
 
-# 결정 메시지 끝의 이모지 답 안내 줄. --choices N 만큼 A.. 나열, 추천대로·보류는 항상 붙임. 이름은 slack_poll.sh 반응표와 일치해야 함
+# 결정 메시지 끝의 이모지 답 안내 줄. --choices N 만큼 A.. 나열, 추천대로·보류는 항상 붙임
 guide_line() {
   local a b c d ok no g
   if [ "$EMOJISET" = std ]; then

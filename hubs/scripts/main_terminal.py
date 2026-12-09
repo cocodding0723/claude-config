@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""메인 코디네이터 터미널 판정·재탐색. slack_push·slack_socket·set_main_terminal.sh --auto 가 함께 씀.
+"""메인 코디네이터 터미널 판정·재탐색. set_main_terminal.sh --auto·접수기 등이 함께 씀.
 
 Orca 재시작으로 터미널 핸들이 바뀌면 main.env 의 MAIN_TERMINAL 이 낡아 전달이 멈춤. 사람이 고쳐야 풀리는 사유(REDISCOVER)일 때
 orca terminal list 에서 메인 후보를 찾고, 정확히 1개면 MAIN_TERMINAL 줄만 원자적으로 교체함. 0개·2개 이상이면 건드리지 않고 후보 수만 돌려줌.

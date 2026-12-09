@@ -9,8 +9,7 @@
 한 회차(장부 읽기 → 게시 → 상태 저장)는 상태 파일 옆 .lock 으로 프로세스 간 직렬화함. 잠금 중이면 busy 로 건너뜀.
 게시 채널은 채널 표(channel_table.py)의 work 종류 채널. 상태 파일에 channel 이 있으면 그대로 씀. DM 은 열지 않음.
 
-토큰은 이 파일이 읽지 않음. 상주 프로세스(slack_socket.py)가 가진 WebClient 를 받아 쓰고,
-단독 실행은 slack_socket.load_env 로 slack-bot.env 를 읽어 WebClient 를 만듦(값 출력 없음).
+단독 실행은 slack-bot.env 를 읽어 WebClient 를 만듦(값 출력 없음).
 
 사용: ledger_sync.py [--dry-run] [--json]
 환경: LRM_LEDGER 장부 경로 · LRM_LEDGER_STATE 상태 파일(기본 <LRM_HUB_DIR>/ledger-sync.state.json)
@@ -409,10 +408,22 @@ def _round(conf: Conf, api, now, sleep, dry: bool) -> dict:
     return {"status": "synced", "calls": calls[0], "replies": replies}
 
 
+def load_env(path: str) -> dict:
+    values = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.removeprefix("export ").strip()
+            values[key] = value.strip().strip('"').strip("'")
+    return values
+
+
 def live_api(conf: Conf):
-    """단독 실행용 WebClient. 토큰은 slack_socket.load_env 로 읽고 출력하지 않음"""
+    """단독 실행용 WebClient. 토큰은 slack-bot.env 에서 읽고 출력하지 않음"""
     from slack_sdk import WebClient
-    from slack_socket import load_env
 
     try:
         env = load_env(os.path.join(HUB_DIR, "slack-bot.env"))
@@ -434,7 +445,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="ledger_sync.py", formatter_class=argparse.RawDescriptionHelpFormatter,
         description="피드백 장부가 바뀌었으면 Slack 진행 스레드(부모 요약 + 변경 답글)를 갱신. 바뀐 게 없으면 Slack 호출 0.",
         epilog="예:\n  ledger_sync.py --dry-run          # 보낼 부모 요약·답글만 출력(Slack 호출·상태 저장 없음)\n"
-               "  ledger_sync.py                    # 실제 동기화(보통은 slack_socket.py 가 주기적으로 호출)\n"
+               "  ledger_sync.py                    # 실제 동기화\n"
                "환경: LRM_LEDGER, LRM_LEDGER_STATE, LRM_HUB_DIR\n"
                "종료 코드: 0 성공(변경 없음 포함), 1 Slack 호출 실패, 2 설정 오류")
     p.add_argument("--dry-run", action="store_true", help="Slack 호출·상태 저장 없이 보낼 payload 출력")

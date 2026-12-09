@@ -14,7 +14,7 @@ claude-config/
 ├─ codex/               Codex 훅 변환기(hooks/claude-compat.py)와 훅 등록(hooks.base.json), 전역 규칙의 Codex 전용 부분(AGENTS.tail.md)
 ├─ skills/<이름>/       직접 작성한 스킬 35개 (synced·외부 링크 제외). `doc-kit` 은 문서 규칙 통합본
 ├─ git/hooks/           전역 git 훅 9개
-├─ hubs/                scripts/ roles/ launchd/ mods/(옆 패널 lrm-board) docs/ slack-bot-manifest.yml slack-bot.env.example
+├─ hubs/                scripts/ roles/ launchd/ mods/(옆 패널 lrm-board) docs/ slack-bot.env.example
 ├─ scripts/             저장소 도구: doctor.sh(의존성 점검), make_dist_zip.sh(배포 zip, 시크릿 검사 후 생성)
 ├─ tools/               fsr-local(Unity 작업 공간에 Fast Script Reload 를 로컬로만 켜고 끔, tools/fsr-local/README.md), lrm-verify, metrics
 ├─ values.env.example   로컬 값 양식(실명·채널 ID). 실제 값은 저장소 밖

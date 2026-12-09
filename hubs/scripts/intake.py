@@ -32,7 +32,7 @@ import bot_chat  # noqa: E402
 import ledger  # noqa: E402
 import main_inbox  # noqa: E402
 import main_terminal as mt  # noqa: E402
-import slack_push as sp  # noqa: E402  # turn_started 없는 영수증의 화면 보강 확인(confirm_screen·box_state·LRM_PUSH_CONFIRM 설정)을 그대로 씀
+import term_screen as sp  # noqa: E402  # turn_started 없는 영수증의 화면 보강 확인(confirm_screen·box_state·LRM_PUSH_CONFIRM 설정)
 
 HUB_DIR = os.environ.get("LRM_HUB_DIR", os.path.expanduser("~/.config/lrm-hubs"))
 EXIT_IO, EXIT_CONF, EXIT_BUSY = 1, 2, 3
@@ -90,7 +90,7 @@ class Routes:
     prefixes: tuple = ()
 
     def is_reply(self, text: str) -> bool:
-        """봇 즉답 명령인가. slack_poll.sh cmd_replies 와 같은 줄 단위 판별(줄 양끝 공백·탭 제거)"""
+        """봇 즉답 명령인가. 줄 단위 판별(줄 양끝 공백·탭 제거)"""
         for line in text.strip().split("\n"):
             t = line.strip(" \t")
             if t in self.exact or any(t.startswith(p + " ") for p in self.prefixes):
@@ -403,7 +403,7 @@ def hub_target(t: dict):
 
 
 def send_confirmed(run, handle: str, text: str, ok_target) -> str:
-    """send_line 결과가 'unconfirmed'(입력 접수·turn_started 없음)이면 slack_push 와 같은 화면 재확인으로 제출을 확인:
+    """send_line 결과가 'unconfirmed'(입력 접수·turn_started 없음)이면 term_screen 의 화면 재확인으로 제출을 확인:
     제출 확인 → 'sent', 아니면(입력 칸에 글 남음·화면 판별 불가·읽기 실패) 'unconfirmed'. LRM_PUSH_CONFIRM=off 면 확인하지 않음. 재전송하지 않음"""
     res = send_line(run, handle, text)
     if res != "unconfirmed" or not sp.CONFIRM:

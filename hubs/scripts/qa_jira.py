@@ -1,4 +1,4 @@
-"""QA 봇 Jira 어댑터: 버그 발급·첨부 업로드(REST v2, 기본 인증).
+"""Jira 어댑터: 이슈 조회·발급(REST v2, 기본 인증). 작업판 정리(board_sweep)가 씀.
 
 토큰은 slack-bot.env 의 JIRA_EMAIL·JIRA_TOKEN 에서 받고 출력·기록하지 않음.
 표준 라이브러리만 씀: launchd 의 python 에 requests 가 없을 수 있음.
@@ -12,8 +12,6 @@ import ssl
 import urllib.parse
 import urllib.request
 import uuid
-
-from qa_core import TrackerError
 
 TIMEOUT_S = 30
 SYSTEM_CA = "/etc/ssl/cert.pem"
@@ -31,7 +29,7 @@ def _open(req, timeout):
     return urllib.request.urlopen(req, timeout=timeout, context=_tls_context())
 
 
-class JiraError(TrackerError):
+class JiraError(Exception):
     pass
 
 

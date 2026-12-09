@@ -66,10 +66,10 @@ if have python3; then
   if python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
     ok "python3 ($pyv, $(tilde "$(command -v python3)"))"
   else
-    miss "python3" "버전 $pyv(3.9 이상 필요: slack_push.py·doc-kit)" "brew install python 또는 python.org 설치본"
+    miss "python3" "버전 $pyv(3.9 이상 필요: doc-kit)" "brew install python 또는 python.org 설치본"
   fi
 else
-  miss "python3" "명령 없음(slack_push.py·doc-kit·소켓 수신기)" "xcode-select --install 또는 brew install python"
+  miss "python3" "명령 없음(doc-kit 등)" "xcode-select --install 또는 brew install python"
 fi
 tool jq 'jq --version' req "설정 병합(install.sh)·슬랙 스크립트" "brew install jq"
 tool curl 'curl --version' req "Slack API 호출" "macOS 기본 포함. 없으면 brew install curl"

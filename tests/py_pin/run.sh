@@ -112,7 +112,7 @@ done
 
 # ── ④ 3.9 로 잘못 떠도 조용히 실패하지 않음: 진입점이 원인·조치를 냄 ──
 if [ -x /usr/bin/python3 ] && /usr/bin/python3 -c 'import sys; sys.exit(0 if sys.version_info < (3, 10) else 1)' 2>/dev/null; then
-  for m in panel_collect progress_collect progress_digest session_gc; do
+  for m in panel_collect progress_collect session_gc; do
     out=$(cd "$SB" && /usr/bin/python3 -I "$SCRIPTS/$m.py" --help 2>&1); rc=$?
     [ "$rc" = 2 ] && echo "$out" | grep -q 'Python 3.10 이상 필요' && ok "$m.py: 3.9 로 실행하면 '3.10 이상 필요' 안내·종료 코드 2" || ko "$m.py 3.9 안내" "rc=$rc $(echo "$out" | tail -1 | cut -c1-80)"
   done
