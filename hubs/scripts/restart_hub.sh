@@ -1,6 +1,6 @@
 #!/bin/bash
 # 허브 코디네이터를 새 세션으로 재시작. 새 세션이 첫 출력을 낸 뒤에만 옛 세션(같은 허브 폴더의 다른 claude 코디네이터)을 정리함.
-# 환경: HUB_ROOT(허브 상위 폴더), ROLE_FILE(역할 파일), COMMON_FILE(공통 규칙 파일, 빈 문자열이면 읽지 않음), READY_TIMEOUT(준비 대기 초, 기본 60)
+# 환경: LRM_HUB_RUN(이어받을 Run id) · HUB_ROOT(허브 상위 폴더), ROLE_FILE(역할 파일), COMMON_FILE(공통 규칙 파일, 빈 문자열이면 읽지 않음), READY_TIMEOUT(준비 대기 초, 기본 60)
 # 기본값은 기존 허브용. 새 문서 허브는 HUB_ROOT=claude-config 워크스페이스 폴더, ROLE_FILE=$HUB/hubs/roles/role-doc-kit.txt, COMMON_FILE= 로 호출
 set -eu
 . "$(dirname "$0")/lib/py.sh"  # PY = 3.10 이상 python3 (launchd 짧은 PATH 의 3.9 방지)
@@ -54,7 +54,9 @@ COMMON="${COMMON_FILE-$HOME/.claude/skills/orca-hub-create/references/common-rul
 [ -f "$HUB/HANDOFF.md" ] || { echo "ERROR: $HUB/HANDOFF.md 없음 — 인계 파일을 먼저 작성" >&2; exit 2; }
 [ -f "$DUPS" ] || { echo "ERROR: hub_dups.py 없음: $DUPS — HUB_DUPS_PY 로 경로 지정" >&2; exit 2; }
 if [ -n "$COMMON" ]; then ORDER="1) 역할 파일 $ROLE 2) 공통 규칙 $COMMON 3) 인계 $HUB/HANDOFF.md"; else ORDER="1) 역할 파일 $ROLE 2) 인계 $HUB/HANDOFF.md"; fi
-P="너는 이 허브의 코디네이터다(재시작). 순서: $ORDER 를 읽고 이어서 진행한다. 인계를 다 읽으면 사용자에게 묻거나 계획만 말하고 멈추지 말고, 인계의 '다음 할 일'부터 바로 진행한다. 승인이 필요한 일만 결정 카드로 묻는다. 다 읽으면 ~/.config/lrm-hubs/board_notify.py post --kind restart --source <허브> '재시작 완료' 한 줄로 작업판에 남긴다(메인 입력창에 보내지 않음)."
+# LRM_HUB_RUN: 이어받을 Run. 새 세션이 run-use 로 묶어야 작업자 보고가 새 터미널에 닿음(phase_handoff.sh 가 넘김)
+RUNUSE=""; [ -n "${LRM_HUB_RUN:-}" ] && RUNUSE="먼저 orca orchestration run-use --id $LRM_HUB_RUN 를 실행해 작업자 보고를 이 세션으로 받는다. "
+P="너는 이 허브의 코디네이터다(재시작). ${RUNUSE}순서: $ORDER 를 읽고 이어서 진행한다. 인계를 다 읽으면 사용자에게 묻거나 계획만 말하고 멈추지 말고, 인계의 '다음 할 일'부터 바로 진행한다. 승인이 필요한 일만 결정 카드로 묻는다. 다 읽으면 ~/.config/lrm-hubs/board_notify.py post --kind restart --source <허브> '재시작 완료' 한 줄로 작업판에 남긴다(메인 입력창에 보내지 않음)."
 
 ROLE=coord; case "$2" in coord-feat-*) ROLE=feat-coord ;; esac  # 기능 허브는 feat-coord 줄(12-03)
 MODEL="${LRM_HUB_MODEL:-$("$HERE/model_for.sh" "$ROLE")}"  # 역할별 표 hubs/models.tsv

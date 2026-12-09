@@ -201,6 +201,11 @@ def main():
     else:
         print(f"단계: {epic['id']} → {bf.order(st)} {st.name}")
         print_next(st)
+        was_st = bf.current(epic)
+        if any(x.startswith("feature:") for x in bf.labels(epic)) and was_st and bf.order(st) > bf.order(was_st):
+            # 앞으로 간 단계 전환마다 새 문맥으로(12-09): 앞 단계 대화를 다시 읽지 않게 인계 뒤 재시작
+            print(f"단계 전환 마무리: 이 턴 마지막 명령으로 ~/.config/lrm-hubs/phase_handoff.sh --epic {epic['id']} "
+                  f"--next \"<다음 할 일>\" --decisions \"<정한 것과 이유>\" (상태를 인계에 적고 새 세션으로 넘김)")
 
 
 if __name__ == "__main__":
