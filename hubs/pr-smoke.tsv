@@ -1,0 +1,80 @@
+# 야간 실기기 PR 스모크(hubs/scripts/pr_smoke*.py) 정책값. 형식: 키<TAB>값<TAB>설명. 코드에 숫자·문구·경로를 두지 않고 여기서만 바꿈
+# 같은 키를 여러 줄 쓰면 목록(device·area_rule·skip_path·log_error·log_ignore·qa_heading). 모드는 qa-pr-smoke.mode(off·dry·on, 없으면 off)
+# ---- 수집 ----
+repo	Basakansoft/LoveRevolutionMaker	PR 을 모으는 GitHub 저장소
+base	dev	병합 대상 브랜치
+author	cocodding0723	오너 GitHub 계정. 이 사람 PR 만 점검
+collect_limit	100	gh pr list 1회 최대 건수
+gh_timeout	120	gh 호출 1회 제한 시간(초)
+qa_heading	QA	PR 본문에서 점검 항목을 읽는 절 제목(포함 일치). 그 절의 목록·체크박스·표 행이 점검 항목
+qa_heading	확인
+qa_heading	체크리스트
+qa_doc	qa-checklist	PR 이 바꾼 파일 경로에 이 문자열이 있고 .md 면 QA 체크리스트 문서로 보고 항목을 더 읽음
+items_max	12	PR 1건 점검 항목 상한(넘으면 앞에서 자름)
+skip_path	docs/	이 접두로만 바뀐 PR 은 런타임 변경 없음으로 건너뜀
+skip_path	.github/
+skip_path	Tools/
+skip_path	.claude/
+skip_path	Assets/Tests/
+skip_ext	.md	이 확장자로만 바뀐 PR 도 건너뜀
+# 영역 규칙: 경로 일부:영역:입구 id. 영역은 qa-fix-policy.tsv allow_area 와 같은 이름이어야 자동 수정 대상. 입구 id 는 LRM-1134 입구에 넘기는 값
+area_rule	Shop:매점:shop
+area_rule	Store:매점:shop
+area_rule	Tutorial:튜토리얼:tutorial
+area_rule	Inventory:인벤토리:inventory
+area_rule	Story:스토리:story
+area_rule	Scenario:스토리:story
+area_rule	Main:메인 화면:main
+area_default	메인 화면	규칙에 안 걸린 PR 의 영역(입구 없음)
+# ---- 실행 ----
+# 기기: 시리얼:이름:wipe. wipe 면 설치 서명 충돌 때 .dev 앱을 데이터째 지우고 다시 설치(오너 허락 12-09, S24 만)
+device	R3CX40MTWQT:S24:wipe
+device	R5CR30EPYZF:A42:keep
+device_tool	~/.config/lrm-hubs/device_test.py	기기 잠금·설치·실행·녹화·logcat 명령(claude-config feat/device-test). 없으면 실행 단계 실패로 보고
+adb_port	5038	device_test·adb 가 쓰는 전용 adb 서버 포트(Unity 번들 adb 재시작 영향 회피)
+app	com.basakansoft.loverevolutionmaker.dev	개발 빌드 패키지
+apk	~/lrm-apk-build/build/Android/LoveRevolutionMaker.apk	설치할 개발 APK. 마지막 PR 병합보다 오래되면 그 PR 은 빌드 미포함으로 판정
+lock_owner	pr-smoke:{day}	기기 잠금 주인 이름
+lock_wait	1800	빈 기기 대기(초). 넘기면 그 기기는 실패로 기록
+install_timeout	600	설치 1회 제한(초)
+boot_wait	25	실행 뒤 첫 화면까지 기다리는 시간(초)
+run_seconds	90	PR·기기 1건 조작·녹화 시간(초, 180 이하)
+record_size	720x1600	녹화 해상도(기기 세로 기준)
+# 입구 명령: LRM-1134 가 생기면 채움. {entry} 입구 id, {app} 패키지. 비면 무작위 조작(monkey)으로 대체
+entry_cmd		입구 실행 adb shell 명령 틀. 예: am start -n {app}/com.unity3d.player.UnityPlayerActivity --es lrm_entry {entry}
+monkey_events	400	입구가 없을 때 무작위 조작 횟수(앱 안으로 한정, 시스템 키 0%)
+monkey_throttle	150	무작위 조작 간격(ms)
+step_timeout	240	adb·device_test 1회 제한(초)
+# ---- 판정 ----
+log_error	FATAL EXCEPTION	logcat 오류 줄 정규식. 하나라도 걸리면 실패
+log_error	AndroidRuntime:
+log_error	Unity\s*:\s*\S*(Exception|Error)\b
+log_error	signal (6|11) \(SIG
+log_ignore	Firebase	오류 줄에서 빼는 정규식(알려진 소음)
+log_ignore	AdMob
+log_error_max	0	허용 오류 줄 수. 넘으면 실패
+excerpt_lines	20	티켓·보고에 싣는 오류 줄 수
+screen_diff_max	0.25	기대 화면(기준 이미지) 대비 다른 칸 비율 상한. 넘으면 실패
+baseline_dir	~/.config/lrm-hubs/qa/pr-smoke-baseline	입구 id 별 기준 화면(<입구>-<기기 이름>.png). 없으면 비교 안 함
+image_python	~/.cache/lrm-qa/venv/bin/python	기준 화면 비교용 Pillow 가 있는 python
+# ---- 실패 처리 ----
+jira_parent	LRM-1133	발급 티켓의 상위 에픽
+jira_labels	pr-smoke	발급 티켓 라벨
+jira_labels	no-auto	jira-fix-prompt(매시 담당 티켓 수정)가 같은 티켓을 집지 않게 함. 수정은 qa_fix 한 경로
+jira_priority	High	발급 우선순위
+jira_title	[PR 스모크] #{pr} {title} — {reason}	티켓 제목
+attach_max_mb	10	티켓에 붙이는 영상 1편 상한(MB). 넘으면 링크만
+symptom_crash	crash	판정 → qa-bot 증상 id(qa_fix 허용 판정에 씀)
+symptom_anr	freeze
+symptom_log	etc
+symptom_screen	display
+symptom_item	block
+# ---- 보고 ----
+video_args	-vf scale=-2:640 -c:v libx264 -preset veryfast -crf 32 -an -movflags +faststart	보고용 영상 압축 ffmpeg 인자(Artifact 파일 15MB 상한)
+report_hub	qa-pr-smoke	아침 보고 허브 이름(hub_report --hub)
+report_channel	alert	아침 보고 채널(slack-channels.json channels 키)
+report_title	PR 스모크 {day}	Artifact 제목
+report_head	PR 스모크 {day}: 통과 {ok} · 실패 {fail} · 확인 불가 {na} · 건너뜀 {skip}	아침 보고 1줄
+report_fail	실패: {items}	아침 보고 2줄(실패 PR·티켓)
+report_link	영상·판정: {url}	아침 보고 3줄
+report_timeout	60	hub_report 호출 제한(초)

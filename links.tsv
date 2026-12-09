@@ -391,3 +391,6 @@ board/lib/board_delegation.py	orca/board/lib/board_delegation.py	link
 hubs/scripts/pr_bot_precheck.py	.config/lrm-hubs/pr_bot_precheck.py	link
 tools/lrm-verify	.config/lrm-hubs/lrm-verify	link
 tools/lrm-verify/lrm_verify.py	.local/bin/lrm-verify	link
+hubs/scripts/pr_smoke_core.py	.config/lrm-hubs/pr_smoke_core.py	link
+hubs/scripts/pr_smoke_collect.py	.config/lrm-hubs/pr_smoke_collect.py	link
+hubs/pr-smoke.tsv	.config/lrm-hubs/pr-smoke.tsv	link
