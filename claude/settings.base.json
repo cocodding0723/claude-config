@@ -154,7 +154,7 @@
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/poll-guard.sh",
+            "command": "bash ~/.claude/hooks/poll-guard.sh pre",
             "timeout": 10,
             "statusMessage": "poll-guard 검사 중"
           },
@@ -279,6 +279,11 @@
             "type": "command",
             "command": "~/.claude/hooks/merge-cleanup.sh",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/poll-guard.sh post",
+            "timeout": 10
           }
         ]
       },
