@@ -620,9 +620,10 @@ wexp "plan-write: 승인 도구 --help 통과" '{"tool_name":"Bash","tool_input"
 wexp "plan-write: 승인 도구 실행은 --help 가 섞여도 거부" '{"tool_name":"Bash","tool_input":{"command":"~/orca/board/bin/board-approve o/r b x --help"}}' deny
 wexp "plan-write: ORCA_ROLE=main 이면 Bash 쓰기 통과" '{"tool_name":"Bash","tool_input":{"command":"echo {} > ~/.config/lrm-hubs/plan-approvals/x.json"}}' pass main
 wexp "plan-write: 다른 경로 Write 는 통과" '{"tool_name":"Write","tool_input":{"file_path":"/tmp/plan-approvals-note.txt"}}'
-wexp "plan-write: 메인이어도 slack-inbox.jsonl Write 거부" '{"tool_name":"Write","tool_input":{"file_path":"/h/.config/lrm-hubs/slack-inbox.jsonl"}}' deny main
-wexp "plan-write: slack-inbox.jsonl Bash 추가 쓰기 거부" '{"tool_name":"Bash","tool_input":{"command":"echo {} >> ~/.config/lrm-hubs/slack-inbox.jsonl"}}' deny main
-wexp "plan-write: slack-inbox.jsonl 읽기는 통과" '{"tool_name":"Bash","tool_input":{"command":"tail -5 ~/.config/lrm-hubs/slack-inbox.jsonl"}}'
+wexp "plan-write: 메인이어도 user-approvals.jsonl Write 거부" '{"tool_name":"Write","tool_input":{"file_path":"/h/.config/lrm-hubs/user-approvals.jsonl"}}' deny main
+wexp "plan-write: user-approvals.jsonl Bash 추가 쓰기 거부" '{"tool_name":"Bash","tool_input":{"command":"echo {} >> ~/.config/lrm-hubs/user-approvals.jsonl"}}' deny main
+wexp "plan-write: user-approvals.jsonl 읽기는 통과" '{"tool_name":"Bash","tool_input":{"command":"tail -5 ~/.config/lrm-hubs/user-approvals.jsonl"}}'
+wexp "plan-write: 옛 slack-inbox.jsonl 은 보호 대상 아님(보관 이동)" '{"tool_name":"Bash","tool_input":{"command":"mv ~/.config/lrm-hubs/slack-inbox.jsonl ~/.config/lrm-hubs/archive/slack-era-1209/"}}' pass main
 wexp "plan-write: 깨진 입력은 통과" '{깨진'
 # find -exec: 읽기 명령만 통과. 세션 기록 폴더의 상위(~/.claude)를 대상으로 함
 mkdir -p "$SB/home/.claude/projects/p"
@@ -652,8 +653,8 @@ r=$(printf '%s' "$(dw "{\"plan_id\":\"P9\",\"dev_checked\":{\"sha\":\"$DSHA\"}}"
 r=$(printf '%s' "$(dw '{"plan_id":"P9","dev_checked":{"sha":"0000000"}}')" | HOME="$SB/home" LRM_PUSH_MAIN="$SB/mainrepo" ORCA_ROLE=main bash "$H/plan-approval-write-guard.sh" | jq -r '.hookSpecificOutput.permissionDecision // "pass"'); [ "$r" = deny ] && ok "plan-write: 낡은 dev_checked 거부" || ko "낡은 dev_checked" "$r"
 # 적대 검수 탐침(11-17): 읽기 오탐 0, 변수·스크립트·rsync 등 쓰기 미탐 0
 bx() { jq -cn --arg c "$1" --arg d "${2:-$SB}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}'; }
-wexp "plan-write: 원장 tail | json.tool 읽기 통과" "$(bx 'tail -3 ~/.config/lrm-hubs/slack-inbox.jsonl | python3 -m json.tool')"
-wexp "plan-write: 원장 grep 결과를 다른 곳으로 리다이렉트 통과" "$(bx 'grep ts ~/.config/lrm-hubs/slack-inbox.jsonl > /tmp/hit.txt')"
+wexp "plan-write: 원장 tail | json.tool 읽기 통과" "$(bx 'tail -3 ~/.config/lrm-hubs/user-approvals.jsonl | python3 -m json.tool')"
+wexp "plan-write: 원장 grep 결과를 다른 곳으로 리다이렉트 통과" "$(bx 'grep ts ~/.config/lrm-hubs/user-approvals.jsonl > /tmp/hit.txt')"
 wexp "plan-write: 기록 cat | python3 -c 읽기 통과" "$(bx 'cat ~/.config/lrm-hubs/plan-approvals/p.json | python3 -c "import json,sys;print(json.load(sys.stdin))"')"
 wexp "plan-write: 커밋 메시지 속 낱말·화살표 통과" "$(bx 'git commit -m "docs: plan-approvals 기록 -> 규칙 반영"')"
 wexp "plan-write: 시험 고정값 폴더의 Write 통과" '{"tool_name":"Write","tool_input":{"file_path":"/w/repo/tests/fixtures/plan-approvals/a.json"}}'
@@ -661,7 +662,7 @@ wexp "plan-write: 메모리 파일 Write 통과" "{\"tool_name\":\"Write\",\"too
 wexp "plan-write: 변수로 조립한 경로 쓰기 거부" "$(bx 'D=~/.config/lrm-hubs/plan-approvals; echo {} > $D/p.json')" deny
 printf 'echo {} > ~/.config/lrm-hubs/plan-approvals/p.json\n' > "$SB/write_it.sh"
 wexp "plan-write: 설치 밖 스크립트로 쓰기 거부" "$(bx "bash $SB/write_it.sh")" deny
-printf 'import json\nprint(len(open("%s/.config/lrm-hubs/slack-inbox.jsonl").read()))\n' "$SB/home" > "$SB/read_it.py"
+printf 'import json\nprint(len(open("%s/.config/lrm-hubs/user-approvals.jsonl").read()))\n' "$SB/home" > "$SB/read_it.py"
 wexp "plan-write: 보호 기록을 읽기만 하는 스크립트는 통과" "$(bx "python3 $SB/read_it.py")"
 # 셸·파이썬이 시작할 때 읽는 파일을 환경 변수로 넘기면 신뢰 스크립트 앞에서 그 파일이 먼저 실행됨. 그 파일도 스크립트로 검사
 printf 'echo hi\n' > "$SB/plain_env.sh"

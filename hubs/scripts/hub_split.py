@@ -103,7 +103,7 @@ class Hub:
 
     @property
     def intake_name(self) -> str:
-        """접수 경로 표의 대상 이름. intake.hub_path 와 같은 규칙(role-<이름>.txt)"""
+        """접수 경로 표의 대상 이름. 옛 접수기와 같은 규칙(role-<이름>.txt)"""
         base = os.path.basename(self.role)
         return base[5:-4] if base.startswith("role-") and base.endswith(".txt") else ""
 
@@ -563,16 +563,16 @@ class Runner:
         return os.path.join(run_dir(self.did), "backup", os.path.basename(src))
 
     def terminal(self, slug: str) -> str:
-        import intake  # 슬랙 전송 모듈을 끌어오므로 실제 하달 단계에서만 불러옴
-        h, why = intake.find_hub_terminal(self.run, self.hub(slug).path)
+        import hub_term
+        h, why = hub_term.find_hub_terminal(self.run, self.hub(slug).path)
         if not h:
             raise SplitError(f"{slug} 허브 터미널 확인 실패({why}) — 허브 상태 확인 뒤 같은 명령으로 다시 실행(끝난 단계는 건너뜀)", EXIT_REFUSED)
         return h
 
     def send(self, slug: str, text: str) -> str:
         """'sent'(제출 확인) | 'rejected'(입력 전 거절) | 'unconfirmed'·'unknown'(들어갔을 수 있음). 화면 확인은 send_confirmed 가 함"""
-        import intake
-        return intake.send_confirmed(self.run, self.terminal(slug), text, intake.hub_target)
+        import hub_term
+        return hub_term.send_confirmed(self.run, self.terminal(slug), text, hub_term.hub_target)
 
     def report(self, when: str) -> str:
         verb = {"split": "분할", "merge": "병합"}[self.pl.kind]
@@ -754,8 +754,8 @@ class Runner:
             return f"{self.pl.child} 코디네이터 터미널 종료(작업 공간 폴더는 지우지 않음)"
         if self.pl.kind == "merge":
             self.idle_check()  # 종료 직전 재확인
-        import intake
-        h, _ = intake.find_hub_terminal(self.run, self.hub(self.pl.child).path)
+        import hub_term
+        h, _ = hub_term.find_hub_terminal(self.run, self.hub(self.pl.child).path)
         if h:
             rc, _ = self.run(["terminal", "close", "--terminal", h], 30)
             if rc != 0:
@@ -817,8 +817,8 @@ class Runner:
                 self.prog["ledger"] = []
             return f"장부 담당 {n}건 되돌림" + (f", 실패 {','.join(bad)}" if bad else "(대조 일치)")
         if what == "close":
-            import intake
-            h, _ = intake.find_hub_terminal(self.run, self.hub(self.pl.child).path)
+            import hub_term
+            h, _ = hub_term.find_hub_terminal(self.run, self.hub(self.pl.child).path)
             if h:
                 rc, _ = self.run(["terminal", "close", "--terminal", h], 30)
                 return f"하위 허브 터미널 종료({h}, rc={rc}). 작업 공간 폴더는 남김"

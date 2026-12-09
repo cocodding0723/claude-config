@@ -13,28 +13,9 @@ ISO = r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$"
 TZ = r"[+-]\d\d:\d\d$"
 REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SCRIPTS = os.path.join(REPO, "hubs", "scripts")
-ROUTES = os.path.join(REPO, "hubs", "intake-routes.tsv")
 sys.path.insert(0, SCRIPTS)
 import task_ledger as tl  # noqa: E402
 
-INBOX = [
-    {"type": "note", "ts": "1793858751.000001", "text": "스파인도 일단 킵"},
-    {"type": "note", "ts": "1793858752.000001", "text": "대기"},  # 봇 즉답 명령
-    {"type": "note", "ts": "1793858753.000001", "text": "   "},
-    {"type": "thread_reply", "ts": "1793858760.000001", "text": "배경이 밋밋함", "parent_ts": "P1", "title": "파스텔 비교"},
-    {"type": "thread_reply", "ts": "1793858761.000001", "text": "제목 없는 답", "parent_ts": "P2"},
-    {"type": "thread_reply", "ts": "1793858762.000001", "text": "전부 추천대로", "parent_ts": "P3", "title": "결정: X", "kind": "decide", "decision_id": "D-1", "action": "free"},
-    {"type": "thread_reply", "ts": "1793858770.000001", "text": ":white_check_mark: B 로 받음. *다음을 사용하여 보냄* Claude", "parent_ts": "P3", "title": "결정: X"},  # 봇 중계
-    {"type": "thread_reply", "ts": "1793858771.000001", "text": "문구가 있어도 사람 글 *다음을 사용하여 보냄*", "parent_ts": "P3", "user": "U1"},
-    {"type": "note", "ts": "1793858772.000001", "text": "봇 id 가 있는 글", "bot_id": "B1"},
-    {"type": "note", "ts": "1793858773.000001", "text": "ㅇㅋ"},
-    {"type": "note", "ts": "1793858774.000001", "text": "이거 맞나요?"},
-    {"type": "button", "ts": "1793858763.000001", "text": "1. A", "parent_ts": "P3", "title": "결정: X", "decision_id": "D-1"},
-    {"type": "reaction", "emoji": "a", "parent_ts": "P1", "title": "파스텔 비교"},
-    {"type": "note", "ts": "1793858764.000001", "text": "스파인도 일단 킵 (재전송)"},
-    {"type": "message", "ts": "1", "text": "알 수 없는 종류"},
-]
-INBOX_EXTRA = [{"type": "reaction", "parent_ts": "P2", "title": "P2 부모 제목", "emoji": "x"}]
 HUBS = "# slug\t이름\tcwd\nvfx\t연출·VFX 폴리싱\t-\nconfig\t개인 설정\t-\ncoord-server-hub\t서버\t-\n"
 FEEDBACK = ("id\t접수\t요청(원문 요약)\t상태\t담당\t진행·증거\t갱신\n"
             "F1\t11-12\t첫 요청\t진행\t개인설정\t원인 분석 중\t2026-11-12 11:00\n"
@@ -64,12 +45,9 @@ class Base(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         d = self.dir.name
         self.path = os.path.join(d, "tasks.jsonl")
-        self.inbox = os.path.join(d, "inbox.jsonl")
         self.hubs = os.path.join(d, "hubs.tsv")
         self.fb = os.path.join(d, "fb.tsv")
         self.todo = os.path.join(d, "할일목록-20261116.html")
-        with open(self.inbox, "w", encoding="utf-8") as f:
-            f.write("\n".join(json.dumps(i, ensure_ascii=False) for i in INBOX + INBOX_EXTRA) + "\n깨진 줄\n")
         for p, t in ((self.hubs, HUBS), (self.fb, FEEDBACK), (self.todo, TODO)):
             with open(p, "w", encoding="utf-8") as f:
                 f.write(t)
@@ -173,7 +151,7 @@ class DryRunTest(Base):
         before = self.raw()
         self.assertEqual(run("set", rid, "--state", "진행", "--dry-run")[0], 0)
         self.assertEqual(run("set", rid, "--state", "완료", "--dry-run")[0], 2)  # 검사는 그대로
-        for cmd in (["import-inbox", "--inbox", self.inbox, "--routes", ROUTES], ["import-feedback", "--feedback", self.fb], ["import-todo", self.todo]):
+        for cmd in (["import-feedback", "--feedback", self.fb], ["import-todo", self.todo]):
             rc, out, _ = run(*cmd, "--dry-run", "--json")
             self.assertEqual(rc, 0)
             self.assertGreater(json.loads(out)["added"], 0)
@@ -181,34 +159,6 @@ class DryRunTest(Base):
 
 
 class ImportTest(Base):
-    def inbox_cmd(self):
-        return ["import-inbox", "--inbox", self.inbox, "--routes", ROUTES, "--json"]
-
-    def test_inbox_keeps_only_user_free_text_with_parent_context(self):
-        rc, out, err = run(*self.inbox_cmd())
-        self.assertEqual(rc, 0, err)
-        rows = self.rows()
-        self.assertEqual(len(rows), 8)
-        texts = [r["text"] for r in rows]
-        self.assertIn("전부 추천대로", texts)  # 결정 카드 답은 사용자 지시라 반입
-        self.assertNotIn("봇 id 가 있는 글", texts)
-        self.assertFalse([t for t in texts if t.startswith(":white_check_mark:")])
-        self.assertIn("문구가 있어도 사람 글 *다음을 사용하여 보냄*", texts)  # user 가 있으면 문구 검사 생략
-        self.assertTrue(all(r["state"] == "미분류" and r["hub"] == "" and r["sources"][0]["kind"] == "inbox" for r in rows))
-        by = {r["text"]: r for r in rows}
-        self.assertEqual(by["배경이 밋밋함"]["sources"][0]["context"], "파스텔 비교")
-        self.assertEqual(by["제목 없는 답"]["sources"][0]["context"], "P2 부모 제목")  # 같은 parent_ts 다른 줄의 제목
-        self.assertEqual(by["전부 추천대로"]["sources"][0]["context"], "결정: X · kind=decide")
-        self.assertRegex(rows[0]["received_at"], ISO)
-        self.assertEqual((by["ㅇㅋ"]["hint"], by["이거 맞나요?"]["hint"]), ("버림후보", "질문"))
-
-    def test_inbox_idempotent(self):
-        run(*self.inbox_cmd())
-        first = self.raw()
-        rc, out, _ = run(*self.inbox_cmd())
-        self.assertEqual((rc, json.loads(out)["added"], json.loads(out)["skipped"]), (0, 0, 8))
-        self.assertEqual(self.raw(), first)
-
     def test_feedback_state_mapping_and_evidence(self):
         rc, out, err = run("import-feedback", "--feedback", self.fb, "--json")
         self.assertEqual(rc, 0, err)
@@ -272,7 +222,7 @@ class LockTest(Base):
 
     def test_no_temp_files_left_behind(self):
         self.add()
-        self.assertEqual(sorted(os.listdir(self.dir.name)), sorted(["tasks.jsonl", "tasks.jsonl.lock", "inbox.jsonl", "hubs.tsv", "fb.tsv", os.path.basename(self.todo)]))
+        self.assertEqual(sorted(os.listdir(self.dir.name)), sorted(["tasks.jsonl", "tasks.jsonl.lock", "hubs.tsv", "fb.tsv", os.path.basename(self.todo)]))
 
 
 NEW_TODO = '<html><body><div class="c hub">트윈 줄이기</div><div class="c me">확인 창 누르기</div></body></html>'

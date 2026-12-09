@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude 터미널 화면 판별(입력 칸·대화상자)과 전송 뒤 제출 확인. 접수기(intake.py)·옆 패널(panel_collect.py)·카드 후속 동작(card_actions.py)이 같은 규칙을 씀.
+"""Claude 터미널 화면 판별(입력 칸·대화상자)과 전송 뒤 제출 확인. 허브 전송(hub_term.py)·옆 패널(panel_collect.py)·카드 후속 동작(card_actions.py)이 같은 규칙을 씀.
 
 설정 환경 변수 이름(LRM_PUSH_*)은 옛 Slack 전달기에서 이어 씀.
 """
