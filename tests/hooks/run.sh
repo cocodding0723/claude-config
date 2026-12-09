@@ -590,7 +590,11 @@ uexp "said: 도구 출력에 흉내 낸 줄은 거부" "$(uline 'x' "" '.message
 uexp "said: 서브에이전트 줄(isSidechain)은 거부" "$(uline 'PR 올려' "" '.isSidechain=true')" deny
 uexp "said: 세션 id 와 기록 파일이 다르면 거부" "$(uline 'PR 올려')" deny "$SAID" main pr other
 uexp "said: 지시가 있어도 --draft 없으면 거부" "$(uline 'PR 올려')" deny 'gh pr create -R Org/RepoA --head wip/said -t t'
-uexp "said: 지시가 있어도 ready 는 거부" "$(uline 'PR 올려. ready 도 해')" deny 'gh pr ready 40 -R Org/RepoA'
+# 12-10 "저 훅 풀어": 메인 대화의 ready·병합 지시는 ready 승인. 부정·다른 PR 번호는 그대로 거부
+uexp "said: 메인 대화의 'ready 도 해' 는 ready 통과" "$(uline 'PR 올려. ready 도 해')" pass 'gh pr ready 40 -R Org/RepoA'
+uexp "said: 'ready 하지 마' 는 ready 거부" "$(uline 'ready 하지 마')" deny 'gh pr ready 40 -R Org/RepoA'
+uexp "said: 다른 PR 번호 병합 지시는 ready 거부" "$(uline '41 병합 ㄱㄱ')" deny 'gh pr ready 40 -R Org/RepoA'
+uexp "said: 'PR 올려' 만으로는 ready 거부" "$(uline 'PR 올려')" deny 'gh pr ready 40 -R Org/RepoA'
 uexp "said: Jira 지시는 PR 승인이 아님" "$(uline '에픽 만들어')" deny
 JS='{"tool_name":"mcp__atlassian__createJiraIssue","tool_input":{"projectKey":"LRM","summary":"공통 작업 에픽"}}'
 uexp "said: Jira 지시 없어도 발급 통과(11-17)" "$(uline 'PR 올려')" pass "$JS" main jira

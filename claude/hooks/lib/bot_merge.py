@@ -71,23 +71,37 @@ def _orca_json(args):
 
 
 def links_pr(item, repo, pr):
-    """항목 링크에 정확히 그 PR(저장소#번호)이 걸렸는지. 제목·본문의 글자는 보지 않음"""
+    """항목이 정확히 그 PR(저장소#번호)을 가리키는지. 직접 PR 링크, 작업자 링크에 붙은 PR, 제목·본문의 PR 주소(저장소 포함)만.
+    '#번호' 글자만은 저장소를 몰라 보지 않음"""
     ref = f"{repo}#{pr}".lower()
-    return any(l.get("kind") == "pr" and str(l.get("ref") or "").lower() == ref for l in item.get("item", {}).get("links", []))
+    it = item.get("item", item)
+    for l in it.get("links") or []:
+        if l.get("kind") == "pr" and str(l.get("ref") or "").lower() == ref:
+            return True
+        # 12-10: 작업자(dispatch)가 연 PR 은 링크 안 pr 칸에만 있고 --link 목록에도 안 잡힘(항목 210·PR #420)
+        if str((l.get("pr") or {}).get("ref") or "").lower() == ref:
+            return True
+    url = re.compile(rf"github\.com/{re.escape(repo)}/pull/{pr}(?!\d)", re.I)
+    return any(url.search(it.get(k) or "") for k in ("title", "description"))
+
+
+SCAN = 100  # 링크 목록에 안 잡히는 항목을 찾으려 훑는 봇별 최근 항목 수
 
 
 def linked_approval(repo, pr, kind="merge"):
-    """ORCA_BOT_ITEM 없이: 그 PR 이 링크된 봇 항목에 owner 의 kind 승인 답이 있으면 항목 번호, 없으면 None(12-07 승인 한 번).
-    허용 범위: 링크로 그 PR 을 정확히 단 봇 항목의 owner 답만. 글자로만 언급한 항목·봇이 쓴 댓글·거절 표현이 섞인 답은 제외.
-    orca 를 못 읽으면 None(지금처럼 카드 길로)"""
+    """ORCA_BOT_ITEM 없이: 그 PR 을 가리키는 봇 항목에 owner 의 kind 승인 답이 있으면 항목 번호, 없으면 None(12-07 승인 한 번).
+    허용 범위(12-10 확대): 그 저장소#번호를 직접 링크·작업자 링크의 PR·제목·본문의 PR 주소로 가리키는 봇 항목의 owner 답만.
+    저장소 없는 '#번호' 글자·봇이 쓴 댓글·거절 표현이 섞인 답은 제외. orca 를 못 읽으면 None(지금처럼 카드 길로)"""
     if not (repo and str(pr).isdigit()):
         return None
     bots = _orca_json(["bot", "list"]) or {}
     for bot in bots.get("bots", []):
-        found = _orca_json(["bot", "item", "list", "--bot", bot.get("name", ""), "--link", f"pr:{repo}#{pr}", "--all"]) or {}
-        for row in found.get("items", []):
-            num = row.get("number")
-            item = load(num) if num else None
+        name = bot.get("name", "")
+        nums = [r.get("number") for r in (_orca_json(["bot", "item", "list", "--bot", name, "--link", f"pr:{repo}#{pr}", "--all"]) or {}).get("items", [])]
+        recent = (_orca_json(["bot", "item", "list", "--bot", name, "--all", "--limit", str(SCAN)]) or {}).get("items", [])
+        nums += [r.get("number") for r in recent if links_pr(r, repo, pr)]
+        for num in dict.fromkeys(n for n in nums if n):
+            item = load(num)
             if item and (item.get("item", {}).get("owner") or {}).get("botId") and links_pr(item, repo, pr) and owner_approved(item, kind):
                 return num
     return None

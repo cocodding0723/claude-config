@@ -103,6 +103,12 @@ class ReadyTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh pr ready 1504 -R o/r", item(answer="승인", by=BOT))[0], "deny")
         self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33 gh pr ready 77 -R o/r")[0], "deny")
 
+    def test_separate_marker_segment(self):
+        """12-10 재현: 'ORCA_BOT_ITEM=33; gh pr ready …' 도 근거 항목으로 봄"""
+        self.assertIsNone(self.run_cmd("ORCA_BOT_ITEM=33; gh pr ready 1504 -R o/r", item(answer="승인 병합")))
+        self.assertIsNone(self.run_cmd("export ORCA_BOT_ITEM=33 && gh pr ready 1504 -R o/r", item(answer="승인 병합")))
+        self.assertEqual(self.run_cmd("ORCA_BOT_ITEM=33; gh pr ready 1504 -R o/r", item(answer="보류"))[0], "deny")
+
     def test_merge_needs_merge_word(self):
         self.assertEqual(GuardTest.run_cmd(self, "ORCA_BOT_ITEM=33 gh pr merge 1504 -R o/r", item(answer="승인"))[0], "deny")
 
@@ -130,8 +136,20 @@ class LinkedApprovalTest(unittest.TestCase):
              mock.patch.object(pr_guard.dev_merge, "covers", return_value=False), \
              mock.patch.object(pr_guard.auto_ready, "why_not", return_value="화면 변경"), \
              mock.patch.object(pr_guard.areq, "auto_grant", return_value=False), \
+             mock.patch.object(pr_guard, "said", return_value=False), \
              mock.patch.dict(os.environ, {"ORCA_BOT_ITEM": ""}):
             return pr_guard.check_cmd(cmd, "/tmp")
+
+    def test_dispatch_pr_or_url_counts(self):
+        """12-10 항목 210: PR 이 작업자 링크의 pr 칸에만 있거나 본문에 PR 주소로만 있어도 그 PR 을 가리킴"""
+        nested = item(answer="승인 병합")
+        nested["item"]["links"] = [{"kind": "dispatch", "ref": "ctx_1", "state": "completed", "pr": {"ref": "o/r#1504"}}]
+        self.assertIsNone(self.run_cmd("gh pr ready 1504 -R o/r", nested))
+        self.assertIsNone(self.run_cmd("gh pr merge 1504 -R o/r", nested))
+        self.assertEqual(self.run_cmd("gh pr merge 1504 -R x/y", nested)[0], "deny")
+        url = item(answer="병합"); url["item"]["links"] = []; url["item"]["description"] = "https://github.com/o/r/pull/1504"
+        self.assertIsNone(self.run_cmd("gh pr merge 1504 -R o/r", url))
+        self.assertEqual(self.run_cmd("gh pr merge 150 -R o/r", url)[0], "deny")
 
     def test_owner_merge_answer_passes_merge_and_ready(self):
         self.assertIsNone(self.run_cmd("gh pr merge 1504 -R o/r --merge", linked()))
@@ -149,6 +167,37 @@ class LinkedApprovalTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("gh pr merge 1504 -R o/r", linked(), listed=False)[0], "deny")
         bot = linked(); bot["events"][-1]["actor"] = BOT
         self.assertEqual(self.run_cmd("gh pr merge 1504 -R o/r", bot)[0], "deny")
+
+
+class SaidTest(unittest.TestCase):
+    """12-10: 대화의 사람 직접 지시(prompt_approval)로 ready·병합 통과, 승인 통과 뒤 거부 횟수 초기화"""
+
+    def run_cmd(self, cmd, kinds):
+        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.object(pr_guard, "approved", return_value=False), \
+             mock.patch.object(pr_guard, "decided", return_value=False), \
+             mock.patch.object(pr_guard, "ask_human", return_value="카드"), \
+             mock.patch.object(pr_guard.dev_merge, "covers", return_value=False), \
+             mock.patch.object(pr_guard.auto_ready, "why_not", return_value="화면 변경"), \
+             mock.patch.object(pr_guard.areq, "auto_grant", return_value=False), \
+             mock.patch.object(bot_merge, "_orca_json", return_value=None), \
+             mock.patch.object(pr_guard.ua, "find", side_effect=lambda ev, k, num="": "prompt:x" if k in kinds else ""), \
+             mock.patch.object(pr_guard.deny_hint, "reset") as reset, \
+             mock.patch.dict(os.environ, {"ORCA_BOT_ITEM": ""}):
+            return pr_guard.check_cmd(cmd, "/tmp"), reset.called
+
+    def test_merge_word_passes_both(self):
+        self.assertEqual(self.run_cmd("gh pr ready 1504 -R o/r", {"ready", "merge"}), (None, True))
+        self.assertEqual(self.run_cmd("gh pr merge 1504 -R o/r", {"ready", "merge"}), (None, True))
+
+    def test_ready_only_does_not_merge(self):
+        self.assertEqual(self.run_cmd("gh pr ready 1504 -R o/r", {"ready"}), (None, True))
+        res, reset = self.run_cmd("gh pr merge 1504 -R o/r", {"ready"})
+        self.assertEqual((res[0], reset), ("deny", False))
+
+    def test_unreadable_transcript_falls_back_to_card(self):
+        with mock.patch.object(pr_guard, "prompt_ok", side_effect=pr_guard.Unknown("x")):
+            self.assertEqual(self.run_cmd("gh pr ready 1504 -R o/r", set())[0][0], "deny")
 
 
 if __name__ == "__main__":

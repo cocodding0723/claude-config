@@ -44,5 +44,10 @@ r=$(dhj "$A" s3); printf '%s' "$r" | jq -e '.continue == false and (.stopReason 
 for _ in 1 2; do dhj "git stash drop/clear 차단됨." s3 >/dev/null; done; r=$(dhj "git stash drop/clear 차단됨." s3)
 [ "$(printf '%s' "$r" | jq -r '.continue')" = null ] && ok "다른 코드는 3회째도 계속" || ko "다른 코드 멈춤" "$r"
 
+# 승인 통과 뒤 초기화(12-10): reset 하면 다음 승인 거부는 첫 안내부터
+dhj "$A" s4 >/dev/null; dhj "$A" s4 >/dev/null
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import deny_hint; deny_hint.reset("s4", "approval")' "$H/lib"
+r=$(dhj "$A" s4); case "$(printf '%s' "$r" | jq -r '.hookSpecificOutput.permissionDecisionReason')" in *"회째"*) ko "초기화 뒤 첫 안내" "$r";; *) ok "승인 통과 뒤 횟수 초기화";; esac
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]
