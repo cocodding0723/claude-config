@@ -76,9 +76,12 @@ class AutoTest(unittest.TestCase):
         import pr_guard
         store = answer_store.AnswerStore(self.dir)
         dt.record_auto(card("D-RDY5"), "강제로 남긴 기록", "ui", self.dir)  # 표를 우회해 직접 기록해도
-        self.assertFalse(pr_guard.card_ok(store, "D-RDY5"))
-        store.record(answer_store.Answer("D-RDY5", "1.2", "C", "t", "1", answer_store.SLACK, {"action": "pick", "pick": 1}))
-        self.assertTrue(pr_guard.card_ok(store, "D-RDY5"))
+        with mock.patch.dict(os.environ, {"LRM_HUB_DIR": self.dir}):
+            self.assertFalse(pr_guard.decided("D-RDY5"))
+            store.record(answer_store.Answer("D-RDY5", "1.2", "C", "t", "1", answer_store.SLACK, {"action": "pick", "pick": 1}))
+            self.assertFalse(pr_guard.decided("D-RDY5"))  # 승인 원천은 항목 답뿐(12-09)
+            store.approve("card:D-RDY5", "orca-item")
+            self.assertTrue(pr_guard.decided("D-RDY5"))
 
     def test_digest_once_per_slot_with_revert_rows(self):
         dt.gate("auto", card(), "버튼 색", "ui", self.dir)

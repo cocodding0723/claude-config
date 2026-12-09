@@ -323,27 +323,27 @@ exp "pr-draft: ready 인자 없음은 ask" $PD 'gh pr ready' "$PR" ask
 exp "pr-draft: ready --undo(draft 로 되돌림)는 통과" $PD 'gh pr ready 12 --undo' "$PR"
 exp "pr-draft: gh api PATCH draft=false 승인 없음 거부" $PD 'gh api -X PATCH repos/Org/RepoA/pulls/12 -F draft=false' "$PR" deny
 exp "pr-draft: GraphQL markPullRequestReadyForReview 는 ask" $PD "gh api graphql -f query='mutation { markPullRequestReadyForReview(input:{pullRequestId:\"X\"}) { clientMutationId } }'" "$PR" ask
-# D-RDY 카드 답
-cardrow() { printf '{"type":"button","parent_ts":"%s","channel":"C","title":"%s","decision_id":"%s","kind":"decide","option_text":"열기","action":"pick","pick":%s,"source":"slack"}\n' "$1" "$2" "$3" "$4"; }
-cardrow 100.1 "PR Org/RepoA#12 ready 승인" D-RDY12 2 > "$HUB/slack-inbox.jsonl"
-exp "pr-draft: D-RDY 카드가 pick 2(보류)면 거부" $PD 'gh pr ready 12' "$PR" deny
-cardrow 100.2 "PR Org/RepoA#12 ready 승인" D-RDY12 1 >> "$HUB/slack-inbox.jsonl"
-exp "pr-draft: D-RDY 카드 pick 1 답이면 통과" $PD 'gh pr ready 12' "$PR"
+# D-RDY 승인: 원천은 Orca 항목 답뿐(12-09). 항목 승인을 받으면 승인 장부에 card:<결정 번호> 한 줄
+grant() { printf '{"kind":"pr-approve","key":"card:%s","source":"orca-item","head":"","at":1}\n' "$1" >> "$HUB/pr-approve.jsonl"; }
+printf '{"D-RDY12":{"at":1,"title":"t","repo":"Org/RepoA"}}' > "$HUB/approval-requests.json"
+exp "pr-draft: D-RDY 항목 승인이 없으면 거부" $PD 'gh pr ready 12' "$PR" deny
+printf '{"type":"button","parent_ts":"1.1","decision_id":"D-RDY12","kind":"decide","action":"pick","pick":1,"source":"slack"}\n' > "$HUB/slack-inbox.jsonl"
+exp "pr-draft: Slack 시절 답 기록은 승인으로 치지 않음" $PD 'gh pr ready 12' "$PR" deny
+grant D-RDY12
+exp "pr-draft: D-RDY 항목 승인이면 통과" $PD 'gh pr ready 12' "$PR"
 exp "pr-draft: URL 인자도 통과" $PD 'gh pr ready https://github.com/Org/RepoA/pull/12' "$PR"
-exp "pr-draft: -R 로 다른 저장소의 같은 번호는 카드가 달라 거부" $PD 'gh pr ready 12 -R Org/RepoB' "$PR" deny
+exp "pr-draft: -R 로 다른 저장소의 같은 번호는 요청 저장소가 달라 거부" $PD 'gh pr ready 12 -R Org/RepoB' "$PR" deny
 exp "pr-draft: 다른 번호는 거부" $PD 'gh pr ready 13' "$PR" deny
 exp "pr-draft: gh api PATCH draft=false 도 승인 있으면 통과" $PD 'gh api -X PATCH repos/Org/RepoA/pulls/12 -F draft=false' "$PR"
-cardrow 100.3 "PR Org/RepoA#12 ready 승인" D-RDY12 2 >> "$HUB/slack-inbox.jsonl"
-exp "pr-draft: 같은 번호 새 카드의 가장 최근 답이 보류면 거부" $PD 'gh pr ready 12' "$PR" deny
 # 문서 사이트 병합 승인 기록
-printf '{"kind":"pr-approve","key":"pr:Org/RepoA#20","source":"docsite","head":"abc1234","at":1}\n' > "$HUB/pr-approve.jsonl"
+printf '{"kind":"pr-approve","key":"pr:Org/RepoA#20","source":"docsite","head":"abc1234","at":1}\n' >> "$HUB/pr-approve.jsonl"
 exp "pr-draft: 병합 승인 기록 있으면 통과" $PD 'gh pr ready 20' "$PR"
 exp "pr-draft: 병합 승인도 저장소가 다르면 거부(-R)" $PD 'gh pr ready 20 -R Org/RepoB' "$PR" deny
 exp "pr-draft: cd 로 옮긴 저장소 기준으로 판정" $PD "cd $PR && gh pr ready 20" /tmp
 # 기록 읽기 실패
-chmod 000 "$HUB/slack-inbox.jsonl"
+chmod 000 "$HUB/pr-approve.jsonl"
 exp "pr-draft: 승인 기록을 못 읽으면 ask" $PD 'gh pr ready 12' "$PR" ask
-chmod 600 "$HUB/slack-inbox.jsonl"
+chmod 600 "$HUB/pr-approve.jsonl"
 # cd 경로가 변수여도 gh 조각이 없으면 판정 대상 아님 / gh 가 있으면 경로와 무관한 규칙은 그대로
 exp "pr-draft: cd 변수 뒤 worker-start 지시서의 gh 글자는 통과" $PD 'cd "$W" && orca orchestration worker-start --from t --spec "끝나면 gh pr create 하지 말 것" --agent claude' "$PR"
 exp "pr-draft: cd 변수 뒤 echo 인자의 gh 글자는 통과" $PD "cd \"\$W\" && echo 'gh pr create -t x'" "$PR"
@@ -370,10 +370,9 @@ PRID=$(printf 'Org/RepoA:tmp/x' | shasum | cut -c1-8); PRID="D-PR$PRID"
 exp "pr-create: 승인 기록 없으면 --draft 여도 거부" $PD 'gh pr create --draft -t t' "$PR" deny
 msg=$(printf '%s' "$(jq -cn --arg c 'gh pr create --draft -t t' --arg d "$PR" '{tool_input:{command:$c},cwd:$d}')" | HOME="$SB/home" bash "$H/$PD" | jq -r '.hookSpecificOutput.permissionDecisionReason')
 case "$msg" in *"$PRID"*"slack_notify.sh --kind decide"*) ok "pr-create: 차단 메시지에 결정 번호·카드 예시";; *) ko "pr-create: 차단 메시지" "$msg";; esac
-cardrow 200.1 "Org/RepoA tmp/x PR 생성 승인" "$PRID" 2 >> "$HUB/slack-inbox.jsonl"
-exp "pr-create: 2번(보류) 답이면 거부" $PD 'gh pr create --draft -t t' "$PR" deny
-cardrow 200.2 "Org/RepoA wip-x PR 생성 승인" "$PRID" 1 >> "$HUB/slack-inbox.jsonl"
-exp "pr-create: 1번 답이면 통과" $PD 'gh pr create --draft -t t' "$PR"
+exp "pr-create: 항목 승인 전이면 거부" $PD 'gh pr create --draft -t t' "$PR" deny
+grant "$PRID"
+exp "pr-create: 항목 승인이면 통과" $PD 'gh pr create --draft -t t' "$PR"
 exp "pr-create: 승인돼도 --draft 없으면 거부" $PD 'gh pr create -t t' "$PR" deny
 exp "pr-create: 다른 브랜치(--head)는 거부" $PD 'gh pr create --draft --head wip-y -t t' "$PR" deny
 exp "pr-create: -R·--head 지정이면 cd 변수 뒤도 판정(통과)" $PD 'cd "$W" && gh pr create --draft -R Org/RepoA --head tmp/x -t t' "$PR"
@@ -426,16 +425,15 @@ jexp "jira: 커넥터 executeWrite 경유 상태 변경 거부" '{"tool_name":"m
 jexp "jira: 커넥터 생성은 통과" '{"tool_name":"mcp__claude_ai_Atlassian_MCP__createJiraIssue","tool_input":{"projectKey":"LRM","summary":"버튼 안 눌림"}}'
 jexp "jira: 커넥터 읽기 도구는 통과" '{"tool_name":"mcp__claude_ai_Atlassian_MCP__getJiraIssue","tool_input":{"issueIdOrKey":"LRM-12"}}'
 jexp "jira: 요약 없는 생성도 통과(11-17)" '{"tool_name":"mcp__atlassian__createJiraIssue","tool_input":{"projectKey":"LRM"}}'
-cardrow 300.1 "Jira 이슈 발급 승인" "$JID" 1 >> "$HUB/slack-inbox.jsonl"
-cardrow 300.2 "Jira LRM-12 상태 변경 승인" D-JSTLRM12 1 >> "$HUB/slack-inbox.jsonl"
-jexp "jira: D-JIRA 카드 1번 답이면 생성 통과(공백 정리 후 같은 번호)" "$JC"
+grant "$JID"; grant D-JSTLRM12
+jexp "jira: D-JIRA 항목 승인이면 생성 통과(공백 정리 후 같은 번호)" "$JC"
 jexp "jira: 다른 요약도 통과(11-17)" '{"tool_name":"mcp__atlassian__createJiraIssue","tool_input":{"summary":"다른 버그"}}'
-jexp "jira: D-JST 카드 1번 답이면 상태 변경 통과" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-12","transition":{"id":"31"}}}'
+jexp "jira: D-JST 항목 승인이면 상태 변경 통과" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-12","transition":{"id":"31"}}}'
 jexp "jira: 다른 이슈 상태 변경은 거부" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-13","transition":{"id":"31"}}}' deny
-chmod 000 "$HUB/slack-inbox.jsonl"
+chmod 000 "$HUB/pr-approve.jsonl"
 jexp "jira: 승인 기록을 못 읽어도 발급은 통과(기록을 안 읽음)" "$JC"
 jexp "jira: 승인 기록을 못 읽으면 상태 변경은 ask" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-12","transition":{"id":"31"}}}' ask
-chmod 600 "$HUB/slack-inbox.jsonl"
+chmod 600 "$HUB/pr-approve.jsonl"
 
 # ---- 묶음 승인 기록(사용자 11-16 "전부 추천대로"): 기록에 적힌 draft PR·상태 전환을 함께 승인. 12-02 부터 계획서 컨펌 없이 묶음 승인에만 씀 ----
 PA="$HUB/plan-approvals"; mkdir -p "$PA"
