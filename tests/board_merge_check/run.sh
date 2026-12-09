@@ -49,6 +49,13 @@ grep -q '"kind": "merge_reject".*src/b/y.cs' "$T/board/incidents.jsonl" && { PAS
 "$CHK" c1 out --repo "$R" --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["outside"]==["src/b/y.cs"]' \
   && { PASS=$((PASS+1)); echo "ok  JSON outside 목록"; } || { FAIL=$((FAIL+1)); echo "FAIL JSON outside 목록"; }
 
+# 거부 출력에 되돌리기 명령·범위 넓히기 요청·반복 표시. 그 명령대로 하면 통과해야 함
+out=$("$CHK" c1 out --repo "$R" 2>&1)
+case "$out" in *"git rm -q -- 'src/b/y.cs'"*) PASS=$((PASS+1)); echo "ok  새 파일 되돌리기 명령";; *) FAIL=$((FAIL+1)); echo "FAIL 되돌리기 명령: $out";; esac
+case "$out" in *"bd label add c1 file:"*) PASS=$((PASS+1)); echo "ok  범위 넓히기 요청 방법";; *) FAIL=$((FAIL+1)); echo "FAIL 범위 넓히기";; esac
+case "$out" in *"같은 거부 3번째"*) PASS=$((PASS+1)); echo "ok  10분 안 반복 표시";; *) FAIL=$((FAIL+1)); echo "FAIL 반복 표시: $out";; esac
+git checkout -q out; git rm -q -- 'src/b/y.cs'; c commit -m fix
+expect "되돌리기 명령 실행 뒤 통과" 0 "$CHK" c1 out --repo "$R"
 git checkout -q -b rv ok; git -c user.name=t -c user.email=t@t revert --no-edit HEAD >/dev/null
 expect "되돌림 경고 기본 0" 0 "$CHK" c1 rv --repo "$R"
 expect "되돌림 경고 strict 5" 5 "$CHK" c1 rv --repo "$R" --strict
@@ -66,6 +73,8 @@ expect "file:src/a/ 는 src/ab 를 덮지 않음" 4 "$CHK" c1 ab --repo "$R"
 git checkout -q -b mvbase dev; mkdir -p src/b; echo keep > src/b/keep.cs; git add .; c commit -m mvbase
 git checkout -q -b mv mvbase; mkdir -p src/a; git mv src/b/keep.cs src/a/keep.cs; c commit -m mv
 expect "이름 바꾸기로 범위 밖 파일 삭제도 거부" 4 "$CHK" c1 mv --base mvbase --repo "$R"
+"$CHK" c1 mv --base mvbase --repo "$R" --json | python3 -c 'import json,sys;d=json.load(sys.stdin);n={x["file"]:x["revert"] for x in d["next"]};assert n["src/b/keep.cs"].startswith("git checkout ")' \
+  && { PASS=$((PASS+1)); echo "ok  지운 파일 되돌리기는 checkout"; } || { FAIL=$((FAIL+1)); echo "FAIL next 명령 종류"; }
 # 기능 통합 브랜치 → dev: 카드 여러 장의 범위 합집합으로 검사
 git checkout -q -b feat2 dev; mkdir -p src/a src/b; echo 1 > src/a/e.cs; echo 1 > src/b/e.cs; git add .; c commit -m feat2
 expect "통합 브랜치를 카드 1장 범위로 dev 대비 검사하면 4" 4 "$CHK" c6 feat2 --base dev --repo "$R"

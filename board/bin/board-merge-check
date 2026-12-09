@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """작업판 카드의 고칠 파일 범위(label "file:<경로 접두>") 밖을 고친 브랜치의 머지 거부."""
 import argparse
+import datetime
 import json
 import os
 import subprocess
@@ -32,6 +33,9 @@ file: 범위는 ~/·저장소 상대·./ 표기를 (저장소, 저장소 안 경
 환경 변수:
   BOARD_DIR  작업판 폴더 (기본 ~/orca/board). bd 를 이 폴더에서 실행함
 """
+
+
+SHOW_MAX = 20  # 거부 출력에 보일 되돌리기 명령 수. 넘치면 --json 으로
 
 
 def fail(msg, code=2):
@@ -70,6 +74,35 @@ def covered(path, pre, repo):
     if any(bs.loc_covers(p, full) for p in pre):
         return True
     return full[1].endswith(".meta") and any(bs.loc_covers(p, (full[0], full[1][:-5])) for p in pre)
+
+
+def revert_steps(outside, base, branch, repo):
+    """범위 밖 파일마다 되돌리기 명령. 비교가 merge-base 기준이라 그 커밋 상태로 돌림(없던 파일은 지움)"""
+    mb = run(["git", "merge-base", base, branch], repo).strip()[:12]
+    steps = []
+    for f in outside:
+        had = subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{mb}:{f}"], capture_output=True).returncode == 0
+        steps.append({"file": f, "revert": f"git checkout {mb} -- '{f}'" if had else f"git rm -q -- '{f}'"})
+    return steps
+
+
+def recent_repeats(card, cause, window=600):
+    """같은 카드·같은 이유 거부가 window 초 안에 이미 몇 번 있었는지. 기록이 없으면 0"""
+    path = incident.target()
+    if not path or not os.path.exists(path):
+        return 0
+    now = datetime.datetime.now(datetime.timezone.utc)
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+                at = datetime.datetime.fromisoformat(r["at"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if r.get("card") == card and r.get("cause") == cause and (now - at).total_seconds() <= window:
+                n += 1
+    return n
 
 
 def resolve_base(card, board):
@@ -155,8 +188,12 @@ def main():
             warnings.append({"kind": "revert", "commit": sha[:12], "subject": subj})
 
     code = 4 if outside else (5 if a.strict and warnings else 0)
+    steps, repeats = [], 0
     if outside:
-        incident.record("merge_reject", f"범위 밖 파일 {len(outside)}개: {', '.join(outside[:5])}", source="board-merge-check",
+        cause = f"범위 밖 파일 {len(outside)}개: {', '.join(outside[:5])}"
+        repeats = recent_repeats(a.card, cause)
+        steps = revert_steps(outside, a.base, a.branch, repo)
+        incident.record("merge_reject", cause, source="board-merge-check",
                         card=a.card, branch=a.branch, base=a.base)
     for w in warnings:
         if w["kind"] == "revert":
@@ -164,7 +201,7 @@ def main():
     result = {
         "card": a.card, "branch": a.branch, "base": a.base, "scope": mine,
         "files": files, "outside": outside, "warnings": warnings,
-        "ok": not outside, "exit": code,
+        "ok": not outside, "exit": code, "next": steps, "repeats": repeats,
     }
     if a.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -174,7 +211,14 @@ def main():
             print("거부: 카드 범위 밖 파일")
             for f in outside:
                 print(f"  {f}")
-            print(f"조치: 해당 파일을 {a.base} 상태로 되돌림. 범위가 정말 더 필요하면 코디네이터가 file: 을 추가하고 decisions.tsv 에 이유를 남김")
+            if repeats:
+                print(f"같은 거부 {repeats + 1}번째(10분 안). 브랜치를 바꾸지 않고 다시 실행하면 결과가 같음")
+            print(f"조치 1) 되돌리기: {a.branch} 에서 아래 실행 뒤 커밋하고 다시 board-merge")
+            for st in steps[:SHOW_MAX]:
+                print(f"  {st['revert']}")
+            if len(steps) > SHOW_MAX:
+                print(f"  … 나머지 {len(steps) - SHOW_MAX}개는 --json 의 next 칸")
+            print(f"조치 2) 범위 넓히기: 코디네이터에게 요청 — 코디네이터가 bd label add {a.card} file:<경로> 실행 후 decisions.tsv 에 이유 기록")
         for w in warnings:
             if w["kind"] == "revert":
                 print(f"경고: 되돌림 커밋 {w['commit']} {w['subject']}")
