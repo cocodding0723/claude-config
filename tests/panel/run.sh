@@ -71,21 +71,13 @@ colenv "PANEL_HUB_ROOT=/ws/proj" --print
 [ "$(jq -r '[.sources.hubs.value.rows[].hub] | index("coord-elsewhere-hub") == null' "$SB/out")" = true ] && [ "$(jq '.sources.hubs.value.rows|length' "$SB/out")" = 8 ] && ok "PANEL_HUB_ROOT 지정 → 그 아래 허브만" || ko "hub root" "$(jq '.sources.hubs.value.rows|length' "$SB/out")"
 
 # ---- 4. 결정 대기 -------------------------------------------------------------------------------
-[ "$(q '.sources.pending.value.count')" = 0 ] && ok "결정 대기 0건: 제목에 '결정'만 든 옛 글(선택지 없음)은 사람이 정할 결정으로 세지 않음" || ko "pending" "$(q '.sources.pending.value.count')"
-# 번호 카드 형식(이모지 카드 브랜치) 기록: 제목에 '결정' 이 없어도 대기, 보류·충돌은 대기 + 상태, 해석 안 된 반응은 답 아님
-python3 -I "$HERE/fixtures_cards.py" "$SB/cards" "$MARK" || ko "번호 카드 기록 준비" ""
-colenv "LRM_HUB_DIR=$SB/cards" --print
-cp "$SB/out" "$SB/print-cards.json"
-pc() { jq -r ".sources.pending.value | $1" "$SB/print-cards.json"; }
-[ "$(pc '.count')" = 6 ] && [ "$(pc '[.items[].title] | join("|")')" = "배포 순서|문서 위치|같은 제목|같은 제목|이름 그대로 반응|번호 없음" ] \
-  && ok "번호 카드: 대기 6건(선택·추천대로·완료 기록은 닫힘, 같은 제목도 카드마다 따로, 선택지 없는 옛 글은 빠짐)" || ko "번호 카드 대기" "$(pc '[.items[].title]|join("|")')"
-[ "$(pc '[.items[].title | length <= 40] | all')" = true ] && [ "$(pc '[.items[].ageMin | (type == "number" or . == null)] | all')" = true ] && ok "결정 제목 40자 이내·경과 분" || ko "pending 항목" ""
-[ "$(pc '[.items[] | "\(.id):\(.state)"] | join(",")')" = "D-0002:hold,D-0003:conflict,D-0004:null,D-0005:null,D-0006:null,null:null" ] \
-  && ok "번호 카드: 결정 번호와 상태(보류 hold·충돌 conflict·답 없음 null)" || ko "번호 카드 상태" "$(pc '[.items[]|"\(.id):\(.state)"]|join(",")')"
-# 결정 번호가 손상·누락된 번호 카드는 옛 경로: 반응 하나로 닫히고(번호 손상), 반응이 없으면 번호 없이 제목만 대기(번호 누락)
-! grep -qF 'bad id' "$SB/print-cards.json" && [ "$(pc '[.items[] | select(.title == "번호 손상")] | length')" = 0 ] \
-  && [ "$(pc '[.items[] | select(.title == "번호 없음") | "\(.id):\(.state)"] | join(",")')" = "null:null" ] \
-  && ok "번호 카드: 결정 번호 손상 → 반응으로 닫힘·번호 안 실음, 누락 → 제목만 대기" || ko "번호 손상·누락" "$(pc '[.items[]|"\(.title):\(.id)"]|join(",")')"
+# owner 답을 기다리는 Orca 항목(봇마다 needs_you 목록): 최근 바뀐 순, 제목 40자, 번호는 항목 번호
+[ "$(q '.sources.pending.value.count')" = 3 ] && [ "$(q '[.sources.pending.value.items[].id] | map(tostring) | join(",")')" = "12,11,13" ] \
+  && ok "결정 대기: 봇마다 needs_you 항목을 모아 최근 바뀐 순(이름 없는 봇은 건너뜀)" || ko "pending" "$(q '.sources.pending.value')"
+[ "$(q '[.sources.pending.value.items[].title | length <= 40] | all')" = true ] && [ "$(q '[.sources.pending.value.items[].ageMin] | map(tostring) | join(",")')" = "1,10,null" ] \
+  && ok "결정 제목 40자 이내·경과 분(시각 없으면 null)" || ko "pending 항목" "$(q '.sources.pending.value.items')"
+colenv "FAKE_ORCA_FAIL=items_봇나" --print
+[ "$(jq -r '.sources.pending.ok' "$SB/out")" = false ] && [ "$(jq -r '.sources.hubs.ok' "$SB/out")" = true ] && ok "항목 목록 실패 → 결정 대기 원료만 실패" || ko "pending 실패" "$(jq -c '.sources.pending' "$SB/out")"
 
 # ---- 5. 최근 기록 -------------------------------------------------------------------------------
 [ "$(q '[.sources.push.value.lines[].event] | join(",")')" = "hold,off,fail,ok,hold" ] && [ "$(q '.sources.push.value.lines[0].reason')" = dialog ] && ok "slack-push.log 끝 5줄: 결과·사유 코드만" || ko "push" "$(q '[.sources.push.value.lines[].event]|join(",")')"
@@ -192,7 +184,7 @@ mv "$H/.panel-collect.lock" "$SB/lock-b"
 # ---- 10. 메인 파일·비밀·화면 본문 --------------------------------------------------------------------
 [ "$(shasum "$H/panel.json" | cut -d' ' -f1)" = "$MAIN_SUM" ] && ok "메인 panel.json 바이트 단위 불변" || ko "panel.json" "바뀜"
 leak=0
-for f in "$OUT" "$LOG" "$SB/print.json" "$SB/print-cards.json"; do grep -qF "$MARK" "$f" && leak=1; grep -qF "$TOK" "$f" && leak=1; grep -Eq 'xox[abprs]-|gh[pousr]_[A-Za-z0-9]{20}' "$f" && leak=1; done
+for f in "$OUT" "$LOG" "$SB/print.json"; do grep -qF "$MARK" "$f" && leak=1; grep -qF "$TOK" "$f" && leak=1; grep -Eq 'xox[abprs]-|gh[pousr]_[A-Za-z0-9]{20}' "$f" && leak=1; done
 [ "$leak" = 0 ] && ok "산출물·로그·--print 에 화면 본문·Slack 본문·토큰 모양 없음" || ko "누출" "본문 또는 토큰이 남음"
 ! grep -q 'preview' "$OUT" && ok "panel-auto.json 에 preview 키 없음" || ko "preview 키" ""
 ! grep -q "tok=$TOK" "$FAKE/orca.calls" && ok "orca 자식에 Slack 토큰 상속 안 됨" || ko "토큰 상속" ""
@@ -271,7 +263,7 @@ else
 fi
 r=$(python3 -I "$HERE/no_delete_check.py" "$SCRIPTS/panel_collect.py" 2>&1)
 [ "$r" = ok ] && ok "구문 트리: os.remove·os.kill·unlink 등은 임시 파일·잠금·로그 회전·시간 초과 자식 정리 자리에만" || ko "삭제 호출" "$r"
-bad_calls=$( { sed 's/ tok=.*//' "$FAKE/orca.calls" | grep -vE '^(terminal (list|read --terminal [^ ]+ --screen)|orchestration (worker-list|worker-show|task-list)|worktree list)( |$)'
+bad_calls=$( { sed 's/ tok=.*//' "$FAKE/orca.calls" | grep -vE '^(terminal (list|read --terminal [^ ]+ --screen)|orchestration (worker-list|worker-show|task-list)|worktree list|bot list|bot item list)( |$)'
   grep -vE '^merge-base --is-ancestor HEAD ' "$FAKE/git.calls" 2>/dev/null
   grep -vE '^pr list ' "$FAKE/gh.calls" 2>/dev/null
   grep -vE '^-sk ' "$FAKE/du.calls" 2>/dev/null

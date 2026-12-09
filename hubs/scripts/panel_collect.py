@@ -31,7 +31,6 @@ LOG = os.path.join(DIR, "panel-collect.log")
 GH_STAMP = os.path.join(DIR, ".panel-gh.stamp")
 DU_STAMP = os.path.join(DIR, ".panel-du.stamp")
 CONF = os.path.join(DIR, "panel.env")
-SENT, INBOX, DONE = (os.path.join(DIR, n) for n in ("slack-sent.jsonl", "slack-inbox.jsonl", "slack-done.txt"))
 PUSH_LOG = os.path.join(DIR, "slack-push.log")
 
 VERSION = 1
@@ -44,7 +43,7 @@ PUSH_LINES, PUSH_TAIL = 5, 64 * 1024
 RECENT_RUNS = 3                  # 최근 기록 제목을 얻으려고 task-list 를 부르는 Run 수 상한
 # 번호 카드(slack_notify.sh --options) 답
 DECISION_ID_RE = re.compile(r"D-[0-9A-Za-z]{1,16}", re.ASCII)
-ANSWER_ACTIONS = ("pick", "approve", "hold")
+WAIT_STATUS = "needs_you"  # owner 답을 기다리는 Orca 항목 상태
 LOG_MAX = 1 << 20
 CONF_KEYS = ("PANEL_GH_REPOS", "PANEL_GH_INTERVAL", "PANEL_HUB_ROOT", "PANEL_RECENT", "PANEL_DISK_MIN_GB", "PANEL_WS_DIR",
              "PANEL_DU_INTERVAL", "PANEL_DU_TIMEOUT")
@@ -85,7 +84,6 @@ try:  # 입력 칸·대화상자 판별은 term_screen.py 한 곳. 없으면 대
     from term_screen import screen_state  # noqa: E402
 except Exception:  # noqa: BLE001 — 가져오기 실패가 수집 전체를 막지 않게 함
     screen_state = None
-import pending_judge  # noqa: E402  대기 목록 대상 판정(재알림과 같은 한 곳)
 
 
 class SourceError(Exception):
@@ -101,7 +99,7 @@ def usage():
         "사용: panel_collect.sh --once | --print | --help",
         "  --once   1회 수집해 panel-auto.json 을 원자 교체(launchd 가 90초마다 호출)",
         "  --print  1회 수집해 표준출력으로만 냄. 파일·로그·gh 간격 표식은 쓰지 않음",
-        "원료: orca terminal list(허브 상태 분류만 저장, 화면 본문 없음), slack-sent/inbox/done(결정 대기),",
+        "원료: orca terminal list(허브 상태 분류만 저장, 화면 본문 없음), orca bot item list(결정 대기: owner 답을 기다리는 항목),",
         "      slack-push.log(최근 결과 코드), orca orchestration worker-list·task-list(최근 종료 작업 제목·상태·시각),",
         "      gh pr list(PANEL_GH_REPOS 가 있을 때만, PANEL_GH_INTERVAL 초마다),",
         "      orca orchestration worker-show·worktree list(지금 도는 워커·60분 안에 끝난 워커의 작업 공간·허브·모델·시각)",
@@ -360,67 +358,18 @@ def jsonl(path):
     return out
 
 
-def card_state(s, reactions):
-    """번호 카드의 답 상태 closed|hold|conflict, 답이 없으면 None. 폴러가 해석한 답(pick·approve·hold)만 봄.
-    답이 하나로 모이고 보류가 아닐 때만 닫힘. 범위 밖·이름 그대로 반응은 답이 아님"""
-    did = s.get("decision_id")
-    if not isinstance(did, str) or not DECISION_ID_RE.fullmatch(did):
-        return None
-    ans = [d for d in reactions if d.get("kind") == "decide" and d.get("decision_id") == did and d.get("action") in ANSWER_ACTIONS]
-    keys = []
-    for d in ans:
-        n = d.get("pick")
-        k = "hold" if d["action"] == "hold" else str(n) if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 4 else None
-        if k and k not in keys:
-            keys.append(k)
-    if len(keys) > 1 or any(d.get("conflict") is True for d in ans):
-        return "conflict"
-    if not keys:
-        return None
-    return "hold" if keys == ["hold"] else "closed"
-
-
-def collect_pending(now):
-    """결정 대기 판정. 대상(무엇이 사람이 정할 결정인가)은 pending_judge 한 곳을 같이 씀: 선택지 단 결정 카드만, 자동 알림 제외.
-    패널은 재알림이 아니라 현황이라 오래된 결정도 그대로 보임(나이는 ageMin 으로 표시).
-    옛 카드는 반응이 하나라도 있으면 닫힘, 번호 카드는 card_state 가 closed 일 때만 닫힘(보류·충돌은 대기). slack-done.txt 는 둘 다 닫음.
-    같은 제목은 한 건(번호 카드는 메시지마다 따로). 메인 형식(번호 카드 없음)이면 옛 규칙과 같은 결과"""
-    sent, inbox = jsonl(SENT), jsonl(INBOX)
-    here = os.path.dirname(os.path.realpath(__file__))
-    rules = pending_judge.load_rules([DIR, here, os.path.join(here, "..")])
-    reactions = {}
-    for d in inbox:
-        if d.get("type") == "reaction" and isinstance(d.get("parent_ts"), str):
-            reactions.setdefault(d["parent_ts"], []).append(d)
-    # 결정 번호가 손상·누락된 기록은 번호 카드로 안 보고 옛 경로(반응 하나로 닫힘, 제목만 표시)
-    cards = {s["ts"]: card_state(s, reactions.get(s["ts"], [])) for s in sent
-             if isinstance(s.get("ts"), str) and s.get("form_kind") == "decide" and "options" in s
-             and isinstance(s.get("decision_id"), str) and DECISION_ID_RE.fullmatch(s["decision_id"])}
-    done = {t for t in reactions if t not in cards} | {t for t, st in cards.items() if st == "closed"}
-    try:
-        with open(DONE, encoding="utf-8") as f:
-            done |= set(f.read().split())
-    except FileNotFoundError:
-        pass
-    except (OSError, UnicodeDecodeError):
-        raise SourceError("io")
-    items, seen = [], set()
-    for s in sent:
-        ts, title = s.get("ts"), str(s.get("title", ""))
-        card = isinstance(ts, str) and ts in cards
-        # 번호가 손상돼도 선택지 단 결정 카드면 목록 대상(제목만 표시)
-        if not isinstance(ts, str) or not pending_judge.is_decision(s) or pending_judge.is_auto(s, rules) or ts in done:
-            continue
-        key = ("card", ts) if card else title
-        if key in seen:
-            continue
-        seen.add(key)
-        at = s.get("at")
-        items.append({"title": title.split("\n")[0][:TITLE_MAX],
-                      "ageMin": int((now - at) // 60) if isinstance(at, (int, float)) else None,
-                      "ts": ts, "channel": s.get("channel") if isinstance(s.get("channel"), str) else None,  # 카드 Slack 링크용
-                      "id": s["decision_id"] if card else None,
-                      "state": cards[ts] if card else None})
+def collect_pending(now, get=None):
+    """결정 대기 = owner 답을 기다리는(needs_you) Orca 항목. 봇마다 목록을 보고 최근 바뀐 순으로.
+    12-10: Slack 결정 카드 기록 대신 항목 상태가 원본"""
+    get = get or orca
+    bots = [b.get("name") for b in get("bot", "list").get("bots") or [] if isinstance(b, dict) and b.get("name")]
+    rows = []
+    for bot in bots:
+        rows += [i for i in get("bot", "item", "list", "--bot", bot, "--status", WAIT_STATUS).get("items") or [] if isinstance(i, dict)]
+    rows.sort(key=lambda i: -(i.get("updatedAt") or 0))
+    items = [{"title": str(i.get("title") or "")[:TITLE_MAX],
+              "ageMin": int((now - i["updatedAt"] / 1000) // 60) if isinstance(i.get("updatedAt"), (int, float)) else None,
+              "ts": None, "channel": None, "id": i.get("number"), "state": None} for i in rows]
     return {"count": len(items), "items": items}
 
 

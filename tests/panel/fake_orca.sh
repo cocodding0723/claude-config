@@ -13,6 +13,8 @@ case "$*" in
   "orchestration task-list --run "*" --json") f=tasks ;;
   "orchestration worker-show --dispatch "*" --full --json") a="$*"; a="${a#*--dispatch }"; f="show_${a%% *}" ;;
   "worktree list --limit 1000 --json") f=worktrees ;;
+  "bot list --json") f=bots ;;
+  "bot item list --bot "*" --status needs_you --json") a="$*"; a="${a#*--bot }"; f="items_${a%% *}" ;;
   "terminal read --terminal "*" --screen --limit 40 --json") [ -f "$D/screen.json" ] && cat "$D/screen.json" || echo '{"ok":true,"result":{"terminal":{"tail":[]}}}'; exit 0 ;;
   *) echo '{"ok":false}'; exit 1 ;;
 esac
