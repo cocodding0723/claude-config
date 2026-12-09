@@ -176,6 +176,11 @@ def comment(iid: str, text: str, files=()) -> None:
 
 def ask(iid: str, question: str, options: list, recommended: int = 0, body: str = "", files=()) -> None:
     """options: [(문구, 설명)]. 항목을 needs-you 로 바꾸며 선택지 질문을 담"""
+    import item_asked
+
+    if done := _answered(iid, question):  # 같은 질문에 답이 있으면 다시 걸지 않음(12-09 항목 453 재게시)
+        comment(iid, f"이미 답한 질문이라 다시 묻지 않음: {item_asked.norm(question)} → \"{done[:120]}\"")
+        return
     args = ["set", iid, "--status", "needs-you", "--ask", question]
     for label, detail in options:
         args += ["--option", f"{label} | {detail}" if detail else label]
@@ -186,6 +191,16 @@ def ask(iid: str, question: str, options: list, recommended: int = 0, body: str 
         for f in files:
             args += ["--file", f]
     run(args)
+
+
+def _answered(iid: str, question: str) -> str:
+    """항목에서 같은 질문의 오너 답. 조회 실패는 빈 값(묻기를 막지 않음)"""
+    import item_asked
+
+    try:
+        return item_asked.answer_of(item_asked.events_of(iid, lambda a: run(["show", *a])), question)
+    except (ItemError, OSError, ValueError):
+        return ""
 
 
 def deadline_of(rep: dict) -> int:
@@ -228,6 +243,10 @@ def expire(now: float | None = None) -> tuple:
     """기한 지난 결정을 기본안으로 진행 기록. 반환 (처리 수, 실패 사유)"""
     done = 0
     for iid, d in due(now):
+        if d.get("text") and _answered(iid, d["text"]):  # 오너가 이미 답함: 기본안으로 덮지 않음
+            with _locked(DEADLINES) as dl:
+                dl.pop(iid, None)
+            continue
         try:
             run(["set", iid, "--status", "in-progress", "--comment",
                  f"기한 지나 {d['did']} {d['default']}번({d['label']})으로 진행함. 다른 안이면 코디네이터 창에 지시"])
@@ -238,6 +257,10 @@ def expire(now: float | None = None) -> tuple:
             dl.pop(iid, None)
         done += 1
     for iid, d in due(now, WAITS):
+        if d.get("text") and _answered(iid, d["text"]):
+            with _locked(WAITS) as wl:
+                wl.pop(iid, None)
+            continue
         hours = int((time.time() if now is None else now) - d["asked"]) // 3600
         try:
             comment(iid, f"[대기 경고] {d['did']} 답이 {hours}시간째 없음. {d['hub']} 허브가 이 답을 기다리며 멈춰 있을 수 있음 — 이미 답했으면 무시")
@@ -397,7 +420,7 @@ def _deliver(rep: dict, stream: str = "main") -> str:
             if warn:
                 now = time.time()
                 with _locked(WAITS) as wl:
-                    wl[iid] = {"did": rep["decision_id"], "asked": now, "due": now + warn * 60, "hub": rep.get("hub", "")}
+                    wl[iid] = {"did": rep["decision_id"], "asked": now, "due": now + warn * 60, "hub": rep.get("hub", ""), "text": first}
         body = f"{rep['decision_id']}\n{text}"
         ask(iid, question, [(lb, res) for _, lb, res in rows], rec, body, files)
     else:

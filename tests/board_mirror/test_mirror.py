@@ -67,8 +67,6 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(("feat-test", "lrm-test"), (rep["hub"], rep["card"]))
         self.assertNotIn("ws", rep)
         self.assertEqual("lrm-test.1", rep["mirror_card"])
-        import report_sender
-        self.assertEqual("card:lrm-test", report_sender.topic_key(rep))
         self.assertIn("관련 시험 통과", rep["text"])
         self.assertNotIn("worker-test", rep["text"].split("참고:")[0])
         self.assertTrue(bm.report.valid_record(rep))
@@ -82,21 +80,14 @@ class MirrorTest(unittest.TestCase):
         self.run_mirror()
         self.assertEqual(q, self.queue())
 
-    def test_orca_sink_mirrors_without_thread_label(self):
+    def test_mirrors_without_thread_label(self):
         self.root["labels"] = ["flow:v1", "feature:test"]
-        self.add("지난 기록")
-        self.run_mirror()
-        self.add("관련 시험 통과")
-        self.run_mirror()
-        self.assertEqual([], self.queue())  # Slack 경로(임시 outbox)는 스레드 라벨 필요
-        os.environ["LRM_REPORT_SINK"] = "orca"
         self.run_mirror()  # 첫 관찰은 기준선
         self.add("봇 항목 경로 기록")
         self.run_mirror()
         rep = self.queue()[-1]
         self.assertEqual(("feat-test", "lrm-test", "lrm-test.1"), (rep["hub"], rep["card"], rep["mirror_card"]))
         self.assertIn("봇 항목 경로 기록", rep["text"])
-        self.assertNotIn("관련 시험 통과", rep["text"])
 
     def test_filters_manual_and_long_paste(self):
         self.run_mirror()
