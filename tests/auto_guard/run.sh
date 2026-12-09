@@ -53,5 +53,27 @@ rep --worked; [ "$(alerts)" = 6 ] && [ "$(python3 "$AG" status --id $ID)" = "기
 python3 "$AG" report --id $ID --noop >/dev/null 2>&1; [ $? = 2 ] && ok "F1 --noop 이유 없음 → 2" || ko F1
 python3 "$AG" gate --id $ID --check bad >/dev/null 2>&1; [ $? = 2 ] && ok "F2 --check 형식 → 2" || ko F2
 
+# G. 기능별 점검(--soft): 한쪽만 죽으면 실행하며 그 키로 세어 3회째 알림, 둘 다 죽으면 건너뜀
+ID=aaaa0000-g; rm -f "$LRM_REPORT_OUTBOX"; mkdir -p "$SB/qa"; touch "$SB/fb"
+sg() { tick; python3 "$AG" gate --id $ID --name 시험 --soft "firebase=test -f $SB/fb" --soft "qa-smoke=test -d $SB/qa" --fix "qa-smoke=사본 복구" --keys nothing-to-check,other >/dev/null 2>&1; RC=$?; }
+rmdir "$SB/qa"; sg; sg; [ $RC = 0 ] && [ "$(alerts)" = 0 ] && ok "G1 한쪽만 죽음 → 실행·2회째까지 알림 없음" || ko G1 "rc=$RC alerts=$(alerts)"
+sg; [ $RC = 0 ] && [ "$(alerts)" = 1 ] && grep -q "qa-smoke" "$LRM_REPORT_OUTBOX" && ok "G2 3회째 그 기능 알림 1회" || ko G2 "rc=$RC alerts=$(alerts)"
+sg; sg; [ "$(alerts)" = 1 ] && ok "G3 4·5회째 알림 없음" || ko G3
+mkdir "$SB/qa"; sg; [ $RC = 0 ] && [ "$(alerts)" = 2 ] && ok "G4 고쳐짐 → 재개 알림 1회" || ko G4 "alerts=$(alerts)"
+rm "$SB/fb"; rmdir "$SB/qa"; sg; sg; sg; [ $RC = 1 ] && [ "$(alerts)" = 3 ] && ok "G5 둘 다 죽음 → 건너뜀·할 일 없음 알림 1개만" || ko G5 "rc=$RC alerts=$(alerts)"
+touch "$SB/fb"; sg; [ $RC = 0 ] && [ "$(alerts)" = 5 ] && ok "G6 한쪽 회복 → 재개 + 남은 쪽(이미 3회) 알림" || ko G6 "rc=$RC alerts=$(alerts)"
+
+# H. report 이유 키 허용 목록(gate --keys 로 등록)
+python3 "$AG" report --id $ID --noop --reason firebase-auth >/dev/null 2>"$SB/err"; RC=$?
+[ $RC = 3 ] && grep -q "nothing-to-check" "$SB/err" && ok "H1 목록 밖 키 → 종료 3·허용 키 안내" || ko H1 "rc=$RC"
+python3 "$AG" report --id $ID --noop --reason other >/dev/null 2>&1; [ $? = 0 ] && ok "H2 목록 안 키 → 기록" || ko H2
+python3 "$AG" status --id $ID --json | grep -q '"soft"' && ok "H3 report 가 기능별 기록을 지우지 않음" || ko H3
+
+# I. 알림 기록 실패 → 알렸다고 치지 않고 다음 회차에 다시 시도
+ID=bbbb0000-i; GOOD="$LRM_REPORT_OUTBOX"; touch "$SB/notdir"; export LRM_REPORT_OUTBOX="$SB/notdir/x.jsonl"
+rm -f "$SB/fb"; gate; gate; gate; export LRM_REPORT_OUTBOX="$GOOD"
+a=$(python3 "$AG" status --id $ID --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["alerted"])')
+before=$(alerts); gate; [ "$a" = False ] && [ "$(alerts)" = $((before + 1)) ] && ok "I1 기록 실패 → 다음 회차 재시도" || ko I1 "alerted=$a ${before}→$(alerts)"
+
 echo "통과 $PASS · 실패 $FAIL"
 [ $FAIL = 0 ]

@@ -35,12 +35,19 @@ stop
 
 | 자동화 | 바꾼 것 |
 |---|---|
-| LRM 스모크 트리아지 `68bf1b80` | precheck = 기존 `precheck.sh` 뒤 gate(`nothing-to-check` = Firebase 로그인 무효 **이고** qa-smoke 사본 없음), 제한 60→90초. 프롬프트 끝에 6절(report 호출·봇 기억 금지) |
+| LRM 스모크 트리아지 `68bf1b80` | precheck = 기존 `precheck.sh` 뒤 gate. 기능별 점검 `--soft firebase`·`--soft qa-smoke`: 한쪽만 죽으면 실행하며 죽은 쪽을 자기 키로 세어 3회째 알림, 둘 다 죽으면 `nothing-to-check` 로 건너뜀. report 허용 키 `--keys nothing-to-check,orca-not-ready,other`. 제한 60→90초. 프롬프트 끝에 6절(report 호출·허용 키·봇 기억 금지) |
 | 허브 보고 옮기기 `09770d02` | 프롬프트에 봇 기억 금지 한 줄. precheck 는 그대로(위 제약으로 drain 을 precheck 로 옮길 수 없음) |
 
 - gate 는 가드 파일이 라이브 경로(`~/orca/claude-config/hubs/scripts/auto_guard.py`)에 없으면 통과(`exit 0`)한다. 병합 전에는 기존 동작 그대로다.
 - Firebase·사본 중 하나만 살아 있어도 "Crashlytics 전용 모드" 등으로 검사할 것이 있어 건너뛰지 않는다.
 
+## 알림 경로가 막히면
+
+- outbox 쓰기 실패(`hub_report.py` 종료 0 아님): 알린 것으로 치지 않아 다음 회차에 다시 쓴다.
+- outbox 에는 썼는데 "허브 보고 옮기기"가 막힘: 줄은 outbox 에 남아 늦게 도착한다(12-0x 늦게 도착한 8건과 같은 모양). 가드는 이 지연을 감지하지 않는다.
+- 옮기기가 같은 줄에서 2회 실패: `orca_item.py` 가 그 줄을 접고 `[확인] 보고 옮기기 2회 실패` 항목 1건을 만든다. 그 항목 생성마저 실패하면 알림은 사라진다.
+- 기능별 재개 알림은 기록 실패 시 다시 보내지 않는다(다음 실패 3회째 알림은 정상).
+
 ## 시험
 
-`bash tests/auto_guard/run.sh` — 같은 이유 3회 알림 1회, 4·5회째 알림 없음, 통과 시 초기화·재개 알림 1회, 이유가 바뀌면 다시 셈, report 경로, 점검 없는 이유의 재확인 간격.
+`bash tests/auto_guard/run.sh` — 같은 이유 3회 알림 1회, 4·5회째 알림 없음, 통과 시 초기화·재개 알림 1회, 이유가 바뀌면 다시 셈, report 경로, 점검 없는 이유의 재확인 간격, 기능별 반쪽 고장 알림·재개, 허용 목록 밖 키 거부(종료 3), outbox 기록 실패 뒤 재시도.

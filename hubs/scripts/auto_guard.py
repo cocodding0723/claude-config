@@ -19,7 +19,7 @@ report — 모델 실행이 끝에 부름. --noop --reason 이면 헛돈 회차 
   auto_guard.py status --id 68bf1b80-… --json
   auto_guard.py reset --id 68bf1b80-…
 환경: LRM_HUB_DIR 상태 폴더(기본 ~/.config/lrm-hubs) · LRM_GUARD_NOW 현재 시각(epoch 초, 시험용)
-종료 코드: gate 0 실행 / 1 건너뜀 · report·status·reset 0 · 2 인자 오류. 상태 파일을 못 읽으면 빈 기록으로 봄(실행 쪽)
+종료 코드: gate 0 실행 / 1 건너뜀 · report·status·reset 0 · 2 인자 오류 · 3 허용 목록 밖 이유 키(report). 상태 파일을 못 읽으면 빈 기록으로 봄(실행 쪽)
 """
 import argparse
 import contextlib
@@ -31,6 +31,7 @@ import subprocess
 import sys
 import time
 
+NONE_ALIVE = "nothing-to-check"  # --soft 기능이 모두 죽었을 때의 이유 키
 LIMIT = 3  # 같은 이유 연속 횟수. 이만큼 쌓이면 건너뛰고 알림
 CHECK_TIMEOUT_S = 40  # 점검 명령 하나의 상한. precheck 제한(60초) 안에 끝나게
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -129,37 +130,102 @@ def pairs(items: list, flag: str) -> dict:
     return res
 
 
-def gate(aid: str, name: str, checks: dict, fixes: dict, retry_h: float) -> dict:
+def soft_track(aid: str, name: str, soft: dict, ok: dict, fixes: dict, quiet: bool) -> dict:
+    """기능별 점검의 연속 실패를 키마다 셈. 3회째 알림 1회, 통과하면 알렸던 키만 재개 알림 1회.
+    quiet = 모든 기능이 죽어 실행 자체를 건너뛰는 회차. 그 회차엔 키별 알림을 미뤄 '할 일 없음' 알림 하나만 나가게 함"""
+    for key, alive in ok.items():
+        st = soft.setdefault(key, {"n": 0, "alerted": False})
+        if alive:
+            if st.get("alerted"):
+                notify(aid, name, f"'{key}' 다시 정상. 해당 단계 재개.")
+            soft.pop(key)
+            continue
+        st["n"] += 1
+        if st["n"] >= LIMIT and not st["alerted"] and not quiet:
+            fix = f"\n조치: {fixes[key]}" if fixes.get(key) else ""
+            st["alerted"] = notify(aid, name, f"'{key}' 가 {st['n']}회 연속 실패. 나머지만 돌리는 중.{fix}")
+    return {k: v["n"] for k, v in soft.items()}
+
+
+def gate(aid: str, name: str, checks: dict, fixes: dict, retry_h: float, soft_checks: dict | None = None,
+         keys: list | None = None) -> dict:
     os.makedirs(state_dir(), exist_ok=True)
+    soft_checks = soft_checks or {}
+    if keys is not None:
+        save_keys(aid, keys)
     failed = next((k for k, cmd in checks.items() if not run_check(cmd)), "")
+    ok = {k: run_check(cmd) for k, cmd in soft_checks.items()} if not failed else {}
+    if ok and not any(ok.values()):  # 기능이 하나도 안 살아 있으면 할 일 없음
+        failed = NONE_ALIVE
     with locked(aid) as rec:
-        if failed:
-            bump(rec, failed, "gate", fixes.get(failed, ""))
-            if rec["n"] >= LIMIT and not rec.get("alerted"):
-                rec["alerted"] = notify(aid, name, stop_text(rec))
-            return {"run": False, "reason": failed, "n": rec["n"], "alerted": rec.get("alerted", False)}
-        if rec.get("source") == "report" and rec.get("n", 0) < LIMIT:  # 헛돈 횟수를 세는 중. 점검 통과만으로 지우지 않음
-            return {"run": True}
-        if rec.get("source") == "report" and rec.get("reason") not in checks:
-            if now() - rec.get("probe_at", 0) < retry_h * 3600:  # 확인할 점검이 없어 정해진 간격마다 한 번만 실행을 열어 봄
-                return {"run": False, "reason": rec["reason"], "n": rec["n"], "alerted": rec.get("alerted", False)}
-            rec["probe_at"] = now()
-            return {"run": True, "probe": True, "reason": rec["reason"]}
-        resumed = clear(rec, aid, name) if rec else False
-        return {"run": True, "resumed": resumed}
+        soft = rec.pop("soft", {})
+        try:
+            down = soft_track(aid, name, soft, ok, fixes, quiet=failed == NONE_ALIVE) if ok else {}
+            res = _gate(aid, name, rec, failed, checks, fixes, retry_h)
+            if down:
+                res["down"] = down
+            return res
+        finally:
+            if soft:
+                rec["soft"] = soft
+
+
+def _gate(aid: str, name: str, rec: dict, failed: str, checks: dict, fixes: dict, retry_h: float) -> dict:
+    if failed:
+        bump(rec, failed, "gate", fixes.get(failed, ""))
+        if rec["n"] >= LIMIT and not rec.get("alerted"):
+            rec["alerted"] = notify(aid, name, stop_text(rec))
+        return {"run": False, "reason": failed, "n": rec["n"], "alerted": rec.get("alerted", False)}
+    if rec.get("source") == "report" and rec.get("n", 0) < LIMIT:  # 헛돈 횟수를 세는 중. 점검 통과만으로 지우지 않음
+        return {"run": True}
+    if rec.get("source") == "report" and rec.get("reason") not in checks:
+        if now() - rec.get("probe_at", 0) < retry_h * 3600:  # 확인할 점검이 없어 정해진 간격마다 한 번만 실행을 열어 봄
+            return {"run": False, "reason": rec["reason"], "n": rec["n"], "alerted": rec.get("alerted", False)}
+        rec["probe_at"] = now()
+        return {"run": True, "probe": True, "reason": rec["reason"]}
+    resumed = clear(rec, aid, name) if rec else False
+    return {"run": True, "resumed": resumed}
+
+
+def keys_path(aid: str) -> str:
+    return os.path.join(state_dir(), f"{aid}.keys")
+
+
+def save_keys(aid: str, keys: list) -> None:
+    with open(keys_path(aid) + ".tmp", "w", encoding="utf-8") as f:
+        f.write("\n".join(keys) + "\n")
+    os.replace(keys_path(aid) + ".tmp", keys_path(aid))
+
+
+def allowed_keys(aid: str) -> list:
+    """gate --keys 가 등록한 report 이유 키. 등록 전이면 빈 목록(제한 없음)"""
+    try:
+        with open(keys_path(aid), encoding="utf-8") as f:
+            return [k for k in f.read().split() if k]
+    except OSError:
+        return []
 
 
 def report(aid: str, name: str, noop: bool, reason: str, fix: str) -> dict:
     with locked(aid) as rec:
-        if not noop:
-            return {"cleared": bool(rec), "resumed": clear(rec, aid, name) if rec else False}
-        probe_at = rec.get("probe_at", 0)
-        bump(rec, reason, "report", fix)
-        if probe_at:
-            rec["probe_at"] = probe_at
-        if rec["n"] >= LIMIT and not rec.get("alerted"):
-            rec["alerted"] = notify(aid, name, stop_text(rec))
-        return {"reason": reason, "n": rec["n"], "skipping": rec["n"] >= LIMIT, "alerted": rec["alerted"]}
+        soft = rec.pop("soft", None)
+        try:
+            return _report(aid, name, rec, noop, reason, fix)
+        finally:
+            if soft:
+                rec["soft"] = soft
+
+
+def _report(aid: str, name: str, rec: dict, noop: bool, reason: str, fix: str) -> dict:
+    if not noop:
+        return {"cleared": bool(rec), "resumed": clear(rec, aid, name) if rec else False}
+    probe_at = rec.get("probe_at", 0)
+    bump(rec, reason, "report", fix)
+    if probe_at:
+        rec["probe_at"] = probe_at
+    if rec["n"] >= LIMIT and not rec.get("alerted"):
+        rec["alerted"] = notify(aid, name, stop_text(rec))
+    return {"reason": reason, "n": rec["n"], "skipping": rec["n"] >= LIMIT, "alerted": rec["alerted"]}
 
 
 def main(argv=None) -> int:
@@ -176,6 +242,8 @@ def main(argv=None) -> int:
     common(g)
     g.add_argument("--check", action="append", default=[], help="'이유=셸 명령'(종료 0 = 통과, 반복 가능, 적은 순서대로)")
     g.add_argument("--fix", action="append", default=[], help="'이유=고칠 방법'(알림에 씀)")
+    g.add_argument("--soft", action="append", default=[], help=f"'기능=셸 명령'. 실패해도 실행은 하되 기능별로 연속 실패를 세어 알림. 모두 실패면 이유 {NONE_ALIVE} 로 건너뜀")
+    g.add_argument("--keys", help="report --noop 에 허용할 이유 키(쉼표 구분). 등록 뒤 목록 밖 키는 거부")
     g.add_argument("--retry-hours", type=float, default=6, help="점검이 없는 이유로 건너뛰는 중일 때 실행을 열어 볼 간격(기본 6)")
     r = sub.add_parser("report", help="모델 실행 끝: 헛돈 회차(--noop --reason) 또는 일한 회차(--worked) 기록")
     common(r)
@@ -194,11 +262,20 @@ def main(argv=None) -> int:
         return 2
     try:
         if a.cmd == "gate":
-            res = gate(a.id, a.name, pairs(a.check, "--check"), pairs(a.fix, "--fix"), a.retry_hours)
+            keys = [k for k in (a.keys or "").split(",") if k] if a.keys is not None else None
+            if keys and any(not KEY_RE.match(k) for k in keys):
+                sys.stderr.write("오류: --keys 형식 — 쉼표로 구분한 이유 키(영문·숫자·._- 40자 이내)\n")
+                return 2
+            res = gate(a.id, a.name, pairs(a.check, "--check"), pairs(a.fix, "--fix"), a.retry_hours,
+                       pairs(a.soft, "--soft"), keys)
         elif a.cmd == "report":
             if a.noop and not KEY_RE.match(a.reason):
                 sys.stderr.write("오류: --noop 에는 --reason <이유 키>(영문·숫자·._- 40자 이내) 필요\n")
                 return 2
+            allow = allowed_keys(a.id)
+            if a.noop and allow and a.reason not in allow:
+                sys.stderr.write(f"오류: 이유 키 '{a.reason}' 는 허용 목록 밖 — 다음 중 하나: {', '.join(allow)}\n")
+                return 3
             res = report(a.id, a.name, a.noop, a.reason, a.fix)
         else:
             with locked(a.id) as rec:
