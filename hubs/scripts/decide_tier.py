@@ -2,12 +2,10 @@
 """결정 등급(auto·proceed·block) 판정·자동 진행 기록·묶음 보고(사용자 12-01 "결정 카드 병목": 7일 571장 중 87% 가 추천안).
 
 등급:
-  auto    카드를 보내지 않고 추천안으로 진행한 것으로 기록. 답은 answer_store 에 source=auto 로 남아 기존 소비자가 그대로 읽음.
+  auto    카드를 보내지 않고 추천안으로 진행한 것으로 기록(decide-tier.jsonl). 사람 답이 아니라 승인 근거가 아님.
           하루 2번(DECIDE_DIGEST_HOURS, 기본 10,17시) 묶음 보고 1장에 줄마다 되돌리기 버튼. 누르면 평소 답 경로로 허브에 전달됨
-  proceed 카드는 보내되 추천안으로 먼저 진행. PROCEED_MIN 분 안에 다른 안을 고르면 평소 답 경로로 허브에 전달(= 되돌림 신호).
-          지나도록 답이 없으면 추천안으로 확정 기록(settle). 그 뒤 버튼은 '이미 추천안으로 자동 진행함'으로 늦은 답 처리
+  proceed 카드는 보내되 추천안으로 먼저 진행. 다른 안은 Orca 항목 답으로 받음(12-09)
   block   답을 기다림(기본값, 기존 동작)
-만료: 상한이 block 이 아닌 카드(되돌리기 쉬움·보통)가 EXPIRE_H 시간 넘게 답이 없으면 추천안으로 확정하고 허브에 알리고 묶음 보고에 실음.
 허용 상한은 hubs/decide_tiers.tsv 한 곳(되돌리기 값·결정 번호 규칙). AI 가 상한보다 느슨한 등급을 고르면 거부함.
 기간 위임(12-01, delegation.py): 사용자가 위임을 켠 시트·Jira 카드는 상한과 무관하게 1번으로 자동 기록하고 묶음 보고에 '위임으로 자동 승인' 줄로 실음.
 자율주행(12-02, delegation.py autopilot): 켜진 프로젝트 카드 중 표의 autopilot 범위는 추천안으로 자동 기록하고 묶음 보고에 '자율주행으로 자동 진행' 줄로 실음.
@@ -19,7 +17,6 @@ auto 답은 사람 승인이 아님: 훅(pr_guard·jira_guard)과 작업판 관�
   decide_tier.py gate --tier T --card-json J --title 제목 [--tag 허브]   slack_notify.sh 가 부름. auto 면 기록 후 'auto <번호> <추천>' 출력
   decide_tier.py allowed --did D-x [--reversible 쉬움]                    허용 상한 출력
   decide_tier.py digest [--if-due] [--dry-run]                             묶음 보고 1장(폴러가 회차마다 --if-due 로 부름)
-  decide_tier.py settle [--dry-run]                                        proceed 확정·무응답 만료(폴러가 회차마다 부름)
 종료 코드: 0 정상, 1 기록·전송 실패, 2 인자 오류·상한 위반.
 """
 from __future__ import annotations  # 시스템 python3 3.9(자동화 precheck)에서 `X | None` 주석 허용
@@ -35,7 +32,6 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-import answer_store  # noqa: E402
 
 HUB_DIR = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
 TABLE_NAME = "decide_tiers.tsv"
@@ -48,7 +44,6 @@ AUTO_TS = "auto."  # 카드 없이 기록한 결정의 가짜 ts 머리. Slack t
 DIGEST_ROWS_MAX = 20  # 버튼 줄 상한. Slack 메시지 블록 50개 안(줄마다 section+actions)
 NOTIFY_TIMEOUT_S = 60
 PROCEED_MIN = 30  # proceed 카드의 되돌리기 창
-EXPIRE_H, EXPIRE_MAX_H = 24, 48  # 무응답 만료 기준. 48시간 넘은 카드는 재알림 대상도 아닌 옛 카드라 건드리지 않음(pending_rules max_age_hours)
 EXPIRED = "expired"
 DELEGATED = "delegated"  # delegation.REPORT_KIND 와 같음
 DIGEST_KINDS = (AUTO, EXPIRED, DELEGATED)
@@ -232,20 +227,20 @@ def check(tier: str, did: str, reversible: str, table=None) -> str:
 
 
 def append(path: str, rec: dict) -> None:
-    answer_store.AnswerStore.append(path, json.dumps(rec, ensure_ascii=False) + "\n")
+    """추가 전용 한 줄. 같은 줄이 섞이지 않게 한 번의 write"""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(fd, (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
 
 
 def record_auto(card: dict, title: str, tag: str, hub_dir: str = "", now: float | None = None) -> str:
-    """카드 없이 추천안으로 진행한 기록 3곳: 보낸 카드 기록(sent)·답 기록(inbox, source=auto)·묶음 보고 원본. 가짜 ts 반환"""
+    """카드 없이 추천안으로 진행한 기록(묶음 보고 원본). 가짜 ts 반환"""
     hub_dir = hub_dir or HUB_DIR
     now = time.time() if now is None else now
     did, rec = card["decision_id"], int(card["recommended"])
     ts = f"{AUTO_TS}{int(now * 1e6)}"
-    store = answer_store.AnswerStore(hub_dir)
-    append(store.sent, {"at": int(now), "channel": "", "ts": ts, "thread_ts": "", "kind": "text", "title": title[:200], "tag": tag,
-                        "form_kind": "decide", **card, "tier": AUTO})
-    label = f"{rec}. {card['options'].get(str(rec), '')}"
-    store.record(answer_store.Answer(did, ts, "", title, label, answer_store.AUTO, {"action": "pick", "pick": rec}), now)
     append(os.path.join(hub_dir, LOG_NAME), {"at": int(now), "kind": AUTO, "decision_id": did, "ts": ts, "tag": tag, "title": title[:120],
                                              "recommended": rec, "options": card["options"]})
     return ts
@@ -311,55 +306,6 @@ def gate(tier: str, card: dict, title: str, tag: str, hub_dir: str = "", needs_u
         return tier
     record_auto(card, title, tag, hub_dir)
     return f"{AUTO} {did} {card['recommended']}"
-
-
-# ---- proceed 확정·무응답 만료 ----
-def close_auto(store, c: dict, now: float) -> bool:
-    """카드에 추천안 답을 source=auto 로 남김. 이미 답이 있으면 False(사람 답이 먼저)"""
-    rec = int(c["recommended"])
-    label = f"{rec}. {c['options'].get(str(rec), '')}"
-    return not store.record(answer_store.Answer(c["decision_id"], c["ts"], c.get("channel", ""), c.get("title", ""), label, answer_store.AUTO,
-                                                {"action": "pick", "pick": rec}), now)
-
-
-def tell_hub(store, c: dict) -> None:
-    """만료를 결정을 올린 허브에 평소 답처럼 전달. 실패해도 기록은 유지(묶음 보고로 사용자에게 보임)"""
-    try:
-        import answer_route
-        import main_inbox
-        rec = int(c["recommended"])
-        body = f"결정 {c['decision_id']} = 선택 {rec}({c['options'].get(str(rec), '')}) ({EXPIRE_H}시간 무응답, 추천안 자동 확정)"
-        answer_route.Router(store, main_inbox.sender("decide_tier", "answer")).route(c["decision_id"], c["ts"], answer_store.AUTO, body)
-    except Exception as err:  # noqa: BLE001 — 전달 실패가 만료 기록을 막지 않음
-        print(f"결정 {c['decision_id']} 허브 전달 실패({type(err).__name__}) — 묶음 보고에는 실림", file=sys.stderr)
-
-
-def settle(hub_dir: str = "", now: float | None = None, dry: bool = False, deliver=tell_hub) -> list:
-    """(동작, 결정 번호) 목록. proceed 는 PROCEED_MIN 분 지나면 확정, 상한이 block 이 아닌 카드는 EXPIRE_H 시간 무응답이면 만료"""
-    hub_dir = hub_dir or HUB_DIR
-    now = time.time() if now is None else now
-    store, table = answer_store.AnswerStore(hub_dir), load_table(table_path([hub_dir, os.path.join(HERE, "..")]))
-    asked = [r for r in read_jsonl(os.path.join(hub_dir, LOG_NAME)) if r.get("kind") == PROCEED and isinstance(r.get("at"), int)]
-    done = []
-    for c in store.cards():
-        if c["by"] or c["ts"].startswith(AUTO_TS) or not isinstance(c.get("at"), int) or "recommended" not in c:
-            continue
-        age = now - c["at"]
-        proceed = any(r["decision_id"] == c["decision_id"] and r["at"] - 60 <= c["at"] <= r["at"] + 600 for r in asked)
-        if proceed and held(c["decision_id"], hub_dir):  # 멈춤: 사람 답을 기다림. 만료도 안 함
-            continue
-        if proceed and age >= PROCEED_MIN * 60:
-            if dry or close_auto(store, c, now):
-                done.append((PROCEED, c["decision_id"]))
-        elif not proceed and EXPIRE_H * 3600 <= age < EXPIRE_MAX_H * 3600 and allowed(c["decision_id"], str(c.get("reversible") or ""), table)[0] != BLOCK:
-            if dry or close_auto(store, c, now):
-                done.append((EXPIRED, c["decision_id"]))
-                if not dry:
-                    append(os.path.join(hub_dir, LOG_NAME), {"at": int(now), "kind": EXPIRED, "decision_id": c["decision_id"], "ts": c["ts"],
-                                                             "tag": c.get("tag", ""), "title": str(c.get("title", ""))[:120],
-                                                             "recommended": int(c["recommended"]), "options": c["options"]})
-                    deliver(store, c)
-    return done
 
 
 # ---- 묶음 보고 ----
@@ -505,8 +451,6 @@ def main(argv=None) -> int:
     al = sub.add_parser("allowed")
     al.add_argument("--did", required=True)
     al.add_argument("--reversible", default="")
-    st = sub.add_parser("settle")
-    st.add_argument("--dry-run", action="store_true")
     dg = sub.add_parser("digest")
     dg.add_argument("--if-due", action="store_true")
     dg.add_argument("--dry-run", action="store_true")
@@ -515,10 +459,6 @@ def main(argv=None) -> int:
         if a.cmd == "allowed":
             cap, why = allowed(a.did, a.reversible)
             print(f"{cap}\t{why}")
-            return 0
-        if a.cmd == "settle":
-            for what, did in settle(dry=a.dry_run):
-                print(f"{what}\t{did}")
             return 0
         if a.cmd == "digest":
             return digest(if_due=a.if_due, dry=a.dry_run)
