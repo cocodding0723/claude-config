@@ -15,6 +15,7 @@ usage() {
   cat <<'H'
 사용: unity-run [--name <허브:작업>] [--tier user|sprint|focus|maint|nightly] [--load-max N] [--load-timeout 초] [--keep-waiting] -- <Unity 실행 명령…>
   부하(1분 평균)가 N(기본 코어 수×3) 이하가 될 때까지 기다린 뒤 슬롯을 받고 명령을 실행, 끝나면 반납.
+  'open … Unity.app --args …' 는 Unity 바이너리 직접 실행으로 바꿈(슬롯이 에디터를 셈). Unity 에 -logFile 이 없으면 <프로젝트>/Logs/Editor.log.
   --keep-waiting: 대기 시간을 넘겨도 실패하지 않고 경고만 남기며 계속 기다림.
   --tier: 대기 등급(기본: LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1→user > 프로젝트 등급 표 > maint). 오래 기다리면 가산점. 슬롯 수는 남은 메모리·부하·스왑으로 1~4 동적, LRM_UNITY_SLOTS 로 고정.
 환경: LRM_ACCEL(1, 0 이면 캐시 인자·개인 설정 채우기 안 함) LRM_ACCEL_ENDPOINT(127.0.0.1:10080) LRM_ACCEL_PREFIX(default) LRM_DEFAULTS(설정 명령, 기본 defaults)
@@ -25,6 +26,7 @@ usage() {
 예:
   unity-run --name qa:editmode -- "$UNITY" -batchmode -projectPath "$WS" -runTests -testPlatform EditMode
   LRM_SLOT_PRIORITY=1 unity-run --name ui:render -- bash render.sh
+  unity-run --name a:editor -- "$UNITY" -projectPath "$PWD" &    # GUI 에디터. 끝날 때까지 자리를 쥐므로 백그라운드로
 H
 }
 
@@ -109,6 +111,36 @@ accel_prefs() {
   nc -z -G 1 "${ep%:*}" "${ep##*:}" >/dev/null 2>&1 || return 0
   "$d" write "$dom" CacheServer2IPAddress -string "$ep" && "$d" write "$dom" CacheServer2Mode -int 0 && echo "Unity 개인 설정에 Accelerator $ep 다시 켬" >&2
 }
+# 12-09: 'open …Unity.app' 으로 띄우면 Unity 가 launchd 자식이 돼 child·RSS 표본·종료 처리가 open 만 봄. 바이너리 직접 실행으로 바꿈.
+# 결과는 RUN_CMD 배열. -a 에 앱 이름만 준 경우(경로 없음)는 바꿀 수 없어 그대로
+direct_cmd() {
+  RUN_CMD=("$@")
+  [ "$(basename "$1")" = open ] || return 0
+  local app="" args=() seen=0
+  shift
+  for a in "$@"; do
+    if [ "$seen" = 1 ]; then args+=("$a")
+    elif [ "$a" = --args ]; then seen=1
+    else case "$a" in *Unity.app|*Unity.app/) app="${a%/}" ;; esac
+    fi
+  done
+  [ -n "$app" ] || return 0
+  RUN_CMD=("$app/Contents/MacOS/Unity" ${args[@]+"${args[@]}"})
+  echo "open 대신 Unity 직접 실행(슬롯이 에디터를 셈): $app" >&2
+}
+# -logFile 이 없으면 작업 공간별 로그. 없으면 공용 ~/Library/Logs/Unity/Editor.log 에 섞여 다음 에디터가 덮어씀(12-09 원인 추적 실패)
+log_args() {
+  LOG_ARGS=()
+  local proj="" a prev=""
+  case "${1:-}" in */Unity) ;; *) return 0 ;; esac
+  for a in "$@"; do
+    [ "$a" = -logFile ] && return 0
+    [ "$prev" = -projectPath ] && proj="$a"
+    prev="$a"
+  done
+  [ -n "$proj" ] && mkdir -p "$proj/Logs" 2>/dev/null || return 0
+  LOG_ARGS=(-logFile "$proj/Logs/Editor.log")
+}
 trap release EXIT
 trap stop INT TERM
 
@@ -118,8 +150,11 @@ T1=$(date +%s)
 SYS0=$(python3 "$RES" probe 2>/dev/null || echo '{}')
 accel_prefs
 # 로컬 Accelerator 가 응답하는 배치 Unity 실행에만 캐시 인자 추가(첫 임포트 158s→103s, 12-06 실측). 미응답·LRM_ACCEL=0·인자 직접 지정·Unity 가 아닌 명령은 그대로 실행
+direct_cmd "$@"
+set -- "${RUN_CMD[@]}"
 accel_args "$@"
-set -- "$@" ${ACCEL_ARGS[@]+"${ACCEL_ARGS[@]}"}
+log_args "$@"
+set -- "$@" ${ACCEL_ARGS[@]+"${ACCEL_ARGS[@]}"} ${LOG_ARGS[@]+"${LOG_ARGS[@]}"}
 "$@" &
 CHILD=$!
 echo "$CHILD" > "${LRM_UNITY_SLOT_DIR:-/tmp/lrm-unity-slots}/slot-$S/child"

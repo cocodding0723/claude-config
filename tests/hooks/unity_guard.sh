@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# unity-guard 시험: unity-run 없는 배치 Unity 거부, 감싼 실행·조회·GUI 통과, verify.sh 경고. 명령은 실행하지 않음.
+# unity-guard 시험: unity-run 없는 배치·GUI Unity·이름으로 끄기 거부, 감싼 실행·조회·kill 통과, verify.sh 경고. 명령은 실행하지 않음.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 H="$HERE/../../claude/hooks"
@@ -26,7 +26,15 @@ exp "unity-run 경유 통과" "$UR --name a:b -- $U -batchmode -quit" pass
 exp "board-run → unity-run 통과" "board-run editmode -- $UR --name a:b -- $U -batchmode" pass
 exp "자리를 직접 받은 경우 예외" "LRM_UNITY_DIRECT=1 $U -batchmode -quit" pass
 exp "버전 조회 통과" "$U -version" pass
-exp "GUI 에디터 통과" "$U -projectPath /tmp/x" pass
+exp "unity-run 없는 GUI 에디터 거부(12-09)" "$U -projectPath /tmp/x" deny
+exp "open -g -n -a Unity.app 거부" "open -g -n -a /Applications/Unity/Hub/Editor/6000.3.16f1/Unity.app --args -projectPath \"\$PWD\" && sleep 5" deny
+exp "open -na 경로 거부" 'open -na "$unity" --args -projectPath x; open -na /x/Unity.app' deny
+exp "unity-run 뒤 GUI 에디터 통과" "$UR --name a:b -- $U -projectPath /tmp/x -logFile x.log" pass
+exp "unity-run 뒤 open 통과(래퍼가 바이너리로 바꿈)" "$UR --name a:b -- open -g -n -a /x/Unity.app --args -projectPath ." pass
+exp "다른 앱 open 통과" "open -g -a Finder ." pass
+exp "osascript 번들 ID 로 끄기 거부" "osascript -e 'quit app id \"com.unity3d.UnityEditor5.x\"' >/dev/null 2>&1; kill -TERM 7180" deny
+exp "osascript 앱 이름으로 끄기 거부" "osascript -e 'quit app \"Unity\"'" deny
+exp "kill pid 로 끄기 통과" "kill -TERM 7180; pgrep -fl 'projectPath /ws/cunner'" pass
 exp "파일 조회 통과" "ls $U && grep -n -- -batchmode run.sh" pass
 exp "unity-run 으로 감싼 스크립트 통과" "$UR --name a:b -- bash Tools/verify/verify.sh --batch" pass
 exp "감싸지 않은 verify.sh 경고" "bash Tools/verify/verify.sh --batch" warn

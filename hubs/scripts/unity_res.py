@@ -10,9 +10,11 @@
   unity_res.py why <사용 중 수>    허용 수와 근거 한 줄(탭 구분)
   unity_res.py tier <작업이름>     대기 등급(user·sprint·focus·maint·nightly). LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1 > 현재 스프린트 > 프로젝트 원본 > maint
   unity_res.py pick <대기 폴더>    다음 차례 대기표 파일 이름(등급 점수 + 대기 시간 가산)
-  unity_res.py busy <자리 폴더>    실제로 쓰는 자리 수(트리에 Unity 가 떠 있거나 받은 지 유예 시간 안)
+  unity_res.py busy <자리 폴더>    실제로 쓰는 자리 수(트리에 Unity 가 떠 있거나 받은 지 유예 시간 안) + 슬롯 밖 Unity 수
+  unity_res.py outside <자리 폴더> [--record]  슬롯 밖 Unity '<pid>\t<프로젝트 폴더>' 줄. --record 는 처음 본 pid 를 사건(unity_outside)으로 기록
 환경: LRM_UNITY_METRICS(기록 파일, 기본 ~/orca/board/metrics/unity-run.jsonl)
       LRM_SYSINFO_JSON(probe 결과 고정. 시험용) LRM_UNITY_SLOT_DIR(스왑 이력 위치)
+      LRM_PS_TABLE(ps 대신 읽을 'pid ppid command' 파일. 시험용)
       LRM_PROJECT_TIERS(프로젝트 등급 표 tsv: 작업이름 접두어<TAB>등급)
 """
 import json
@@ -41,6 +43,10 @@ SWAP_PAGES_MAX = 16384   # 구간 내 스왑아웃 허용치(16KB 페이지 기�
 # 받은 뒤 Unity 가 뜨기까지의 유예. verify.sh 같은 래퍼는 준비·대기 동안 Unity 없이 자리만 쥠(12-07 Unity 0개인데 자리 4개 '사용 중')
 SLOT_GRACE_S = int(os.environ.get("LRM_SLOT_GRACE_S") or 180)
 UNITY_BIN = "Unity.app/Contents/MacOS/Unity"
+# 임포트 작업자는 에디터가 띄우는 자식이라 에디터와 함께 한 개로 봄
+WORKER_MARK = "AssetImportWorker"
+# 12-09: 슬롯 밖 GUI 에디터 하나가 42GB 까지 커져 스왑 150GB. 떠 있는 Unity RSS 합이 총 메모리의 이 비율을 넘으면 새 자리 없음
+UNITY_RSS_MAX_PCT = 60
 
 # 대기 등급 점수. 한 등급 차이 = 100점, 대기 18초마다 1점 → 30분 기다리면 한 등급 위와 같아짐(굶주림 방지)
 # sprint: 현재 스프린트 작업(브랜치·작업 공간에 sprint-<시작일>)은 user 바로 다음. 유지보수(memprobe 등)·야간보다 앞(12-03 사용자 지시)
@@ -90,11 +96,21 @@ class Probe:
     def cores(self):
         return int(_sh("sysctl", "-n", "hw.ncpu").strip() or 8)
 
+    def unity_mb(self):
+        """떠 있는 모든 Unity(임포트 작업자 포함) RSS 합. 슬롯 밖 에디터도 셈"""
+        total = 0
+        for ln in _sh("ps", "-A", "-o", "rss=,command=").splitlines():
+            f = ln.split(None, 1)
+            if len(f) == 2 and f[0].isdigit() and f[1].split(None, 1)[0].endswith(UNITY_BIN):
+                total += int(f[0])
+        return total // 1024
+
     def snapshot(self):
         fixed = os.environ.get("LRM_SYSINFO_JSON")
         if fixed:
             return json.loads(fixed)
-        return {**self.vm(), **self.mem(), "idle": self.cpu_idle(), "load": self.load(), "cores": self.cores()}
+        return {**self.vm(), **self.mem(), "idle": self.cpu_idle(), "load": self.load(), "cores": self.cores(),
+                "unity_mb": self.unity_mb()}
 
 
 def tree_rss_mb(pid, table=None):
@@ -118,9 +134,15 @@ def tree_rss_mb(pid, table=None):
 
 
 def ps_table():
-    """(pid, ppid, command) 목록"""
+    """(pid, ppid, command) 목록. LRM_PS_TABLE(같은 형식 파일)이 있으면 그 내용. 시험이 실제 Unity 를 세지 않게"""
+    fixed = os.environ.get("LRM_PS_TABLE")
+    if fixed:
+        with open(fixed, encoding="utf-8") as fh:
+            out = fh.read()
+    else:
+        out = _sh("ps", "-A", "-o", "pid=,ppid=,command=")
     rows = []
-    for ln in _sh("ps", "-A", "-o", "pid=,ppid=,command=").splitlines():
+    for ln in out.splitlines():
         f = ln.split(None, 2)
         if len(f) >= 2 and f[0].isdigit() and f[1].isdigit():
             rows.append((int(f[0]), int(f[1]), f[2] if len(f) > 2 else ""))
@@ -144,23 +166,87 @@ def tree_has_unity(pids, table):
     return False
 
 
+def _slot_pids(path):
+    pids = []
+    for f in ("pid", "child"):
+        try:
+            with open(os.path.join(path, f), encoding="utf-8") as fh:
+                pids.append(int(fh.read().strip()))
+        except (OSError, ValueError):
+            pass
+    return pids
+
+
+def _slot_dirs(slot_dir):
+    names = sorted(os.listdir(slot_dir)) if os.path.isdir(slot_dir) else []
+    return [os.path.join(slot_dir, d) for d in names if d.startswith("slot-") and os.path.isdir(os.path.join(slot_dir, d))]
+
+
+def is_editor(cmd):
+    """실행 파일이 Unity 인 프로세스. 명령 문자열에 경로만 든 셸·grep(12-09 실측 '$WS'·'$PWD')과 임포트 작업자는 제외"""
+    exe = cmd.split(None, 1)[0] if cmd.strip() else ""
+    return exe.endswith(UNITY_BIN) and WORKER_MARK not in cmd
+
+
+def descendants(pids, table):
+    kids = {}
+    for p, pp, _ in table:
+        kids.setdefault(pp, []).append(p)
+    stack, seen = list(pids), set()
+    while stack:
+        p = stack.pop()
+        if p not in seen:
+            seen.add(p)
+            stack += kids.get(p, [])
+    return seen
+
+
+def project_of(cmd):
+    m = re.search(r"-projectPath[= ]+(\"[^\"]+\"|\S+)", cmd, re.I)
+    return m.group(1).strip('"') if m else "?"
+
+
+def outside(slot_dir, table=None):
+    """슬롯 트리 밖 Unity [(pid, 프로젝트)]. open·직접 실행·래퍼가 SIGKILL 돼 launchd 로 넘어간 에디터(12-09)"""
+    table = ps_table() if table is None else table
+    inside = set()
+    for path in _slot_dirs(slot_dir):
+        inside |= descendants(_slot_pids(path), table)
+    return [(p, project_of(c)) for p, _, c in table if is_editor(c) and p not in inside]
+
+
+def record_outside(slot_dir, found, record=None):
+    """처음 본 슬롯 밖 pid 만 사건으로 남김. 대기 루프가 5초마다 불러도 한 번만"""
+    seen_path = os.path.join(slot_dir, "outside.seen")
+    try:
+        with open(seen_path, encoding="utf-8") as fh:
+            seen = {ln.strip() for ln in fh if ln.strip()}
+    except OSError:
+        seen = set()
+    live = {str(p) for p, _ in found}
+    new = [(p, proj) for p, proj in found if str(p) not in seen]
+    if record is None:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "board", "lib"))
+        try:
+            import incident
+            record = incident.record
+        except ImportError:
+            record = lambda *a, **k: False  # noqa: E731
+    for p, proj in new:
+        record("unity_outside", f"unity-run 밖 Unity pid {p} ({proj})", source="unity_res", pid=p, project=proj)
+    os.makedirs(slot_dir, exist_ok=True)
+    with open(seen_path, "w", encoding="utf-8") as fh:
+        fh.writelines(f"{p}\n" for p in sorted(live))
+    return new
+
+
 def busy(slot_dir, table=None, now=None):
-    """실제 쓰는 자리 수. 래퍼만 살아 있고 Unity 가 없는 자리는 유예 뒤 세지 않음(자리 폴더는 소유자가 반납)"""
+    """실제 쓰는 자리 수 = 쓰는 슬롯 + 슬롯 밖 Unity. 래퍼만 살아 있고 Unity 가 없는 자리는 유예 뒤 세지 않음(자리 폴더는 소유자가 반납)"""
     table = ps_table() if table is None else table
     now = now or time.time()
-    n = 0
-    for d in sorted(os.listdir(slot_dir)) if os.path.isdir(slot_dir) else []:
-        path = os.path.join(slot_dir, d)
-        if not d.startswith("slot-") or not os.path.isdir(path):
-            continue
-        pids = []
-        for f in ("pid", "child"):
-            try:
-                with open(os.path.join(path, f), encoding="utf-8") as fh:
-                    pids.append(int(fh.read().strip()))
-            except (OSError, ValueError):
-                pass
-        if now - os.path.getmtime(path) < SLOT_GRACE_S or tree_has_unity(pids, table):
+    n = len(outside(slot_dir, table))
+    for path in _slot_dirs(slot_dir):
+        if now - os.path.getmtime(path) < SLOT_GRACE_S or tree_has_unity(_slot_pids(path), table):
             n += 1
     return n
 
@@ -204,6 +290,9 @@ def pressure(snap, swap_d):
         return f"최근 스왑 {swap_d}쪽"
     if free is not None and free < FREE_MIN_PCT:
         return f"메모리 free {free}%"
+    um, total = snap.get("unity_mb"), snap.get("total_mb")
+    if um and total and um * 100 > total * UNITY_RSS_MAX_PCT:
+        return f"Unity 합계 {um // 1024}GB(총 {total // 1024}GB 의 {UNITY_RSS_MAX_PCT}% 초과)"
     if idle is not None:
         return f"CPU 유휴 {idle:.0f}%" if idle < IDLE_MIN_PCT else ""
     if snap["load"] > snap["cores"] * LOAD_PER_CORE:
@@ -330,6 +419,12 @@ def main(argv, probe=None):
         print(pick(argv[1]))
     elif cmd == "busy" and len(argv) == 2:
         print(busy(argv[1]))
+    elif cmd == "outside" and len(argv) in (2, 3):
+        found = outside(argv[1])
+        if argv[2:] == ["--record"]:
+            record_outside(argv[1], found)
+        for p, proj in found:
+            print(f"{p}\t{proj}")
     elif cmd == "path":
         print(METRICS)
     else:

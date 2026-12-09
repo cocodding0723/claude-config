@@ -8,6 +8,10 @@ ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
 SB=$(mktemp -d "${TMPDIR:-/tmp}/cc-unity-run.XXXXXX"); trap 'rm -rf "${SB:?}"' EXIT
 export LRM_UNITY_SLOT_DIR="$SB/slots" LRM_LOADAVG_CMD='echo 1' LRM_UNITY_SLOT_SH="$US" LRM_UNITY_METRICS="$SB/metrics.jsonl" LRM_RSS_POLL=1
+# 실제로 떠 있는 Unity 를 슬롯 밖으로 세지 않게 빈 프로세스 표
+: > "$SB/ps"; export LRM_PS_TABLE="$SB/ps"
+# 실제 작업 공간 서브모듈 검사(수십 초)를 하지 않게
+export LRM_UNITY_PROJECT_GLOBS="$SB/no-projects"
 unset LRM_UNITY_SLOTS LRM_SPRINT_DATE; export LRM_SPRINT_FILE="$SB/no-sprint"
 # 실제 Unity 개인 설정을 건드리지 않음. true 는 항상 "값 있음"
 export LRM_DEFAULTS=true
@@ -41,6 +45,10 @@ r=$(LRM_UNITY_METRICS="$SB/none.jsonl" dyn '{"avail_mb":20480,"swapouts":0,"load
 r=$(LRM_UNITY_METRICS="$SB/none.jsonl" dyn '{"avail_mb":900000,"swapouts":0,"load":2,"cores":18}'); [ "$r" = 6 ] && ok "동적 자리 상한 6" || ko "상한" "$r"
 r=$(dyn '{"avail_mb":900000,"swapouts":0,"load":40,"cores":18}'); [ "$r" = 1 ] && ok "부하 > 코어×2 면 새 자리 없음(하한 1)" || ko "부하 압박" "$r"
 r=$(LRM_UNITY_SLOTS=3 dyn '{"avail_mb":1,"swapouts":0,"load":99,"cores":18}'); [ "$r" = 3 ] && ok "LRM_UNITY_SLOTS 고정값 우선" || ko "고정값" "$r"
+# 12-09: 슬롯 밖 에디터(launchd 자식)는 status 에 보이고 사용 중 수에 더해짐
+echo "7180 1 /Applications/Unity/Hub/Editor/6000/Unity.app/Contents/MacOS/Unity -projectPath /ws/cunner" > "$SB/ps-out"
+o=$(LRM_PS_TABLE="$SB/ps-out" LRM_SYSINFO_JSON='{"avail_mb":20480,"swapouts":0,"load":2,"cores":18}' LRM_UNITY_METRICS="$SB/none.jsonl" bash "$US" status)
+grep -q '슬롯 밖: pid 7180 · /ws/cunner' <<<"$o" && grep -q '실사용 1' <<<"$o" && ok "슬롯 밖 Unity 표시·사용 중 수에 포함" || ko "슬롯 밖" "$o"
 export LRM_UNITY_SLOTS=2
 
 # 동시 2개: 셋을 함께 띄우면 둘은 겹치고 셋째는 하나가 끝난 뒤 시작해야 함
@@ -114,6 +122,13 @@ rm -f "$SB/has"
 LRM_ACCEL=0 LRM_DEFAULTS="$SB/defaults" LRM_ACCEL_ENDPOINT="$EP" bash "$UR" --name t:pref3 -- true 2>/dev/null
 [ ! -f "$SB/writes" ] && ok "LRM_ACCEL=0 이면 설정 안 씀" || ko "끄기" "$(cat "$SB/writes")"
 kill "$srv" 2>/dev/null; wait "$srv" 2>/dev/null
+
+# 12-09: open 으로 넘겨도 바이너리 직접 실행(child 가 Unity), -logFile 없으면 작업 공간 Logs/Editor.log
+printf '#!/bin/bash\necho "$@" > "%s"\n' "$SB/args" > "$FU/Unity"; mkdir -p "$SB/ws/p"; rm -f "$SB/args"
+LRM_ACCEL=0 bash "$UR" --name t:open -- open -g -n -a "$SB/fake/Unity.app" --args -projectPath "$SB/ws/p" 2>/dev/null
+[ "$(cat "$SB/args" 2>/dev/null)" = "-projectPath $SB/ws/p -logFile $SB/ws/p/Logs/Editor.log" ] && ok "open → Unity 직접 실행 + 작업 공간 로그" || ko "open 바꾸기" "$(cat "$SB/args" 2>/dev/null)"
+LRM_ACCEL=0 bash "$UR" --name t:log -- "$FU/Unity" -projectPath "$SB/ws/p" -logFile - 2>/dev/null
+[ "$(cat "$SB/args")" = "-projectPath $SB/ws/p -logFile -" ] && ok "-logFile 을 준 경우 그대로" || ko "logFile 유지" "$(cat "$SB/args")"
 
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

@@ -194,6 +194,38 @@ class BusyTest(unittest.TestCase):
     def test_missing_dir(self):
         self.assertEqual(ur.busy("/nonexistent-slot-dir", [], now=1), 0)
 
+    GUI = "/Applications/Unity/Hub/Editor/6000/Unity.app/Contents/MacOS/Unity -projectPath /ws/cunner"
+    WORKER = "/Applications/Unity/Hub/Editor/6000/Unity.app/Contents/MacOS/Unity -batchMode -name AssetImportWorker2 -projectPath /ws/cunner"
+
+    def test_outside_unity_counts(self):
+        # 12-09: open -g 로 띄운 에디터는 launchd(1) 자식이라 슬롯 트리 밖. 임포트 작업자는 세지 않음
+        table = [(10, 1, "bash unity-run"), (12, 10, self.UNITY),
+                 (7180, 1, self.GUI), (7181, 7180, self.WORKER),
+                 (50, 1, "bash -c ls /Applications/Unity/Hub/Editor/6000/Unity.app/Contents/MacOS/Unity -projectPath $WS")]
+        with tempfile.TemporaryDirectory() as d:
+            self.slot(d, 1, 10, 12, age=999)
+            self.assertEqual(ur.outside(d, table), [(7180, "/ws/cunner")])
+            self.assertEqual(ur.busy(d, table, now=1_000_000), 2)
+
+    def test_record_outside_once(self):
+        got = []
+        rec = lambda *a, **k: got.append(k["pid"])  # noqa: E731
+        with tempfile.TemporaryDirectory() as d:
+            ur.record_outside(d, [(7180, "/ws/a")], rec)
+            ur.record_outside(d, [(7180, "/ws/a"), (5910, "/ws/b")], rec)
+            self.assertEqual(got, [7180, 5910])
+
+    def test_project_of_quoted(self):
+        self.assertEqual(ur.project_of('Unity -projectPath "/a b/c" -logFile x'), "/a b/c")
+
+
+class UnityRssPressureTest(unittest.TestCase):
+    def test_unity_total_over_limit(self):
+        snap = {"avail_mb": 900000, "swapouts": 0, "load": 2, "cores": 18, "total_mb": 65536, "unity_mb": 42000}
+        self.assertIn("Unity 합계", ur.pressure(snap, 0))
+        self.assertEqual(ur.allowed(1, snap, 4000, 0), 1)
+        self.assertEqual(ur.pressure({**snap, "unity_mb": 10000}, 0), "")
+
 
 class LogTest(unittest.TestCase):
     def test_append(self):

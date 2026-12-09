@@ -1,6 +1,6 @@
 #!/bin/bash
 # Unity 동시 실행 슬롯. 자리 수는 배정 때마다 남은 메모리·CPU 유휴율·메모리 free %·최근 스왑으로 계산(1~6, unity_res.py allow). LRM_UNITY_SLOTS 를 주면 그 고정값(되돌리기 수단). 실행 중 자리는 뺏지 않음. 대기 순서는 등급(user > sprint(현재 스프린트) > focus > maint > nightly)+대기 시간 가산(unity_res.py pick). 11-16 에 1개로 줄인 것은 예전 맥(48GB) 메모리 사고 때문. 11-25 새 맥(M5 Max 18코어·64GB)에서 스왑 0·CPU 유휴 35~49%(순간 8%)를 재고 2개로 올림. 호출은 unity-run 경유
-# 사용 중 수 = 트리에 Unity 가 떠 있거나 받은 지 유예(LRM_SLOT_GRACE_S, 기본 180초) 안인 자리(unity_res.py busy). 래퍼만 살아 있는 자리는 세지 않음. 죽은 소유자의 자리·대기표는 reap 이 치움
+# 사용 중 수 = 트리에 Unity 가 떠 있거나 받은 지 유예(LRM_SLOT_GRACE_S, 기본 180초) 안인 자리 + 슬롯 밖 Unity(open·직접 실행·래퍼가 죽어 남은 에디터, 12-09)(unity_res.py busy). 래퍼만 살아 있는 자리는 세지 않음. 죽은 소유자의 자리·대기표는 reap 이 치움
 # 사용: unity_slot.sh acquire <작업이름>   → 슬롯 번호 출력(블록)
 #       등급: LRM_SLOT_TIER=user|sprint|focus|maint|nightly. LRM_SLOT_PRIORITY=1 은 user. 없으면 현재 스프린트(작업 폴더·브랜치의 sprint-<시작일>) > 프로젝트 등급 표. 실행 중 슬롯은 뺏지 않음
 #       unity_slot.sh release <슬롯번호>
@@ -77,6 +77,8 @@ case "${1:-}" in
       # 소유자가 죽어 표가 회수되면 대기 종료. 고아 대기 루프 방지
       [ -f "$ticket" ] || { echo "오류: 소유 pid $owner 종료로 대기표 회수. 다시 실행" >&2; exit 3; }
       first=$(python3 "$RES" pick "$ROOT/queue" 2>/dev/null) || first=$(ls "$ROOT/queue" | sort | head -1)
+      # 슬롯 밖 Unity 는 처음 볼 때 사건(unity_outside)으로 남김. 기록 실패는 배정을 막지 않음
+      python3 "$RES" outside "$ROOT" --record >/dev/null 2>&1
       used=$(active)
       MAX=$(python3 "$RES" allow "$used" 2>"$ROOT/allow.err") || { MAX=1; echo "경고: 자리 계산 실패로 1개만 허용($(head -1 "$ROOT/allow.err")). 조치: $RES 확인" >&2; }
       if [ "$ROOT/queue/$first" = "$ticket" ] && [ "$used" -lt "$MAX" ]; then
@@ -107,6 +109,7 @@ case "${1:-}" in
       [ "$i" -gt "$CAP" ] && [ ! -d "$d" ] && continue
       [ -d "$d" ] && echo "slot-$i 사용 중: $(cat "$d/name") (pid $(cat "$d/pid"), $(cat "$d/since"))" || echo "slot-$i 비어 있음"
     done
+    python3 "$RES" outside "$ROOT" 2>/dev/null | while IFS=$'\t' read -r p proj; do echo "슬롯 밖: pid $p · $proj"; done
     echo "대기: $(ls "$ROOT/queue" | wc -l | tr -d ' ')개"
     for q in $(ls "$ROOT/queue" | sort); do echo "  - $(head -1 "$ROOT/queue/$q" | cut -d' ' -f2-) [$(sed -n 2p "$ROOT/queue/$q" | cut -d' ' -f1)]"; done ;;
   *) echo "usage: $0 acquire <name> | release <n> | status"; exit 2 ;;
