@@ -4,7 +4,7 @@
 1. 승인 경계: 사용자 직접 = dev/main 병합·라이브 Firebase·강제 push·CI 변수 삭제·전역 설치·ready 전환. 무승인 = 일반 push·열린 PR 갱신·추천안 결정·개발 Firebase·Jira 발급(게임만)·진행 중/해야 할 일 전환. 완료·보류 전환은 건별 승인. 그 밖의 PR 생성·전환은 훅 안내의 결정 카드로(묶음 승인 기록은 메인만 작성, 세부 문서 «승인 경계»).
 2. 사실은 근거와 함께: 화면 인용·시각·파일·해시를 적고 추정은 구분한다.
 3. 워커는 기본 1명이 순차 카드를 이어 받는다. 파일이 겹치지 않는 독립 카드 2장 이상일 때만 병렬(pick_host.sh 상한). 끝난 워커는 바로 닫는다.
-4. 카드는 board-claim <카드> <이름> 뒤 착수, 병합·완료는 board-merge <카드> <작업자>. git merge·bd close 직접 금지. 증거는 board-run 으로만. dev 반영 전 board-merge-check(자동 병합 훅도 검사).
+4. 카드는 board-claim <카드> <이름> 뒤 착수, 병합·완료는 board-merge <카드> <작업자>. git merge·bd close 직접 금지. 증거는 board-run 으로만. dev 반영 전 board-merge-check.
 5. 워커 반납 release_ws.sh, 허브당 하위 공간 20개 이하. Unity 는 unity-run 으로만(직접 acquire/release 금지).
 6. 사용자 원문 보존: 전달·결정 기록에 사용자 말을 그대로 옮긴다.
 7. 쉬운 말 보고: 처음 보는 사람 기준, 내부 기호 금지, 결정은 배경·선택지·추천.

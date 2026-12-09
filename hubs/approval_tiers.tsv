@@ -8,7 +8,7 @@
 -	빨리\s*감기|fast-?forward|ff-only	auto	빨리감기. 새 병합 커밋 없음
 -	초안\s*미리\s*보기|draft\s*미리보기	auto	초안 미리보기. 외부 게시 아님
 -	CI\s*재실행|gh\s+run\s+rerun|rerun	auto	CI 재실행
-^D-RDY	-	auto	ready 전환. 훅은 dev 자동 병합 경로·병합 승인 검사 뒤에만 이 줄을 봄
+^D-RDY	-	auto	ready 전환. dev_merge_repos.tsv 저장소는 이 줄을 안 봄(오너 승인)
 ^D-(MRG|PR)|^D-[0-9A-Za-z]*MERGE	-	owner	병합(dev/main)·PR 생성
 -	병합|머지|merge	owner	병합(dev/main)
 ^D-(PUB|SLK)	-	owner	외부 메시지·게시

@@ -1,4 +1,4 @@
-"""dev 대상 PR 의 ready 전환·병합을 사람 없이 허용할지 판정(사용자 12-03 "사람 병합 병목 제거").
+"""dev 대상 PR 조건 판정(12-03 도입, 12-09 자동 ready·병합 폐지로 훅은 covers 만 씀).
 대상은 dev_merge_repos.tsv 의 (저장소, 대상 브랜치) 쌍만. 조건은 훅이 gh 로 직접 조회(모델 주장 믿지 않음).
 ready: 열린 draft·대상 브랜치 일치·CI(AI 리뷰 제외) 전부 성공·CHANGES_REQUESTED 0·미해결 스레드 0·충돌 없음.
   AI 리뷰는 draft 에서 돌지 않으므로(claude-code-review.yml if: !draft) ready 조건에 넣지 않음. 병합 단계에서 확인.

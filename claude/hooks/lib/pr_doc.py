@@ -1,4 +1,4 @@
-"""기능 PR 변경 문서 전송 기록 조회(사용자 12-03: dev 자동 병합 유지, PR 마다 HTML·PDF 문서를 Orca 항목으로 보냄).
+"""기능 PR 변경 문서 전송 기록 조회(12-03 도입, 12-09 dev 자동 병합 폐지 뒤 기록만. PR 마다 HTML·PDF 문서를 Orca 항목으로 보냄).
 기록은 hubs/scripts/pr_doc_send.py 가 <작업 폴더>/pr-doc-sent.jsonl 에 남김. 줄마다 {repo, pr, file, sha256, ts}."""
 import json
 import os

@@ -1,4 +1,4 @@
-"""변경 문서 전송 기록과 dev 자동 ready 검사 시험. gh·hub_report 는 부르지 않음."""
+"""변경 문서 전송 기록과 ready 검사 시험(12-09: 문서가 있어도 오너 승인 필요). gh·hub_report 는 부르지 않음."""
 import json
 import os
 import subprocess
@@ -49,15 +49,11 @@ class ReadyGateTest(unittest.TestCase):
     def tearDown(self):
         self.env.stop()
 
-    def test_ready_denied_without_doc(self):
-        res = pr_guard.check_ready("7", R, self.d)
-        self.assertEqual(res[0], "deny")
-        self.assertIn("변경 문서", res[1])
-
-    def test_ready_allowed_with_doc(self):
+    def test_ready_denied_even_with_doc(self):
         with open(pr_doc.ledger_path(self.d), "w") as f:
             f.write(json.dumps({"repo": R, "pr": 7}) + "\n")
-        self.assertIsNone(pr_guard.check_ready("7", R, self.d))
+        with mock.patch.object(pr_guard.auto_ready, "why_not", return_value="x"):
+            self.assertEqual(pr_guard.check_ready("7", R, self.d)[0], "deny")
 
 
 class SendTest(unittest.TestCase):
