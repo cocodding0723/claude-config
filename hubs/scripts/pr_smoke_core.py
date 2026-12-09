@@ -119,3 +119,24 @@ def write_json(path: str, data) -> None:
 
 def run_dir(day_path: str, pr: int, device_name: str) -> str:
     return os.path.join(day_path, "runs", f"{pr}-{device_name}")
+
+
+def compress(pol: Policy, src: str, dst: str, run=None) -> str:
+    """보고·티켓용 영상 압축(ffmpeg, video_args). 이미 있으면 다시 만들지 않음. 실패하면 빈 문자열"""
+    import shlex
+    import subprocess
+    if os.path.isfile(dst):
+        return dst
+    if not os.path.isfile(src):
+        return ""
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        (run or subprocess.run)(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", src, *shlex.split(pol.text("video_args")), dst],
+                                check=True, capture_output=True, timeout=600)
+    except (subprocess.SubprocessError, OSError):
+        return ""
+    return dst if os.path.isfile(dst) else ""
+
+
+def clip_name(pr: int, device: str) -> str:
+    return f"pr{pr}-{device}.mp4"
