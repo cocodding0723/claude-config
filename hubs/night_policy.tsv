@@ -1,4 +1,4 @@
-# 야간 디스패처(hubs/scripts/night_dispatch.py) 정책값. 형식: 키<TAB>값<TAB>설명. 코드에 숫자를 두지 않고 여기서만 바꿈
+# 야간 정책값(night-ask 훅이 야간 창을 읽음). 형식: 키<TAB>값<TAB>설명. 코드에 숫자를 두지 않고 여기서만 바꿈
 # 1단계(dry-run) 기록으로 확정할 추정치(docs/night-queue-design.html 6장). 야간 범위: 구현·draft PR·CI 수정·문서(결정3 A)
 window_start	23	야간 창 시작(시). 창 밖 회차는 아무것도 안 함
 window_end	7	야간 창 끝(시, 미포함)

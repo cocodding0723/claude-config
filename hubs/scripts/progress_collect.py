@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """진행 수집기: 장부·허브 상태 파일·내 PR·결정 대기·워커 수를 모아 스냅샷 1개(progress.json)로 만듦.
 
-스냅샷은 '진행 중 / 답 대기 / 막힘' 항목 목록. 옆 패널(panel_collect 가 90초마다 호출)과 Slack 알림(progress_digest.py)이 같은 파일을 읽음.
+스냅샷은 '진행 중 / 답 대기 / 막힘' 항목 목록. 옆 패널(panel_collect 가 90초마다 호출)이 읽음.
 쓰는 쪽은 panel_collect 회차(또는 --once) 하나. 임시 파일 → os.replace 로 원자 교체. 읽기 전용 원료만 쓰며 Slack·토큰은 건드리지 않음.
 원료별로 ok·err·at·tried·stale·value 를 둠(panel-auto.json 형식). 원료 하나가 실패하면 그 원료만 이전 값 + stale:true 로 두고 나머지는 그대로.
 PR(gh)은 PR_INTERVAL_S 초에 한 번만 조회하고 그 사이는 직전 값을 씀.

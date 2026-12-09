@@ -158,8 +158,6 @@ hubs/scripts/todo_items.py	.config/lrm-hubs/todo_items.py	link
 hubs/scripts/todo_sync.py	.config/lrm-hubs/todo_sync.py	link
 hubs/scripts/todo_facts.py	.config/lrm-hubs/todo_facts.py	link
 hubs/scripts/blocker_evidence.py	.config/lrm-hubs/blocker_evidence.py	link
-hubs/scripts/todo_list_migrate.py	.config/lrm-hubs/todo_list_migrate.py	link
-hubs/scripts/progress_digest.py	.config/lrm-hubs/progress_digest.py	link
 hubs/scripts/tls_ctx.py	.config/lrm-hubs/tls_ctx.py	link
 hubs/scripts/ws_gc.sh	.config/lrm-hubs/ws_gc.sh	link
 hubs/scripts/mem_link.sh	.config/lrm-hubs/mem_link.sh	link
@@ -205,12 +203,10 @@ hubs/docs/slack-push.md	.config/lrm-hubs/docs/slack-push.md	link
 hubs/docs/install-orca-main.md	.config/lrm-hubs/docs/install-orca-main.md	link
 hubs/docs/panel.md	.config/lrm-hubs/docs/panel.md	link
 hubs/docs/work-flow.md	.config/lrm-hubs/docs/work-flow.md	link
-hubs/docs/progress-digest.md	.config/lrm-hubs/docs/progress-digest.md	link
 hubs/docs/ws-gc.md	.config/lrm-hubs/docs/ws-gc.md	link
 hubs/docs/hub-split.md	.config/lrm-hubs/docs/hub-split.md	link
 hubs/docs/scrum-auto.md	.config/lrm-hubs/docs/scrum-auto.md	link
 hubs/launchd/ai.lrm.panelcollect.plist	Library/LaunchAgents/ai.lrm.panelcollect.plist	copy
-hubs/launchd/ai.lrm.progressdigest.plist	.config/lrm-hubs/ai.lrm.progressdigest.plist	copy
 hubs/launchd/ai.lrm.wsgc.plist	Library/LaunchAgents/ai.lrm.wsgc.plist	copy
 hubs/launchd/ai.lrm.scrum.plist	Library/LaunchAgents/ai.lrm.scrum.plist	copy
 hubs/launchd/ai.lrm.cinotify.plist	Library/LaunchAgents/ai.lrm.cinotify.plist	copy
@@ -269,11 +265,7 @@ hubs/scripts/doc_browser_ui.html	.config/lrm-hubs/doc_browser_ui.html	link
 hubs/doc-recipients.example.json	.config/lrm-hubs/doc-recipients.example.json	link
 hubs/launchd/ai.lrm.docbrowser.plist	Library/LaunchAgents/ai.lrm.docbrowser.plist	copy
 hubs/docs/doc-browser.md	.config/lrm-hubs/docs/doc-browser.md	link
-hubs/scripts/night_draft.py	.config/lrm-hubs/night_draft.py	link
-hubs/scripts/night_dispatch.py	.config/lrm-hubs/night_dispatch.py	link
 hubs/night_policy.tsv	.config/lrm-hubs/night_policy.tsv	link
-hubs/launchd/ai.lrm.nightdraft.plist	.config/lrm-hubs/ai.lrm.nightdraft.plist	copy
-hubs/launchd/ai.lrm.nightdispatch.plist	.config/lrm-hubs/ai.lrm.nightdispatch.plist	copy
 hubs/scripts/board_sweep.py	.config/lrm-hubs/board_sweep.py	link
 hubs/scripts/board_sweep.sh	.config/lrm-hubs/board_sweep.sh	link
 hubs/scripts/board_gc.sh	.config/lrm-hubs/board_gc.sh	link

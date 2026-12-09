@@ -6,7 +6,7 @@
 늦은 쪽은 Late 를 받고 아무것도 실행하지 않음(inbox·done·후속 동작 모두 건드리지 않음).
 전달 결과는 answer-delivery.jsonl 에 따로 남김. claim 직후 pending 줄을 쓰고 전달이 끝나면 결과 줄을 더함.
 늦은 클릭이 결과 없이 오래된 pending 만 있는 답을 만나면 Redeliver 로 1회만 다시 전달함(프로세스가 전달 전에 죽은 경우).
-기록 형식은 Slack 버튼 때와 같음 — progress_digest·todo_facts·panel_collect·hub_split 이 그대로 읽음.
+기록 형식은 Slack 버튼 때와 같음 — todo_facts·panel_collect·hub_split 이 그대로 읽음.
   slack-inbox.jsonl  한 줄: {type: button, parent_ts, channel, title, decision_id, kind: decide, option_text, received_at, action, pick|text, source}
   slack-done.txt     한 줄: 닫힌 카드 ts
   answer-delivery.jsonl  한 줄: {decision_id, parent_ts, state: pending|hub|main|proxy|unknown|lost|action, ok, at, retry}
