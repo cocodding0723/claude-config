@@ -122,14 +122,9 @@ class ServerTest(ServerBase):
         self.assertEqual([d["title"] for d in self.docs("?diagram=has")["docs"]], ["가 문서"])
 
     def test_answer_state_filter(self):
-        self.env.jsonl("slack-sent.jsonl", [
-            {"ts": "1.1", "form_kind": "decide", "decision_id": "D-AAA", "options": {"1": "a"}},
-            {"ts": "", "thread_ts": "1.1", "kind": "file", "path": self.d1},
-        ])
-        self.app.index.refresh()
-        self.assertEqual([d["title"] for d in self.docs("?answer=대기")["docs"]], ["가 문서"])
-        self.assertEqual([d["title"] for d in self.docs("?answer=없음")["docs"]], ["나 문서"])
-        self.assertEqual(self.docs("?answer=답함")["docs"], [])
+        """문서와 결정을 잇지 않으므로(12-10) 모든 문서가 '없음', 답 상태 필터는 빈 목록"""
+        self.assertEqual(sorted(d["title"] for d in self.docs("?answer=없음")["docs"]), ["가 문서", "나 문서"])
+        self.assertEqual(self.docs("?answer=대기")["docs"], [])
 
     def test_no_local_path_in_list(self):
         self.assertNotIn(self.env.tmp.name, json.dumps(self.docs(), ensure_ascii=False))

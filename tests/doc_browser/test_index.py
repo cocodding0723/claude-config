@@ -61,26 +61,6 @@ class IndexTest(unittest.TestCase):
         self.assertIsNone(ix.path_of("../../etc/passwd"))
         self.assertIsNone(ix.thumb_of("zzz"))
 
-    def test_decision_ids_and_answer_state(self):
-        p = self.env.write(self.env.docs, "20261113-plan.html", page("계획"))
-        self.env.write(self.env.docs, "other.html", page("무관"))
-        self.env.jsonl("slack-sent.jsonl", [
-            {"ts": "1.1", "form_kind": "decide", "decision_id": "D-AAA", "options": {"1": "a"}},
-            {"ts": "2.2", "form_kind": "decide", "decision_id": "D-BBB", "options": {"1": "a"}},
-            {"ts": "3.3", "form_kind": "decide", "decision_id": "D-CCC", "options": {"1": "a"}},
-            {"ts": "", "thread_ts": "1.1", "kind": "file", "path": "/stage/ab12-20261113-plan.html"},
-            {"ts": "", "thread_ts": "2.2", "kind": "file", "path": p},
-            {"ts": "", "thread_ts": "3.3", "kind": "file", "path": "/x/20261113-plan.html"},
-        ])
-        self.env.jsonl("slack-inbox.jsonl", [
-            {"type": "button", "parent_ts": "1.1", "kind": "decide", "decision_id": "D-AAA", "action": "pick", "pick": 1},
-            {"type": "reaction", "parent_ts": "3.3", "kind": "decide", "decision_id": "D-CCC", "action": "hold"},
-        ])
-        by = {d.title: d for d in self.refresh().snapshot()}
-        got = {x["id"]: x["state"] for x in by["계획"].decisions}
-        self.assertEqual(got, {"D-AAA": "답함", "D-BBB": "대기", "D-CCC": "보류"})
-        self.assertEqual(by["무관"].decisions, [])
-
     def test_public_record_hides_path(self):
         self.env.write(self.env.docs, "a.html", page("가"))
         pub = self.refresh().snapshot()[0].public()
