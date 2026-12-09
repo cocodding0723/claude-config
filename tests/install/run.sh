@@ -196,7 +196,7 @@ while IFS=$'\t' read -r src dst mode; do
   if [ -L "$SB/$dst" ] || [ ! -f "$SB/$dst" ] || grep -qE '__(OWNER_NAME|PERSON_FULL|PERSON_SHORT|DM_CHANNEL|REMOTE_ENV)__' "$SB/$dst"; then rend_bad=1; ko "render" "$dst"; fi
 done <<< "$entries"
 [ "$rend_bad" = 0 ] && ok "render 항목: 실제 파일·자리표시 전부 치환"
-grep -qF 'VAL&DM_CHANNEL' "$SB/.config/lrm-hubs/roles/role-docs.txt" && grep -q 'VAL_PERSON_FULL' "$SB/.config/lrm-hubs/roles/role-tutorial.txt" && ok "render: 값 파일 값이 들어감" || ko "render 값" "누락"
+grep -qF 'VAL&DM_CHANNEL' "$SB/.config/lrm-hubs/roles/role-docs.txt" && grep -q 'VAL_PERSON_FULL' "$SB/.config/lrm-hubs/roles/role-docs.txt" && ok "render: 값 파일 값이 들어감" || ko "render 값" "누락"
 grep -qF "VAL_REMOTE" "$SB/.claude/skills/orca-hub-create/scripts/pick_host.sh" && [ -x "$SB/.claude/skills/orca-hub-create/scripts/pick_host.sh" ] && ok "pick_host.sh 원격 주소 렌더·실행 권한" || ko "pick_host.sh 원격 주소 렌더·실행 권한" ""
 # 옆 패널 수집기: 스크립트 링크, plist __HOME__ 치환·형식 정상, 링크 경로로 --help 실행
 PCP="$SB/Library/LaunchAgents/ai.lrm.panelcollect.plist"

@@ -189,7 +189,6 @@ hubs/scripts/feature_project.sh	.config/lrm-hubs/feature_project.sh	link
 hubs/scripts/feature_queue.py	.config/lrm-hubs/feature_queue.py	link
 hubs/feature_queue.tsv	.config/lrm-hubs/feature_queue.tsv	link
 hubs/launchd/ai.lrm.featurequeue.plist	.config/lrm-hubs/ai.lrm.featurequeue.plist	copy
-hubs/roles/role-arch.txt	.config/lrm-hubs/roles/role-arch.txt	link
 hubs/roles/role-automa.txt	.config/lrm-hubs/roles/role-automa.txt	link
 hubs/roles/role-datasrc.txt	.config/lrm-hubs/roles/role-datasrc.txt	link
 hubs/roles/role-prfix.txt	.config/lrm-hubs/roles/role-prfix.txt	link
@@ -197,11 +196,8 @@ hubs/roles/role-doc-kit.txt	.config/lrm-hubs/roles/role-doc-kit.txt	link
 hubs/roles/handoff-template.md	.config/lrm-hubs/roles/handoff-template.md	link
 hubs/scripts/create_doc_hub.sh	.config/lrm-hubs/create_doc_hub.sh	link
 hubs/roles/role-config.txt	.config/lrm-hubs/roles/role-config.txt	link
-hubs/roles/role-data.txt	.config/lrm-hubs/roles/role-data.txt	link
 hubs/roles/role-scrum.txt	.config/lrm-hubs/roles/role-scrum.txt	link
-hubs/roles/role-server.txt	.config/lrm-hubs/roles/role-server.txt	link
 hubs/roles/role-test.txt	.config/lrm-hubs/roles/role-test.txt	link
-hubs/roles/role-ui.txt	.config/lrm-hubs/roles/role-ui.txt	link
 hubs/roles/role-feature.txt	.config/lrm-hubs/roles/role-feature.txt	link
 hubs/slack-bot-manifest.yml	.config/lrm-hubs/slack-bot-manifest.yml	link
 hubs/docs/slack-format.md	.config/lrm-hubs/docs/slack-format.md	link
@@ -275,7 +271,6 @@ hubs/launchd/ai.lrm.qadiscord.plist	.config/lrm-hubs/ai.lrm.qadiscord.plist	copy
 hubs/launchd/ai.lrm.sentrypoll.plist	.config/lrm-hubs/ai.lrm.sentrypoll.plist	copy
 hubs/docs/sentry-autofix-runbook.md	.config/lrm-hubs/docs/sentry-autofix-runbook.md	link
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
-hubs/roles/role-tutorial.txt.tmpl	.config/lrm-hubs/roles/role-tutorial.txt	render
 hubs/roles/role-docs.txt.tmpl	.config/lrm-hubs/roles/role-docs.txt	render
 hubs/docs/slack-reactions.md	.config/lrm-hubs/docs/slack-reactions.md	link
 hubs/docs/board.md	.config/lrm-hubs/docs/board.md	link

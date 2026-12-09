@@ -93,11 +93,11 @@ rm -f "${dir:?}/1.orig"
 # ---- 실제 저장소 대상: 존재하지 않는 참고 경로·없는 대상이 없어야 함 ---------------------------
 grep -E '^repo' "$REPO/migrate/rename-targets.tsv" > "$W/repo-targets.tsv"
 out=$("$REPO/migrate/rename_skills.sh" --dry-run --targets "$W/repo-targets.tsv" --memory-dir "$MEM" 2>&1); rc=$?
-[ "$rc" = 0 ] && ok "저장소 대상 13곳: 없는 대상·없는 doc-kit 경로 0건" || ko "저장소 대상" "$(echo "$out" | grep -E 'REVIEW|MISSING' | head -3 | tr '\n' '/')"
-# 저장소 13곳은 이미 치환된 상태: 규칙을 다시 적용해도 바뀌는 파일이 없고, 선례는 sources.md 를 가리킴
-echo "$out" | grep -q '요약: 바뀔 파일 0, 확인 필요 0, 없음 0' && ok "저장소 대상 13곳: 규칙 재적용 시 바뀔 파일 0" || ko "저장소 대상 멱등" "$(echo "$out" | tail -1)"
+[ "$rc" = 0 ] && ok "저장소 대상 11곳: 없는 대상·없는 doc-kit 경로 0건" || ko "저장소 대상" "$(echo "$out" | grep -E 'REVIEW|MISSING' | head -3 | tr '\n' '/')"
+# 저장소 11곳은 이미 치환된 상태: 규칙을 다시 적용해도 바뀌는 파일이 없고, 선례는 sources.md 를 가리킴
+echo "$out" | grep -q '요약: 바뀔 파일 0, 확인 필요 0, 없음 0' && ok "저장소 대상 11곳: 규칙 재적용 시 바뀔 파일 0" || ko "저장소 대상 멱등" "$(echo "$out" | tail -1)"
 grep -qF '선례는 `~/.claude/skills/doc-kit/references/sources.md`' "$REPO/skills/create-pr/SKILL.md" && ok "create-pr 의 선례 경로는 doc-kit/references/sources.md" || ko "create-pr 선례 경로" ""
-! grep -rnE 'doc-kit`? 로([^가-힣]|$)|doc-kit house-style' "$REPO/claude" "$REPO/hubs" "$REPO/skills/create-pr" "$REPO/skills/work-brief" "$REPO/skills/catch-up" "$REPO/skills/pr-review-game" "$REPO/skills/pretty-code" "$REPO/skills/orca-hub-create" >/dev/null && ok "저장소 13곳에 'doc-kit 로'·'doc-kit house-style' 문구가 남지 않음" || ko "옛 조사·옛 파일명 문구" ""
+! grep -rnE 'doc-kit`? 로([^가-힣]|$)|doc-kit house-style' "$REPO/claude" "$REPO/hubs" "$REPO/skills/create-pr" "$REPO/skills/work-brief" "$REPO/skills/catch-up" "$REPO/skills/pr-review-game" "$REPO/skills/pretty-code" "$REPO/skills/orca-hub-create" >/dev/null && ok "저장소 11곳에 'doc-kit 로'·'doc-kit house-style' 문구가 남지 않음" || ko "옛 조사·옛 파일명 문구" ""
 [ "$(wc -l < "$W/repo-targets.tsv" | tr -d ' ')" = 13 ] && ok "저장소 대상 목록 13개" || ko "대상 수" ""
 
 printf '\n결과: PASS %s, FAIL %s\n' "$PASS" "$FAIL"
