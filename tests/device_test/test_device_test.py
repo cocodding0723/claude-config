@@ -37,7 +37,7 @@ class DeviceTest(unittest.TestCase):
         self.apk = os.path.join(self.tmp.name, "a.apk")
         open(self.apk, "w").close()
         self.env = dict(os.environ, LRM_ADB=adb, LRM_DEVICE_LOCK_DIR=os.path.join(self.tmp.name, "locks"), LRM_DEVICE_RETRY_S="0")
-        self.env.pop("LRM_ADB_PORT", None)
+        self.env["LRM_ADB_PORT"] = "0"
 
     def tearDown(self):
         self.tmp.cleanup()

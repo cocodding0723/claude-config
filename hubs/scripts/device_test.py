@@ -38,7 +38,7 @@ EXAMPLES = """예:
   device_test.py lock release --serial R5CR30EPYZF --owner lrm:LRM-1
   device_test.py lock --serial any --owner crawl -- bash device-crawl.sh 60   # 명령이 끝날 때까지 잡고 자동 반납
 종료: 0 성공 / 2 사용법 / 3 빈 기기 없음·대기 초과 / 4 다른 작업이 잡은 기기 / 5 adb 실패
-환경: LRM_ADB(adb 명령, 기본 adb) LRM_ADB_PORT(서버 포트, device-crawl 은 5038) LRM_DEVICE_APP(패키지) LRM_DEVICE_LOCK_DIR LRM_DEVICE_LEASE_S(1800)"""
+환경: LRM_ADB(adb 명령, 기본 adb) LRM_ADB_PORT(서버 포트, 기본 5038 = device-crawl 과 같음, 0 이면 5037) LRM_DEVICE_APP(패키지) LRM_DEVICE_LOCK_DIR LRM_DEVICE_LEASE_S(1800)"""
 
 
 class Fail(Exception):
@@ -54,8 +54,9 @@ def out(obj):
 class Adb:
     def __init__(self):
         self.base = os.environ.get("LRM_ADB", "adb").split()
-        port = os.environ.get("LRM_ADB_PORT")
-        if port:
+        # 기본 5038: device-crawl.sh 와 같은 전용 서버. 기본 서버(5037)는 Unity 번들 adb 가 빌드 중 재시작해 기기가 사라짐(12-09 실측). 0 이면 adb 기본값
+        port = os.environ.get("LRM_ADB_PORT", "5038")
+        if port and port != "0":
             self.base += ["-P", port]
 
     def run(self, *args, serial=None, check=True, timeout=120, binary=False):
