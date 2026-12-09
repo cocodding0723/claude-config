@@ -9,7 +9,7 @@
 | 지표 | 정의 | 자료 | 방향 |
 |---|---|---|---|
 | 카드 수명 | 작업 카드 만든 시각→닫힌 시각의 중앙값·p90(시간), 15분 안에 닫힌 카드 수, 시작(`started_at`)→닫힘 중앙값. epic·결정·할 일 카드 제외. 옛 작업 장부는 `received_at`→`done_at`(접수→완료)을 따로 | `bd list --all`, `tasks.jsonl` | 짧아지는지. 재작업률과 같이 본다 |
-| 기능당 사용자 접점 | 기능(카드·부모 epic 의 `feature:<slug>`)마다 결정 카드 수 + 사용자 답으로 닫힌 수. 옛 자료는 허브 단위(결정 요청 + 전달된 답) | `bd list`, `hub-reports.jsonl`, `answer-delivery.jsonl` | 줄어드는지 |
+| 기능당 사용자 접점 | 기능(카드·부모 epic 의 `feature:<slug>`)마다 결정 카드 수 + 사용자 답으로 닫힌 수. 옛 자료는 허브 단위(결정 요청 + 전달된 답) | `bd list`, `hub-reports.jsonl` | 줄어드는지 |
 | 재작업률 | (되돌림 커밋 + 다시 연 카드 + 완료 뒤 재지시) ÷ 완료 수 | `git log --all`(제목 `Revert`·`revert:`), `bd history`, `tasks.jsonl` history | 낮아지는지 |
 | 거부 수 | 사고 기록의 `merge_reject`(병합 거부)·`report_stopped`(보고 전송 거부) 기간 안 수. 재작업률 식에는 섞지 않고 한 줄로 따로 냄. 파일이 없으면 0 이 아니라 `기록 없음` | `<작업판>/incidents.jsonl`(`METRICS_INCIDENTS`). 한 줄에 `{"at": ISO 시각, "kind": ...}` | 낮아지는지. 재작업률의 빈틈 확인용 |
 | 검수 대기 수 | 지금 값: 하위 카드가 다 닫힌 열린 epic(묶음 검수 대기) + 열린 `gate:approval` 결정 카드(사용자 확인 대기) | `bd list` | 3개면 새 착수만 멈춤 |

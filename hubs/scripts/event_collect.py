@@ -131,11 +131,6 @@ def from_slack_sent(d):
                form_kind=d.get("form_kind"), decision_id=d.get("decision_id"), tag=d.get("tag"), channel=d.get("channel"))]
 
 
-def from_answer_delivery(d):
-    return [ev(d.get("at"), "decision.delivery", "", "", "bot", d.get("decision_id"),
-               decision_id=d.get("decision_id"), state=d.get("state"), ok=d.get("ok"))]
-
-
 def from_gh_events(d):
     actor = "ai" if d.get("mine") or d.get("by_me") else "bot"
     return [ev(d.get("ts"), "gh." + str(d.get("kind") or "event"), task_key(d.get("title"), branch=d.get("branch")), "", actor,
@@ -179,7 +174,6 @@ SOURCES = {
     "hub_reports": (lambda: os.path.join(hub_dir(), "hub-reports.jsonl"), from_hub_reports, "append"),
     "slack_inbox": (lambda: os.path.join(hub_dir(), "slack-inbox.jsonl"), from_slack_inbox, "append"),
     "slack_sent": (lambda: os.path.join(hub_dir(), "slack-sent.jsonl"), from_slack_sent, "append"),
-    "answer_delivery": (lambda: os.path.join(hub_dir(), "answer-delivery.jsonl"), from_answer_delivery, "append"),
     "gh_events": (lambda: os.path.join(hub_dir(), "gh-events.jsonl"), from_gh_events, "append"),
     "usage_limit": (lambda: os.path.join(hub_dir(), "usage-limit.jsonl"), from_usage_limit, "append"),
     "user_approvals": (lambda: os.path.join(hub_dir(), "user-approvals.jsonl"), from_user_approvals, "append"),
