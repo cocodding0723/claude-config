@@ -113,8 +113,7 @@ def inspect(hub, reader, home, since, now):
     children = [c for c in snapshot.cards if c["id"] in child_ids]
     sender = json_file(home / "report-sender.state.json")
     topic = sender.get("topics", {}).get("card:" + root["id"], {})
-    decisions = board.Decisions(home / "slack-sent.jsonl").waiting(root, related, topic.get("ts"))
-    text = board.compose(snapshot, root, children, decisions)
+    text = board.compose(snapshot, root, children)  # 미답 결정은 Orca 항목에 있음(12-09)
     summary = topic.get("fmt", "").rsplit(":", 1)[-1]
     connected = bool(re.fullmatch(r"[0-9a-f]{64}", summary))
     equal = summary == board.summary(text)

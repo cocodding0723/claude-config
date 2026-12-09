@@ -1,6 +1,6 @@
 """대기 목록 판정(한 곳): 어떤 보낸 글이 사람이 정할 결정인가, 자동 알림인가, 다시 알리기엔 오래됐는가.
 옆 패널(panel_collect.py)이 씀.
-답했는지 판정은 여기가 아니라 answer_store.judge. 작업 스레드에 글로 쓴 답을 알아보는 것(written_answer)은 여기.
+답 판정은 Orca 항목에서 함(12-09). 작업 스레드에 글로 쓴 답을 알아보는 것(written_answer)은 여기.
 
 설정 표 pending_rules.tsv(탭 구분, 값은 표 한 곳):
   max_age_hours<TAB>시간                   이 시간이 넘은 결정은 재알림에서 뺌

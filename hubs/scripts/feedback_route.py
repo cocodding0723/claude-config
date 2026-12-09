@@ -33,7 +33,6 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import board_cards as cards  # noqa: E402
 import card_actions as actions  # noqa: E402
-import answer_store  # noqa: E402
 import main_inbox  # noqa: E402
 import pending_judge  # noqa: E402
 
@@ -74,6 +73,14 @@ SENT_NAME = "slack-sent.jsonl"
 # 작업 스레드에 결정 번호로 시작하는 글. 상자 줄 머리는 짧게(입력창 알림 요약 HEAD_MAX 안에 원문이 남게), 닫는 법은 카드 코멘트에만
 DECIDE_HEAD = "[결정 {did} {kind}] "
 DECIDE_ANSWER, DECIDE_ASK = "답", "질문"
+# 글로 쓴 답이 질문인지. 끝이 물음표, 또는 끝말이 아래 어미. 끝의 공백·마침표·느낌표·물결은 무시
+QUESTION_RE = re.compile(r"[?？]\s*$|(?:뭐야|뭔데|어떻게|왜|인가|나요|까)[\s.!~]*$")
+
+
+def is_question(text) -> bool:
+    return bool(QUESTION_RE.search((text or "").strip()))
+
+
 DECIDE_NOTE = {DECIDE_ANSWER: ", 결정 {did} 의 글 답. 카드는 열려 있음, 확인 뒤 Orca 항목 답으로 받음",
                DECIDE_ASK: ", 결정 {did} 에 대한 질문. 답이 아님"}
 SOURCE = "feedback_route"
@@ -269,7 +276,7 @@ def route(rec, by_ts, dry_run):
     if not did:
         return place(rec, hits, body(rec), dry_run)
     # 번호로 시작해도 질문이면 답으로 표시하지 않음(담당이 질문을 답으로 보고 카드를 닫지 않게). 판정은 대기 목록과 같은 규칙
-    kind = DECIDE_ASK if answer_store.is_question(rec.get("text")) else DECIDE_ANSWER
+    kind = DECIDE_ASK if is_question(rec.get("text")) else DECIDE_ANSWER
     got = place(rec, hits, body(rec), dry_run, head=DECIDE_HEAD.format(did=did, kind=kind), note=DECIDE_NOTE[kind].format(did=did))
     return dict(got, decision_id=did)
 
@@ -284,7 +291,7 @@ def route_card_reply(rec, dry_run):
     epic = card_row(epic_id) if epic_id else None
     if not epic:
         return None
-    kind = DECIDE_ASK if answer_store.is_question(rec.get("text")) else DECIDE_ANSWER
+    kind = DECIDE_ASK if is_question(rec.get("text")) else DECIDE_ANSWER
     got = to_feature(epic, rec, body(rec), dry_run, note=DECIDE_NOTE[kind].format(did=did), head=DECIDE_HEAD.format(did=did, kind=kind))
     return dict(got, decision_id=did)
 

@@ -11,12 +11,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "..", "hubs", "scripts")
 sys.path.insert(0, SCRIPTS)
 import board_cards  # noqa: E402
-import pending_judge  # noqa: E402
 import work_remind as wr  # noqa: E402
 
 NOW = 1795053600.0  # 2026-11-19 11:00 KST
 HOUR = 3600
-RULES = pending_judge.Rules(max_age_h=48, auto=pending_judge.compile_auto([r"D-ST[0-9a-f]{10}"]))
 
 
 def sent(did, ts, by="", at=NOW - HOUR, title="계획 승인: 불꽃 연출"):
@@ -26,24 +24,6 @@ def sent(did, ts, by="", at=NOW - HOUR, title="계획 승인: 불꽃 연출"):
 def card(cid, status="open", labels=(), title="", kind="task", updated=NOW - 600, assignee=""):
     iso = __import__("datetime").datetime.fromtimestamp(updated, __import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"id": cid, "status": status, "labels": list(labels), "title": title or cid, "issue_type": kind, "updated_at": iso, "assignee": assignee}
-
-
-class WaitingTest(unittest.TestCase):
-    """답을 기다리는 결정. 경우를 더할 때는 CASES 에 한 줄"""
-    CASES = [
-        ("답이 없는 결정 카드는 기다리는 중", [sent("D-A", "1.1")], ["D-A"]),
-        ("답한 카드는 뺌", [sent("D-A", "1.1", by="slack")], []),
-        ("같은 번호로 다시 올렸으면 가장 최근 카드만 봄", [sent("D-A", "1.1"), sent("D-A", "2.2", by="slack")], []),
-        ("다시 올린 새 카드에 답이 없으면 기다리는 중", [sent("D-A", "1.1", by="slack"), sent("D-A", "2.2")], ["D-A"]),
-        ("감시기 자동 알림 카드는 사람이 정할 것이 아님", [sent("D-ST0123456789", "1.1")], []),
-        ("기한(48시간)을 넘긴 결정은 다시 알리지 않음", [sent("D-A", "1.1", at=NOW - 49 * HOUR)], []),
-        ("선택지 없는 옛 글은 결정이 아님", [dict(sent("D-A", "1.1"), options=None, form_kind="progress")], []),
-    ]
-
-    def test_cases(self):
-        for name, cards, want in self.CASES:
-            with self.subTest(name):
-                self.assertEqual([c["decision_id"] for c in wr.waiting(cards, RULES, NOW)], want)
 
 
 class BoardTest(unittest.TestCase):

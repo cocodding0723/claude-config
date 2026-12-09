@@ -6,7 +6,7 @@
 작업판 표시만 보면 실제와 어긋남(11-19: 병합된 기능이 진행 중으로, 통과 답을 낸 기능이 검수 대기로 뜸). 그래서 기능마다 PR 상태(gh)와 카드에 적힌 통과 답을 함께 봄.
 보내는 조건: 내 차례가 한 건이라도 있으면 회차마다 다시 알림. 없으면 내용이 바뀐 회차에만 보냄. 남은 것이 없으면 보내지 않음.
 새 글을 올린 뒤 앞 리마인드는 한 줄로 줄여 DM 에 옛 목록이 쌓이지 않게 함(줄이기 실패는 무시).
-원료: 작업판(bd list·bd comments, 읽기만), 답 기록(answer_store, 읽기만), PR 목록(gh pr list, 읽기만). 판정 경우는 tests/work_remind/test_remind.py 의 표.
+원료: 작업판(bd list·bd comments, 읽기만), PR 목록(gh pr list, 읽기만). 판정 경우는 tests/work_remind/test_remind.py 의 표.
 
 사용: work_remind.py [--dry-run] [--json] [--out FILE]
   --dry-run  보내지 않고 글만 출력
@@ -28,9 +28,7 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-import answer_store  # noqa: E402
 import local_values  # noqa: E402
-import pending_judge  # noqa: E402
 from pr_index import PrIndex, PrMatches, TICKET, REPO_HEAD  # noqa: E402
 
 TAG = "remind"
@@ -68,17 +66,6 @@ def stamp(value) -> "float | None":
         return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
-
-
-def waiting(cards: list, rules: pending_judge.Rules, now: float) -> list:
-    """답을 기다리는 결정 카드. cards 는 answer_store.AnswerStore.cards() (오래된 순, by = 답한 입구).
-    같은 번호로 다시 올렸으면 가장 최근 카드만 봄: 옛 카드에 남은 답은 새 질문의 답이 아니고, 답한 새 카드 뒤에 옛 카드를 다시 알릴 이유도 없음"""
-    latest = {}
-    for c in cards:
-        if pending_judge.is_decision(c) and isinstance(c.get("decision_id"), str):
-            latest[c["decision_id"]] = c
-    return [c for c in latest.values()
-            if not c.get("by") and not pending_judge.is_auto(c, rules) and not pending_judge.is_old(c, rules, now)]
 
 
 def passed(comments: list, since: "float | None") -> bool:
@@ -366,8 +353,7 @@ def main(argv=None) -> int:
         print(f"실패: {e}", file=sys.stderr)
         return 3
     cards = own_cards(cards, local_values.get("FEATURE_BOT", env="LRM_FEATURE_BOT"))
-    rules = pending_judge.load_rules([hub, os.path.join(HERE, "..")], warn=lambda m: None)
-    decisions = waiting(answer_store.AnswerStore(hub).cards(), rules, now)
+    decisions = []  # 결정은 Orca 항목에서 기다림(12-09). Slack 시절 카드 기록은 읽지 않음
     board = os.path.expanduser(os.environ.get("BOARD_DIR") or "~/orca/board")
     index = PrIndex(os.environ.get("LRM_REMIND_GH") or "gh", timeout=GH_TIMEOUT_S)
     prs_of = lambda c: card_prs(index, c)

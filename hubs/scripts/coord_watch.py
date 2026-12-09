@@ -20,13 +20,11 @@ from dataclasses import dataclass
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-import answer_store  # noqa: E402
 import board_cards  # noqa: E402  (bd 위치 찾기 재사용. 수신기의 짧은 PATH 에는 bd 가 없음)
 import card_actions  # noqa: E402
-import pending_judge  # noqa: E402
 import restart_watch as rw  # noqa: E402  (상태 파일 저장 재사용)
 import stall_watch as sw  # noqa: E402  (워커 목록·조용한 시간 재사용)
-import work_remind  # noqa: E402  (결정 대기 판정 재사용)
+import work_remind  # noqa: E402  (작업판 lib 위치 재사용)
 
 flow = work_remind.flow_lib()
 import board_said  # noqa: E402  (flow_lib 가 작업판 lib 경로를 넣음)
@@ -167,21 +165,12 @@ def seen_of(ws: str, status: dict) -> Seen:
 
 
 def waiting_hubs(now: float) -> set:
-    """답을 기다리는 결정(보낸 카드)과 아직 못 보낸 결정 보고가 있는 허브 이름·기능 카드 id"""
-    rules = pending_judge.load_rules([DIR, os.path.join(HERE, "..")], warn=lambda m: None)
-    store = answer_store.AnswerStore(DIR)
-    all_cards = store.cards()
-    sent = {c.get("decision_id") for c in all_cards}
+    """한 시간 안에 결정 보고를 올린 허브 이름·기능 카드 id(답은 Orca 항목에서 기다림, 12-09)"""
     reports = flow.read_jsonl(os.environ.get("LRM_REPORT_OUTBOX") or os.path.join(DIR, flow.OUTBOX_NAME))
-    by_did, out = {}, set()
+    out = set()
     for r in reports:
-        if r.get("decision_id"):
-            by_did[r["decision_id"]] = r
-            if r["decision_id"] not in sent and isinstance(r.get("at"), (int, float)) and now - r["at"] < 3600:
-                out |= {r.get("hub"), r.get("card")}
-    for c in work_remind.waiting(all_cards, rules, now):
-        r = by_did.get(c["decision_id"]) or {}
-        out |= {c.get("tag"), r.get("hub"), r.get("card")}
+        if r.get("decision_id") and isinstance(r.get("at"), (int, float)) and now - r["at"] < 3600:
+            out |= {r.get("hub"), r.get("card")}
     return {x for x in out if x}
 
 

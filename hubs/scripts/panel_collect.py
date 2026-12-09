@@ -85,7 +85,6 @@ try:  # 입력 칸·대화상자 판별은 term_screen.py 한 곳. 없으면 대
     from term_screen import screen_state  # noqa: E402
 except Exception:  # noqa: BLE001 — 가져오기 실패가 수집 전체를 막지 않게 함
     screen_state = None
-import answer_store  # noqa: E402  다시 올린 결정의 답 판정
 import pending_judge  # noqa: E402  대기 목록 대상 판정(재알림과 같은 한 곳)
 
 
@@ -398,8 +397,6 @@ def collect_pending(now):
              if isinstance(s.get("ts"), str) and s.get("form_kind") == "decide" and "options" in s
              and isinstance(s.get("decision_id"), str) and DECISION_ID_RE.fullmatch(s["decision_id"])}
     done = {t for t in reactions if t not in cards} | {t for t, st in cards.items() if st == "closed"}
-    # 다시 올린 결정의 앞 카드: 뒤 카드에서 답했으면 닫힘. 판정은 answer_store 한 곳(확인 목록과 같은 기준)
-    done |= {c["ts"] for c in answer_store.AnswerStore(DIR).cards() if c["by"] == answer_store.SUPERSEDED}
     try:
         with open(DONE, encoding="utf-8") as f:
             done |= set(f.read().split())
