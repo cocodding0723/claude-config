@@ -42,7 +42,7 @@ GH_PR_LIMIT = 100                # gh pr list --limit. 이만큼 나오면 더 �
 TITLE_MAX = 40                   # 패널에 싣는 제목 길이. 우리가 보낸 카드·작업 제목이며 사용자 원문 아님
 PUSH_LINES, PUSH_TAIL = 5, 64 * 1024
 RECENT_RUNS = 3                  # 최근 기록 제목을 얻으려고 task-list 를 부르는 Run 수 상한
-# 번호 카드(slack_notify.sh --options) 답. slack_pending.sh 의 card_state 와 같은 규칙(시험이 대조)
+# 번호 카드(slack_notify.sh --options) 답
 DECISION_ID_RE = re.compile(r"D-[0-9A-Za-z]{1,16}", re.ASCII)
 ANSWER_ACTIONS = ("pick", "approve", "hold")
 LOG_MAX = 1 << 20
@@ -80,9 +80,9 @@ REASON_RE = re.compile(r"\breason=([a-z_]+)")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 CI_FAIL = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"})
 
-try:  # 입력 칸·대화상자 판별은 slack_push.py 의 것을 그대로 씀(같은 화면 규칙 한 곳). 없으면 대기 판별만 포기
+try:  # 입력 칸·대화상자 판별은 term_screen.py 한 곳. 없으면 대기 판별만 포기
     sys.path.insert(0, SELF_DIR)
-    from slack_push import screen_state  # noqa: E402
+    from term_screen import screen_state  # noqa: E402
 except Exception:  # noqa: BLE001 — 가져오기 실패가 수집 전체를 막지 않게 함
     screen_state = None
 import answer_store  # noqa: E402  다시 올린 결정의 답 판정
@@ -382,7 +382,7 @@ def card_state(s, reactions):
 
 
 def collect_pending(now):
-    """slack_pending.sh 와 같은 판정. 대상(무엇이 사람이 정할 결정인가)은 pending_judge 한 곳을 같이 씀: 선택지 단 결정 카드만, 자동 알림 제외.
+    """결정 대기 판정. 대상(무엇이 사람이 정할 결정인가)은 pending_judge 한 곳을 같이 씀: 선택지 단 결정 카드만, 자동 알림 제외.
     패널은 재알림이 아니라 현황이라 오래된 결정도 그대로 보임(나이는 ageMin 으로 표시).
     옛 카드는 반응이 하나라도 있으면 닫힘, 번호 카드는 card_state 가 closed 일 때만 닫힘(보류·충돌은 대기). slack-done.txt 는 둘 다 닫음.
     같은 제목은 한 건(번호 카드는 메시지마다 따로). 메인 형식(번호 카드 없음)이면 옛 규칙과 같은 결과"""
@@ -393,7 +393,7 @@ def collect_pending(now):
     for d in inbox:
         if d.get("type") == "reaction" and isinstance(d.get("parent_ts"), str):
             reactions.setdefault(d["parent_ts"], []).append(d)
-    # 결정 번호가 손상·누락된 기록은 번호 카드로 안 보고 옛 경로(반응 하나로 닫힘, 제목만 표시). slack_pending.sh 와 같음
+    # 결정 번호가 손상·누락된 기록은 번호 카드로 안 보고 옛 경로(반응 하나로 닫힘, 제목만 표시)
     cards = {s["ts"]: card_state(s, reactions.get(s["ts"], [])) for s in sent
              if isinstance(s.get("ts"), str) and s.get("form_kind") == "decide" and "options" in s
              and isinstance(s.get("decision_id"), str) and DECISION_ID_RE.fullmatch(s["decision_id"])}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""결정 답 전달 경로. Slack 버튼(slack_socket.py)과 문서 사이트(doc_browser.py)가 함께 씀.
+"""결정 답 전달 경로. 문서 사이트(doc_browser.py)가 씀.
 
 결정을 올린 허브가 기록으로 확인되면 답을 그 허브 코디네이터에 '사용자 원문: … (출처: Slack|문서 사이트)' 로 직접 보내고,
 메인에는 참고 한 줄만 보냄. 허브 전송이 실패하면 메인에 원문을 대리 전달. 허브 창이 확인 창·질문 화면이라 입력이 막힌 경우(BLOCKED)는
@@ -37,7 +37,7 @@ MAIN_NOTE = "[{source}→메인 참고] {note}: {body} ({ts})"
 
 
 def said_text(did: str, extra: dict, label: str) -> str:
-    """답 한 문장. slack_push.py 의 스레드 글·반응 해석과 같은 머리: '결정 D-0001 = 선택 2(문구) (버튼)', 직접 입력은 '결정 D-0001 답(자유 글): 원문'"""
+    """답 한 문장. '결정 D-0001 = 선택 2(문구) (버튼)', 직접 입력은 '결정 D-0001 답(자유 글): 원문'"""
     if extra.get("action") == "custom":
         return f"결정 {did} 답(자유 글): {extra.get('text', '')}"
     pick = extra.get("pick")

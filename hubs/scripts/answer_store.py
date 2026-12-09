@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""결정 답 공용 기록. Slack 버튼(slack_socket.py)·문서 사이트(doc_browser.py)·터미널(decide-answer, board-answer)이 같은 지점에서 답을 남김.
+"""결정 답 공용 기록. 문서 사이트(doc_browser.py)·터미널(decide-answer, board-answer)이 같은 지점에서 답을 남김.
 
 한 카드(parent_ts)에는 먼저 온 답만 인정함. 같은 번호로 다시 올린 카드는 새 카드라 따로 판정함.
 판정·기록은 flock 아래 한 번에 하므로 두 입구가 겹쳐도 한쪽만 이김.

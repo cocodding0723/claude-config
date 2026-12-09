@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""결정 카드 버튼에 매단 후속 동작 등록부. 감시기가 카드를 보낼 때 등록하고, 버튼 답이 오면 slack_socket.py 가 꺼내 실행함.
+"""결정 카드 버튼에 매단 후속 동작 등록부. 감시기가 카드를 보낼 때 등록하고, 버튼 답이 오면 꺼내 실행함.
 
 파일: $LRM_HUB_DIR(기본 ~/.config/lrm-hubs)/card-actions.json  {결정번호: {kind, args, createdAt}}
 규칙: 선택지 1번이 '실행', 그 밖의 답(보류·직접 입력)은 동작 없이 항목만 지움. 항목은 꺼낼 때 지워 같은 카드를 두 번 눌러도 한 번만 실행함.
@@ -271,8 +271,8 @@ def screen_hold_of(handle: str):
     t = res.get("terminal") if res else None
     if not isinstance(t, dict) or "preview" not in t:
         return None
-    import slack_push
-    why = slack_push.screen_hold(t["preview"])
+    import term_screen
+    why = term_screen.screen_hold(t["preview"])
     return None if why is None else f"{SCREEN_HOLD_PREFIX}{why}"
 
 

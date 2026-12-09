@@ -61,15 +61,6 @@ rec 1794383400.000001 1794383274.222222 "같은 스레드 둘째 답글" >> "$IN
 "${FR[@]}" --once >/dev/null
 [ "$(b list --label feedback:triage --json --limit 0 | jq 'length')" = 2 ] && [ "$(b comments "$T2" --json | jq 'length')" = 2 ] && ok "같은 스레드 애매 답글은 기존 판별 카드에 이어 붙임" || ko "판별 카드 재사용" ""
 
-python3 -I - "$SCR" "$LRM_HUB_DIR" <<'PY' && ok "slack_push.read_inbox: 기능으로 보낸 답글은 메인 전달에서 빠짐, 나머지는 그대로" || ko "slack_push 건너뜀" ""
-import os, sys
-os.environ["LRM_HUB_DIR"] = sys.argv[2]
-sys.path.insert(0, sys.argv[1])
-import slack_push
-rows = slack_push.read_inbox()
-kept = [r["ts"] for r in rows if r]
-sys.exit(0 if kept == ["1794383200.000001", "1794383300.000004", "1794383300.000005"] else print(kept) or 1)
-PY
 python3 -I "$SCR/main_inbox.py" read --since-offset --box feat-mail --json | jq -e 'select(.kind=="feedback")' >/dev/null && ok "코디네이터는 main_inbox.py read --box feat-mail 로 읽음" || ko "상자 읽기" ""
 printf '통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

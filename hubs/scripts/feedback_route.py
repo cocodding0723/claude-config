@@ -14,7 +14,7 @@
   - 끝난 작업 공간 카드(닫힘 또는 label slack-thread-end): 그 카드의 부모 기능 epic 으로 보냄. 기능도 끝났으면 확인 카드로.
   - 애매함(같은 스레드에 카드 여럿, 닫힌 epic 만, 담당 없는 카드): 메인 카드 '📥 기능 판별 필요'(label hub:main,feedback:triage)에 원문 코멘트.
   - 등록 안 된 스레드: 손대지 않음(기존 메인 전달 그대로).
-  전달한 답글은 feedback-routed.jsonl 에 남고 slack_push 가 그 답글을 메인에 다시 보내지 않음.
+  전달한 답글은 feedback-routed.jsonl 에 남음.
 첫 실행은 파일 끝에서 시작(옛 답글을 몰아 보내지 않음). 읽은 위치는 feedback-route.offset.
 
 사용: feedback_route.py open-thread --epic <id> --ts <Slack ts> [--dry-run] [--json]
@@ -90,7 +90,7 @@ def paths():
 
 
 def routed_ts(path=None):
-    """이미 전달한 답글 ts 집합. slack_push.read_inbox 도 이걸로 메인 전달을 건너뜀"""
+    """이미 전달한 답글 ts 집합"""
     path = path or paths()[2]
     out = set()
     try:

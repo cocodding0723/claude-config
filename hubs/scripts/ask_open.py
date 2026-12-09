@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """결정 카드 직접 입력 질문 중 아직 답글이 안 달린 것의 기록(<LRM_HUB_DIR>/ask-open.jsonl).
 
-수신기(slack_socket)가 질문을 받으면 note, 전송기(report_sender)가 그 스레드에 답글을 올릴 때 waiting 으로 찾아
+수신기가 질문을 받으면 note, 전송기(report_sender)가 그 스레드에 답글을 올릴 때 waiting 으로 찾아
 '버튼으로 고르세요' 줄을 붙이고, 전송이 끝나면 close. 답하는 세션이 안내 줄을 잊어도 붙게 하려는 것.
 줄: {"thread","did","card","at"} 질문 받음 · {"thread","did","done"} 안내를 붙였거나 이미 답한 카드.
 """

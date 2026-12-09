@@ -150,22 +150,6 @@ n=$(ls "$SB/profile-bk" | wc -l | tr -d ' '); CLAUDE_CONFIG_BACKUP_ROOT="$SB/pro
 "$INSTALL" --restore "$SB/profile-bk/$(ls "$SB/profile-bk" | head -1)" >/dev/null 2>&1
 cmp -s "$SB/profile.orig" "$PF/settings.json" && ok "--restore: 프로필 원본 복원" || ko "프로필 복원" "다름"
 rm -rf "${SB:?}/Library/Application Support/orca"; rmdir "$SB/Library/Application Support"
-# 복사 설치된 slack_socket.py 는 같은 폴더의 main_terminal.py 를 import 함. 공용 모듈이 설치되지 않으면 ModuleNotFoundError 로 즉시 종료
-SOCK_INST="$SB/.config/lrm-hubs/slack_socket.py"
-[ -f "$SOCK_INST" ] && [ ! -L "$SOCK_INST" ] && ok "slack_socket.py 는 복사 설치(링크 아님)" || ko "slack_socket 복사 설치" "링크이거나 없음"
-out=$(python3 -I - "$SOCK_INST" 2>&1 <<'PY'
-import sys, types, runpy
-for n in ("slack_sdk", "slack_sdk.socket_mode", "slack_sdk.socket_mode.request", "slack_sdk.socket_mode.response"):
-    sys.modules[n] = types.ModuleType(n)
-sys.modules["slack_sdk"].WebClient = object
-sys.modules["slack_sdk.socket_mode"].SocketModeClient = object
-sys.modules["slack_sdk.socket_mode.request"].SocketModeRequest = object
-sys.modules["slack_sdk.socket_mode.response"].SocketModeResponse = object
-ns = runpy.run_path(sys.argv[1], run_name="not_main")  # 가짜 slack_sdk 로 import 만 수행(실제 연결 없음)
-print("import-ok" if callable(ns.get("send_main")) else "no-send_main")
-PY
-)
-[ "$out" = import-ok ] && ok "복사 설치된 slack_socket.py 가 공용 모듈(main_terminal.py)까지 import 됨" || ko "복사 설치본 import" "$(echo "$out" | tail -2)"
 # doc-kit: 스킬·역할 파일 링크가 설치되고, 링크 너머로 스크립트가 실행되며, --check 가 끊긴 링크를 잡음
 DK="$SB/.claude/skills/doc-kit"; DKROLE="$SB/.config/lrm-hubs/roles/role-doc-kit.txt"
 [ "$(readlink "$DK")" = "$REPO/skills/doc-kit" ] && [ "$(readlink "$DKROLE")" = "$REPO/hubs/roles/role-doc-kit.txt" ] && ok "doc-kit 스킬·역할 파일 링크 설치" || ko "doc-kit 링크" "원본을 가리키지 않음"
@@ -218,7 +202,7 @@ out=$(cd "$SB" && LRM_HUB_DIR="$SB/intake-hub" LRM_ORCA=/usr/bin/false LRM_INTAK
 echo "$out" | grep -q '"hub": "ui"' && echo "$out" | grep -q '"hub": "main"' && [ "$rc" = 0 ] && [ "$(grep -c . "$SB/intake-hub/feedback-ledger.tsv")" = 3 ] && ok "복사 설치본 intake.py: -I 실행·번호 2개·장부 2행·라우팅(ui, main)" || ko "복사 설치본 intake.py" "rc=$rc $(echo "$out" | head -2 | tr '\n' ' ')"
 out=$(cd "$SB" && LRM_HUB_DIR="$SB/intake-hub" LRM_ORCA=/usr/bin/false LRM_INTAKE_ROUTES="$LH/intake-routes.tsv" python3 -I "$LH/intake.py" --once --json 2>&1)
 echo "$out" | grep -q '"new": \[\]' && ok "복사 설치본 재실행: 접수 0건(멱등)" || ko "복사 설치본 재실행" "$out"
-PYTHONDONTWRITEBYTECODE=1 python3 -I -c "import sys; sys.path.insert(0,'$LH'); import ledger, ledger_sync, main_terminal, slack_push, intake" 2>/dev/null && ok "복사 설치본 ledger·ledger_sync·intake import" || ko "복사 설치본 import" "ledger_sync 등 누락"
+PYTHONDONTWRITEBYTECODE=1 python3 -I -c "import sys; sys.path.insert(0,'$LH'); import ledger, ledger_sync, main_terminal, term_screen, intake" 2>/dev/null && ok "복사 설치본 ledger·ledger_sync·intake import" || ko "복사 설치본 import" "ledger_sync 등 누락"
 [ -f "$LH/intake-routes.tsv" ] && ok "머리말 표 intake-routes.tsv 설치" || ko "머리말 표" "미설치"
 [ "$(git config --global core.hooksPath)" = "~/.config/git/hooks" ] && [ "$(git config --global pull.rebase)" = true ] && [ "$(git config --global merge.ff)" = false ] && ok "git 설정 4개 키" || ko "git 설정" ""
 grep -q 'name = sandbox' "$SB/.gitconfig" && ok "git 사용자 값 보존" || ko "git 사용자 값" "사라짐"
@@ -349,18 +333,18 @@ rm -rf "${SB3:?}"
 SB5=$(mktemp -d "${TMPDIR:-/tmp}/cc-sandbox5.XXXXXX")
 mkdir -p "$SB5/.config/lrm-hubs" "$SB5/.config/claude-config" "$SB5/.claude"
 cp "$SB/.config/claude-config/values.env" "$SB5/.config/claude-config/values.env"
-# 저장소와 같은 파일은 통과해야 하고, 내용이 다른 slack_poll 은 걸려야 함
+# 저장소와 같은 파일은 통과해야 하고, 내용이 다른 ws_gc 는 걸려야 함
 cp "$REPO/hubs/scripts/restart_hub.sh" "$SB5/.config/lrm-hubs/restart_hub.sh"
-echo "# newer live" > "$SB5/.config/lrm-hubs/slack_poll.sh"
+echo "# newer live" > "$SB5/.config/lrm-hubs/ws_gc.sh"
 before=$(snapshot "$SB5")
 out=$(env -u CLAUDE_CONFIG_ALLOW_LIVE_DIFF HOME="$SB5" "$INSTALL" --diff-live 2>&1); rc=$?
-[ "$rc" = 1 ] && echo "$out" | grep -q 'LIVE-NEWER .config/lrm-hubs/slack_poll.sh' && ! echo "$out" | grep -q 'restart_hub' && ok "--diff-live: 라이브가 앞선 파일만 지적(같은 파일은 통과)" || ko "diff-live" "rc=$rc $(echo "$out" | head -3 | tr '\n' ' ')"
+[ "$rc" = 1 ] && echo "$out" | grep -q 'LIVE-NEWER .config/lrm-hubs/ws_gc.sh' && ! echo "$out" | grep -q 'restart_hub' && ok "--diff-live: 라이브가 앞선 파일만 지적(같은 파일은 통과)" || ko "diff-live" "rc=$rc $(echo "$out" | head -3 | tr '\n' ' ')"
 env -u CLAUDE_CONFIG_ALLOW_LIVE_DIFF HOME="$SB5" "$INSTALL" >/dev/null 2>&1; rc=$?
 [ "$rc" != 0 ] && [ "$before" = "$(snapshot "$SB5")" ] && ok "라이브가 앞서면 설치가 변경 없이 중단" || ko "라이브 우선 중단" "rc=$rc"
 env -u CLAUDE_CONFIG_ALLOW_LIVE_DIFF HOME="$SB5" "$INSTALL" --dry-run >/dev/null 2>&1; rc=$?
 [ "$rc" != 0 ] && ok "dry-run 도 라이브 우선이면 중단" || ko "dry-run 라이브 우선" "rc=$rc"
 env -u CLAUDE_CONFIG_ALLOW_LIVE_DIFF HOME="$SB5" "$INSTALL" --allow-live-diff >/dev/null 2>&1; rc=$?
-[ "$rc" = 0 ] && [ -L "$SB5/.config/lrm-hubs/slack_poll.sh" ] && ok "--allow-live-diff 로 진행하면 백업 후 링크" || ko "allow-live-diff" "rc=$rc"
+[ "$rc" = 0 ] && [ -L "$SB5/.config/lrm-hubs/ws_gc.sh" ] && ok "--allow-live-diff 로 진행하면 백업 후 링크" || ko "allow-live-diff" "rc=$rc"
 rm -rf "${SB5:?}"
 
 # ---- 6g. orca-main 옛 양식 이름: 문서 차이는 규칙이 흡수, 라이브에만 남은 옛 파일은 지적 ----
@@ -407,18 +391,6 @@ fi
 out=$(py_install "$PYREAL"); rc=$?;               [ "$rc" = 0 ] && ok "__PYTHON3__: 3.10 이상 절대 경로는 통과" || ko "정상 python3 통과" "rc=$rc $(echo "$out" | tail -2 | tr '\n' ' ')"
 before=$(snapshot "$SB8D"); py_install python3 >/dev/null; [ "$before" = "$(snapshot "$SB8D")" ] && ok "__PYTHON3__ 거부 시 HOME 무변경" || ko "거부 시 무변경" "변경됨"
 rm -rf "${SB8D:?}"
-# 수신기 연결 실패: traceback 없이 한 줄 로그·종료 코드 2. slack_sdk 는 가짜 모듈로 대체(네트워크 없음)
-SB8C=$(mktemp -d "${TMPDIR:-/tmp}/cc-sandbox8c.XXXXXX")
-mkdir -p "$SB8C/stub/slack_sdk/socket_mode" "$SB8C/hub"
-printf 'class WebClient:\n    def __init__(self, token=None): pass\n' > "$SB8C/stub/slack_sdk/__init__.py"
-printf 'class SocketModeClient:\n    def __init__(self, app_token, **kw): self.socket_mode_request_listeners = []\n    def connect(self): raise ConnectionError("FAKE_DETAIL")\n' > "$SB8C/stub/slack_sdk/socket_mode/__init__.py"
-
-printf 'class SocketModeRequest: pass\n' > "$SB8C/stub/slack_sdk/socket_mode/request.py"
-printf 'class SocketModeResponse:\n    def __init__(self, envelope_id): pass\n' > "$SB8C/stub/slack_sdk/socket_mode/response.py"
-printf 'SLACK_APP_TOKEN=xapp-%s\nSLACK_BOT_TOKEN=bot-%s\n' "1-FAKE" "FAKE" > "$SB8C/hub/slack-bot.env"
-out=$(PYTHONPATH="$SB8C/stub" LRM_HUB_DIR="$SB8C/hub" python3 "$REPO/hubs/scripts/slack_socket.py" 2>&1); rc=$?
-[ "$rc" = 2 ] && echo "$out" | grep -q 'ConnectionError' && ! echo "$out" | grep -q 'Traceback' && ! echo "$out" | grep -q 'FAKE_DETAIL' && ok "수신기 연결 실패: 종료 코드 2·한 줄 로그(예외 타입만)·traceback 없음" || ko "수신기 연결 실패" "rc=$rc $(echo "$out" | head -2 | tr '\n' ' ')"
-rm -rf "${SB8C:?}"
 grep -q slacksocket "$REPO/install.sh" && ko "install.sh 소켓 언급" "설치기가 slacksocket 을 직접 다룸" || ok "install.sh 에 slacksocket 전용 처리 없음"
 
 # ---- 6i. 의존성 점검(doctor): 형식·누락 감지·시크릿 내용 미출력 ----------------

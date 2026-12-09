@@ -1,5 +1,5 @@
 """대기 목록 판정(한 곳): 어떤 보낸 글이 사람이 정할 결정인가, 자동 알림인가, 다시 알리기엔 오래됐는가.
-2시간 재알림·'대기' 명령(slack_pending.sh)과 옆 패널(panel_collect.py)이 같이 씀. 두 곳이 판정을 따로 들고 있으면 목록이 서로 달라짐.
+옆 패널(panel_collect.py)이 씀.
 답했는지 판정은 여기가 아니라 answer_store.judge. 작업 스레드에 글로 쓴 답을 알아보는 것(written_answer)은 여기.
 
 설정 표 pending_rules.tsv(탭 구분, 값은 표 한 곳):

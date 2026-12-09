@@ -24,15 +24,13 @@
 
 ```sh
 ./install.sh --allow-live-diff
-launchctl kickstart -k gui/$(id -u)/ai.lrm.slacksocket
 python3 ~/.config/lrm-hubs/stall_watch.py check --dry-run   # 감지 결과만 보기(전송·저장 없음)
 ```
 
-기존 `ai.lrm.slacksocket` 의 감시 루프(120초)에서 돈다. 새 launchd 는 없다.
+주기 실행처였던 Slack 소켓 수신기(`slack_socket.py`)는 12-09 삭제됐다. 지금은 부르는 곳이 없어 손으로 `check` 를 돌릴 때만 동작한다.
 
 ## 끄기·되돌리기
 
-- 이 감시만 끄기: `slack_socket.py` 의 `WATCHERS` 에서 `stall_watch.py` 삭제. 감시 전체는 `LRM_SOCKET_WATCH_S=0`.
 - 기준 바꾸기: `LRM_STALL_SILENCE_MIN`(분, 기본 30), `LRM_STALL_APPROVAL_MIN`(분, 기본 5), `LRM_STALL_DEDUPE_H`(시간, 기본 6).
 - 처음부터 다시: `stall-watch.json` 삭제(다음 실행은 기준선만 기록).
 - 시험: `bash tests/stall_watch/run.sh`

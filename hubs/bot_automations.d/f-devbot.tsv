@@ -2,7 +2,7 @@
 # 등록: hubs/scripts/bot_automations.sh --apply --bot 개발봇 --table hubs/bot_automations.d/f-devbot.tsv
 # 등록 뒤 values.env 에 FEATURE_BOT=개발봇. 값이 없으면 precheck 가 늘 종료 1(옮길 것 없음)이라 에이전트가 돌지 않음
 기능 보고 옮기기	*/2 * * * *	-	python3 ~/orca/claude-config/hubs/scripts/orca_item.py drain --stream feature 를 한 번 실행하고 출력 한 줄만 남김. 종료 코드 1(실패 줄 있음)이면 그 사유를 한 줄로. 다른 작업·외부 전송 금지. 완료 기준: 출력 한 줄	ops	python3 ~/orca/claude-config/hubs/scripts/orca_item.py pending --stream feature
-# 카드 기록 미러(12-02 결정: 작업판 카드 기록도 개발봇 항목으로). slackpoll 회차에서 돌던 것을 같은 2분 주기로 옮김
+# 카드 기록 미러(12-02 결정: 작업판 카드 기록도 개발봇 항목으로)
 # 셸 precheck 가 outbox 에 쌓고 exit 1 → 에이전트 비용 0. 쌓인 글은 위 '기능 보고 옮기기'가 기능 카드 항목 댓글로 옮김
 기능 카드 기록	*/2 * * * *	-	셸 precheck 전용 작업(precheck 가 일을 하고 exit 1 로 에이전트 실행을 건너뜀). 수동 실행되면 아무 명령도 돌리지 말고 NO_REPLY 한 줄만 답함	-	PATH=/opt/homebrew/bin:$PATH python3 ~/orca/claude-config/hubs/scripts/board_mirror.py --once --budget-seconds 50 >/dev/null 2>>~/.config/lrm-hubs/board-mirror.err; exit 1
 # 멈춘 기능 코디네이터 아침 점검(12-06 항목 239, LRM-1069): 2시간+ 쉼 + 깨울 장치 없음을 목록화·재개. precheck 가 대상 없으면 exit 1

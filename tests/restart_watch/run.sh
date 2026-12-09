@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 export LRM_SLACK=on  # Slack 발송 차단 스위치(hubs/scripts/lib/slack_off.sh) 우회: 발송 경로 자체를 시험
-# restart_watch.py·card_actions.py·slack_socket.py 연동 검증. orca·ps·slack_notify.sh·resume_all.sh 는 모두 가짜이며
+# restart_watch.py·card_actions.py 연동 검증. orca·ps·slack_notify.sh·resume_all.sh 는 모두 가짜이며
 # 실제 Orca·Slack·허브 기동은 쓰지 않음. 임시 폴더(mktemp -d) 안에서만 읽고 쓰며 종료 시 정리함.
 # RW_SCRIPTS=<폴더> 를 주면 그 폴더의 스크립트로 시험함(변이 검증용).
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 SCRIPTS=${RW_SCRIPTS:-$HERE/../../hubs/scripts}
-RW="$SCRIPTS/restart_watch.py" CA="$SCRIPTS/card_actions.py" SOCK="$SCRIPTS/slack_socket.py"
-DRIVER="$HERE/../slack_socket/driver.py"
+RW="$SCRIPTS/restart_watch.py" CA="$SCRIPTS/card_actions.py"
 PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
@@ -135,53 +134,6 @@ chk "이어받기(1번): resume_all.sh --only alpha --only beta 만 호출" '[ "
 python3 -I "$CA" handle --did D-RSTEST000001 --pick 1 > /dev/null
 chk "같은 카드 두 번 눌러도 resume 은 한 번" '[ "$(wc -l < "$FAKE_RESUME_LOG" | tr -d " ")" = 1 ]'
 
-# ---- 10. 소켓 수신기 연동: 버튼 → 후속 동작, 주기 감시 ---------------------------------------------
-ME=Uuser1
-MSG='{"ts":"1794383274.541929","text":"Orca 재시작 감지","attachments":[{"color":"#F2994A","blocks":[{"type":"section","text":{"type":"mrkdwn","text":"*Orca 재시작 감지*\n본문"}},{"type":"actions","block_id":"lrm_decide:D-RSBTN0000001","elements":[]}]}]}'
-act() { printf '{"at":%s,"type":"interactive","envelope_id":"%s","payload":{"type":"block_actions","user":{"id":"%s"},"trigger_id":"t1","channel":{"id":"Dch1"},"message":%s,"actions":[{"block_id":"lrm_decide:%s","action_id":"pick_%s","value":"%s|%s","text":{"type":"plain_text","text":"%s"}}]}}' "$1" "$2" "$ME" "$MSG" "$3" "$4" "$3" "$4" "$5"; }
-# sockrun 이름 이벤트JSON [환경...]: 가짜 SDK 로 수신기를 띄움. 허브 폴더에 등록 항목을 미리 만들어 둠
-sockrun() {
-  local n=$1 ev=$2; shift 2; local d="$SB/$n"; mkdir -p "$d/hub"
-  printf 'SLACK_APP_TOKEN=%s\nSLACK_BOT_TOKEN=fake-bot\nSLACK_USER_ID=%s\n' "xapp""-1-FAKE0123456789" "$ME" > "$d/hub/slack-bot.env"
-  printf '#!/bin/sh\necho "{\\"ok\\":1}"\n' > "$d/hub/slack_poll.sh"
-  printf '{"events":[%s]}' "$ev" > "$d/scen.json"; : > "$d/calls"
-  LRM_HUB_DIR="$d/hub" python3 - <<PY
-import sys; sys.path.insert(0, "$SCRIPTS")
-import card_actions as c
-c.register("D-RSBTN0000001", "resume", {"slugs": ["alpha", "beta"]})
-PY
-  [ -z "${HOLD_S:-}" ] || holdlock "$n-lock" "$HOLD_S" "$d/hub"  # 등록 뒤 지정 시간 동안 등록부 잠금을 다른 프로세스가 쥐게 함
-  env LRM_HUB_DIR="$d/hub" FAKE_SCENARIO="$d/scen.json" FAKE_CALLS="$d/calls" LRM_PUSH_MAIN=/fake/main \
-    LRM_SOCKET_CHECK_S=0.1 LRM_SOCKET_DOWN_S=0.6 LRM_SOCKET_REFRESH_S=0 LRM_SOCKET_ALIVE_S=600 LRM_SOCKET_DEBOUNCE_S=0.1 "$@" \
-    python3 -I "$DRIVER" "$SOCK" > "$d/out" 2>&1 &
-  echo $! > "$d/pid"
-}
-wf() { local f="$SB/$1/$2" i; for ((i = 0; i < 100; i++)); do grep -Eq "$3" "$f" 2>/dev/null && return 0; sleep 0.05; done; return 1; }
-: > "$FAKE_RESUME_LOG"; : > "$FAKE_ORCA_LOG"; : > "$FAKE_NOTIFY_LOG"
-sockrun k1 "$(act 0.4 b1 D-RSBTN0000001 1 '1. 이어받기')"
-if wf k1 out '후속 동작 rc=0'; then
-  chk "소켓 ✅ 버튼: resume_all.sh --only alpha --only beta 호출" '[ "$(cat "$FAKE_RESUME_LOG")" = "--only alpha --only beta" ]' "$(cat "$FAKE_RESUME_LOG")"
-else ko "소켓 ✅ 버튼" "$(tail -3 "$SB/k1/out")"; fi
-chk "소켓 ✅ 버튼: 메인 터미널로 전달하지 않음" '[ ! -s "$FAKE_ORCA_LOG" ]'
-chk "소켓 ✅ 버튼: 카드 닫힘(chat_update 선택됨)" 'grep -q "web chat_update .*선택됨" "$SB/k1/calls"'
-sleep 0.4
-chk "소켓 ✅ 버튼: 스레드에 완료 알림(--kind done)" 'grep -qx done "$FAKE_NOTIFY_LOG"'
-kill "$(cat "$SB/k1/pid")" 2>/dev/null
-: > "$FAKE_RESUME_LOG"; : > "$FAKE_ORCA_LOG"
-sockrun k2 "$(act 0.4 b2 D-RSBTN0000001 2 '2. 보류')"
-wf k2 out '후속 동작 rc=0 보류'; sleep 0.3
-chk "소켓 ❌ 보류: 아무것도 실행하지 않음" '[ ! -s "$FAKE_RESUME_LOG" ] && [ ! -s "$FAKE_ORCA_LOG" ]'
-chk "소켓 ❌ 보류: 등록 항목만 지워짐" '! grep -q D-RSBTN0000001 "$SB/k2/hub/card-actions.json"'
-kill "$(cat "$SB/k2/pid")" 2>/dev/null
-# 주기 감시: 소켓 감시 루프가 restart_watch.py check 를 부름(첫 실행이라 카드 없음). 주기 0 이면 끔
-status 900 rt-Z
-sockrun k3 '' LRM_SOCKET_WATCH_S=0.3
-wf k3 out '감시 restart_watch.py rc=0 restart_watch: first_run' && ok "소켓 감시 루프가 restart_watch.py check 를 주기 실행" || ko "주기 감시" "$(tail -3 "$SB/k3/out")"
-kill "$(cat "$SB/k3/pid")" 2>/dev/null
-sockrun k4 '' LRM_SOCKET_WATCH_S=0; sleep 1.2
-chk "WATCH_S=0 이면 감시기를 부르지 않음" '! grep -q "감시 restart_watch" "$SB/k4/out"'
-kill "$(cat "$SB/k4/pid")" 2>/dev/null
-
 # ---- 11. 프로세스 간 잠금 ---------------------------------------------------------------------------
 # 11-1 읽기-수정-저장 경합: register(B)가 A 가 든 옛 읽기본을 쥔 채 멈춘 사이 take(A) 가 A 를 지움. 잠금이 없으면 register 가 A 를 되살려 두 번째 take 도 성공함
 RACE=$(python3 - "$SCRIPTS" "$SB/race" <<'PY'
@@ -255,13 +207,6 @@ PY
 )
 chk "잠금 보유 중 try_take: 즉시 반환(0.6초 미만)·등록/미등록 모두 busy(일반 카드로 오인 안 함)" '[ "${TT%% *}" = busy ] && [ "$(echo $TT | cut -d" " -f2)" = busy ] && [ "$(echo $TT | cut -d" " -f3)" = fast ]' "$TT"
 chk "잠금 해제 뒤: 항목은 그대로 남아 있다가 한 번만 꺼내짐(유실·중복 없음), 미등록은 none" '[ "$(echo $TT | cut -d" " -f4-6)" = "ok none none" ]' "$TT"
-# 소켓: 잠금 보유 중 버튼 → 수신 스레드는 막히지 않고 백그라운드로 이어서 처리, 해제 뒤 resume 1회
-: > "$FAKE_RESUME_LOG"
-HOLD_S=1.5 sockrun k5 "$(act 0.4 b5 D-RSBTN0000001 1 '1. 이어받기')"
-wf k5 out '등록부 잠금 사용 중' && ok "소켓: 잠금 보유 중 버튼 답은 '처리 중'으로 분리(버리지 않음)" || ko "소켓 처리 중 분기" "$(tail -3 "$SB/k5/out")"
-chk "소켓: 잠금 보유 중에는 아직 resume 하지 않음" '[ ! -s "$FAKE_RESUME_LOG" ]'
-if wf k5 out '후속 동작 rc=0' ; then chk "소켓: 잠금 해제 뒤 이어서 처리 → resume_all.sh --only alpha --only beta 1회" '[ "$(cat "$FAKE_RESUME_LOG")" = "--only alpha --only beta" ]' "$(cat "$FAKE_RESUME_LOG")"; else ko "소켓 이어서 처리" "$(tail -3 "$SB/k5/out")"; fi
-kill "$(cat "$SB/k5/pid")" 2>/dev/null
 
 # ---- 휴면 허브: #dormant 줄이 있는 허브는 이어받기 카드 대상에서 제외(판정은 resume_all.sh --list) ----
 mkst alpha "$NOW" '["기능 A 구현 LRM-266","기능 B"]'; mkst beta "$NOW" '["<!channel> 베타 작업"]'

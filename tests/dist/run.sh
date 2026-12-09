@@ -23,7 +23,7 @@ want=$(git -C "$REPO" ls-tree -r --name-only HEAD | wc -l | tr -d ' ')
 [ -z "$(echo "$names" | grep -v '^orca-main-install/')" ] && ok "zip 최상위 폴더 orca-main-install/" || ko "최상위 폴더" ""
 bad=$(echo "$names" | grep -vE '\.env\.example$' | grep -E '(\.env(\.|$)|\.pem$|\.p8$|\.key$|\.keystore$|\.jks$|id_rsa|\.bak|__pycache__|\.pyc$|\.DS_Store$|slack-(inbox|sent|poll-state)|/state/|HANDOFF\.md$|decisions\.tsv$|\.(log|tmp|swp)$)' || true)
 [ -z "$bad" ] && ok "zip 안 시크릿·.env·키·.bak·__pycache__·임시물 0개" || ko "금지 파일" "$(echo "$bad" | head -3 | tr '\n' ' ')"
-echo "$names" | grep -qx 'orca-main-install/install.sh' && echo "$names" | grep -qx 'orca-main-install/skills/orca-main/SKILL.md' && echo "$names" | grep -qx 'orca-main-install/hubs/mods/lrm-board/hooks/register.tsx' && echo "$names" | grep -qx 'orca-main-install/hubs/scripts/slack_socket.py' && ok "zip 에 설치기·orca-main·mod·소켓 수신기 포함" || ko "필수 파일" "누락"
+echo "$names" | grep -qx 'orca-main-install/install.sh' && echo "$names" | grep -qx 'orca-main-install/skills/orca-main/SKILL.md' && echo "$names" | grep -qx 'orca-main-install/hubs/mods/lrm-board/hooks/register.tsx' && ok "zip 에 설치기·orca-main·mod·소켓 수신기 포함" || ko "필수 파일" "누락"
 [ "$(echo "$out" | sed -n 's/^sha256: //p')" = "$(shasum -a 256 "$Z" | cut -d' ' -f1)" ] && ok "출력 sha256 = 실제 파일 해시" || ko "sha256" "불일치"
 echo "$out" | grep -q '^만듦: ~/out/' && ! echo "$out" | grep -qF "$HOME" && ok "출력 경로는 HOME 을 ~ 로 표시" || ko "출력 경로" "$(echo "$out" | head -1)"
 

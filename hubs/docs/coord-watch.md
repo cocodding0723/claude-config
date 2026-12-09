@@ -28,8 +28,7 @@ python3 ~/.config/lrm-hubs/coord_watch.py check --dry-run   # 보내지 않고 �
 bash tests/coord_watch/run.sh
 ```
 
-- `ai.lrm.slacksocket` 의 감시 루프(120초)에서 돈다. 병합·설치 뒤 `launchctl kickstart -k gui/$(id -u)/ai.lrm.slacksocket` 으로 다시 띄워야 적용된다.
-- 이 감시만 끄기: `slack_socket.py` 의 `WATCHERS` 에서 `coord_watch.py` 삭제.
+- 주기 실행처였던 Slack 소켓 수신기(`slack_socket.py`)는 12-09 삭제됐다. 지금은 부르는 곳이 없어 손으로 `check` 를 돌릴 때만 동작한다.
 - 기준 바꾸기: `LRM_COORD_IDLE_MIN`(20), `LRM_COORD_GAP_MIN`(20), `LRM_COORD_MAX_AGE_MIN`(1440), `LRM_COORD_WAKE_MAX`(2), `LRM_COORD_PER_RUN`(3), `LRM_COORD_QUIET`(22-8, `off` 면 끔).
 
 ## 범위 밖

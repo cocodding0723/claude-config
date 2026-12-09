@@ -12,7 +12,7 @@ import unittest.mock
 REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SCRIPTS = os.path.join(REPO, "hubs", "scripts")
 TABLE = os.path.join(REPO, "hubs", "intake-routes.tsv")
-# 화면 보강 확인(slack_push 설정)을 시험용으로 짧게. intake 가 slack_push 를 import 하기 전에 정해야 함
+# 화면 보강 확인(term_screen 설정)을 시험용으로 짧게. intake 가 term_screen 을 import 하기 전에 정해야 함
 os.environ.update(LRM_PUSH_CONFIRM="1", LRM_PUSH_TEST_CONFIRM_GAP="0.05", LRM_PUSH_CONFIRM_TICK="0.05")
 sys.path.insert(0, SCRIPTS)
 import intake  # noqa: E402
@@ -92,17 +92,6 @@ class CoreTest(Base):
         texts = [r["text"] for r in self.routes()]
         self.assertEqual(texts, ["보류 작업 중단", "문서", "PR 확인해줘", "대기열 점검"])
         self.assertEqual(len(res["new"]), 4)
-
-    def test_reply_table_matches_slack_poll_contract(self):
-        """즉답 목록이 slack_poll.sh 와 어긋나면 한쪽만 접수·제외하게 됨"""
-        import re
-        with open(os.path.join(SCRIPTS, "slack_poll.sh"), encoding="utf-8") as f:
-            src = f.read()
-        exact = set(re.findall(r'"([^"]+)"', re.search(r"CMD_REPLY_EXACT = frozenset\(\{(.*?)\}\)", src).group(1)))
-        prefix = re.search(r'CMD_REPLY_PREFIX = "(.*)"', src).group(1)
-        rt = intake.load_routes(TABLE)
-        self.assertEqual(rt.exact, exact)
-        self.assertEqual([p + " " for p in rt.prefixes], [prefix])
 
     def test_prefix_only_command_skipped_and_rest_continue(self):
         self.put(msg("ui:", 1), msg("vfx：  ", 2), msg("정상 명령", 3))
@@ -281,10 +270,10 @@ class ProcessTest(Base):
         self.assertTrue(os.path.exists(os.path.join(self.d, "feedback-ledger.tsv")))
 
     def test_copy_install_imports_sibling_ledger(self):
-        """복사 설치본: 설치 폴더에는 intake.py·bot_chat.py·ledger.py·main_inbox.py·main_terminal.py·slack_push.py 만 있어도 -I 로 import 되어야 함(links.tsv 등록 누락 방지)"""
+        """복사 설치본: 설치 폴더에는 intake.py·bot_chat.py·ledger.py·main_inbox.py·main_terminal.py·term_screen.py 만 있어도 -I 로 import 되어야 함(links.tsv 등록 누락 방지)"""
         inst = os.path.join(self.d, "installed")
         os.mkdir(inst)
-        for n in ("intake.py", "bot_chat.py", "ledger.py", "main_inbox.py", "main_terminal.py", "slack_push.py"):
+        for n in ("intake.py", "bot_chat.py", "ledger.py", "main_inbox.py", "main_terminal.py", "term_screen.py"):
             shutil.copy(os.path.join(SCRIPTS, n), os.path.join(inst, n))
         self.put(msg("a", 1), msg("ui: b", 2))
         r = subprocess.run([sys.executable, "-I", os.path.join(inst, "intake.py"), "--once", "--json"], cwd=self.d, env=self.env(), capture_output=True, text=True)
@@ -297,13 +286,13 @@ class ProcessTest(Base):
         self.assertEqual(subprocess.run([sys.executable, script], capture_output=True).returncode, 2)
 
 
-FAKE_ORCA = os.path.join(REPO, "tests", "slack_poll", "fake_orca.sh")
+FAKE_ORCA = os.path.join(REPO, "tests", "intake", "fake_orca.sh")
 HUB_H, MAIN_H = "term_aaaaaaaa-0000-4000-8000-000000000001", "term_bbbbbbbb-0000-4000-8000-000000000002"
 HUBS_TSV = "# slug\tname\trole_file\tws_root\trepo\nui-layer\tUI\t~/.config/lrm-hubs/roles/role-ui.txt\t-\t-\n"
 
 
 class DeliverTest(Base):
-    """접수 → 담당 허브 터미널 하달. 가짜 orca(tests/slack_poll/fake_orca.sh): 실제 Orca·Slack 에 접속하지 않음"""
+    """접수 → 담당 허브 터미널 하달. 가짜 orca(tests/intake/fake_orca.sh): 실제 Orca·Slack 에 접속하지 않음"""
 
     def setUp(self):
         super().setUp()
@@ -731,49 +720,6 @@ class DeliverTest(Base):
         self.assertEqual(conf.orca, cand)
         intake.intake(conf, NOW)
         self.assertEqual(intake.deliver(conf, NOW)["sent"], ["C0001"])
-
-
-class PushFilterTest(Base):
-    """slack_push 의 메인 전달: 허브 하달이 확인된(st=sent) 접수 줄만 거름. 실패·도착 불명·미처리는 메인 전달 유지"""
-
-    def setUp(self):
-        super().setUp()
-        sp = intake.sp
-        for name, val in (("INBOX", os.path.join(self.d, "inbox.jsonl")), ("INTAKE_ROUTES", self.conf.routes_log),
-                          ("INTAKE_SENT", os.path.join(self.d, "sent.json"))):
-            old = getattr(sp, name)
-            setattr(sp, name, val)
-            self.addCleanup(setattr, sp, name, old)
-
-    def case(self, st, partial=False, **kw):
-        a, b = msg("ui: a", 1, **kw), msg("그냥 메모", 2)
-        self.put(a, b, {"type": "thread_reply", "ts": a["ts"], "parent_ts": a["ts"], "text": "답"})
-        with open(self.conf.routes_log, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"id": "C0001", "ts": a["ts"], "hub": "ui-layer", "text": "a"}) + "\n")
-        with open(intake.sp.INTAKE_SENT, "w", encoding="utf-8") as f:
-            json.dump({"C0001": {"st": st, **({"partial": True} if partial else {})}}, f)
-        return [x is not None for x in intake.sp.read_inbox()]
-
-    def test_sent_line_skipped_others_kept(self):
-        self.assertEqual(self.case("sent"), [False, True, True])  # 같은 ts 의 스레드 답은 유지
-
-    def test_partial_sent_kept(self):
-        self.assertEqual(self.case("sent", partial=True), [True, True, True])
-
-    def test_attachment_in_record_kept_even_without_partial_mark(self):
-        self.assertEqual(self.case("sent", files=[{"path": "/x.png"}]), [True, True, True])
-        os.remove(self.conf.inbox)
-        self.assertEqual(self.case("sent", files_failed=[{"why": "size"}]), [True, True, True])
-
-    def test_failed_notified_sending_kept(self):
-        for st in ("failed", "notified", "sending", "legacy"):
-            with self.subTest(st=st):
-                os.remove(self.conf.inbox) if os.path.exists(self.conf.inbox) else None
-                self.assertEqual(self.case(st), [True, True, True])
-
-    def test_unreadable_files_keep_everything(self):
-        self.put(msg("ui: a", 1))
-        self.assertEqual([x is not None for x in intake.sp.read_inbox()], [True])
 
 
 if __name__ == "__main__":

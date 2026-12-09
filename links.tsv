@@ -124,16 +124,11 @@ hubs/docs/stall-watch.md	.config/lrm-hubs/docs/stall-watch.md	link
 hubs/scripts/coord_watch.py	.config/lrm-hubs/coord_watch.py	link
 hubs/docs/coord-watch.md	.config/lrm-hubs/docs/coord-watch.md	link
 hubs/hubs.tsv	.config/lrm-hubs/hubs.tsv	link
-hubs/scripts/slack_cmd.sh	.config/lrm-hubs/slack_cmd.sh	link
 hubs/scripts/slack_notify.sh	.config/lrm-hubs/slack_notify.sh	link
 hubs/scripts/alert_dedup.py	.config/lrm-hubs/alert_dedup.py	link
-hubs/scripts/slack_pending.sh	.config/lrm-hubs/slack_pending.sh	link
-hubs/scripts/slack_list_create.py	.config/lrm-hubs/slack_list_create.py	link
-hubs/scripts/slack_poll.sh	.config/lrm-hubs/slack_poll.sh	link
 hubs/slack-channels.json	.config/lrm-hubs/slack-channels.json	link
 hubs/scripts/channel_table.py	.config/lrm-hubs/channel_table.py	link
-hubs/scripts/slack_push.sh	.config/lrm-hubs/slack_push.sh	link
-hubs/scripts/slack_push.py	.config/lrm-hubs/slack_push.py	link
+hubs/scripts/term_screen.py	.config/lrm-hubs/term_screen.py	link
 hubs/scripts/lib/py.sh	.config/lrm-hubs/lib/py.sh	link
 hubs/scripts/tracker_of.py	.config/lrm-hubs/tracker_of.py	link
 hubs/scripts/local_values.py	.config/lrm-hubs/local_values.py	link
@@ -191,9 +186,7 @@ hubs/roles/role-config.txt	.config/lrm-hubs/roles/role-config.txt	link
 hubs/roles/role-scrum.txt	.config/lrm-hubs/roles/role-scrum.txt	link
 hubs/roles/role-test.txt	.config/lrm-hubs/roles/role-test.txt	link
 hubs/roles/role-feature.txt	.config/lrm-hubs/roles/role-feature.txt	link
-hubs/slack-bot-manifest.yml	.config/lrm-hubs/slack-bot-manifest.yml	link
 hubs/docs/slack-format.md	.config/lrm-hubs/docs/slack-format.md	link
-hubs/docs/slack-push.md	.config/lrm-hubs/docs/slack-push.md	link
 hubs/docs/install-orca-main.md	.config/lrm-hubs/docs/install-orca-main.md	link
 hubs/docs/panel.md	.config/lrm-hubs/docs/panel.md	link
 hubs/docs/work-flow.md	.config/lrm-hubs/docs/work-flow.md	link
@@ -204,7 +197,6 @@ hubs/launchd/ai.lrm.panelcollect.plist	Library/LaunchAgents/ai.lrm.panelcollect.
 hubs/launchd/ai.lrm.wsgc.plist	Library/LaunchAgents/ai.lrm.wsgc.plist	copy
 hubs/launchd/ai.lrm.scrum.plist	Library/LaunchAgents/ai.lrm.scrum.plist	copy
 hubs/launchd/ai.lrm.cinotify.plist	Library/LaunchAgents/ai.lrm.cinotify.plist	copy
-hubs/scripts/slack_socket.py	.config/lrm-hubs/slack_socket.py	copy
 hubs/scripts/main_terminal.py	.config/lrm-hubs/main_terminal.py	link
 hubs/scripts/main_inbox.py	.config/lrm-hubs/main_inbox.py	link
 hubs/scripts/qa_jira.py	.config/lrm-hubs/qa_jira.py	link
@@ -239,7 +231,6 @@ hubs/bots/bot/SOUL.md	.orca/bots/bot/SOUL.md	copy
 hubs/bots/pr/SOUL.md	.orca/bots/pr/SOUL.md	copy
 hubs/roles/role-vfx.txt.tmpl	.config/lrm-hubs/roles/role-vfx.txt	render
 hubs/roles/role-docs.txt.tmpl	.config/lrm-hubs/roles/role-docs.txt	render
-hubs/docs/slack-reactions.md	.config/lrm-hubs/docs/slack-reactions.md	link
 hubs/docs/board.md	.config/lrm-hubs/docs/board.md	link
 hubs/mods/lrm-board/.claude-plugin/plugin.json	.claude/dev-mods/ab8a5233-c566-4f47-b3ee-4b573b330e22/lrm-board/.claude-plugin/plugin.json	copy
 hubs/mods/lrm-board/hooks/hooks.json	.claude/dev-mods/ab8a5233-c566-4f47-b3ee-4b573b330e22/lrm-board/hooks/hooks.json	copy

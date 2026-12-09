@@ -7,7 +7,6 @@ export PYTHONDONTWRITEBYTECODE=1
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 SCRIPTS="${COLLECT_DIR:-$HERE/../../hubs/scripts}"
-PENDING="$SCRIPTS/slack_pending.sh"
 PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { FAIL=$((FAIL + 1)); printf 'FAIL  %s — %s\n' "$1" "${2:-}"; }
@@ -87,24 +86,6 @@ pc() { jq -r ".sources.pending.value | $1" "$SB/print-cards.json"; }
 ! grep -qF 'bad id' "$SB/print-cards.json" && [ "$(pc '[.items[] | select(.title == "번호 손상")] | length')" = 0 ] \
   && [ "$(pc '[.items[] | select(.title == "번호 없음") | "\(.id):\(.state)"] | join(",")')" = "null:null" ] \
   && ok "번호 카드: 결정 번호 손상 → 반응으로 닫힘·번호 안 실음, 누락 → 제목만 대기" || ko "번호 손상·누락" "$(pc '[.items[]|"\(.title):\(.id)"]|join(",")')"
-# 무엇이 사람이 정할 결정인가는 pending_judge 한 곳(표 형식 시험 tests/pending_judge). 재알림과 수집기가 그 모듈을 쓰는지만 확인
-# 나머지(반응 해석·닫힘 기록)는 두 곳이 같은 식을 쓰는지 원본에서 대조
-has() { grep -qF -- "$1" "$PENDING"; }
-if has 'pending_judge.is_decision(s)' && has 'pending_judge.is_auto(s, RULES)' \
-  && grep -qF 'pending_judge.is_decision(s)' "$SCRIPTS/panel_collect.py" && grep -qF 'pending_judge.is_auto(s, rules)' "$SCRIPTS/panel_collect.py" \
-  && has 'done = {t for t in reacted if t not in cards} | {t for t, st in cards.items() if st and st[0] == "closed"}' \
-  && has 'if s.get("ts") and s.get("form_kind") == "decide" and "options" in s' \
-  && has 'and isinstance(s.get("decision_id"), str) and DECISION_ID_RE.fullmatch(s["decision_id"])}' \
-  && has 'if not isinstance(did, str) or not DECISION_ID_RE.fullmatch(did):' \
-  && has 'key = ("card", s.get("decision_id"), s["ts"]) if card else s["title"]' \
-  && has "$(grep -m1 '^DECISION_ID_RE = ' "$SCRIPTS/panel_collect.py")" \
-  && has 'if len(keys) > 1 or any(d.get("conflict") is True for d in ans):' \
-  && has 'k = "hold" if d["action"] == "hold" else str(n) if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 4 else None' \
-  && has "$(grep -m1 '^ANSWER_ACTIONS = ' "$SCRIPTS/panel_collect.py")" && has 'done_file = os.path.join(H, "slack-done.txt")'; then
-  ok "재알림과 수집기가 같은 결정 판정 모듈을 쓰고, 반응 해석·닫힘 식이 같음"
-else
-  ko "판정식 대조" "slack_pending.sh 와 panel_collect.py 의 판정이 어긋남 — 대상 판정은 pending_judge, 나머지는 두 파일을 같이 고칠 것"
-fi
 
 # ---- 5. 최근 기록 -------------------------------------------------------------------------------
 [ "$(q '[.sources.push.value.lines[].event] | join(",")')" = "hold,off,fail,ok,hold" ] && [ "$(q '.sources.push.value.lines[0].reason')" = dialog ] && ok "slack-push.log 끝 5줄: 결과·사유 코드만" || ko "push" "$(q '[.sources.push.value.lines[].event]|join(",")')"
