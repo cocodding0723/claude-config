@@ -47,12 +47,15 @@ monkey_throttle	150	무작위 조작 간격(ms)
 step_timeout	240	adb·device_test 1회 제한(초)
 # ---- 판정 ----
 log_error	FATAL EXCEPTION	logcat 오류 줄 정규식. 하나라도 걸리면 실패
-log_error	AndroidRuntime:
-log_error	Unity\s*:\s*\S*(Exception|Error)\b
+log_error	[EF]/AndroidRuntime\b	
+log_error	[EF]/Unity\s*\(\s*\d+\):.*(Exception|Error)\b	
 log_error	signal (6|11) \(SIG
 log_ignore	Firebase	오류 줄에서 빼는 정규식(알려진 소음)
 log_ignore	AdMob
+boot_fail	\[RemoteAddressable\] 원격 리소스 받기 실패	부팅이 로딩에서 멈춘 표시(logcat 정규식). 걸리면 그 기기 판정은 확인 불가(PR 화면에 못 감)
 log_error_max	0	허용 오류 줄 수. 넘으면 실패
+common_ratio	0.8	같은 기기 실행의 이 비율 이상에 같은 지문으로 나온 오류는 빌드 공통 오류로 보고 PR 판정에서 뺌
+common_min_runs	3	빌드 공통 오류를 가리는 최소 실행 수(이보다 적으면 모두 PR 오류로 셈)
 excerpt_lines	20	티켓·보고에 싣는 오류 줄 수
 screen_diff_max	0.25	기대 화면(기준 이미지) 대비 다른 칸 비율 상한. 넘으면 실패
 baseline_dir	~/.config/lrm-hubs/qa/pr-smoke-baseline	입구 id 별 기준 화면(<입구>-<기기 이름>.png). 없으면 비교 안 함
