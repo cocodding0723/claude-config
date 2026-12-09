@@ -1,17 +1,18 @@
 """묶음 승인 기록 조회(사용자 11-16 "전부 추천대로"). 사용자 승인 1회가 기록에 적힌 draft PR 생성·Jira 상태 전환을 함께 승인.
 12-02 부터 계획서 컨펌은 없고, 사용자가 여러 건을 묶어 승인할 때만 메인이 씀. 파일 이름·plan_id 는 옛 이름 그대로.
 기록: <허브 폴더>/plan-approvals/<plan_id>.json =
-  {plan_id, approved_at, approver_quote, source:{slack_ts}, tickets:[{summary}], prs:[{repo, branch} | {repo, branch_glob, base, draft:true}], jira_transitions:[{key, to}]}
+  {plan_id, approved_at, approver_quote, source:{item[, event]}, tickets:[{summary}], prs:[{repo, branch} | {repo, branch_glob, base, draft:true}], jira_transitions:[{key, to}]}
   prs 의 branch_glob 은 상시 승인(예: sprint-*/fix-lrm-*). draft 생성만 덮고 base 를 적으면 PR --base 가 같아야 함.
 유효 조건: plan_id 가 파일 이름과 같음 + approved_at(ISO 8601, 시간대 포함)이 지금부터 7일 안 + approver_quote(사용자 원문 인용)가 비지 않음
-+ source.slack_ts 가 Slack 수신기가 쓴 slack-inbox.jsonl 의 사용자 답(thread_reply·note·button) 한 줄을 가리키고 그 본문에 인용문이 들어 있음.
-인용 대조는 메인(모델)이 사용자 말 없이 기록을 지어내는 것을 막기 위함. slack-inbox.jsonl 쓰기는 모든 Claude 세션에서 훅이 막음(수신기는 launchd 프로세스).
++ source.item 이 가리키는 Orca 항목의 owner 답(commented) 중 인용문이 든 것이 있음(event 를 주면 그 답만). 12-09 부터 승인 원천은 항목 답뿐.
+인용 대조는 메인(모델)이 사용자 말 없이 기록을 지어내는 것을 막기 위함. owner 답은 세션이 쓸 수 없음.
 형식이 틀리거나 만료된 파일은 승인으로 치지 않음. 만료는 오래된 컨펌이 새 작업을 승인하지 않게 하려는 것. 기록 파일 쓰기는 메인만(plan-approval-write-guard.sh).
 ready 전환·병합·라이브 작업은 이 기록으로 허용하지 않음(호출하는 쪽이 조회하지 않음)."""
 import datetime
 import json
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -41,38 +42,33 @@ def fresh(approved_at, now=None):
     return datetime.timedelta(0) <= now - t <= TTL
 
 
-INBOX = "slack-inbox.jsonl"
-ANSWER_TYPES = {"thread_reply", "note", "button"}
+def show_item(num):
+    """항목 JSON(result). 못 읽으면 None"""
+    try:
+        out = subprocess.run([os.environ.get("ORCA_BIN", "orca"), "bot", "item", "show", str(num), "--json"],
+                             capture_output=True, text=True, timeout=15)
+        return json.loads(out.stdout)["result"] if out.returncode == 0 else None
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
 
 
-def inbox_texts(hub):
-    """ts → 사용자 답 본문. 파일이 없으면 빈 사전, 못 읽으면 OSError"""
-    p = os.path.join(hub, INBOX)
-    if not os.path.exists(p):
-        return {}
-    out = {}
-    with open(p, encoding="utf-8") as fh:
-        for line in fh:
-            try:
-                d = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(d, dict) and d.get("type") in ANSWER_TYPES and d.get("ts") and d.get("source") != "auto":  # 자동 진행 기록은 사용자 말이 아님
-                out[str(d["ts"])] = norm(str(d.get("text") or ""))
-    return out
+def owner_said(rec, show=show_item):
+    """기록의 인용문이 든 owner 답의 시각(초). 없으면 None"""
+    src = rec.get("source") if isinstance(rec.get("source"), dict) else {}
+    num, eid, q = str(src.get("item") or ""), str(src.get("event") or ""), norm(rec.get("approver_quote"))
+    if not (num.isdigit() and q):
+        return None
+    for e in (show(num) or {}).get("events") or []:
+        if (e.get("kind") == "commented" and (e.get("actor") or {}).get("kind") == "owner" and (not eid or e.get("id") == eid)
+                and q in norm(str((e.get("data") or {}).get("text") or ""))):
+            return float(e.get("at") or 0) / 1000
+    return None
 
 
-def quoted(rec, texts):
-    src = rec.get("source")
-    ts = str(src.get("slack_ts") or "") if isinstance(src, dict) else ""
-    q = norm(rec.get("approver_quote"))
-    return bool(ts) and ts in texts and q in texts[ts]
-
-
-def valid(rec, name, texts):
+def valid(rec, name, show=show_item):
     return (isinstance(rec, dict) and rec.get("plan_id") == name and fresh(rec.get("approved_at"))
             and isinstance(rec.get("approver_quote"), str) and rec["approver_quote"].strip()
-            and quoted(rec, texts))
+            and owner_said(rec, show) is not None)
 
 
 def records(hub):
@@ -81,7 +77,6 @@ def records(hub):
     if not os.path.isdir(d):
         return []
     out = []
-    texts = inbox_texts(hub)
     for f in sorted(os.listdir(d)):
         if not f.endswith(".json"):
             continue
@@ -90,7 +85,7 @@ def records(hub):
                 rec = json.load(fh)
             except ValueError:
                 continue
-        if valid(rec, f[:-5], texts):
+        if valid(rec, f[:-5]):
             out.append(rec)
     return out
 

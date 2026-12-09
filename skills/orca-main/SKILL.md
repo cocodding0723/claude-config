@@ -53,11 +53,11 @@ bd list --status blocked                         # 막힌 카드
 
 ```json
 {"plan_id":"<파일 이름과 같게>","approved_at":"2026-11-16T23:00:00+09:00",
- "approver_quote":"<사용자 답 원문 일부, 그대로>","source":{"slack_ts":"<그 답의 ts>"},
+ "approver_quote":"<사용자 답 원문 일부, 그대로>","source":{"item":<사용자가 답한 Orca 항목 번호>},
  "tickets":[{"summary":"…"}],"prs":[{"repo":"Org/Repo","branch":"feat/…"}],"jira_transitions":[{"key":"LRM-1","to":"진행 중"}]}
 ```
 
-- 인용문은 `slack-inbox.jsonl` 의 그 ts 답 본문에 그대로 들어 있어야 한다. 이모지 반응은 답으로 치지 않는다.
+- 인용문은 그 Orca 항목에 사용자(owner)가 단 답에 그대로 들어 있어야 한다. 봇이 단 글은 답으로 치지 않는다.
 - 7일 지나면 무효다. 기록에 없는 항목은 결정 카드로 따로 받는다.
 - ready 전환·dev/main 병합·라이브는 이 기록으로 허용되지 않는다.
 

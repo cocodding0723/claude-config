@@ -114,12 +114,14 @@ class DelegationTest(unittest.TestCase):
         self.assertIsNone(self.d.active("autopilot", ["feat-x"]))
 
     def slack(self, quote, said, hours=2):
-        ts = f"{time.time():.6f}"
-        with open(os.path.join(self.hub, "slack-inbox.jsonl"), "a") as f:
-            f.write(json.dumps({"type": "thread_reply", "ts": ts, "text": said}, ensure_ascii=False) + "\n")
+        """Orca 항목 77 에 owner 가 said 로 답한 상태(12-09 승인 원천은 항목 답)"""
+        item = {"events": [{"id": "e1", "kind": "commented", "actor": {"kind": "owner"}, "data": {"text": said}, "at": int(time.time() * 1000)}]}
+        pa, old = self.d.plan_approval, self.d.plan_approval.show_item
+        pa.show_item = lambda n: item if str(n) == "77" else None
+        self.addCleanup(setattr, pa, "show_item", old)
         os.makedirs(os.path.join(self.hub, "delegations"), exist_ok=True)
         rec = {"id": "d1", "kind": "plan", "project": "feat-x", "cond": "any", "until": self.until(hours),
-               "approver_quote": quote, "source": {"slack_ts": ts}}
+               "approver_quote": quote, "source": {"item": 77}}
         with open(os.path.join(self.hub, "delegations", "d1.json"), "w") as f:
             json.dump(rec, f, ensure_ascii=False)
 
