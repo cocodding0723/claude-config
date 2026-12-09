@@ -8,7 +8,7 @@ try:
     mode = open(os.path.join(os.environ["FAKE_DIR"], "plan-collect"), encoding="utf-8").read().strip()
 except OSError:
     pass
-data = {"prs": [], "commits": [], "hub_reports": [], "handoffs": [], "instructions": [], "errors": []}
+data = {"prs": [], "commits": [], "hub_reports": [], "handoffs": [], "errors": []}
 if mode == "err-all":
     data["errors"] = ["prs: gh: keyring unavailable", "commits: git: fatal"]
 elif mode == "err-prs":

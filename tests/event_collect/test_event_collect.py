@@ -66,8 +66,8 @@ class Collect(Base):
         write(self.p("hub-reports.jsonl"), [
             {"id": "r1", "at": 1796119360, "hub": "h1", "task": "없음", "kind": "decide", "text": "고를 것\n배경",
              "decision_id": "D-X1", "card": "lrm-me9j.7"}])
-        write(self.p("slack-inbox.jsonl"), [
-            {"type": "button", "decision_id": "D-X1", "action": "pick", "pick": 1, "received_at": 1796119460, "title": "t"},
+        write(self.p("user-approvals.jsonl"), [
+            {"kind": "merge", "text": "병합 승인", "ts": 1796119460, "session_id": "s1", "repo": "o/r", "branch": "fix/LRM-9-a"},
             "{깨진 줄"])
         write(self.p("gh-events.jsonl"), [
             {"kind": "pr_merged", "repo": "o/r", "pr": 5, "title": "[LRM-9] x", "branch": "fix/LRM-9-a",
@@ -83,16 +83,16 @@ class Collect(Base):
         self.seed()
         res = ec.collect()
         self.assertEqual(res["added"], 5)
-        self.assertEqual(res["bad"], {"slack_inbox": 1})
+        self.assertEqual(res["bad"], {"user_approvals": 1})
         by = {e["kind"]: e for e in self.ledger()}
-        self.assertEqual(set(by), {"report.decide", "decision.answer", "gh.pr_merged", "task.state", "incident.merge_reject"})
+        self.assertEqual(set(by), {"report.decide", "user.approval", "gh.pr_merged", "task.state", "incident.merge_reject"})
         for e in by.values():
             self.assertEqual(set(e) >= {"id", "src", "at", "kind", "task", "hub", "actor", "ref", "data"}, True)
             self.assertIsInstance(e["at"], int)
             self.assertIn(e["actor"], ("user", "ai", "bot"))
         self.assertEqual(by["report.decide"]["task"], "lrm-me9j.7")
-        self.assertEqual(by["decision.answer"]["data"]["pick"], 1)
-        self.assertEqual(by["decision.answer"]["actor"], "user")
+        self.assertEqual(by["user.approval"]["data"]["approval"], "merge")
+        self.assertEqual(by["user.approval"]["actor"], "user")
         self.assertEqual(by["gh.pr_merged"]["task"], "LRM-9")
         self.assertEqual(by["task.state"]["task"], "LRM-7")
         self.assertEqual(by["incident.merge_reject"]["task"], "LRM-1033")
@@ -143,18 +143,18 @@ class Collect(Base):
 
     def test_broken_source_does_not_stop_others(self):
         self.seed()
-        orig = ec.SOURCES["slack_inbox"]
+        orig = ec.SOURCES["user_approvals"]
 
         def broken(_):
             raise RuntimeError("망가짐")
-        ec.SOURCES["slack_inbox"] = (orig[0], broken, "append")
+        ec.SOURCES["user_approvals"] = (orig[0], broken, "append")
         try:
             res = ec.collect()
         finally:
-            ec.SOURCES["slack_inbox"] = orig
-        self.assertIn("slack_inbox", res["errors"])
+            ec.SOURCES["user_approvals"] = orig
+        self.assertIn("user_approvals", res["errors"])
         self.assertEqual(res["added"], 4)
-        self.assertEqual(ec.collect()["by_source"]["slack_inbox"], 1)  # 커서를 넘기지 않아 고친 뒤 다시 읽음
+        self.assertEqual(ec.collect()["by_source"]["user_approvals"], 1)  # 커서를 넘기지 않아 고친 뒤 다시 읽음
 
     def test_missing_source_is_quiet(self):
         res = ec.collect()

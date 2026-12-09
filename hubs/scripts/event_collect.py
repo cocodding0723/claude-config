@@ -115,22 +115,6 @@ def from_hub_reports(d):
                card=d.get("card"), title=cut(str(d.get("text") or "").split("\n")[0], 80))]
 
 
-def from_slack_inbox(d):
-    at = d.get("received_at") or d.get("ts")
-    task = task_key(d.get("title"), d.get("text"))
-    if d.get("decision_id") and d.get("action") == "pick":
-        return [ev(at, "decision.answer", task, "", "user", d.get("decision_id"), decision_id=d.get("decision_id"),
-                   pick=d.get("pick"), card_kind=d.get("kind"), source=d.get("source"))]
-    kind = {"thread_reply": "user.reply", "reaction": "user.reaction"}.get(d.get("type"), "user." + str(d.get("type") or d.get("kind") or "other"))
-    return [ev(at, kind, task, "", "user", d.get("parent_ts") or d.get("ts"), decision_id=d.get("decision_id"),
-               action=d.get("action"), emoji=d.get("emoji"))]
-
-
-def from_slack_sent(d):
-    return [ev(d.get("at"), "slack.sent", task_key(d.get("title"), card=d.get("card")), "", "bot", d.get("ts"),
-               form_kind=d.get("form_kind"), decision_id=d.get("decision_id"), tag=d.get("tag"), channel=d.get("channel"))]
-
-
 def from_gh_events(d):
     actor = "ai" if d.get("mine") or d.get("by_me") else "bot"
     return [ev(d.get("ts"), "gh." + str(d.get("kind") or "event"), task_key(d.get("title"), branch=d.get("branch")), "", actor,
@@ -172,8 +156,6 @@ def from_tasks(d):
 # 원본 표: 이름 → (경로 함수, 변환, 방식). append = 끝에만 붙는 기록, snapshot = 통째로 다시 쓰는 장부
 SOURCES = {
     "hub_reports": (lambda: os.path.join(hub_dir(), "hub-reports.jsonl"), from_hub_reports, "append"),
-    "slack_inbox": (lambda: os.path.join(hub_dir(), "slack-inbox.jsonl"), from_slack_inbox, "append"),
-    "slack_sent": (lambda: os.path.join(hub_dir(), "slack-sent.jsonl"), from_slack_sent, "append"),
     "gh_events": (lambda: os.path.join(hub_dir(), "gh-events.jsonl"), from_gh_events, "append"),
     "usage_limit": (lambda: os.path.join(hub_dir(), "usage-limit.jsonl"), from_usage_limit, "append"),
     "user_approvals": (lambda: os.path.join(hub_dir(), "user-approvals.jsonl"), from_user_approvals, "append"),
