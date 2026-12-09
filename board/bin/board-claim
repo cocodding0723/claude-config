@@ -179,6 +179,9 @@ def main():
         except bb.BeatError as e:
             print(f"경고: {e}", file=sys.stderr)
     print(f"집음: {a.card} → {a.actor}")
+    # 허용 파일을 모른 채 고쳐 board-merge 범위 거부를 되풀이하던 일(12-09, 10분 안 반복 203건) 방지
+    print(f"고칠 수 있는 파일(file:): {', '.join(raw)}")
+    print(f"이 밖 파일은 board-merge 가 거부(종료 4). 더 필요하면 코디네이터에게 bd label add {a.card} file:<경로> 요청")
 
 
 if __name__ == "__main__":

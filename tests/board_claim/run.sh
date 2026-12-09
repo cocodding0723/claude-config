@@ -15,6 +15,7 @@ expect() { local name=$1 want=$2; shift 2; "$@" >"$SB/out" 2>&1; local got=$?; [
 
 a=$(new_card a "file:src/a/,repo:$SB/r")
 expect "file: label 있으면 집음" 0 "$BIN" "$a" w1
+grep -q "고칠 수 있는 파일(file:): src/a/" "$SB/out" && ok "집을 때 허용 파일 목록 출력" || ko "허용 파일 출력" "$(cat "$SB/out")"
 b=$(new_card b "file:$SB/r/src/a/x.cs")
 expect "절대 경로 표기도 겹침으로 거부" 3 "$BIN" "$b" w2 --repo "$SB/r"
 c=$(new_card c "file:./src/ab/,repo:$SB/r")
