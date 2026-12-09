@@ -68,6 +68,19 @@ class Relay(Base):
         with ir.state() as st:
             self.assertEqual(st["failed"][0]["item"], "7")
 
+    def test_choice_answer_carries_question(self):
+        self.run_relay()
+        self.fake.events.append({"id": "e11", "kind": "asked", "actor": {"kind": "bot"}, "data": {"question": "칸 수?\n설명"}})
+        self.fake.answer("e12", "3칸", answers="e11")
+        self.run_relay()
+        self.assertEqual(self.sent[0][1], "사용자 답(봇 항목 #7): 3칸 (질문: 칸 수?)")
+
+    def test_free_comment_has_only_head_and_original(self):
+        self.run_relay()
+        self.fake.answer("e12", "이 기능 닫아\n다시 생각")
+        self.run_relay()
+        self.assertEqual(self.sent[0][1], "오너 댓글(대기 중인 질문의 답이 아님)(봇 항목 #7): 이 기능 닫아 다시 생각")
+
     def test_bot_comments_are_not_relayed(self):
         self.run_relay()
         self.fake.events.append({"id": "e13", "kind": "commented", "actor": {"kind": "bot"}, "data": {"text": "진행"}})

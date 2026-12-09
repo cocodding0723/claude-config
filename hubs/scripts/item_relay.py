@@ -94,7 +94,7 @@ def ev_num(eid) -> int:
 
 
 def owner_answers(events: list, after: int) -> list:
-    """after 보다 뒤의 오너 댓글 [(이벤트 번호, 원문, 답한 질문)]"""
+    """after 보다 뒤의 오너 댓글 [(이벤트 번호, 원문, 답한 질문 첫 줄, 선택지 답 여부)]"""
     asked = {e.get("id"): str((e.get("data") or {}).get("question") or (e.get("data") or {}).get("text") or "")
              for e in events}
     out = []
@@ -105,8 +105,27 @@ def owner_answers(events: list, after: int) -> list:
             continue
         text = str(data.get("text") or "").strip()
         if text:
-            out.append((n, text, asked.get(data.get("answers"), "").split("\n", 1)[0][:80]))
+            out.append((n, text, asked.get(data.get("answers"), "").split("\n", 1)[0][:80], bool(data.get("answers"))))
     return out
+
+
+FREE_HEAD = "오너 댓글(대기 중인 질문의 답이 아님)"  # 완화 문구를 붙이지 않음: 진짜 지적을 가볍게 보게 됨
+
+
+def relay_line(item: str, text: str, question: str, answered: bool) -> str:
+    """선택지 답은 질문 첫 줄과 함께, 자유 댓글은 머리만 붙여 원문 그대로"""
+    if not answered:
+        return f"{FREE_HEAD}(봇 항목 #{item}): {' '.join(text.split())}"
+    return item_answer.message(f"{text} (질문: {question})" if question else text, item)
+
+
+def send(hub: str, line: str, deliver=None) -> dict:
+    """한 줄 전송. 결과 모양은 item_answer.send 와 같음"""
+    if deliver is None:
+        import card_actions
+        deliver = card_actions.deliver
+    r = deliver(hub, line)
+    return {"status": r[0], "message": line, "codes": list(r[2])}
 
 
 @contextlib.contextmanager
@@ -146,12 +165,12 @@ def run(bot: str, dry: bool = False, lister=None, shower=None, deliver=None) -> 
                 mem.update(after=last, version=it["version"])
                 continue
             ok = True
-            for n, text, question in owner_answers(events, mem["after"]):
-                body = f"{text} (질문: {question})" if question else text
+            for n, text, question, answered in owner_answers(events, mem["after"]):
+                line = relay_line(key, text, question, answered)
                 if dry:
-                    res["sent"].append({"item": key, "hub": it["hub"], "message": item_answer.message(body, key)})
+                    res["sent"].append({"item": key, "hub": it["hub"], "message": line})
                     continue
-                r = item_answer.send(it["hub"], body, key, deliver=deliver)
+                r = send(it["hub"], line, deliver)
                 if r["status"] == "sent":
                     mem.update(after=n, tries=0)
                     res["sent"].append({"item": key, "hub": it["hub"], "message": r["message"]})
