@@ -12,10 +12,10 @@ import datetime
 import json
 import os
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import orca_item  # noqa: E402
 import user_approval  # noqa: E402
 
 DIR = "plan-approvals"
@@ -43,13 +43,8 @@ def fresh(approved_at, now=None):
 
 
 def show_item(num):
-    """항목 JSON(result). 못 읽으면 None"""
-    try:
-        out = subprocess.run([os.environ.get("ORCA_BIN", "orca"), "bot", "item", "show", str(num), "--json"],
-                             capture_output=True, text=True, timeout=15)
-        return json.loads(out.stdout)["result"] if out.returncode == 0 else None
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        return None
+    """항목 JSON(result), events 는 끝까지(긴 항목의 뒤쪽 owner 답). 못 읽으면 None"""
+    return orca_item.show(num)
 
 
 def owner_said(rec, show=show_item):
