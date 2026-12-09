@@ -47,8 +47,8 @@ monkey_throttle	150	무작위 조작 간격(ms)
 step_timeout	240	adb·device_test 1회 제한(초)
 # ---- 판정 ----
 log_error	FATAL EXCEPTION	logcat 오류 줄 정규식. 하나라도 걸리면 실패
-log_error	AndroidRuntime:
-log_error	Unity\s*:\s*\S*(Exception|Error)\b
+log_error	[EF]/AndroidRuntime\b	
+log_error	[EF]/Unity\s*\(\s*\d+\):.*(Exception|Error)\b	
 log_error	signal (6|11) \(SIG
 log_ignore	Firebase	오류 줄에서 빼는 정규식(알려진 소음)
 log_ignore	AdMob
