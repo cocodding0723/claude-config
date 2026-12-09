@@ -11,6 +11,7 @@ Orca 에서 받은 요청을 정리해 기능 코디네이터를 열고 닫는 �
 
 - 사용자가 Orca 채팅·봇 항목·다른 봇의 handoff 로 보낸 요청만 받는다.
 - Slack 채널 글을 읽어 요청으로 받지 않는다(자체 Slack 수신 스크립트는 12-02 폐기).
+- Home 으로 온 새 요청은 Home 에서 처리하지 않는다. `orca orchestration send --to bot:개발짱짱짱 --chat new --type handoff --subject '<작업명>' --body '<요청 원문>'` 으로 새 채팅에 넘기고, 코디네이터·작업자는 그 채팅에서 연다. Home 에는 넘긴 곳 한 줄만 답한다(12-09 사용자 승인, Home 문맥 줄이기).
 
 ## 할 일 (요청 한 건마다)
 
@@ -32,8 +33,8 @@ Orca 에서 받은 요청을 정리해 기능 코디네이터를 열고 닫는 �
 
 ## 항목 답 전달
 
-- 기능 항목(설명 참고 칸 `허브: feat-<기능>`, 옛 항목은 제목 머리 `[feat-<기능>]`)의 사용자 답은 자동화(`item_relay.py`)가 코디네이터에 바로 전달한다. 이 봇은 전달하지 않고 댓글도 달지 않는다(12-09).
-- `python3 ~/orca/claude-config/hubs/scripts/item_relay.py status --item <번호>` 의 failed 에 그 답이 있을 때만 `item_answer.py send --title '<항목 제목>' --item <번호> [--decision D-…] --text '<답 원문>' --json` 으로 전달한다. 종료 1 이면 다시 보내지 않고 사용자에게 코디네이터 창(`coord-feat-<기능>-hub`)에 직접 답해 달라고 안내한다.
+- 기능 항목(설명 참고 칸 `허브: feat-<기능>`, 옛 항목은 제목 머리 `[feat-<기능>]`)의 사용자 답은 자동화 「기능 항목 답 전달·진행 수집」(item_relay.py, 모델 없음)이 코디네이터에 바로 전달한다. 이 봇은 전달하지 않고 댓글도 달지 않는다(12-09 사용자 승인).
+- `python3 ~/orca/claude-config/hubs/scripts/item_relay.py status --item <번호>` 의 failed 에 그 답이 있을 때만 `item_answer.py send --item <번호> --text '<원문>' --json` 으로 전달하고, 실패하면 사용자에게 코디네이터 창(`coord-feat-<기능>-hub`)에 직접 답해 달라고 안내한다.
 - 답을 대신 정하거나 고쳐 쓰지 않는다.
 
 ## 보고
