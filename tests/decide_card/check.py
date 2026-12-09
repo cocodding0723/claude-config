@@ -66,17 +66,17 @@ class ReuseTest(unittest.TestCase):
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
     def add(self, title, did="D-SPINE"):
-        return self.hr.make_report("data-design", "없음", "decide", f"{title}\n{BG}\n{TERMS}", [], OPTS, "1", did, "보통", None, True)
+        return self.hr.make_report("data-design", "없음", "decide", f"{title}\n{BG}\n{TERMS}", [], OPTS, "1", did, "보통", True)
 
     def test_other_question_rejected_with_old_title_and_new_number_hint(self):
-        self.put("slack-sent.jsonl", [{"decision_id": "D-SPINE", "kind": "decide", "title": ":비서-선택해주세요: 공주영 스파인 앞머리 분절 방식"}])
+        self.put("hub-reports.jsonl", [{"decision_id": "D-SPINE", "kind": "decide", "text": "공주영 스파인 앞머리 분절 방식\n배경: x"}])
         with self.assertRaises(self.hr.ReportError) as cm:
             self.add("스파인 설정 원본을 빌드 밖으로 옮길까?")
         self.assertIn("공주영 스파인 앞머리 분절 방식", str(cm.exception))
         self.assertIn("새 번호 쓰기(예: D-SPINE2)", str(cm.exception))
 
     def test_same_question_passes_even_with_prefix_and_spacing(self):
-        self.put("slack-sent.jsonl", [{"decision_id": "D-SPINE", "kind": "decide", "title": ":비서-선택해주세요: 스파인 설정 원본을  빌드 밖으로 옮길까?"}])
+        self.put("hub-reports.jsonl", [{"decision_id": "D-SPINE", "kind": "decide", "text": "스파인 설정 원본을  빌드 밖으로 옮길까?\n배경: x"}])
         self.assertEqual(self.add("스파인 설정 원본을 빌드 밖으로 옮길까?")["decision_id"], "D-SPINE")  # 재전송·충돌 재질문
 
     def test_outbox_record_also_counts(self):
@@ -105,19 +105,19 @@ class ReuseTest(unittest.TestCase):
             self.assertIn("답 줄은 도구가 만듦", str(cm.exception))
 
     def test_new_number_and_no_record_pass(self):
-        self.put("slack-sent.jsonl", [{"decision_id": "D-SPINE", "kind": "decide", "title": "옛 질문"}])
+        self.put("hub-reports.jsonl", [{"decision_id": "D-SPINE", "kind": "decide", "text": "옛 질문\n배경: x"}])
         self.assertEqual(self.add("다른 질문", "D-SPINE2")["decision_id"], "D-SPINE2")
 
     def test_unreadable_record_warns_and_passes(self):
-        os.makedirs(os.path.join(self.dir, "slack-sent.jsonl"))  # 파일 대신 폴더 → 읽기 실패
-        why, warn = dc.reuse_problem("D-SPINE", "질문", [(os.path.join(self.dir, "slack-sent.jsonl"), lambda r: r.get("title"))])
+        os.makedirs(os.path.join(self.dir, "hub-reports.jsonl"))  # 파일 대신 폴더 → 읽기 실패
+        why, warn = dc.reuse_problem("D-SPINE", "질문", [(os.path.join(self.dir, "hub-reports.jsonl"), lambda r: r.get("text"))])
         self.assertEqual(why, "")
         self.assertIn("재사용 검사 못 함", warn)
         self.assertEqual(self.add("질문")["decision_id"], "D-SPINE")
 
     def test_check_decide_cli_uses_same_rule(self):
         import subprocess
-        self.put("slack-sent.jsonl", [{"decision_id": "D-SPINE", "kind": "decide", "title": "옛 질문"}])
+        self.put("hub-reports.jsonl", [{"decision_id": "D-SPINE", "kind": "decide", "text": "옛 질문\n배경: x"}])
         run = lambda title: subprocess.run([sys.executable, "-I", "hub_report.py", "check-decide", "--options", OPTS, "--decision-id", "D-SPINE"],  # noqa: E731
                                            input=f"{title}\n{BG}\n{TERMS}", capture_output=True, text=True, env={**os.environ, "LRM_HUB_DIR": self.dir})
         bad, ok = run("새 질문"), run("옛 질문")
@@ -140,7 +140,7 @@ class AutoCardTest(unittest.TestCase):
             pl = hs.Plan(kind, "parent", "child", "자식", "머리")
             text = hs.card_text(pl, ["근거"])
             self.assertEqual(dc.problem(text, hs.APPROVE_OPTIONS), "", kind)
-            hub_report.make_report("hub-x", "없음", "decide", text, [], hs.APPROVE_OPTIONS, "1", "D-0001", "보통", None, True)
+            hub_report.make_report("hub-x", "없음", "decide", text, [], hs.APPROVE_OPTIONS, "1", "D-0001", "보통", True)
 
 
 class LocalQaTest(unittest.TestCase):
@@ -270,8 +270,8 @@ class LocalQaTest(unittest.TestCase):
     def test_make_report_and_cli_apply_rule(self):
         import hub_report
         with self.assertRaises(hub_report.ReportError):
-            hub_report.make_report("hub-x", "없음", "decide", self.HEAD, [], OPTS, "1", "D-RDY746", "보통", None, True)
-        hub_report.make_report("hub-x", "없음", "decide", self.HEAD + f"\n로컬 QA: 시험 통과 — 녹화 {self.video}", [self.video], OPTS, "1", "D-RDY746", "보통", None, True)
+            hub_report.make_report("hub-x", "없음", "decide", self.HEAD, [], OPTS, "1", "D-RDY746", "보통", True)
+        hub_report.make_report("hub-x", "없음", "decide", self.HEAD + f"\n로컬 QA: 시험 통과 — 녹화 {self.video}", [self.video], OPTS, "1", "D-RDY746", "보통", True)
         import subprocess
         base = [sys.executable, "-I", "hub_report.py", "check-decide", "--options", OPTS, "--decision-id", "D-RDY747"]
         bad = subprocess.run(base, input=self.HEAD, capture_output=True, text=True)

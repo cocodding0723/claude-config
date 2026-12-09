@@ -74,22 +74,10 @@ R=$(python3 -I "$BS" answer "$DID" "결정 $DID = 선택 2(빨강) (버튼)" --j
 [ "$(echo "$R" | jq -r .closed)" = true ] && b comments "$C" --json | jq -r '.[].text' | grep -q "사용자 답: 결정 $DID = 선택 2(빨강)" && ok "answer: 결정 번호로 카드를 찾아 원문 코멘트 + 닫기" || ko "answer" "$R"
 [ "$(python3 -I "$BS" answer D-RDY812 "승인" --json | jq -r .board)" = false ] && ok "작업판 카드가 아닌 결정 번호는 손대지 않음" || ko "남의 번호" ""
 
-touch "$LRM_HUB_DIR/.board-slack.on"
-A2=$("$SCR/board-ask" --runnable no "글꼴 정할까?" --options "A => 둥근|B => 각진" --recommend A --background "제목 글꼴 후보 둘" --terms 없음 --doc "$DOC")
-labels "$A2" | grep -q 'slack:D-B' && ok "스위치 파일 있으면 board-ask 가 새 결정 카드를 바로 보냄" || ko "auto push" "$(labels "$A2")"
 "$SCR/board-ask" --runnable no "칸 빠진 결정" --options "A|B" >/dev/null 2>"$SB/err"; rc=$?
-[ "$rc" = 2 ] && grep -q '배경' "$SB/err" && grep -q '조치' "$SB/err" && [ -z "$(b list --json --limit 0 | jq -r '.[]|select(.title=="칸 빠진 결정")|.id')" ] && ok "board-ask 가 칸 빠진 결정을 종료 2 로 거부(스위치 켜진 상태에서도 카드 안 만듦)" || ko "필수 칸 거부" "rc=$rc $(cat "$SB/err")"
+[ "$rc" = 2 ] && grep -q '배경' "$SB/err" && grep -q '조치' "$SB/err" && [ -z "$(b list --json --limit 0 | jq -r '.[]|select(.title=="칸 빠진 결정")|.id')" ] && ok "board-ask 가 칸 빠진 결정을 종료 2 로 거부(카드 안 만듦)" || ko "필수 칸 거부" "rc=$rc $(cat "$SB/err")"
 A3=$(legacy "옛 결정"); python3 -I "$BS" push "$A3" 2>"$SB/err" >/dev/null; rc=$?
 [ "$rc" = 2 ] && ok "옛 카드를 직접 push 하면 거부(원인·조치)" || ko "옛 카드 push" "rc=$rc"
-BG=$(PYTHONPATH= python3 -I - "$SCR" "$A3" 2>"$SB/err" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1])
-import board_slack
-board_slack.auto_push(sys.argv[2])
-PY
-)
-grep -q 'Slack 카드 못 보냄' "$SB/err" && ok "자동 보내기 실패는 경고만(예외 없음)" || ko "auto push 실패" "$(cat "$SB/err")"
-rm -f "$LRM_HUB_DIR/.board-slack.on"
 
 # ── 설명서(HTML) 첨부·재검사 ──
 rm -f "$SB/notify.args"* "$SB/notify.n"
@@ -235,11 +223,9 @@ assert b.LOCK_HOLD_MAX == 2 * b.SEND_TIMEOUT + 2 * c.BD_TIMEOUT + b.PREVIEW_TIME
 assert b.LOCK_WAIT >= b.LOCK_HOLD_MAX, (b.LOCK_WAIT, b.LOCK_HOLD_MAX)
 PY
 S3=$("$SCR/board-ask" --runnable no "잠금 폴더 막힌 결정" --options "A => 가 됨|B => 나 됨" --recommend A --background "시안이 두 벌이라 하나로 맞춤" --terms 없음 --doc "$DOC")
-mkdir -p "$SB/h2"; : > "$SB/h2/.board-slack-locks"; touch "$SB/h2/.board-slack.on"; rm -f "$SB/notify.args"* "$SB/notify.n"  # 잠금 폴더 자리에 파일을 둬 폴더 생성 실패를 만듦
+mkdir -p "$SB/h2"; : > "$SB/h2/.board-slack-locks"; rm -f "$SB/notify.args"* "$SB/notify.n"  # 잠금 폴더 자리에 파일을 둬 폴더 생성 실패를 만듦
 LRM_HUB_DIR="$SB/h2" python3 -I "$BS" push "$S3" 2>"$SB/err" >/dev/null; rc=$?
 [ "$rc" = 3 ] && grep -q '조치' "$SB/err" && grep -q '잠금 폴더' "$SB/err" && ! grep -q Traceback "$SB/err" && [ ! -f "$SB/notify.args" ] && ok "잠금 폴더를 못 만들면 종료 3·원인·조치(traceback 없음, 전송 안 함)" || ko "잠금 폴더 실패" "rc=$rc $(cat "$SB/err")"
-LRM_HUB_DIR="$SB/h2" "$SCR/board-ask" --runnable no "잠금 폴더 막힌 자동 결정" --options "A => 가 됨|B => 나 됨" --recommend A --background "시안이 두 벌이라 하나로 맞춤" --terms 없음 --doc "$DOC" >/dev/null 2>"$SB/err"; rc=$?
-[ "$rc" = 0 ] && grep -q '잠금 폴더' "$SB/err" && ! grep -q Traceback "$SB/err" && ok "board-ask 자동 보내기도 잠금 실패에 경고만 남기고 traceback 없이 끝남" || ko "board-ask 잠금 실패" "rc=$rc $(cat "$SB/err")"
 # bd 를 못 찾으면 로그뿐 아니라 Slack 경고(10분에 한 번)
 rm -f "$SB/notify.args"* "$SB/notify.n" "$LRM_HUB_DIR/.board-lookup-warn"
 for i in 1 2; do

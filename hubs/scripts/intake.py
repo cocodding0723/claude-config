@@ -443,16 +443,12 @@ def is_partial(text: str, attached: bool) -> bool:
     return attached or len(ledger.clean(text)) > LINE_MAX
 
 
-REPLY_NOTE = " (답할 곳: Slack thread {ts} — hub_report.py add --kind info --reply-to {ts} --text '답')"
-TS_RE = re.compile(r"\d{1,12}\.\d{1,9}|\d{17,20}")  # Slack ts 또는 Discord 메시지 ID
-
-
 def line_for(rid: str, text: str, attached: bool = False, ts: str = "") -> str:
-    """허브 하달문 한 줄. ts(원본 Slack 메시지)가 있으면 답을 그 스레드로 올릴 수 있게 끝에 답할 곳과 사용 예를 붙임"""
+    """허브 하달문 한 줄. ts 는 옛 호출 호환용(쓰지 않음)"""
     one = ledger.clean(text)
     line = f"[접수 #{rid}] " + (one if len(one) <= LINE_MAX else one[: LINE_MAX - 1] + "…")
     line = line + PARTIAL_NOTE if is_partial(text, attached) else line
-    return line + REPLY_NOTE.format(ts=ts) if TS_RE.fullmatch(ts or "") else line
+    return line
 
 
 def mark_failed(conf: Conf, rid: str, hub: str, why: str, now: float) -> None:

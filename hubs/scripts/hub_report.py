@@ -40,13 +40,11 @@ KINDS = {
     "warn": ("⚠️", "경고", "warn"),
     "doc": ("📄", "문서", "doc"),
 }
-THREAD_KINDS = ("info", "done", "warn")  # --thread(지정 스레드)에 답글로 올릴 수 있는 종류. Slack 에서 온 질문의 답(info·done·warn)이 그 스레드로 감. decide 는 --card 스레드로만
 ORIGIN_KINDS = ("decide", "done")  # 작업 번호·출처 카드가 없으면 거부하는 종류. 나머지는 경고만
 FEATURE_HUB = "feat-"  # feature_open.sh 가 만드는 기능 허브 이름 머리. 출처는 기능 epic
 BROADCAST_KINDS = ("decide", "done", "warn", "block")  # 사용자가 봐야 하는 보고. 스레드 답글이어도 DM 목록에 함께 보임. info 는 --broadcast 를 줄 때만
 DECISION_ID_RE = re.compile(r"D-[0-9A-Za-z]{1,16}", re.A)  # slack_notify.sh 의 decision_id 규칙과 같은 정의. 접수·전송 양쪽이 이걸 씀
 DECISION_ID_ERR = "--decision-id 형식 오류: D-영문·숫자 1~16자 — 예 D-0001"
-TS_RE = re.compile(r"^(?:\d{1,12}\.\d{1,9}|\d{17,20})$")  # Slack ts 또는 Discord 메시지 ID(snowflake)
 CARD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")  # 작업판 카드 id(예 lrm-q5o.4)
 MAX_LINES, MAX_CHARS, MAX_TITLE = 3, 400, 40  # 본문 3줄 이내. decide 첫 줄은 양식 A 제목 상한
 DOC_LINES = 5  # doc 은 쉬운 말 요약 3~5줄 + 첨부(봇 항목에서 이미지 미리보기로 바뀜)
@@ -94,14 +92,13 @@ def outbox_path() -> str:
 
 def reuse_check(did: str, title: str) -> None:
     """이미 다른 질문에 쓰인 결정 번호면 ReportError. 판정은 decide_card.reuse_problem 한 곳(접수와 slack_notify.sh 가 같이 씀).
-    원천: 이 outbox(허브 보고)·보낸 카드 기록(slack-sent.jsonl). 기록을 못 읽으면 경고만.
+    원천: 이 outbox(허브 보고). 기록을 못 읽으면 경고만.
     전송 때는 제목의 티켓·커밋 번호가 참고 줄로 빠져 있어, outbox 제목은 번호를 뺀 모양도 같은 질문으로 봄(자기 기록과 어긋나 거부되지 않게)"""
     def asked(shape):
         return lambda r: decide_card.first_line(shape(str(r.get("text") or ""))) if r.get("kind") == "decide" else ""
     why, warn = decide_card.reuse_problem(did, title, [
         (outbox_path(), asked(bullet_body)),
-        (outbox_path(), asked(str)),  # 거부 안내에는 번호가 든 원래 제목이 보이게 뒤에 둠
-        (os.path.join(HUB_DIR, "slack-sent.jsonl"), lambda r: r.get("title"))])
+        (outbox_path(), asked(str))])  # 거부 안내에는 번호가 든 원래 제목이 보이게 뒤에 둠
     if warn:
         print(warn, file=sys.stderr)
     if why:
@@ -206,49 +203,6 @@ def path_problem(text: str, files) -> str:
     if not miss:
         return ""
     return f"본문에 로컬 경로({', '.join(miss[:3])})가 있는데 같은 파일이 --file 첨부로 오지 않음 — 사용자는 경로를 열 수 없으니 --file 로 첨부하거나 본문에서 경로를 뺌"
-
-
-MENTION_RE = re.compile(r"(?<![0-9A-Za-z-])D-[0-9A-Za-z]{1,16}(?![0-9A-Za-z])", re.A)
-WAIT_RE = re.compile(r"대기|선택(?!됨|했|함|\s*완료)|눌러|누르|고르|답해")  # 같은 줄에 결정 번호와 함께 있으면 '아직 답을 기다림' 표기로 봄
-ANSWER_BRIEF = 30
-
-
-def mention_check(text: str, hub_dir: str = "") -> tuple:
-    """본문(참고 줄 포함)이 언급한 결정 번호의 카드 상태 판정. (links, warns) — 둘 다 문자열 목록, 전송기·slack_notify.sh 가 같이 씀(판정 한 곳).
-    links: 가장 최근 카드가 열려 있는 [(카드 ts, 번호)] — 호출자가 chat.getPermalink 로 링크를 붙임.
-    warns: 가장 최근 카드가 이미 답으로 닫혔는데 같은 줄에 대기 표현이 있는 경고 문장. 카드가 없으면 어느 쪽에도 없음.
-    기록을 못 읽으면 빈 결과(전송을 막지 않음)"""
-    seen = []
-    for m in MENTION_RE.finditer(text or ""):
-        if m.group(0) not in seen:
-            seen.append(m.group(0))
-    if not seen:
-        return [], []
-    import answer_store  # 늦은 import: 접수(add)는 이 모듈을 안 씀
-    try:
-        store = answer_store.AnswerStore(hub_dir or HUB_DIR)
-        cards = {}
-        for c in store.cards():
-            cards[c["decision_id"]] = c  # 오래된 순이라 마지막이 가장 최근 카드
-    except (OSError, ValueError, KeyError):
-        return [], []
-    links, warns = [], []
-    for did in seen:
-        c = cards.get(did)
-        if not c:
-            continue
-        if not c["by"]:
-            links.append((c["ts"], did))
-            continue
-        if not any(did in ln and WAIT_RE.search(ln) for ln in text.splitlines()):
-            continue
-        rec = store.find_answer(did, c["ts"])[1]
-        said = str(rec.get("option_text") or "카드 닫힘")
-        said = said if len(said) <= ANSWER_BRIEF else said[:ANSWER_BRIEF - 1] + "…"
-        at = rec.get("received_at")
-        day = time.strftime("%m-%d", time.localtime(at)) if isinstance(at, (int, float)) else "?"
-        warns.append(f"{did} 는 {day} 에 답함({said}) — 대기로 쓰지 말 것")
-    return links, warns
 
 
 def secret_file_problem(path: str) -> str:
@@ -427,11 +381,11 @@ def plain_filter(lines: list, strict: bool) -> "tuple[list, list]":
 
 
 def make_report(hub, task, kind, text, files, options=None, recommend=None, decision_id=None, reversible=None,
-                thread=None, no_doc=False, card=None, ws=None, broadcast=False, top=False, strict=True, tier=None) -> dict:
+                no_doc=False, card=None, ws=None, broadcast=False, strict=True, tier=None) -> dict:
     """입력 검증 → 보고 dict(id·at 제외). 잘못되면 ReportError.
     비밀 검사는 모든 입력 필드(hub·task·kind 포함)에 가장 먼저 함. 형식 오류 메시지가 입력을 되비추기 전에 걸러야 비밀이 출력·로그로 새지 않음.
     내부 용어는 거부·줄 빼기 없이 백틱으로 감쌈(plain_filter). strict=False(자동 감시기)는 stderr 안내도 생략"""
-    if has_secret(*[str(v) for v in (hub, task, kind, text, options, recommend, decision_id, reversible, thread, card, ws, *(files or [])) if v]):
+    if has_secret(*[str(v) for v in (hub, task, kind, text, options, recommend, decision_id, reversible, card, ws, *(files or [])) if v]):
         raise ReportError("비밀 값(토큰·키·비밀번호)으로 보이는 내용 포함 — 기록 안 함. 값을 빼고 다시 기록")
     if not hub_status.SLUG_RE.match(hub or ""):
         raise ReportError(f"--hub '{hub}' 형식 오류 — 소문자·숫자·하이픈(예: ui-layer)")
@@ -505,15 +459,7 @@ def make_report(hub, task, kind, text, files, options=None, recommend=None, deci
         raise ReportError("--tier 는 --kind decide 에서만 사용")
     elif any(extra):
         raise ReportError("--options·--recommend·--decision-id·--reversible 는 --kind decide 에서만 사용")
-    if thread:
-        if kind not in THREAD_KINDS:
-            raise ReportError(f"--thread 는 --kind {'|'.join(THREAD_KINDS)} 에서만 사용")
-        if not TS_RE.match(thread):
-            raise ReportError("--thread 형식 오류 — Slack 메시지 ts(숫자.숫자, 예 1730790000.123456)")
-        rep["thread"] = thread
     if card:
-        if thread:
-            raise ReportError("--card 와 --thread 는 함께 쓰지 않음 — 카드 스레드는 전송기가 정함. 하나만 지정")
         if not CARD_RE.match(card):
             raise ReportError("--card 형식 오류 — 작업판 카드 id(예 lrm-q5o.4)")
         rep["card"] = card
@@ -525,10 +471,6 @@ def make_report(hub, task, kind, text, files, options=None, recommend=None, deci
         rep["ws"] = ws
     if broadcast:
         rep["broadcast"] = True
-    if top:
-        if kind != "decide" or thread:
-            raise ReportError("--top 은 결정 카드(--kind decide)만, --thread 없이 — 결정 카드를 스레드 밖 새 메시지로 올리는 옵션")
-        rep["top"] = True
     return rep
 
 
@@ -571,13 +513,9 @@ def valid_record(d) -> bool:
         return False
     if d.get("tier") is not None and not isinstance(d["tier"], str):
         return False
-    if d.get("thread") is not None and not (isinstance(d["thread"], str) and TS_RE.match(d["thread"]) and d["kind"] in THREAD_KINDS):
-        return False
-    if d.get("card") is not None and not (isinstance(d["card"], str) and CARD_RE.match(d["card"]) and not d.get("thread")):
+    if d.get("card") is not None and not (isinstance(d["card"], str) and CARD_RE.match(d["card"])):
         return False
     if d.get("broadcast") is not None and d["broadcast"] is not True:
-        return False
-    if d.get("top") is not None and not (d["top"] is True and d["kind"] == "decide"):
         return False
     if d.get("ws") is not None and not (isinstance(d["ws"], str) and d["ws"].startswith("/") and d.get("card")):
         return False
@@ -699,8 +637,7 @@ def build_parser() -> argparse.ArgumentParser:
                "  hub_report.py add --hub ui-layer --task 없음 --kind info --text '리뷰 대기 중'\n"
                "  hub_report.py add --hub ui-layer --task C0012 --kind decide --no-doc --text $'알림 시각 정하기\\n배경: 알림 개편 중, 시각이 화면마다 달라 하나로 맞추려 함\\n용어: 푸시 — 앱 밖 알림' \\\n"
                "      --options '1=오전 9시 => 출근 전에 도착,2=오전 10시 => 업무 시작 뒤에 도착' --recommend 1 --decision-id D-0101\n"
-               "  hub_report.py add --hub ui-layer --task 없음 --kind info --reply-to 1730790000.123456 --text 'Slack 질문 답: 원인은 캐시'\n"
-                              "  hub_report.py add --hub feat-mail --task 없음 --kind info --card lrm-q5o.4 --ws ~/orca/workspaces/claude-config/feat-x --text '시작: 작업 공간 열림'\n"
+                                             "  hub_report.py add --hub feat-mail --task 없음 --kind info --card lrm-q5o.4 --ws ~/orca/workspaces/claude-config/feat-x --text '시작: 작업 공간 열림'\n"
                "환경: LRM_HUB_DIR, LRM_REPORT_OUTBOX\n"
                "종료 코드: 0 기록(중복 무시 포함), 1 파일 읽기·쓰기 실패, 2 인자·입력 오류(비밀 값 포함)")
     sub = p.add_subparsers(dest="cmd", required=True, parser_class=Parser)
@@ -715,10 +652,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--decision-id", help="(decide) 결정 번호 D-영문·숫자")
     a.add_argument("--reversible", help="(decide) 쉬움|보통|어려움")
     a.add_argument("--tier", help="(decide) 결정 등급 auto|proceed|block. auto 는 카드 없이 추천안 진행·묶음 보고, proceed 는 카드를 보내고 추천안으로 먼저 진행. 상한은 hubs/decide_tiers.tsv")
-    a.add_argument("--thread", "--reply-to", dest="thread", help="봇 DM 안의 기존 Slack 스레드 ts(숫자.숫자)에 답글로 올림(채널 지정 불가). info·done·warn 만. 하달문 '답할 곳: thread <ts>' 의 ts 를 씀. 진행 스레드 한 줄은 생략")
-    a.add_argument("--card", help="작업판 카드 id. 그 카드의 Slack 스레드 답글로 올라감(스레드는 카드의 첫 보고 때만 열림). decide 도 그 스레드 안에 올라감. --thread 와 함께 쓰지 않음")
+    a.add_argument("--card", help="작업판 카드 id. 보고가 그 카드의 봇 항목으로 감")
     a.add_argument("--broadcast", action="store_true", help=f"스레드 답글을 DM 목록에도 보이게 함. 사용자가 봐야 하는 진행 보고(확인·검수 요청)에 사용. {'·'.join(BROADCAST_KINDS)} 는 주지 않아도 보임")
-    a.add_argument("--top", action="store_true", help="(decide 전용) 결정 카드를 스레드 안이 아니라 새 메시지로 올림. 사용자가 '새 메시지로 올려'라고 했을 때만. --card·--ws 는 그대로 줘서 답이 이 세션으로 오게 함")
     a.add_argument("--ws", help="(--card 와 함께) 담당 작업 공간 절대 경로. 카드 스레드 답을 그 작업 공간 세션에 전달하는 근거")
     a.add_argument("--no-doc", action="store_true", help="(decide) 근거 문서 없는 결정임을 명시. decide 는 --file 없이는 이게 있어야 기록됨")
     a.add_argument("--dry-run", action="store_true", help="쓰지 않고 기록될 보고만 출력")
@@ -727,7 +662,7 @@ def build_parser() -> argparse.ArgumentParser:
     ck = sub.add_parser("check-text", help="본문(표준 입력)의 로컬 경로·첨부 파일 검사", description="알림 스크립트가 부르는 검사. 본문에 로컬 문서·이미지·영상 경로가 있는데 같은 파일이 첨부로 오지 않거나 첨부가 민감 파일이면 종료 코드 2.")
     ck.add_argument("--attached", action="append", default=[], help="이 메시지가 첨부하거나 같은 보고에서 따로 첨부하는 파일(반복 가능)")
     ck.add_argument("--kind", help="알림 종류. decide 카드 자체에는 결정 번호 언급 판정을 하지 않음")
-    ck.add_argument("--hub-dir", help="보낸 카드 기록(slack-sent.jsonl)·답 기록이 있는 작업 폴더(기본 LRM_HUB_DIR)")
+    ck.add_argument("--hub-dir", help="(사용 안 함, 옛 호출 호환)")
     dc = sub.add_parser("check-decide", help="결정 카드 필수 항목 검사(본문은 표준 입력)", description="알림 스크립트가 부르는 검사. 본문에 '배경:'·'용어:' 줄이 없거나 --options 에 선택지 결과가 없으면, D-RDY 카드에 '로컬 QA:' 줄이 없으면 종료 코드 2.")
     dc.add_argument("--decision-id", help="있으면 이미 다른 질문에 쓰인 번호인지도 검사")
     dc.add_argument("--options", help="있으면 선택지마다 결과 칸도 검사. 없으면 본문만(--choices 카드)")
@@ -747,7 +682,7 @@ def main(argv=None) -> int:
                 sys.stderr.write(f"작업 번호 자동: {guess} — 장부에서 허브 {args.hub} 가 맡은 작업. 다르면 --task 로 지정\n")
                 args.task = guess
             rep = make_report(args.hub, args.task, args.kind, args.text, args.files,
-                              args.options, args.recommend, args.decision_id, args.reversible, args.thread, args.no_doc, args.card, os.path.expanduser(args.ws) if args.ws else None, args.broadcast, args.top, strict=not args.auto, tier=args.tier)
+                              args.options, args.recommend, args.decision_id, args.reversible, args.no_doc, args.card, os.path.expanduser(args.ws) if args.ws else None, args.broadcast, strict=not args.auto, tier=args.tier)
             if why := origin_problem(rep, args.auto):
                 if rep["kind"] in ORIGIN_KINDS:
                     raise ReportError(why)
@@ -782,12 +717,6 @@ def main(argv=None) -> int:
             body = sys.stdin.read()
             if why := path_problem(body, args.attached):
                 raise ReportError(why)
-            if args.kind != "decide":  # 표준 출력 규약: 'link<TAB>카드 ts<TAB>번호' 열린 카드 링크 요청, 'warn<TAB>문장' 닫힌 결정 경고
-                links, warns = mention_check(body, args.hub_dir or "")
-                for ts, did in links:
-                    print(f"link\t{ts}\t{did}")
-                for w in warns:
-                    print(f"warn\t{w}")
         else:
             rows = read_outbox(path)
             if args.json:

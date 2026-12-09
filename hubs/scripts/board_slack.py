@@ -7,7 +7,6 @@
 설명서: 카드 설명의 '설명서: <html>' 줄을 보내기 직전에 다시 검사해(board_cards.doc_gaps) 카드 스레드에 첨부하고, 모바일 미리보기 PNG 도 붙임(실패해도 카드는 유지).
 답 받기: 버튼 답(slack_socket.py) → 결정 번호로 카드를 찾아 board-answer 와 같은 처리(원문 코멘트 + 닫기).
        직접 입력이 질문이면 코멘트만 남기고 카드는 열어 둠. 작업판 카드가 아닌 결정 번호는 손대지 않음(옛 허브·메인 전달 그대로).
-자동 보내기 스위치: <LRM_HUB_DIR>/.board-slack.on 파일이 있을 때만 board-ask 가 새 결정 카드를 바로 보냄. 기본 꺼짐(봇 꺼짐).
 
 양식 검사: 알림 스크립트(slack_notify.sh)에 건조 경로가 없어, 같은 폴더 slack_notify.sh 안의 양식 A 검사 코드(FORM_PY: 양식 A·선택지 80자·이모지 이름)와
        hub_report.py check-text(본문 로컬 경로·비밀 첨부)를 꺼내 그대로 돌림. push --dry-run 도 이 검사를 거치므로 건조 실행 통과 = 실제 전송 통과. 본문 티켓 번호(LRM-n)·커밋 해시는 맨 아래 '참고:' 줄로 자동 이동하고,
@@ -34,7 +33,6 @@ import decide_card  # noqa: E402
 
 HUB_DIR = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
 NOTIFY = os.environ.get("LRM_NOTIFY") or os.path.join(HUB_DIR, "slack_notify.sh")
-SWITCH = os.path.join(HUB_DIR, ".board-slack.on")
 SENT_LOG = os.environ.get("LRM_SENT_LOG") or os.path.expanduser("~/.config/lrm-hubs/slack-sent.jsonl")  # 알림 스크립트가 보낸 뒤 남기는 기록(위치는 알림 스크립트가 HOME 기준으로 고정)
 LABEL = "slack:"
 ID_HEAD, ID_MAX = "D-B", 16  # slack_notify 결정 번호 규칙: D- 뒤 영문·숫자 1~16자
@@ -395,17 +393,6 @@ def answer(did, text, keep_open=False):
         return None
     ns = argparse.Namespace(id=cid, text=text, keep_open=keep_open, dry_run=False, from_slack=True)
     return cards.answer(ns)
-
-
-def auto_push(card_id):
-    """board-ask 가 새 결정 카드를 만든 직후 부름. 스위치 파일이 없으면 아무것도 안 함. 실패는 카드 생성을 막지 않음"""
-    if not os.path.exists(SWITCH):
-        return None
-    try:
-        return push(card_id)
-    except cards.Fail as e:
-        print(f"board-ask: Slack 카드 못 보냄 — {e}", file=sys.stderr)
-        return None
 
 
 def main(argv):
