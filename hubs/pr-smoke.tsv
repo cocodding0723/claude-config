@@ -33,8 +33,7 @@ device	R5CR30EPYZF:A42:wipe
 device_tool	~/.config/lrm-hubs/device_test.py	기기 잠금·설치·실행·녹화·logcat 명령(claude-config feat/device-test). 없으면 실행 단계 실패로 보고
 adb_port	5038	device_test·adb 가 쓰는 전용 adb 서버 포트(Unity 번들 adb 재시작 영향 회피)
 app	com.basakansoft.loverevolutionmaker.dev	개발 빌드 패키지
-apk_fetch_branch	dev	CI 개발 APK(release-build 의 android-dev-build-*)를 받을 브랜치(device_test fetch). 빌드 시작 시각이 PR 병합보다 이르면 그 PR 은 빌드 미포함
-apk	~/lrm-apk-build/build/Android/LoveRevolutionMaker.apk	apk_fetch_branch 가 비었을 때만 쓰는 APK 파일. 수정 시각이 PR 병합보다 이르면 그 PR 은 빌드 미포함. 로컬 Unity 빌드는 로딩에서 멈추니 쓰지 않음
+apk_branch		CI 개발 APK(release-build 의 android-dev-build-*, CI 개발 키 서명)를 받을 브랜치. 비면 가장 최근 개발 빌드(오너 결정 12-09). 로컬 Unity 빌드는 로딩에서 멈춰 쓰지 않음. 빌드 소스 커밋에 PR 병합 커밋이 없으면 그 PR 은 빌드 미포함
 lock_owner	pr-smoke:{day}	기기 잠금 주인 이름
 lock_wait	1800	빈 기기 대기(초). 넘기면 그 기기는 실패로 기록
 install_timeout	600	설치 1회 제한(초)

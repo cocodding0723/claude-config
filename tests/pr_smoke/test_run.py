@@ -53,11 +53,6 @@ class FakeTool:
 class Run(unittest.TestCase):
     def setUp(self):
         self.root = helpers.hub(self)
-        self.apk = os.path.join(self.root, "app.apk")
-        with open(self.apk, "w") as f:
-            f.write("apk")
-        os.utime(self.apk, (2000000000, 2000000000))  # 2033년: 모든 PR 보다 새 빌드
-        helpers.edit_policy(self.root, apk=self.apk, apk_fetch_branch=None)
         self.day = "2026-12-09"
         self.write_scen([self.scen(1, "explore"), self.scen(2, "skip")])
 
@@ -127,9 +122,9 @@ class Run(unittest.TestCase):
         self.assertIn("잠금 실패", res["devices"]["A42"]["error"])
         self.assertFalse(any(c[0] == "R5CR30EPYZF" and c[1] == "install" for c in tool.calls))
 
-    def test_not_in_build_when_apk_older(self):
-        os.utime(self.apk, (1000000000, 1000000000))
+    def test_not_in_build_when_merge_commit_missing(self):
         tool = FakeTool()
+        tool.contains = lambda repo, head, sha: False
         res = self.go(tool, devices=["S24"])
         self.assertEqual(res["devices"]["S24"]["prs"]["1"], "not_in_build")
         self.assertFalse(any(c[1] == "launch" for c in tool.calls))
@@ -151,18 +146,18 @@ class Run(unittest.TestCase):
         shells = [a for a in tool.adbs if a[1] == "shell" and "am" in a]
         self.assertEqual(shells[0][2:], ("am", "start", "-n", "com.basakansoft.loverevolutionmaker.dev/x", "--es", "lrm_entry", "shop"))
 
-    def test_ci_apk_fetch_and_build_time(self):
-        helpers.edit_policy(self.root, apk_fetch_branch="dev")
+    def test_ci_apk_latest_and_commit_inclusion(self):
         self.write_scen([dict(self.scen(1, "explore"), sha="in"), dict(self.scen(2, "explore"), sha="out")])
         tool = FakeTool()
-        tool.fetch = lambda branch, repo: ("/ci/app.apk", "head1")
+        asked = []
+        tool.fetch = lambda branch, repo: asked.append(branch) or ("/ci/app.apk", "head1")
         tool.contains = lambda repo, head, sha: sha == "in"
         res = self.go(tool, devices=["A42"])
         self.assertEqual(res["devices"]["A42"]["prs"], {"1": "ran", "2": "not_in_build"})
         self.assertIn(("R5CR30EPYZF", "install", "--apk", "/ci/app.apk"), [c[:4] for c in tool.calls])
+        self.assertEqual(asked, [""])  # 브랜치 없이 가장 최근 개발 빌드
 
     def test_ci_apk_fetch_failure_stops_run(self):
-        helpers.edit_policy(self.root, apk_fetch_branch="dev")
         tool = FakeTool()
 
         def fail(branch, repo):

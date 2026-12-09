@@ -4,7 +4,7 @@
 단계 스크립트(pr_smoke_collect·run·judge·file·report)를 차례로 부름. 각 단계는 따로 다시 돌릴 수 있음(--day 같은 값).
 night: 수집이 실패하면 멈춤. 실행이 실패해도(도구·기기 없음) 판정·실패 처리는 돌아 확인 불가로 남김.
 모드(qa-pr-smoke.mode): off 면 night 은 아무것도 안 함. dry 는 기기 실행·판정까지 하고 발급·큐·보고 전송은 안 함. on 은 전부.
-precheck: 실행 전 확인(gh 인증·기기 도구·기기 2대 연결·APK·ffmpeg·Pillow·Jira 설정·qa-fix.mode). 하나라도 빠지면 종료 1.
+precheck: 실행 전 확인(gh 인증·기기 도구·기기 2대 연결·CI 개발 APK·ffmpeg·Pillow·Jira 설정·qa-fix.mode). 하나라도 빠지면 종료 1.
 기록: 회차 폴더 night.json(단계별 결과·종료 코드).
 
 사용: pr_smoke.py precheck | night [--day D] | morning [--day D]
@@ -84,16 +84,16 @@ def precheck(root: str, run=subprocess.run, tool=None) -> dict:
                 add(f"기기 {d.name}", True)
             except pr_smoke_run.StepError as err:
                 add(f"기기 {d.name}", False, f"{err} — 무선 디버깅 켜기·adb -P {pol.text('adb_port')} connect")
-    branch = pol.text("apk_fetch_branch")
-    if branch and not missing:
+    branch = pol.text("apk_branch")
+    name = f"CI 개발 APK({branch or '최신'})"
+    if missing:
+        add(name, False, "기기 도구 설치 뒤 다시")
+    else:
         try:
             tool.fetch(branch, pol.text("repo"))
-            add(f"CI 개발 APK({branch})", True)
+            add(name, True)
         except pr_smoke_run.StepError as err:
-            add(f"CI 개발 APK({branch})", False, f"{err} — release-build 를 {branch} 에 개발 빌드로 실행")
-    elif not branch:
-        apk = pol.path("apk")
-        add("개발 APK", os.path.isfile(apk), f"{apk} 없음 — pr-smoke.tsv apk_fetch_branch 또는 apk 확인")
+            add(name, False, f"{err} — release-build 개발 빌드 산출물 확인")
     add("ffmpeg", shutil.which("ffmpeg"), "brew install ffmpeg")
     add("Pillow python", os.path.isfile(pol.path("image_python")), "기준 화면 비교만 빠짐(입구 없을 땐 영향 없음)")
     jira_env = os.path.isfile(os.path.join(root, "slack-bot.env")) and os.path.isfile(os.environ.get("LRM_QA_CONF", os.path.join(root, "qa-bot.json")))

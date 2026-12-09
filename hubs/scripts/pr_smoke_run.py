@@ -6,7 +6,7 @@
         explore 면 입구가 없어 monkey 무작위 조작(앱 안 한정, 시스템 키 0%, seed = PR 번호라 재현 가능),
         skip 은 기기를 쓰지 않음.
   설치 서명 충돌·버전 하향이면 device 가 wipe 인 기기(S24)만 .dev 앱을 데이터째 지우고 다시 설치. keep 기기는 실패로 남김.
-  APK 가 PR 병합보다 오래되면 그 PR 은 빌드 미포함(not_in_build)으로 기록하고 기기를 쓰지 않음.
+  설치 APK 는 CI 개발 빌드(device_test fetch, apk_branch 가 비면 가장 최근). PR 병합 커밋이 빌드 소스 커밋에 없으면 빌드 미포함(not_in_build)으로 기록하고 기기를 쓰지 않음.
 기기 명령은 Tool 주입점(기본 device_test.py CLI + 전용 adb 서버). 시험은 가짜 Tool.
 점검 항목(체크리스트)은 사람 말이라 이 단계는 조작하지 않음. 판정 단계가 로그·화면으로 볼 수 있는 것만 판정하고 나머지는 확인 불가로 남김.
 
@@ -68,8 +68,8 @@ class Tool:
         return res
 
     def fetch(self, branch: str, repo: str) -> tuple:
-        """CI 개발 APK 받기(device_test fetch). (APK 경로, 빌드 소스 커밋). 커밋은 PR 포함 판정에 씀. 모르면 빈 문자열"""
-        res = self.call("fetch", "--branch", branch, "--repo", repo, timeout=1800)
+        """CI 개발 APK 받기(device_test fetch, branch 가 비면 가장 최근 개발 빌드). (APK 경로, 빌드 소스 커밋). 커밋은 PR 포함 판정에 씀. 모르면 빈 문자열"""
+        res = self.call("fetch", *(["--branch", branch] if branch else []), "--repo", repo, timeout=1800)
         try:
             head = self._run(["gh", "run", "view", str(res["run"]), "-R", repo, "--json", "headSha", "-q", ".headSha"],
                              capture_output=True, text=True, timeout=self.timeout).stdout.strip()
@@ -112,9 +112,9 @@ class DeviceRun:
     """기기 1대 회차. 결과는 runs/<pr>-<기기>/run.json 과 runs/device-<기기>.json"""
 
     def __init__(self, pol: core.Policy, tool: Tool, dev: core.Device, day_path: str, scen: list, owner: str,
-                 sleep=time.sleep, clock=time.time, apk: tuple = None) -> None:
+                 sleep=time.sleep, clock=time.time, apk: tuple = ("", "")) -> None:
         self.pol, self.tool, self.dev, self.day_path, self.scen, self.owner = pol, tool, dev, day_path, scen, owner
-        self.apk, self.head = apk or (pol.path("apk"), None)
+        self.apk, self.head = apk
         self.sleep, self.clock = sleep, clock
         self.out = {"device": dev.name, "serial": dev.serial, "lock": False, "install": "", "wiped": False, "prs": {}}
         self.stop = threading.Event()
@@ -178,15 +178,8 @@ class DeviceRun:
         return {"status": res["status"], "dir": rd}
 
     def in_build(self, s: dict) -> bool:
-        """CI APK 는 빌드 소스 커밋에 PR 병합 커밋이 들었는지, 파일 APK 는 수정 시각이 병합보다 늦은지"""
-        if self.head is not None:
-            return self.tool.contains(self.pol.text("repo"), self.head, s.get("sha", ""))
-        try:
-            built = os.path.getmtime(self.apk)
-        except OSError:
-            return False
-        merged = datetime.datetime.fromisoformat(s["merged_at"].replace("Z", "+00:00")).timestamp()
-        return built >= merged
+        """PR 병합 커밋이 CI 빌드 소스 커밋에 들었는가"""
+        return self.tool.contains(self.pol.text("repo"), self.head, s.get("sha", ""))
 
     def steps(self, s: dict, rd: str, res: dict) -> bool:
         """녹화는 실행 전부터(부팅 크래시도 찍힘). 녹화 끝·로그는 앞 단계가 실패해도 시도"""
@@ -261,13 +254,10 @@ def run(root: str, day: str, tool: Tool = None, prs: list = None, devices: list 
     devs = [d for d in pol.devices if not devices or d.name in devices]
     owner = pol.text("lock_owner").format(day=day)
     path = core.day_dir(root, day)
-    branch = pol.text("apk_fetch_branch")
-    apk = None
-    if branch:  # CI 개발 APK. 로컬 빌드는 개발 서버 원격 카탈로그와 번들 이름이 달라 로딩에서 멈춤(12-09)
-        try:
-            apk = tool.fetch(branch, pol.text("repo"))
-        except StepError as err:
-            raise qa_policy.PolicyError(f"CI 개발 APK 받기 실패: {err}") from None
+    try:  # CI 개발 APK(CI 개발 키 서명). 로컬 빌드는 개발 서버 원격 카탈로그와 번들 이름이 달라 로딩에서 멈춤(12-09)
+        apk = tool.fetch(pol.text("apk_branch"), pol.text("repo"))
+    except StepError as err:
+        raise qa_policy.PolicyError(f"CI 개발 APK 받기 실패: {err}") from None
     runners = [DeviceRun(pol, tool, d, path, scen, owner, sleep, clock, apk) for d in devs]
     threads = [threading.Thread(target=r.run, name=r.dev.name, daemon=True) for r in runners]
     try:

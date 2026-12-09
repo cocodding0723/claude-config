@@ -67,8 +67,8 @@ M -> P : send --url → hub_report 3줄
 2. `device_test.py install --apk <apk>` 1회. 서명 충돌이나 버전 하향(먼저 깔린 빌드의 versionCode 가 더 큼)이면 `wipe` 기기만 `.dev` 앱을 데이터째 지우고 다시 설치한다. 12-09 오너 허락으로 S24·A42 둘 다 `wipe` 다(A42 에는 디버그 키로 서명한 로컬 빌드가 깔려 있었다). `keep` 기기는 지우지 않고 그 기기를 실패로 남긴다.
 3. PR 마다: 앱 정지 → 녹화 시작 → `launch --clear-log --restart` → 25초 대기 → 조작 → 스크린샷 → 녹화 끝 → `logs --filter all` → `dumpsys activity exit-info` → 앱 정지.
    - 조작: `entry` 면 `entry_cmd` 로 그 화면 진입 뒤 90초 대기. `explore` 면 `monkey -p <앱> -s <PR 번호>` 무작위 조작 400회(시스템 키·앱 전환 0%). seed 가 PR 번호라 같은 명령으로 재현된다.
-   - 설치 APK 는 `apk_fetch_branch`(기본 `dev`) 의 CI 개발 빌드(`release-build` 의 `android-dev-build-*`)를 `device_test.py fetch` 로 받는다. 로컬 Unity 빌드는 개발 서버 원격 카탈로그와 번들 이름이 달라 로딩 10% 에서 멈춘다(12-09 실측).
-   - PR 병합 커밋이 CI 빌드 소스 커밋의 조상이 아니면(GitHub compare) 그 PR 은 `not_in_build` 로 남기고 기기를 쓰지 않는다. `apk_fetch_branch` 를 비우면 `apk` 파일을 쓰고 수정 시각으로 판정한다.
+   - 설치 APK 는 가장 최근 CI 개발 빌드(`release-build` 의 `android-dev-build-*`, CI 개발 키 서명)다. `device_test.py fetch` 로 받고, `apk_branch` 를 채우면 그 브랜치의 최근 빌드를 받는다(오너 결정 12-09: 새로 빌드하지 않음). 로컬 Unity 빌드는 개발 서버 원격 카탈로그와 번들 이름이 달라 로딩 10% 에서 멈춰 쓰지 않는다(12-09 실측).
+   - PR 병합 커밋이 CI 빌드 소스 커밋의 조상이 아니면(GitHub compare) 그 PR 은 `not_in_build` 로 남기고 기기를 쓰지 않는다. CI 개발 빌드가 release 브랜치에서만 돌면 dev 에만 병합된 PR 은 모두 `not_in_build` 다.
 4. 반납. 중간 실패·SIGTERM 에도 반납한다(임대 30분이 지나면 잠금은 자동으로 풀린다).
 
 녹화는 실행 전에 시작해 부팅 중 튕김도 찍는다. 녹화 끝·로그 수집은 앞 단계가 실패해도 시도한다.
@@ -119,7 +119,7 @@ python3 ~/.config/lrm-hubs/pr_smoke_report.py send --day <전날> --url <Artifac
 
 ### precheck 항목
 
-정책 표 · 모드 · gh 인증 · 기기 도구(`device_test.py`) · 기기 2대 연결(포트 5038) · 개발 APK · ffmpeg · Pillow python(선택) · Jira 설정(on) · `qa-fix.mode` 상태(참고).
+정책 표 · 모드 · gh 인증 · 기기 도구(`device_test.py`) · 기기 2대 연결(포트 5038) · CI 개발 APK 받기 · ffmpeg · Pillow python(선택) · Jira 설정(on) · `qa-fix.mode` 상태(참고).
 
 ### 자동화 등록
 
@@ -164,7 +164,7 @@ python3 ~/.config/lrm-hubs/pr_smoke_report.py send --day <전날> --url <Artifac
 | 의존 | 상태 | 이 런북의 대응 |
 |---|---|---|
 | 기기 잠금·설치·녹화 | `device_test.py`(claude-config `feat/device-test`, 미병합). 잠금·녹화·스크린샷은 두 기기 통과, install 은 확인 중 | `device_tool` 경로로 부름. 설치 전 `~/.config/lrm-hubs/device_test.py` 에 없으면 precheck·실행 실패 |
-| 개발 APK | `release-build.yml` 에 dev 브랜치 성공 개발 빌드가 없음(12-09). 로컬 빌드는 로딩에서 멈춤 | `apk_fetch_branch dev` 로 받음. 없으면 실행 단계 실패, precheck 가 알림 |
+| 개발 APK | CI 개발 빌드는 release 브랜치에서만 돈다(12-09 기준 최근은 release/v1.0.4). dev 브랜치 빌드 없음 | 가장 최근 CI 개발 빌드를 받음. dev 에만 병합된 PR 은 `not_in_build`. dev 개발 빌드가 매일 생겨야 PR 화면까지 본다 |
 | 기능 바로 진입 입구(LRM-1134) | 계획 단계, 코드 없음 | `entry_cmd` 비움 → `monkey` 로 대체 |
 | 기존 크롤러(`device-crawl.sh`) | 크롤러 원본 작업 공간이 지워져 실행 불가 | 대체하지 않고 `monkey` 사용 |
 
