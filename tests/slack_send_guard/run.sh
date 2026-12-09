@@ -59,8 +59,8 @@ case "$msg" in *원인:*조치:*D-SLK*) ok "차단 안내에 원인·조치·결
 # 승인 1건 = 1회: 승인 기록을 심고 한 번 통과, 두 번째는 차단
 did=$(printf '%s' "$msg" | grep -oE 'D-SLK[0-9A-F]+' | head -1)
 HOME="$SB/home" python3 -I - "$did" "$LRM_HUB_DIR" "$HERE/../../hubs/scripts" <<'PY'
-import sys; sys.path.insert(0, sys.argv[3]); import answer_store
-answer_store.AnswerStore(sys.argv[2]).approve("card:" + sys.argv[1], "test")
+import sys; sys.path.insert(0, sys.argv[3]); import approval_ledger
+approval_ledger.Ledger(sys.argv[2]).approve("card:" + sys.argv[1], "test")
 PY
 exp "승인된 글 1회 통과" "$(b "orca slack post @kim x")"
 exp "같은 승인으로 두 번째는 차단" "$(b "orca slack post @kim x")" deny

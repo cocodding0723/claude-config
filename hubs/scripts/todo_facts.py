@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""할 일 행의 근거 조회: 끝난 대상(PR 병합·닫힘, 결정 카드 답, 장부 완료)과 허브(PR head 브랜치의 작업 공간 부모 허브, 결정 카드를 올린 허브).
+"""할 일 행의 근거 조회: 끝난 대상(PR 병합·닫힘, 장부 완료. 결정은 Orca 항목이 추적해 끝난 것으로 봄)과 허브(PR head 브랜치의 작업 공간 부모 허브, 결정 보고를 올린 허브).
 
 읽기 전용. 조회가 실패하면 '모름'(끝났다고 보지 않음, 허브는 '미상')으로 두어 행을 잘못 완료·수정하지 않음.
 PR 조회 결과는 cache(상태 파일의 facts 칸)에 남겨 병합·닫힘은 다시 묻지 않고, 열림은 OPEN_TTL_S 뒤에 다시 물음.
@@ -11,7 +11,6 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import answer_store  # noqa: E402
 import progress_collect as pc  # noqa: E402
 import todo_items  # noqa: E402
 import todo_sync  # noqa: E402
@@ -24,13 +23,9 @@ HUB_MISS_TTL_S = 600  # 못 찾은 값은 짧게(작업 공간이 곧 생길 수
 PR_PREFIX, DEC_PREFIX, LEDGER_PREFIX = "pr:", "decision:", "ledger:"
 
 
-def decision_hubs(reports, sent, known):
-    """결정 번호 → 카드를 올린 허브 slug. hub-reports 기록(decision_id·hub)이 우선, 없으면 보낸 카드 기록의 tag.
-    known: 허브 slug 집합. tag 는 ci-watch 같은 비허브 값도 있어 허브 이름일 때만 씀"""
+def decision_hubs(reports, known):
+    """결정 번호 → 보고를 올린 허브 slug(hub-reports 의 decision_id·hub). known: 허브 slug 집합"""
     out = {}
-    for s in sent:
-        if isinstance(s.get("decision_id"), str) and s.get("form_kind") == "decide" and s.get("tag") in known:
-            out[s["decision_id"]] = s["tag"]
     for r in reports:
         if isinstance(r.get("decision_id"), str) and r.get("hub") in known:
             out[r["decision_id"]] = r["hub"]
@@ -56,7 +51,6 @@ class Facts:
         self.deadline = time.monotonic() + (pc.pr_budget() if budget_s is None else budget_s)
         self.repo_hint = {}  # PR 번호 → 저장소(수집기가 이미 아는 열린 PR)
         self.wts = {}  # repo → 작업 공간 목록
-        self.cards = {}  # 결정 번호 → 닫힘 여부
         self.dec_hubs = {}
         self.ledger = set()
         self.open_ttl = OPEN_TTL_S  # 열린 PR 재조회 간격(호출자가 바꿈)
@@ -135,7 +129,7 @@ class Facts:
                 info = self.pr(t[len(PR_PREFIX):])
                 if info and info["state"] in CLOSED_STATES:
                     out.add(t)
-            elif t.startswith(DEC_PREFIX) and self.cards.get(t[len(DEC_PREFIX):]) is True:
+            elif t.startswith(DEC_PREFIX):  # 결정의 답은 Orca 항목에서 받고 거기서 추적(12-09)
                 out.add(t)
             elif t.startswith(LEDGER_PREFIX) and t[len(LEDGER_PREFIX):] in self.ledger:
                 out.add(t)
@@ -165,7 +159,7 @@ def orca_worktrees(repo):
 
 
 def load_local(facts, hub_dir, ledger_path):
-    """로컬 기록(보낸 카드·받은 답·허브 보고·허브 표·장부)을 읽어 facts 에 채움. 못 읽은 기록은 안내만 남기고 비움(= 모름)"""
+    """로컬 기록(허브 보고·허브 표·장부)을 읽어 facts 에 채움. 못 읽은 기록은 안내만 남기고 비움(= 모름)"""
     import ci_review
     import ledger
     import panel_collect
@@ -174,15 +168,9 @@ def load_local(facts, hub_dir, ledger_path):
     facts.hub_slugs = set(names)
     known = set(names) | {pc.legacy_slug(s) for s in names}  # 이미 쌓인 보고의 hub 값에 옛 별칭(server)이 남아 있음. 새 보고는 slug
     try:
-        sent = panel_collect.jsonl(p("slack-sent.jsonl"))
-        facts.cards = answer_store.AnswerStore(hub_dir).closed_by_did()  # 결정 완료 판정은 answer_store 카드 단위 한 곳
-        try:
-            reports = panel_collect.jsonl(p("hub-reports.jsonl"))
-        except panel_collect.SourceError:
-            reports = []
-        facts.dec_hubs = decision_hubs(reports, sent, known)
+        facts.dec_hubs = decision_hubs(panel_collect.jsonl(p("hub-reports.jsonl")), known)
     except (panel_collect.SourceError, OSError, UnicodeDecodeError):
-        facts.errors.append("결정 카드 기록 읽기 실패 — 결정 행 완료·허브 판정 보류")
+        facts.dec_hubs = {}
     facts.ledger = ledger_done(ledger_path, ledger.read_rows, ledger.DONE)
     return facts
 

@@ -113,14 +113,11 @@ class ApplyTest(test_delegation.DelegationTest):
         self.assertEqual(dt.load_cowork(p), {"present": "block", "away": "auto"})
         self.assertEqual(dt.load_cowork(""), {"present": "auto", "away": "auto"})
 
-    def test_cowork_board_gate_needs_card_and_hold_blocks(self):
+    def test_cowork_board_gate_waits_for_item_answer(self):
         import board_delegation
-        import decide_tier as dt
         self.grant("feat-x", "autopilot", "7d", "자율주행")
-        self.assertFalse(board_delegation.autopilot(["feat-x"], "D-PLANC1", "계획", self.hub))  # 카드 전
-        self.sent_card("D-PLANC1")
-        self.assertTrue(board_delegation.autopilot(["feat-x"], "D-PLANC1", "계획", self.hub))
-        dt.hold(self.hub, "D-PLANC1", "1.1")
+        self.assertFalse(board_delegation.autopilot(["feat-x"], "D-PLANC1", "계획", self.hub))
+        self.sent_card("D-PLANC1")  # Slack 시절 카드 기록은 통과 근거가 아님(12-09, 답은 Orca 항목)
         self.assertFalse(board_delegation.autopilot(["feat-x"], "D-PLANC1", "계획", self.hub))
         self.assertNotIn("delegated", [r["kind"] for r in self.log()])
 

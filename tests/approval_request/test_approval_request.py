@@ -33,8 +33,8 @@ class Base(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {"LRM_HUB_DIR": self.tmp, "LRM_REPORT_OUTBOX": os.path.join(self.tmp, "hub-reports.jsonl"),
                                                 "LRM_APPROVAL_TIERS_DIR": tiers, "LRM_APPROVAL_NOW": "12:05"})
         self.env.start()
-        import answer_store
-        self.store = answer_store.AnswerStore(self.tmp)
+        import approval_ledger
+        self.store = approval_ledger.Ledger(self.tmp)
 
     def tearDown(self):
         self.env.stop()

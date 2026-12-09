@@ -82,36 +82,6 @@ def family_of(epic, cards):
         selected |= added
 
 
-class Decisions:
-    def __init__(self, sent):
-        import answer_store
-        self.store = answer_store.AnswerStore(str(Path(sent).parent))
-        self.sent = []
-        try:
-            with open(sent, encoding="utf-8") as stream:
-                for line in stream:
-                    try:
-                        row = json.loads(line)
-                        if isinstance(row, dict):
-                            self.sent.append(row)
-                    except ValueError:
-                        continue
-        except FileNotFoundError:
-            pass
-        self.inbox, self.done = self.store.read_inbox(), self.store.read_done()
-
-    def waiting(self, epic, children, thread):
-        import pending_judge
-        hubs = {"feat-" + label[len("feature:"):] for label in epic.get("labels", []) if label.startswith("feature:")}
-        cards = {epic["id"], *(c["id"] for c in children)}
-        return [{"title": row.get("title") or row.get("decision_id")} for row in self.sent
-                if pending_judge.is_decision(row)
-                and ((thread and row.get("thread_ts") == thread) or row.get("card") in cards
-                     or (isinstance(row.get("card"), str) and row["card"].startswith(epic["id"] + "."))
-                     or row.get("hub", row.get("tag")) in hubs)
-                and not self.store.judge(self.inbox, self.done, row.get("decision_id", ""), row["ts"])[0]]
-
-
 def compose(reader, epic, children, decisions=(), comments=None):
     """전송기·감사의 동일 본문 계약. decisions는 같은 시점의 미답 결정 입력, comments 생략 시 작업판 조회."""
     if comments is None:

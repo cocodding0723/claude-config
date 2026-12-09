@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-import test_decide as td
+from fake_hub import FakeHub
 from test_server import ServerBase
 
 import test_confirm as tc
@@ -23,10 +23,8 @@ echo "{\\"state\\":\\"${FAKE_PR_STATE:-OPEN}\\",\\"headRefName\\":\\"feat/x\\",\
 """
 
 
-class ApproveTest(ServerBase):
-    prepare_hub = td.DecideTest.prepare
-    fwrite, sends, hub_sends, main_sends = td.DecideTest.fwrite, td.DecideTest.sends, td.DecideTest.hub_sends, td.DecideTest.main_sends
-    write_snap, items, page_token, audit, deliveries = tc.ConfirmTest.write_snap, tc.ConfirmTest.items, tc.ConfirmTest.page_token, tc.ConfirmTest.audit, tc.ConfirmTest.deliveries
+class ApproveTest(FakeHub, ServerBase):
+    write_snap, items, page_token, audit = tc.ConfirmTest.write_snap, tc.ConfirmTest.items, tc.ConfirmTest.page_token, tc.ConfirmTest.audit
 
     def prepare(self):
         self.prepare_hub()
@@ -98,11 +96,10 @@ class ApproveTest(ServerBase):
         for needle in ("Org/Repo#12", "헤드 abc1234", self.item()["title"], "담당 허브", "승인", "병합 실행은 기존 규칙대로"):
             self.assertIn(needle, self.asked[0])
 
-    def test_record_kind_and_delivery_rows(self):
+    def test_record_kind_and_audit(self):
         self.approve()
         rec = self.approvals()
         self.assertEqual([(r["kind"], r["key"], r["source"]) for r in rec], [("pr-approve", KEY_PR, "docsite")])
-        self.assertEqual([(d["state"], d["ok"]) for d in self.deliveries()], [("pending", None), ("main", True)])
         self.assertEqual(self.audit()[-1], {**self.audit()[-1], "kind": "pr-approve", "key": KEY_PR, "result": "main:ok", "source": "docsite"})
 
     def test_status_shows_approved_wait_for_merge_then_done_when_merged(self):
@@ -111,7 +108,8 @@ class ApproveTest(ServerBase):
         self.assertEqual((it["state"], it["basis"]), ("todo", "승인함·병합 대기"))
         self.assertTrue(it["approved"])
         self.assertNotIn("approved", self.item(KEY_PR2))
-        self.assertEqual(json.loads(self.req("GET", "/api/confirm")[2])["done"], 0)  # 함으로 넘기지 않음
+        done = [i["key"] for i in json.loads(self.req("GET", "/api/confirm")[2])["items"] if i["state"] == "done"]
+        self.assertNotIn(KEY_PR, done)  # 함으로 넘기지 않음
         os.environ["FAKE_PR_STATE"] = "MERGED"
         self.app.checklist._facts_cache.clear()
         self.app.checklist.refresh(use_pr=True)
@@ -127,7 +125,7 @@ class ApproveTest(ServerBase):
         self.assertEqual(len(self.main_sends()), 1)
         self.assertEqual(len(self.approvals()), 1)
 
-    def test_failed_delivery_keeps_approval_and_redelivers_once(self):
+    def test_failed_delivery_keeps_approval_without_resend(self):
         blocked = os.path.join(self.env.hub, "hub-inbox")
         with open(blocked, "w", encoding="utf-8"):  # 메인 받은 편지함 쓰기 실패 재현
             pass
@@ -135,11 +133,8 @@ class ApproveTest(ServerBase):
         self.assertEqual(st, 502)
         self.assertEqual(len(self.approvals()), 1)
         os.remove(blocked)
-        st, j = self.approve()
-        self.assertEqual((st, j["ok"]), (200, True))
-        self.assertEqual(self.audit()[-1]["result"], "redeliver:main:ok")
-        self.assertEqual(len(self.asked), 1)  # 재전달은 확인 창 없이
-        self.assertTrue(self.approve()[1]["already"])
+        self.assertTrue(self.approve()[1]["already"])  # 다시 보내지 않음(실패 안내대로 직접 알림)
+        self.assertEqual(len(self.asked), 1)
 
     # ---- 헤드 묶음·닫힘 무효 ----
     def refresh(self, **env):
@@ -229,7 +224,7 @@ class ApproveTest(ServerBase):
         self.assertTrue(all(c.startswith("pr view") for c in calls), calls)
         self.assertFalse(any("merge" in c for c in calls))
         base = os.path.dirname(self.db.__file__)
-        for name in ("doc_approve.py", "doc_browser.py", "doc_confirm.py", "answer_store.py"):
+        for name in ("doc_approve.py", "doc_browser.py", "doc_confirm.py", "approval_ledger.py", "hub_tell.py"):
             src = open(os.path.join(base, name), encoding="utf-8").read()
             self.assertNotIn('"merge"', src, name)
             self.assertNotIn("git push", src, name)

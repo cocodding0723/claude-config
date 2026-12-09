@@ -57,6 +57,15 @@ def flock(path: str, wait: bool = True):
 LOCK = STORE + ".lock"
 
 
+def append_line(path: str, line: str) -> None:
+    """추가 전용 한 줄 기록. 같은 줄이 섞이지 않게 한 번의 write"""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(fd, line.encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
 def load() -> dict:
     try:
         with open(STORE, encoding="utf-8") as f:
@@ -203,7 +212,7 @@ SENT, FAILED, UNKNOWN, BLOCKED = "sent", "failed", "unknown", "blocked"  # UNKNO
 BLOCK_CODE = "agent_prompt_blocked"  # 허브 창이 확인 창·질문 화면이라 Orca 가 입력을 막음. 보통 몇 분 뒤 풀리는 일시 막힘
 BLOCK_RETRIES, BLOCK_GAP_S = 5, 60  # BLOCKED 재시도 횟수·간격. 이 값만 고치면 수신 경로·알림 경로가 같이 바뀜
 SCREEN_HOLD_PREFIX = "screen_"  # 화면 보류 사유 코드 머리. 막힘 코드(BLOCK_CODE)와 같이 재시도 대상
-BLOCK_WINDOW_S = BLOCK_RETRIES * BLOCK_GAP_S  # 재시도에 드는 최대 시간(answer_store 의 pending 만료 기준에 반영)
+BLOCK_WINDOW_S = BLOCK_RETRIES * BLOCK_GAP_S  # 재시도에 드는 최대 시간
 
 
 def block_note(label: str) -> str:
