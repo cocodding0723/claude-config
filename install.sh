@@ -345,6 +345,12 @@ validate() {
     case "$dst" in /*|*..*) log "목록 오류: dst 는 HOME 기준 상대경로여야 함 ($dst)" >&2; bad=1 ;; esac
     [ -e "$REPO/$src" ] || { log "목록 오류: 원본 없음 $src" >&2; bad=1; }
   done < <(entries)
+  # settings 가 부르는 훅 파일에 링크가 없으면 설치 뒤 모든 Bash 명령이 종료 127(12-09 item-ask-guard 누락)
+  local hook
+  while read -r hook; do
+    entries | cut -f2 | grep -qx ".claude/hooks/$hook" \
+      || { log "목록 오류: settings.base.json 이 ~/.claude/hooks/$hook 을 부르는데 links.tsv 에 링크 없음" >&2; bad=1; }
+  done < <(grep -o '~/\.claude/hooks/[A-Za-z0-9._-]*\.sh' "$REPO/claude/settings.base.json" | sed 's#.*/##' | sort -u)
   [ "$bad" = 0 ] || die "links.tsv 검증 실패. 위 항목을 고친 뒤 다시 실행"
   if entries | cut -f3 | grep -qx render; then check_values; fi
 }
