@@ -40,6 +40,7 @@ STAGE=$("$BOARD/bin/board-stage" "$EPIC" --json 2>/dev/null | jq -r '.stage // "
 CARDS=$(cd "$BOARD" && bd list --parent "$EPIC" --json --limit 0 2>/dev/null | jq -r '.[] | select(.status!="closed") | "- \(.id) [\(.status)] \(.title)"') || CARDS=""
 BRANCH=$(git -C "$HUB" branch --show-current 2>/dev/null || true)
 PRS=$( [ -n "$BRANCH" ] && gh pr list --head "$BRANCH" --state open --json number,url,isDraft -q '.[] | "- #\(.number) \(.url)\(if .isDraft then " (draft)" else "" end)"' -R "$(git -C "$HUB" remote get-url origin 2>/dev/null)" 2>/dev/null || true)
+# Run 은 호출한 세션 기준(다른 세션 대신 조회 불가) — 코디네이터 자신이 실행해야 함
 RUN=$(orca orchestration run-current --json 2>/dev/null | jq -r '.result.runId // empty') || RUN=""
 WORKERS=$( [ -n "$RUN" ] && orca orchestration worker-list --run "$RUN" --terminal-state active --json 2>/dev/null | jq -r '.. | objects | select(.dispatchId? and .taskId?) | "- \(.taskId) \(.dispatchId)"' | sort -u || true)
 DOC="# 인계 ($(date '+%m-%d %H:%M'), 단계 전환 재시작)
