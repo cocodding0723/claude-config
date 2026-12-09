@@ -237,7 +237,7 @@ test('cardItems: 결정 카드 → 항목(우선순위+1·설명 줄·답법)', 
   assert.equal(it.p, 1)
   assert.equal(it.key, 'board:a-1')
   assert.deepEqual(it.detail, ['A: 이렇게', 'B: 저렇게', '추천: A'])
-  assert.equal(it.how, 'board-answer a-1 "<답 원문>"')
+  assert.equal(it.how, 'Orca 항목에서 답 → bd close a-1')
   assert.equal(it.why, 'a-1 · u · 5분 전 · 코멘트 2')
   assert.deepEqual(b.cardItems(undefined, 'todo', NOW), [])
 })
@@ -245,7 +245,7 @@ test('cardItems: 결정 카드 → 항목(우선순위+1·설명 줄·답법)', 
 test('cardItems: gate:approval 결정은 승인 배지·승인 답법, ANSWER_HOW 에 승인 종류 없음', () => {
   const [it] = b.cardItems([card({ gate: 'approval', desc: '선택지:\n- 승인\n- 보류' })], 'decision', NOW)
   assert.equal(it.title, `${b.APPROVAL_BADGE} T`)
-  assert.equal(it.how, 'board-answer a-1 "<승인·보류 원문>"')
+  assert.equal(it.how, 'Orca 항목에서 승인·보류 → bd close a-1')
   assert.equal(b.ANSWER_HOW.approval, undefined)
   const [plain] = b.cardItems([card({ gate: null })], 'decision', NOW)
   assert.equal(plain.title, 'T')
@@ -284,7 +284,7 @@ test('askLines: 막는 AI 수 많은 순 → 오래된 순, 대기 분·답법 �
   ]
   const ls = b.askLines(cs, NOW)
   assert.deepEqual(ls.map(l => l.key), ['ask:b', 'ask:c', 'ask:a'])
-  assert.equal(ls[0].sub, 'AI 2곳 대기 2분 · 답: board-answer b "<답 원문>"')
+  assert.equal(ls[0].sub, 'AI 2곳 대기 2분 · 답: Orca 항목에서 답 → bd close b')
   assert.equal(ls[1].text, `${b.APPROVAL_BADGE} C`)
   assert.match(ls[1].sub, /승인·보류/)
 })

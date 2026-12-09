@@ -74,7 +74,7 @@ SENT_NAME = "slack-sent.jsonl"
 # 작업 스레드에 결정 번호로 시작하는 글. 상자 줄 머리는 짧게(입력창 알림 요약 HEAD_MAX 안에 원문이 남게), 닫는 법은 카드 코멘트에만
 DECIDE_HEAD = "[결정 {did} {kind}] "
 DECIDE_ANSWER, DECIDE_ASK = "답", "질문"
-DECIDE_NOTE = {DECIDE_ANSWER: ", 결정 {did} 의 글 답. 카드는 열려 있음, 확인 뒤 decide-answer {did} 로 닫음",
+DECIDE_NOTE = {DECIDE_ANSWER: ", 결정 {did} 의 글 답. 카드는 열려 있음, 확인 뒤 Orca 항목 답으로 받음",
                DECIDE_ASK: ", 결정 {did} 에 대한 질문. 답이 아님"}
 SOURCE = "feedback_route"
 EXIT_CONFLICT = 5

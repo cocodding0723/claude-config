@@ -447,7 +447,7 @@ def digest_text(rows: list) -> str:
         how = "24시간 무응답, 추천안 확정" if r.get("kind") == EXPIRED else "추천안 진행"
         lines.append(f"• {r.get('tag') or '허브 미확인'} · {r.get('title', '')} — {r['recommended']}번 {r['options'].get(str(r['recommended']), '')} ({how}, {at})")
     if len(rows) > DIGEST_ROWS_MAX:
-        lines.append(f"• 버튼은 앞 {DIGEST_ROWS_MAX}건만. 나머지는 decide-answer <번호> <선택지> 로 바꿈")
+        lines.append(f"• 버튼은 앞 {DIGEST_ROWS_MAX}건만. 나머지는 Orca 항목에서 답함")
     return "\n".join(lines)
 
 

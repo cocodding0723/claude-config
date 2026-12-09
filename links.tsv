@@ -138,7 +138,6 @@ hubs/scripts/host_watch.py	.config/lrm-hubs/host_watch.py	link
 hubs/docs/host-watch.md	.config/lrm-hubs/docs/host-watch.md	link
 hubs/scripts/board_cards.py	.config/lrm-hubs/board_cards.py	link
 hubs/scripts/board-ask	.config/lrm-hubs/board-ask	link
-hubs/scripts/board-answer	.config/lrm-hubs/board-answer	link
 hubs/scripts/board_slack.py	.config/lrm-hubs/board_slack.py	link
 hubs/scripts/feedback_route.py	.config/lrm-hubs/feedback_route.py	link
 hubs/scripts/plan_check.py	.config/lrm-hubs/plan_check.py	link

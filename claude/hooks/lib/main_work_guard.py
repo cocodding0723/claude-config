@@ -4,7 +4,7 @@
 대상 세션은 메인뿐. 허브·작업자·그 밖 세션은 즉시 통과.
 - 경고(통과): 게임 저장소 Write·Edit
 - 거부: 쓰기 도구를 가진 하위 에이전트(Agent·Task), 게임 저장소를 고치는 Bash(리다이렉트·rm·mv·sed -i·git 쓰기·빌드), orca worker-start
-- 통과: 읽기 도구, 읽기 전용 하위 에이전트(READ_AGENTS), 읽기·현황 명령, bd·board-ask·board-answer, 게임 저장소 밖 쓰기(메모리·문서·승인 기록)
+- 통과: 읽기 도구, 읽기 전용 하위 에이전트(READ_AGENTS), 읽기·현황 명령, bd·board-ask, 게임 저장소 밖 쓰기(메모리·문서·승인 기록)
 - 확인(ask): 허용·거부 표에 없는 Bash, 쓰기 대상을 못 푸는 명령($VAR·$( )). 오탐이 가장 큰 비용이라 판단 불가는 거부하지 않음
 - 임시 허용: 사용자가 만든 허용 파일(ALLOW_FILE)이 TTL 안이면 전부 통과. 모델이 그 파일을 쓰려 하면 상시 거부
 - 훅이 안 보는 경로: 변수로 만든 경로·스크립트 안의 쓰기·하위 에이전트 안의 도구 호출. 실수 방지 장치라 범위 밖
@@ -48,7 +48,7 @@ READ_CMDS = {"ls", "cat", "head", "tail", "wc", "rg", "grep", "egrep", "fgrep", 
              "du", "df", "open", "pbcopy", "ps", "uname", "whoami", "id", "env", "printenv", "tree", "column", "nl", "less", "more", "type", "command", "export",
              "set", "unset", "sleep", "sed", "find", "ag", "lsof", "pgrep", "md5", "shasum", "uptime", "hostname", "git"}
 # 작업판·메인 도구(인자 없이 통과). 스크립트는 `bash <이름>` 으로 불러도 같은 이름이면 통과
-BOARD_CMDS = {"bd", "board-ask", "board-answer", "patrol.sh", "board_notify.py", "main_inbox.py", "plan_check.py", "board-run"}
+BOARD_CMDS = {"bd", "board-ask", "patrol.sh", "board_notify.py", "main_inbox.py", "plan_check.py", "board-run"}
 SHELL_RUNNERS = main_send_guard.SHELLS | {"python", "python3"}
 # 쓰기 명령: 모든 위치 인자가 대상 / 마지막 인자만 대상
 WRITE_ALL = {"rm", "rmdir", "mv", "touch", "mkdir", "tee", "chmod", "chown", "truncate", "unlink", "shred", "patch", "sponge"}

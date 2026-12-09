@@ -5,7 +5,7 @@
        보낸 뒤 카드에 label slack:<결정 번호> 를 붙여 다시 보내지 않음.
        label 을 붙이기 전에 죽었어도 보낸 기록(slack-sent.jsonl 의 card·decision_id)이 있으면 다시 보내지 않고 label 만 채움(환경 LRM_SENT_LOG 로 위치 재정의).
 설명서: 카드 설명의 '설명서: <html>' 줄을 보내기 직전에 다시 검사해(board_cards.doc_gaps) 카드 스레드에 첨부하고, 모바일 미리보기 PNG 도 붙임(실패해도 카드는 유지).
-답 받기: 버튼 답(slack_socket.py) → 결정 번호로 카드를 찾아 board-answer 와 같은 처리(원문 코멘트 + 닫기).
+답 받기: 버튼 답(slack_socket.py) → 결정 번호로 카드를 찾아 작업판 카드 닫기(원문 코멘트 + 닫기).
        직접 입력이 질문이면 코멘트만 남기고 카드는 열어 둠. 작업판 카드가 아닌 결정 번호는 손대지 않음(옛 허브·메인 전달 그대로).
 
 양식 검사: 알림 스크립트(slack_notify.sh)에 건조 경로가 없어, 같은 폴더 slack_notify.sh 안의 양식 A 검사 코드(FORM_PY: 양식 A·선택지 80자·이모지 이름)와
@@ -360,7 +360,7 @@ def warn_lookup(did, err):
     except OSError:
         pass
     text = (f"작업판 카드 조회 실패\n• 무엇: 버튼 답 {did} 을 작업판 카드에 못 붙이고 메인으로 보냄. 카드는 열린 채 남음\n"
-            f"• 원인: {str(err)[:150]}\n• 조치: bd 설치·BOARD_DIR 확인 뒤 board-answer 로 카드를 직접 닫음")
+            f"• 원인: {str(err)[:150]}\n• 조치: bd 설치·BOARD_DIR 확인 뒤 bd close 로 카드를 직접 닫음")
     try:
         r = subprocess.run([NOTIFY, "--kind", "warn", "--tag", "board", text], capture_output=True, text=True, timeout=SEND_TIMEOUT, stdin=subprocess.DEVNULL)
         if r.returncode != 0:

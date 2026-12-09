@@ -293,10 +293,10 @@ export const blockedLines = (v: AutoWorkBoard | null | undefined): string[] =>
   (v?.blocked ?? []).map(d => `${d.id} ${d.title}${d.who ? ` · ${d.who}` : ''}`)
 
 export const ANSWER_HOW: Record<string, string> = {
-  decision: 'board-answer <id> "<답 원문>"',
+  decision: 'Orca 항목에서 답 → bd close <id>',
   todo: '끝나면 bd close <id>',
 }
-const APPROVAL_HOW = 'board-answer <id> "<승인·보류 원문>"'
+const APPROVAL_HOW = 'Orca 항목에서 승인·보류 → bd close <id>'
 
 /** 결정·할 일 카드 → 카드 칸 항목. p 는 bd 우선순위(0 최우선)+1, 설명은 줄마다 detail. gate:approval 결정은 제목 앞에 승인 배지 */
 export const cardItems = (cards: AutoCard[] | undefined, kind: keyof typeof ANSWER_HOW, nowMs: number): BoardItem[] =>

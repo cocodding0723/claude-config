@@ -1,4 +1,4 @@
-"""작업판(bd) 사람 손 카드 도우미. 진입점은 board-ask·board-answer(같은 폴더).
+"""작업판(bd) 사람 손 카드 도우미. 진입점은 board-ask(같은 폴더). 결정 답은 Orca 항목 답으로 받고, 카드는 bd close 로 닫음(12-09).
 패널(lrm-board)은 kind:decision·kind:user-todo 열린 카드를 결정 대기·할 일 칸으로 그림.
 승인 성격(PR 게시·병합 허락 등)은 따로 종류를 두지 않고 결정 카드에 label gate:approval 을 붙여 배지로만 구분(11-17, kind:approval 폐지).
 환경: BOARD_DIR(기본 ~/orca/board), BOARD_BD(기본: PATH 의 bd, 없으면 /opt/homebrew/bin·/usr/local/bin).
@@ -81,15 +81,6 @@ ASK_HELP = """결정·할 일 카드를 작업판에 만든다. 같은 종류·�
 결정 카드 제목은 @TITLE_MAX@자 이내(이모지·공백 제외). 넘으면 종료 2. 티켓·커밋 번호는 보낼 때 맨 아래 '참고:' 줄로 자동 이동
 
 출력: 카드 id 한 줄(--json 이면 {"id","created","kind"})"""
-
-ANSWER_HELP = """사람 답 원문을 카드 코멘트로 남기고 카드를 닫는다. 이미 닫힌 카드면 아무것도 하지 않는다.
-
-예:
-  board-answer lrm-abc "옮김. 단 Slack 칸은 숨겨"
-  board-answer lrm-abc "내일 다시 볼게" --keep-open
-
-출력: 처리 결과 한 줄(--json 이면 {"id","closed","commented"})"""
-
 
 class Fail(Exception):
     def __init__(self, code, msg):
@@ -434,29 +425,6 @@ def ask(a):
     return {"id": made["id"], "created": True, "kind": a.kind, "gate": a.gate}
 
 
-SLACK_LABEL = "slack:"  # 결정 카드 label slack:<결정 번호> (board_slack 이 붙임)
-
-
-def close_slack_cards(card, text):
-    """작업판에서 닫은 결정을 Slack 결정 기록에도 남김. 남기지 않으면 2시간 재알림이 그 결정을 계속 물음. 남긴 카드 수.
-    Slack 으로 보낸 적 없는 카드(label 없음)는 0. 기록 실패는 카드 닫기를 되돌리지 않고 경고만 함"""
-    did = next((lb[len(SLACK_LABEL):] for lb in card.get("labels") or [] if lb.startswith(SLACK_LABEL + "D-")), "")
-    if not did:
-        return 0
-    try:
-        import answer_store  # 함수 안 import: 작업판만 쓰는 호출이 허브 스크립트 묶음 전체를 읽지 않게
-        store, n = answer_store.AnswerStore(), 0
-        for c in store.cards(did):
-            if not c["by"]:
-                extra = {"action": "custom", "text": text}
-                store.record(answer_store.Answer(did, c["ts"], c.get("channel", ""), c.get("title", ""), text, answer_store.TERMINAL, extra))
-                n += 1
-        return n
-    except Exception as e:  # noqa: BLE001  기록 파일 문제로 사용자 답 기록(카드 닫기)을 실패시키지 않음
-        print(f"경고: Slack 결정 기록에 남기지 못함({type(e).__name__}). 조치: decide-answer {did} \"<원문>\"", file=sys.stderr)
-        return 0
-
-
 def answer(a):
     text = a.text.strip()
     if not text:
@@ -474,17 +442,16 @@ def answer(a):
         return {"id": a.id, "closed": False, "commented": True}
     reason = text if len(text) <= REASON_MAX else text[:REASON_MAX - 1] + "…"
     bd("close", a.id, "--reason", f"답: {reason}")
-    # Slack 버튼으로 온 답(board_slack 경유)은 이미 기록돼 있음. 여기서 또 남기면 같은 번호의 다른 카드에 '터미널' 답이 생김
-    return {"id": a.id, "closed": True, "commented": True, "slack": 0 if getattr(a, "from_slack", False) else close_slack_cards(card, text)}
+    return {"id": a.id, "closed": True, "commented": True}
 
 
 def main(argv):
-    if not argv or argv[0] not in ("ask", "answer"):
-        print("사용: board_cards.py ask|answer ... (진입점 board-ask·board-answer)", file=sys.stderr)
+    if not argv or argv[0] != "ask":
+        print("사용: board_cards.py ask ... (진입점 board-ask). 결정 답은 Orca 항목에서 받음", file=sys.stderr)
         return 2
     cmd, rest = argv[0], argv[1:]
     fmt = argparse.RawDescriptionHelpFormatter
-    if cmd == "ask":
+    if True:
         ap = argparse.ArgumentParser(prog="board-ask", description=ASK_HELP.replace("@TITLE_MAX@", str(TITLE_MAX)), formatter_class=fmt)
         ap.add_argument("question", help="카드 제목. 결정이면 질문 한 문장")
         ap.add_argument("--options", help='선택지 "A => 고르면 달라지는 점|B => …"(결정은 2~4개·결과 필수)')
@@ -498,11 +465,6 @@ def main(argv):
         ap.add_argument("--terms", help="낯선 말 풀이 한 줄, 없으면 '없음'(결정 카드 필수)")
         ap.add_argument("--doc", help="HTML 설명서 경로(결정 카드 필수). 배경(상세)·도식·선택지별 결과·추천 이유 절이 있어야 함. Slack 카드 스레드에 첨부됨")
         ap.add_argument("--priority", type=int, choices=range(5), default=1, help="0 최우선~4(기본 1)")
-    else:
-        ap = argparse.ArgumentParser(prog="board-answer", description=ANSWER_HELP, formatter_class=fmt)
-        ap.add_argument("id", help="카드 id")
-        ap.add_argument("text", help="사람 답 원문(고치지 않고 그대로)")
-        ap.add_argument("--keep-open", action="store_true", help="코멘트만 남기고 닫지 않음")
     ap.add_argument("--json", action="store_true", help="JSON 한 줄 출력")
     ap.add_argument("--dry-run", action="store_true", help="작업판을 바꾸지 않고 할 일만 출력")
     try:
@@ -510,16 +472,14 @@ def main(argv):
     except SystemExit as e:
         return 0 if e.code == 0 else 2
     try:
-        out = ask(a) if cmd == "ask" else answer(a)
+        out = ask(a)
     except Fail as e:
         print(f"board-{cmd}: {e}", file=sys.stderr)
         return e.code
     if a.json:
         print(json.dumps(out, ensure_ascii=False))
-    elif cmd == "ask":
-        print(out["id"] if out["id"] else f"(dry-run) bd {' '.join(out['dryRun'])}")
     else:
-        print(f"{a.id}: {'이미 닫힘' if out.get('already') else '닫음' if out['closed'] else '코멘트만 남김' if out['commented'] else '(dry-run)'}")
+        print(out["id"] if out["id"] else f"(dry-run) bd {' '.join(out['dryRun'])}")
     return 0
 
 
