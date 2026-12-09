@@ -32,6 +32,7 @@ EXIT_USAGE, EXIT_BUSY, EXIT_HELD, EXIT_ADB = 2, 3, 4, 5
 EXAMPLES = """예:
   device_test.py devices
   device_test.py lock acquire --serial R5CR30EPYZF --owner lrm:LRM-1 --wait 600
+  device_test.py fetch --branch release/v1.0.4          # CI 개발 APK 받기 → {"apk": 경로}
   device_test.py install --serial R5CR30EPYZF --owner lrm:LRM-1 --apk build/Android/lrm-dev.apk
   device_test.py launch  --serial R5CR30EPYZF --owner lrm:LRM-1 --clear-log
   device_test.py record start --serial R5CR30EPYZF --owner lrm:LRM-1 --seconds 120
@@ -364,7 +365,7 @@ def cmd_install(a, adb):
         raise Fail(EXIT_USAGE, f"APK 없음: {a.apk}")
     tid = target(adb, a.serial)
     t0 = time.time()
-    p = adb.run("install", "-r", "-t", a.apk, serial=tid, check=False, timeout=900)
+    p = adb.run("install", "-r", "-t", *(["-d"] if a.downgrade else []), a.apk, serial=tid, check=False, timeout=900)
     sec = round(time.time() - t0, 1)
     text = (p.stdout + p.stderr).strip()
     if p.returncode != 0 or "Success" not in text:
@@ -372,7 +373,7 @@ def cmd_install(a, adb):
         if "UPDATE_INCOMPATIBLE" in text or "signatures do not match" in text:
             hint = "기존 앱과 서명이 다름. 조치: 사람 승인 뒤 adb uninstall(데이터 삭제됨) 또는 다른 기기·에뮬레이터 사용. 이 도구는 앱을 지우지 않음"
         elif "VERSION_DOWNGRADE" in text:
-            hint = "설치된 버전이 더 높음. 조치: 사람 승인 뒤 지우고 설치"
+            hint = "설치된 버전이 더 높음. 조치: 설치된 앱이 개발(디버그) 빌드면 --downgrade, 아니면 사람 승인 뒤 지우고 설치"
         raise Fail(EXIT_ADB, f"설치 실패(rc={p.returncode}): {text[-300:] or '출력 없음, adb 서버 끊김 의심'}" + (f". {hint}" if hint else ""), sec=sec)
     ver = adb.run("shell", "dumpsys", "package", APP, serial=tid, check=False).stdout
     m = re.search(r"versionName=(\S+)", ver)
@@ -491,6 +492,36 @@ def cmd_screenshot(a, adb):
     return {"serial": a.serial, "file": os.path.abspath(a.out), "bytes": len(data)}
 
 
+def cmd_fetch(a, adb):
+    """CI 개발 APK 산출물을 받음. 로컬 빌드는 개발 서버 원격 카탈로그와 번들 이름이 달라 첫 화면까지 못 감(12-09)."""
+    run = a.run
+    if not run:
+        q = subprocess.run(["gh", "run", "list", "-R", a.repo, "-w", a.workflow, "-s", "success", "-L", "30",
+                            "--json", "databaseId,headBranch,displayTitle"], capture_output=True, text=True)
+        if q.returncode:
+            raise Fail(EXIT_ADB, f"gh run list 실패: {q.stderr.strip()[:200]}. 조치: gh auth status 확인")
+        rows = [r for r in json.loads(q.stdout) if (not a.branch or r["headBranch"] == a.branch) and " dev " in f" {r['displayTitle']} "]
+        if not rows:
+            raise Fail(EXIT_BUSY, f"{a.workflow} 의 성공한 개발 빌드 없음(브랜치 {a.branch or '전체'}). 조치: --branch 를 바꾸거나 CI 개발 빌드 실행")
+        run = str(rows[0]["databaseId"])
+    arts = subprocess.run(["gh", "api", f"repos/{a.repo}/actions/runs/{run}/artifacts", "-q",
+                           '.artifacts[]|select(.expired|not)|.name'], capture_output=True, text=True).stdout.split()
+    name = next((n for n in arts if n.startswith(a.prefix)), None)
+    if not name:
+        raise Fail(EXIT_BUSY, f"실행 {run} 에 {a.prefix}* 산출물 없음(만료?). 있는 것: {arts}")
+    dest = os.path.join(a.out, f"{run}-{name}")
+    apk = next((os.path.join(r, f) for r, _, fs in os.walk(dest) for f in fs if f.endswith(".apk")), None) if os.path.isdir(dest) else None
+    t0 = time.time()
+    if not apk:
+        d = subprocess.run(["gh", "run", "download", run, "-R", a.repo, "-n", name, "-D", dest], capture_output=True, text=True)
+        if d.returncode:
+            raise Fail(EXIT_ADB, f"산출물 받기 실패: {d.stderr.strip()[:200]}")
+        apk = next((os.path.join(r, f) for r, _, fs in os.walk(dest) for f in fs if f.endswith(".apk")), None)
+    if not apk:
+        raise Fail(EXIT_ADB, f"{name} 안에 APK 없음: {dest}")
+    return {"run": run, "artifact": name, "apk": apk, "sec": round(time.time() - t0, 1)}
+
+
 def parser():
     p = argparse.ArgumentParser(prog="device_test.py", description=__doc__, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -509,8 +540,16 @@ def parser():
     lk.add_argument("--serial", default="any")
     lk.add_argument("--owner", default="")
     lk.add_argument("--wait", type=int, default=0, help="빈 기기를 기다릴 초(기본 0 = 바로 실패)")
+    s = sub.add_parser("fetch", help="CI 개발 APK 산출물 받기(이미 받았으면 재사용). 기기 잠금 불필요")
+    s.add_argument("--repo", default="Basakansoft/LoveRevolutionMaker")
+    s.add_argument("--workflow", default="release-build.yml")
+    s.add_argument("--branch", help="예: release/v1.0.4 (없으면 가장 최근 개발 빌드)")
+    s.add_argument("--run", help="실행 ID 직접 지정")
+    s.add_argument("--prefix", default="android-dev-build-")
+    s.add_argument("--out", default=os.path.expanduser("~/.cache/lrm-device-test/apk"))
     s = dev(sub.add_parser("install", help="APK 설치(-r). 앱을 지우지 않음, 서명 충돌은 원인·조치로 실패"))
     s.add_argument("--apk", required=True)
+    s.add_argument("--downgrade", action="store_true", help="낮은 버전 코드로 덮어 설치(-d, 데이터 유지). 설치된 앱이 디버그 빌드일 때만 됨")
     s = dev(sub.add_parser("launch", help="앱 실행(am start -W), 시작 시간 ms 출력"))
     s.add_argument("--clear-log", action="store_true", help="실행 전 logcat 비움")
     s.add_argument("--restart", action="store_true", help="실행 전 강제 종료")
