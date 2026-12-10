@@ -116,20 +116,19 @@
 
 | 할 일 | 명령 |
 |---|---|
-| 켜기 | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.lrm.panelcollect.plist` |
-| 상태 보기 | `launchctl print gui/$(id -u)/ai.lrm.panelcollect \| grep -E 'state\|last exit'` · `tail -3 ~/.config/lrm-hubs/panel-collect.log` |
+| 켜기 | `orca automations edit 1a55a8cd --enabled` (예약은 Orca 자동화「정리 패널 수집」(id 1a55a8cd, 매분 precheck)) |
+| 상태 보기 | `orca automations runs 1a55a8cd` · `tail -3 ~/.config/lrm-hubs/panel-collect.log` |
 | 한 번 돌려 보기(파일 안 씀) | `bash ~/.config/lrm-hubs/panel_collect.sh --print` |
-| 끄기 | `launchctl bootout gui/$(id -u)/ai.lrm.panelcollect` (끄면 3분 뒤 패널에 ⚠️ 가 뜬다) |
-| 로그인 때도 안 켜지게 | 끈 뒤 `~/Library/LaunchAgents/ai.lrm.panelcollect.plist` 를 다른 폴더로 옮긴다 |
+| 끄기 | `orca automations edit 1a55a8cd --disabled` (끄면 3분 뒤 패널에 ⚠️ 가 뜬다) |
 | PR 수 끄기 | `panel.env` 의 `PANEL_GH_REPOS=` 를 비운다 |
-| 전체 되돌리기 | 수집기를 끄고 `./install.sh --restore ~/.claude-config-backup/<시각>`. 그 설치가 새로 만든 mod·plist·링크가 빠진다. `panel-auto.json` 은 남아도 되며, 옛 mod 는 읽지 않는다 |
+| 전체 되돌리기 | 수집기를 끄고 `./install.sh --restore ~/.claude-config-backup/<시각>`. 그 설치가 새로 만든 mod·링크가 빠진다. `panel-auto.json` 은 남아도 되며, 옛 mod 는 읽지 않는다 |
 
 ## 5. 라이브 적용 절차(병합 뒤, 코디네이터가 한다)
 
-1. 메인 체크아웃 `~/orca/claude-config` 에서 `./install.sh --dry-run` 으로 바뀔 항목을 본다. 새로 생기는 것: `~/.config/lrm-hubs/panel_collect.{sh,py}`·`panel.env.example`·`docs/panel.md` 링크, `~/Library/LaunchAgents/ai.lrm.panelcollect.plist`, `~/.claude/skills/lrm-board/` 5개 파일.
-2. `./install.sh` 를 돌린다. 끝에 `launchd 재적재 필요: … ai.lrm.panelcollect` 줄이 나온다(설치기는 적재하지 않는다).
+1. 메인 체크아웃 `~/orca/claude-config` 에서 `./install.sh --dry-run` 으로 바뀔 항목을 본다. 새로 생기는 것: `~/.config/lrm-hubs/panel_collect.{sh,py}`·`panel.env.example`·`docs/panel.md` 링크, `~/.claude/skills/lrm-board/` 5개 파일.
+2. `./install.sh` 를 돌린다.
 3. `bash ~/.config/lrm-hubs/panel_collect.sh --print | head -40` 으로 한 번 확인한다. `hubs`·`pending`·`push`·`workers` 의 `ok` 가 `true` 면 된다.
-4. 수집기를 켠다: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.lrm.panelcollect.plist`. 60초 안에 `~/.config/lrm-hubs/panel-auto.json` 이 생긴다.
+4. 수집기는 Orca 자동화「정리 패널 수집」(id 1a55a8cd, 매분 precheck)가 돌린다. 60초 안에 `~/.config/lrm-hubs/panel-auto.json` 이 생긴다.
 5. PR 수가 필요하면 `cp ~/.config/lrm-hubs/panel.env.example ~/.config/lrm-hubs/panel.env` 뒤 `PANEL_GH_REPOS=` 를 채운다. 다음 수집부터 반영된다.
 6. 메인 세션을 새로 시작한다. 지금 메인 세션은 세션 전용 mod 폴더(dev-mods)에서 옛 `lrm-board` 를 읽고 있어, 그대로 두면 같은 이름의 mod 가 둘이 된다. 새 세션은 `~/.claude/skills/lrm-board` 만 읽는다. 새 세션에서 `/lrm-board` 를 열어 맨 위에 ⚠️ 가 없는지 본다.
 7. 옛 사본 `~/.config/lrm-hubs/mods/lrm-board` 는 더 쓰지 않는다. 헷갈리면 다른 이름으로 옮겨 둔다(설치기는 지우지 않는다).
@@ -151,7 +150,7 @@
 - 사용자 답 받기: `~/.config/lrm-hubs/board-answer <id> "<사용자 원문>"` → 원문 코멘트 + 닫기(보류면 `--keep-open`). 같은 답을 두 번 넣어도 이미 닫힌 카드는 그대로다.
 - 헤드라인은 열린 epic 중 우선순위가 가장 높은(같으면 오래된) 것이다. 바꾸려면 epic 우선순위를 고친다.
 - 진행 줄의 "신호"는 카드의 마지막 갱신 시각이다. 30분 넘으면 ⚠ 가 붙는다. 워커는 진행 중 카드를 `bd update`(메모·상태)로 갱신한다.
-- 패널 맨 위 ⚠️ 는 수집기가 멈췄다는 뜻이다. `tail ~/.config/lrm-hubs/panel-collect.log` 와 `launchctl print gui/$(id -u)/ai.lrm.panelcollect` 를 본다.
+- 패널 맨 위 ⚠️ 는 수집기가 멈췄다는 뜻이다. `tail ~/.config/lrm-hubs/panel-collect.log` 와 `orca automations runs 1a55a8cd` 를 본다.
 
 ## 7. 알려진 한계
 
@@ -244,7 +243,7 @@
 ## 참고
 
 - 수집기: `hubs/scripts/panel_collect.sh`(진입)·`panel_collect.py`(본체), 설정 양식 `hubs/panel.env.example`
-- launchd: `hubs/launchd/ai.lrm.panelcollect.plist`
+- 예약: Orca 자동화「정리 패널 수집」(id 1a55a8cd, 매분 precheck)
 - mod: `hubs/mods/lrm-board/hooks/register.tsx`(화면)·`board.ts`(판정 함수)·`types/index.d.ts`
 - 시험: `bash tests/panel/run.sh`, 변이 `bash tests/panel/mutate.sh`, node 시험 `node --test tests/panel/board.test.mjs`
 - 조사 사실표: `~/Documents/90_정리기록/2026-11-10-소통개선조사/facts-panel.md`

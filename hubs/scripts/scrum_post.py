@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """평일 스크럼 본인 칸 초안을 claude 로 쓰고 회의록 본인 칸에 기록, 결과 요약은 표준 출력(Orca 봇 채팅)으로.
-Orca 통합 봇 자동화가 scrum_run.sh 로 호출(이전 기간엔 launchd ai.lrm.scrum 도 같이 돌고 날짜 잠금이 중복을 막음).
+Orca 통합 봇 자동화가 scrum_run.sh 로 호출.
 흐름: 평일·날짜 잠금 확인 → scrum_collect.py 재료 수집 → claude -p 를 모델 순서대로 시도(양식 검증 통과분 채택)
       → 초안 파일 저장 → 날짜 잠금 기록 → 회의록 기록 → 요약 출력. 모델이 전부 실패하면 실패 안내를 출력하고 종료 코드 1.
       Slack 발송 없음(12-02 사용자 결정: 보고는 Orca 안으로).

@@ -182,9 +182,7 @@ done <<< "$entries"
 [ "$rend_bad" = 0 ] && ok "render 항목: 실제 파일·자리표시 전부 치환"
 grep -qF 'VAL&DM_CHANNEL' "$SB/.config/lrm-hubs/roles/role-docs.txt" && grep -q 'VAL_PERSON_FULL' "$SB/.config/lrm-hubs/roles/role-docs.txt" && ok "render: 값 파일 값이 들어감" || ko "render 값" "누락"
 grep -qF "VAL_REMOTE" "$SB/.claude/skills/orca-hub-create/scripts/pick_host.sh" && [ -x "$SB/.claude/skills/orca-hub-create/scripts/pick_host.sh" ] && ok "pick_host.sh 원격 주소 렌더·실행 권한" || ko "pick_host.sh 원격 주소 렌더·실행 권한" ""
-# 옆 패널 수집기: 스크립트 링크, plist __HOME__ 치환·형식 정상, 링크 경로로 --help 실행
-PCP="$SB/Library/LaunchAgents/ai.lrm.panelcollect.plist"
-grep -q "<string>$SB/.config/lrm-hubs/panel_collect.sh</string>" "$PCP" && grep -q "<string>$SB/.config/lrm-hubs/panel-collect.log</string>" "$PCP" && ! grep -q '__HOME__' "$PCP" && plutil -lint "$PCP" >/dev/null && ok "수집기 plist __HOME__ 치환·형식 정상" || ko "수집기 plist" "치환·형식 오류"
+# 옆 패널 수집기: 링크 경로로 --help 실행(예약은 Orca 자동화)
 PYTHONDONTWRITEBYTECODE=1 bash "$SB/.config/lrm-hubs/panel_collect.sh" --help 2>&1 | grep -q -- '--once' && [ -L "$SB/.config/lrm-hubs/panel_collect.py" ] && ok "수집기: 링크 경로로 --help 실행" || ko "수집기 링크 실행" ""
 # 옆 패널 mod: Orca 세션이 실제로 읽는 dev-mods 위치에 실제 파일 5개(11-11 실측: skills 위치는 안 읽힘).
 # 패널 데이터 2개·메인 체크아웃 경로가 이 HOME 기준. 옛 위치(~/.config/lrm-hubs/mods)는 더 만들지 않음

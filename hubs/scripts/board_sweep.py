@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""작업판(bd) 주기 정리기. launchd(ai.lrm.boardsweep)가 30분마다 board_sweep.sh 로 호출.
+"""작업판(bd) 주기 정리기. Orca 자동화「정리 작업판 정리」precheck 가 30분마다 board_sweep.sh 로 호출.
 
 규칙(순서·값은 board_sweep.tsv 한 곳, 코드에 숫자·라벨 이름 없음):
   merge_note 최근 병합 PR 과 작업판을 대조해 gh-watch 가 놓친 병합 코멘트를 채움(같은 브랜치 카드, 닫힌 카드 포함).

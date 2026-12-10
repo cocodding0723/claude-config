@@ -40,16 +40,15 @@
 등록은 병합 뒤 사용자 승인을 받고 한다. 이 문서의 명령은 승인 전에 실행하지 않는다.
 
 ```sh
-# 0 파일 연결(링크·plist 복사). 원본 저장소에서
+# 0 파일 연결(링크). 원본 저장소에서
 ~/orca/claude-config/install.sh
 # 1 본인 칸 제목 설정(회의록의 '# 제목' 칸). 예시는 scrum.env.example
 cp ~/.config/lrm-hubs/scrum.env.example ~/.config/lrm-hubs/scrum.env   # 열어서 SCRUM_NAME 채움
-# 2 launchd 등록
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.lrm.scrum.plist
-launchctl print gui/$(id -u)/ai.lrm.scrum | head -5      # 등록 확인
+# 2 예약은 Orca 자동화「스크럼 초안」(4434ef6f, 평일 10:00)
+orca automations show 4434ef6f      # 등록 확인
 ```
 
-등록 직후, 첫 자동 실행 전에 launchd 와 같은 최소 환경으로 점검 1회(발송·초안 작성·상태 기록 없음. gh 인증·claude 로그인·Atlassian MCP 연결·본인 칸 제목만 확인하고 토큰 값은 출력하지 않는다):
+등록 직후, 첫 자동 실행 전에 짧은 PATH 최소 환경으로 점검 1회(발송·초안 작성·상태 기록 없음. gh 인증·claude 로그인·Atlassian MCP 연결·본인 칸 제목만 확인하고 토큰 값은 출력하지 않는다):
 
 ```sh
 env -i HOME="$HOME" PATH=/usr/bin:/bin ~/.config/lrm-hubs/scrum_run.sh --preflight
@@ -60,14 +59,13 @@ env -i HOME="$HOME" PATH=/usr/bin:/bin ~/.config/lrm-hubs/scrum_run.sh --preflig
 끄기(스케줄만 멈춤. 초안·상태 파일은 그대로):
 
 ```sh
-launchctl bootout gui/$(id -u)/ai.lrm.scrum
+orca automations edit 4434ef6f --disabled
 ```
 
 되돌리기(완전 제거):
 
 ```sh
-launchctl bootout gui/$(id -u)/ai.lrm.scrum
-rm ~/Library/LaunchAgents/ai.lrm.scrum.plist
+orca automations remove 4434ef6f
 rm -f ~/.config/lrm-hubs/scrum.state.json ~/.config/lrm-hubs/scrum.lock    # 상태 초기화(선택)
 ```
 
@@ -142,19 +140,18 @@ claude 는 `USER` 로 키체인 로그인 항목을 찾는다. 래퍼가 `USER`�
 
 | 파일 | 역할 |
 |---|---|
-| `hubs/scripts/scrum_run.sh` | launchd 진입점. PATH·USER 보정, caffeinate |
+| `hubs/scripts/scrum_run.sh` | Orca 자동화 진입점. PATH·USER 보정, caffeinate |
 | `hubs/scripts/scrum_post.py` | 날짜 잠금, 모델 순차 시도, 양식 검증, 회의록 기록, 요약 출력 |
 | `hubs/scripts/scrum_collect.py` | 재료 수집(읽기 전용). 진행 상세·첨부 후보 포함 |
 | `hubs/scripts/scrum-prompt.md` | 초안 작성 지시문 |
-| `hubs/launchd/ai.lrm.scrum.plist` | 평일 10:00 스케줄 |
 | `hubs/scrum.env.example` | 본인 칸 제목 설정 예시 |
 | `hubs/scrum-share.example.md` | 팀 공유 사항 설정 예시(실제 값은 `~/.config/lrm-hubs/scrum-share.md`, 저장소에 두지 않음) |
 | `tests/scrum/run.sh` | 날짜 잠금·모델 순서·주말·warn 1건·진행 상세·첨부 선택·스레드 발송·공유 사항 시험(가짜 claude·알림·gh 사용) |
 
 ## 8. 12-02 이전(launchd → Orca)
 
-- 실행기: Orca 통합 봇 자동화 `스크럼 초안`(평일 10:00, 표 `hubs/bot_automations.d/e-scrum.tsv`). launchd `ai.lrm.scrum` 은 12-03 10시 Orca 실행 성공 확인 뒤 내렸다.
+- 실행기: Orca 통합 봇 자동화 `스크럼 초안`(평일 10:00, 표 `hubs/bot_automations.d/e-scrum.tsv`). 옛 launchd 예약은 12-10 오너 결정(전부 Orca 만)으로 저장소에서 뺐다.
 - 겹친 기간: 두 실행기가 같은 스크립트를 부르고, 파일 잠금 + 날짜 잠금(`scrum.state.json` 의 sent)이 두 번째 실행을 건너뛰게 한다.
 - 모델 순서·생각 수준: `model_for.sh doc --all`·`--effort`(`hubs/models.tsv`). `LRM_SCRUM_MODELS`·`LRM_SCRUM_EFFORT` 로 덮어씀.
 - 없어진 것: Slack DM·스레드 첨부·재시도·`--reply-thread`·Slack 봇 스크립트 점검. 수정본은 `--force` 재실행으로 회의록 칸을 다시 쓴다.
-- 되돌리기: `~/Library/LaunchAgents/disabled-20261202/ai.lrm.scrum.plist` 를 원래 자리로 옮기고 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.lrm.scrum.plist`, Orca 자동화 `스크럼 초안` 은 끈다.
+- 되돌리기: launchd 예약은 되살리지 않는다(12-10 결정). Orca 자동화를 다시 만들 때는 `hubs/bot_automations.d/e-scrum.tsv` 를 쓴다.

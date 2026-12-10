@@ -33,15 +33,14 @@ tail -n 30 ~/.config/lrm-hubs/session-gc.log        # 실행마다 1줄 이상
 
 ```sh
 ./install.sh --allow-live-diff
-launchctl load ~/Library/LaunchAgents/ai.lrm.sessiongc.plist       # 실제 정리 모드(--apply)로 30분마다
-# 시험 모드로 되돌리기: plist 의 <string>--apply</string> 줄 삭제 → unload 후 다시 load
-# python 은 설치 때 확인한 절대 경로(__PYTHON3__)이며 3.10 이상이어야 한다. 낮으면 실행 시 안내 문구와 종료 코드 2
+# 예약은 Orca 자동화「정리 워커 창」(1be55f0f) precheck 가 --apply 로 30분마다 돌림
+# python 은 3.10 이상이어야 한다. 낮으면 실행 시 안내 문구와 종료 코드 2
 ```
 
 ## 끄기·되돌리기
 
-- 끄기: `launchctl unload ~/Library/LaunchAgents/ai.lrm.sessiongc.plist`
-- 실제 정리만 끄기: plist 에서 `--apply` 줄 삭제 후 다시 load
+- 끄기: `orca automations edit 1be55f0f --disabled`
+- 실제 정리만 끄기: 그 자동화 precheck 에서 `--apply` 를 뺀다(`orca automations edit`)
 - 처음부터 다시(첫 `--apply` 는 목록만): `session-gc.json` 삭제
 - 닫힌 워커 출력은 `orca orchestration worker-read --dispatch <id>` 로 계속 읽힌다.
 - 기준: `LRM_GC_IDLE_MIN`(분, 기본 30), 조회 쪽 수 `LRM_STALL_PAGES`(기본 5), 로그 경로 `LRM_GC_LOG`

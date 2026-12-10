@@ -1,5 +1,5 @@
 #!/bin/bash
-# 스크럼 초안 실행 래퍼. Orca 통합 봇 자동화 '스크럼 초안'(이전 기간엔 launchd ai.lrm.scrum 도) 진입점. 잠자기 방지(caffeinate -i) 아래에서 scrum_post.py 실행.
+# 스크럼 초안 실행 래퍼. Orca 통합 봇 자동화 '스크럼 초안'진입점. 잠자기 방지(caffeinate -i) 아래에서 scrum_post.py 실행.
 # 설명·등록·끄기는 ~/.config/lrm-hubs/docs/scrum-auto.md(원본 hubs/docs/scrum-auto.md).
 set -uo pipefail
 . "$(dirname "$0")/lib/py.sh"  # PY = 3.10 이상 python3 (launchd 짧은 PATH 의 3.9 방지)

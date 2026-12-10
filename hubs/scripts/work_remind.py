@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""남은 작업 리마인드. launchd(ai.lrm.workremind)가 30분마다 work_remind.sh 로 호출해 Slack DM 에 글 한 건을 올림.
+"""남은 작업 리마인드. Orca 자동화「운영 남은 작업 리마인드」precheck 가 work_remind.sh 로 호출해 Slack DM 에 글 한 건을 올림.
 
 글 순서: 내 차례(답을 기다리는 결정, 검수 대기 기능) → 정리만 남음(이미 통과 답을 냈거나 PR 이 병합된 기능) → 진행 중(열린 기능의 단계·카드 수) → 멈춘 것(오래 갱신 없는 진행 중 카드).
 기능 보고가 봇으로 가면(values.env FEATURE_BOT, 12-02 개발봇) 기능 epic·그 카드는 봇이 챙기므로 검수·진행·멈춤 칸에서 뺌. 이미 보낸 결정 카드는 그대로 셈.

@@ -28,7 +28,7 @@ import type { Line, SectionId } from './board'
 // 허브 표·PR·쉬는 자원·최근 기록·원료 상태는 /board-detail 로만 봄(수집기 데이터는 그대로)
 const PANE = 'lrm-board'
 const TITLE = 'LRM 현황'
-// 수집기(launchd ai.lrm.panelcollect)가 60초마다·작업판 변경 때 쓰는 자동 칸. 결정·할 일·헤드라인의 정본은 작업판(bd). 승인은 결정 대기 칸의 배지
+// 수집기(Orca 자동화「정리 패널 수집」)가 매분·작업판 변경 때 쓰는 자동 칸. 결정·할 일·헤드라인의 정본은 작업판(bd). 승인은 결정 대기 칸의 배지
 const AUTO_SOURCE = '__HOME__/.config/lrm-hubs/panel-auto.json'
 // 에픽 펼침 상태 파일(경로는 여기 한 곳). 패널을 다시 열어도 유지됨
 const VIEW_FILE = '__HOME__/.config/lrm-hubs/panel-view.json'
