@@ -22,7 +22,6 @@ import main_role  # noqa: E402
 import main_send_guard  # noqa: E402
 import ws_token_guard as wtg  # noqa: E402
 
-# ---- 설정 ----
 DEFAULT_BOARD = "~/orca/board"
 BOARD_ENV = "LRM_BOARD"
 COORD_ROLES = {"coordinator", "hub"}

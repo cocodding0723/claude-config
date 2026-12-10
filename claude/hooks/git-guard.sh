@@ -185,7 +185,6 @@ if [ -n "$newbr" ] && ! printf '%s' "$newbr" | grep -Eq "$PREFIX_RE|$SHARED_RE";
   ask "새 브랜치 이름 '$newbr' 이 규칙(feat/… fix/… hotfix/… release/… sprint-YYYYMMDD/…, 저장소별 확장은 git config hooks.branchPrefixes)에 맞지 않습니다. 이대로 만들까요?"
 fi
 
-# ---- ask 승격 ----
 printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(`])git[[:space:]]([^|;&]*[[:space:]])?merge([[:space:]]|$)' && ask "git merge 확인 필요 (작업 브랜치로 dev·main·다른 작업 브랜치·열린 기능 epic 통합 브랜치 받아오기와 merge --abort·--continue 만 확인 없이 허용됩니다)."
 printf '%s' "$cmd" | grep -Eq -- '--force-with-lease' && ask "force-with-lease push — 원격 히스토리가 바뀝니다. 확인 필요."
 printf '%s' "$cmd" | grep -Eq "${G}(commit)[^|;&]*(--no-verify|[[:space:]]-[aeqsv]*n[aeqsvm]*([[:space:]]|$))" && ask "--no-verify는 pre-commit 훅을 건너뜁니다. 확인 필요."
