@@ -52,7 +52,6 @@ GOAL_MAX = 200
 USES_VALUES = ("unity",)  # 디스패처가 자원 조건을 따로 보는 표시. 늘리면 night_policy 도 같이
 ID_PREFIX, ID_WIDTH = "T", 4
 HISTORY_MAX = 20
-# 피드백 장부 상태 → 작업 장부 상태
 FEEDBACK_STATE = {"접수": UNSORTED, "진행": DOING, "완료": DONE, "보류": BLOCKED}
 # 할일 html 묶음(div class) → (상태, 담당, 막힘 종류). 담당 빈 값은 허브 미확인. q 는 답 못 받은 질문
 TODO_GROUPS = {"me": (ASSIGNED, "사용자", ""), "hub": (DOING, "", ""), "q": (BLOCKED, "", "사용자답"), "done": (DONE, "", "")}
@@ -144,8 +143,6 @@ def loose(text: str) -> str:
     return re.sub(r"[\W\d_]+", "", text.lower())
 
 
-# ---------- 파일 입출력 ----------
-
 def load(path: str) -> tuple:
     """JSONL → (행 목록, 깨진 줄 원문 목록). 파일이 없으면 빈 목록. 깨진 줄은 멈추지 않고 따로 모음"""
     try:
@@ -213,8 +210,6 @@ def locked(path: str):
     with ledger.locked(path):
         yield
 
-
-# ---------- 검사 ----------
 
 def find_cycle(rows: list):
     """needs 그래프의 순환 하나를 id 경로로. 없으면 None"""
@@ -353,8 +348,6 @@ def with_derived(rows: list, universe: list) -> list:
     return [{**r, "blocks_count": d[r["id"]][0], "blocked_by": d[r["id"]][1]} for r in rows]
 
 
-# ---------- 야간 큐 칸 다루기 ----------
-
 def new_night() -> dict:
     return {"tries": 0, "sent_at": "", "approved_at": "", "approved_by_card": ""}
 
@@ -417,8 +410,6 @@ def record_night_send(path: str, rid: str, now: float) -> dict:
         write_rows(path, rows, bad)
     return row
 
-
-# ---------- 행 만들기·바꾸기 ----------
 
 def next_id(rows: list) -> str:
     top = max((int(m.group(1)) for r in rows if (m := re.fullmatch(ID_PREFIX + r"(\d+)", r["id"]))), default=0)
@@ -596,8 +587,6 @@ def set_row(path: str, rid: str, now: float, dry: bool, state=None, hub=None, ne
     return row
 
 
-# ---------- 반입 ----------
-
 class Pool:
     """반입 중 중복 판정용 색인: 느슨한 문장 키 → 행 id, PR 키 → 행"""
 
@@ -743,8 +732,6 @@ def import_todo(path: str, html_path: str, now: float, dry: bool) -> dict:
 
     return commit_import(path, now, dry, build)
 
-
-# ---------- CLI ----------
 
 JSON_MODE = False  # --json 일 때 오류도 {error, code, hint} JSON 으로 냄
 

@@ -291,7 +291,6 @@ KIND_COLOR = {
     "progress": "#2F80ED",
     "done": "#27AE60", "doc": "#27AE60",
 }
-# 번호 카드 이모지
 OPT_EMOJI = {1: ":one:", 2: ":two:", 3: ":three:", 4: ":four:"}
 OPT_TEXT_MAX = 80
 DUP_DAYS = 7  # 같은 결정 번호 재사용을 경고하는 기간

@@ -169,8 +169,6 @@ def snapshot_path():
     return os.path.expanduser(os.environ.get("LRM_PROGRESS") or os.path.join(HUB_DIR, "progress.json"))
 
 
-# ---------- 원료 ----------
-
 def collect_ledger(path, refs=None):
     """장부 → 항목. 접수·진행은 진행 중, 보류는 막힘. 완료는 빠져 목록에서 완료 처리 대상이 됨"""
     try:
@@ -471,8 +469,6 @@ def decision_items(pending):
         out.append(item(f"decision:{ident}", WAIT, f"결정 {p.get('title', '')}", "결정", ref=card_ref(p), since=ts_epoch(p.get("ts"))))
     return out
 
-
-# ---------- 조립 ----------
 
 def run_source(fn, prev, now):
     try:

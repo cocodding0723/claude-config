@@ -57,7 +57,6 @@ class Facts:
         self.use_pr = use_pr  # False 면 gh 를 부르지 않음(--no-pr): PR 은 모두 '모름'
         self.errors = []  # 조회 실패 안내(사람이 읽는 문장)
 
-    # ---------- PR ----------
     def _cands(self, num, repo):
         """조회할 저장소 후보: 명시 > 수집기가 아는 열린 PR > 감시 저장소 전부(없으면 현재 저장소 '')"""
         return [repo] if repo else ([self.repo_hint[num]] if num in self.repo_hint else self.repos) or [""]
@@ -120,7 +119,6 @@ class Facts:
         info.update(hub=pc.hub_slug(found, self.hub_slugs) if found else "", hub_at=self.now)
         return info["hub"]
 
-    # ---------- 종합 ----------
     def closed(self, targets):
         """대상 키 목록 중 끝난 것의 집합. 모르면 끝나지 않은 것으로 봄"""
         out = set()

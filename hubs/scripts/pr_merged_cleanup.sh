@@ -18,7 +18,6 @@ CFG_FEATURE_CLOSE="${LRM_FEATURE_CLOSE:-$HERE/feature_close.sh}"
 CFG_DONE="${LRM_PR_CLEANUP_DONE:-$HOME/.config/lrm-hubs/pr_merged_cleanup.tsv}"  # 처리한 PR 기록(같은 PR 1회: gh-watch·Orca bot 중복 방지)
 CFG_NOTIFY="${WS_GC_NOTIFY:-$HOME/.config/lrm-hubs/slack_notify.sh}"
 CFG_HUB_PREFIX="coord-"
-# ───────────────────────────────────────────────────────────────────────────────────────────
 
 usage() {
   cat <<'EOF'

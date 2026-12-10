@@ -32,8 +32,6 @@ class ConfluenceError(Exception):
     pass
 
 
-# ---- 순수 함수 ----
-
 def title_of(date):
     return "%s 스크럼 회의" % date.isoformat()
 
@@ -158,8 +156,6 @@ def human_filled(section, last_digest):
     """사람이 쓴 칸인가: 글자가 있고, 지난번 자동 기록과 다름"""
     return bool(plain(section)) and digest(section) != last_digest
 
-
-# ---- MCP 접근 ----
 
 RESULT = "@@result@@"  # claude 출력의 결과 줄 표시. 그 뒤 JSON 한 개
 READ_TOOLS = ("mcp__atlassian__searchConfluence", "mcp__atlassian__getConfluenceContent")
