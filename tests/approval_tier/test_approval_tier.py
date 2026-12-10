@@ -16,7 +16,7 @@ D = lambda h, m=0: datetime.datetime(2026, 12, 6, h, m)  # noqa: E731
 class GradeTest(unittest.TestCase):
     def test_routine_kinds_auto(self):
         for did, text in [("D-X", "빨리감기로 올림"), ("D-X", "dev 받기 병합"), ("D-X", "초안 미리보기 보냄"),
-                          ("D-RDY12", ""), ("D-X", "CI 재실행")]:
+                          ("D-X", "CI 재실행")]:
             self.assertEqual(at.grade(did, text), at.AUTO, (did, text))
 
     def test_owner_kinds(self):

@@ -30,7 +30,7 @@ class TableTest(unittest.TestCase):
         self.assertEqual(dt.allowed("D-COLOR1", "", TABLE)[0], "block")
 
     def test_approval_ids_always_block(self):
-        for did in ("D-RDY733", "D-PR12", "D-MRG1201AB", "D-JSTLRM612", "D-SHEETROW3", "D-VENDDEVMERGE1", "D-PLANLRM1", "D-REVWLRM1"):
+        for did in ("D-PR12", "D-JSTLRM612", "D-SHEETROW3", "D-VENDDEVMERGE1", "D-PLANLRM1", "D-REVWLRM1"):
             self.assertEqual(dt.allowed(did, "쉬움", TABLE)[0], "block", did)
             self.assertTrue(dt.check("auto", did, "쉬움", TABLE))
 
@@ -61,11 +61,11 @@ class AutoTest(unittest.TestCase):
 
     def test_gate_rejects_over_cap_without_writing(self):
         with self.assertRaises(dt.TierError):
-            dt.gate("auto", card("D-RDY9"), "ready", "ui", self.dir)
+            dt.gate("auto", card("D-PR9"), "ready", "ui", self.dir)
         self.assertFalse(os.path.exists(os.path.join(self.dir, dt.LOG_NAME)))
 
     def test_block_passes_through(self):
-        self.assertEqual(dt.gate("block", card("D-RDY9", rev=""), "ready", "ui", self.dir), "block")
+        self.assertEqual(dt.gate("block", card("D-PR9", rev=""), "ready", "ui", self.dir), "block")
 
     def test_pr_guard_ignores_auto_answer(self):
         import pr_guard

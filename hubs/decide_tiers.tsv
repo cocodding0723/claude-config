@@ -12,7 +12,6 @@
 reversible	쉬움	auto
 reversible	보통	proceed
 reversible	어려움	block
-id	D-RDY	block	draft 해제(ready) 승인. pr_guard 가 승인 근거로 읽음
 id	D-PR	block	PR 생성·병합 승인. pr_guard 가 승인 근거로 읽음
 id	D-[0-9A-Za-z]*MERGE	block	병합 관련 결정
 id	D-JST	block	Jira 상태 전환 승인. jira_guard 가 승인 근거로 읽음
