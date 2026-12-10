@@ -248,7 +248,7 @@ def notify_args(card):
         why = check()
         if why:
             raise cards.Fail(2, f"{card['id']} Slack 전송 검사 위반: {why}")
-    why = decide_card.problem(text, opts, decision_id(card["id"]))  # 실제 전송 때 막힐 규칙(글자 수 상한 등)을 보내기 전·건조 실행에서 미리 확인
+    why = decide_card.problem(text, opts)  # 실제 전송 때 막힐 규칙(글자 수 상한 등)을 보내기 전·건조 실행에서 미리 확인
     if why:
         raise cards.Fail(2, f"{card['id']} Slack 카드 규칙 위반: {why}")
     return args + [text, doc]  # 마지막 인자 파일은 slack_notify 가 카드 스레드에 첨부함

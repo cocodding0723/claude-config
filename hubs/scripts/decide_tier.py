@@ -329,7 +329,7 @@ def save_state(hub_dir: str, st: dict) -> None:
 
 
 def due_slot(st: dict, now: datetime.datetime) -> str:
-    """지금 보고할 시간대 이름. 이미 보고한 시간대·시각 전이면 ''. merge_batch.due_slot 과 같은 규칙"""
+    """지금 보고할 시간대 이름. 이미 보고한 시간대·시각 전이면 ''."""
     hours = sorted(int(h) for h in (os.environ.get("DECIDE_DIGEST_HOURS") or "10,17").split(",") if h.strip().isdigit())
     passed = [h for h in hours if now.hour >= h]
     if not passed:

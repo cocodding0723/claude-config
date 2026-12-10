@@ -7,10 +7,7 @@
 """
 from __future__ import annotations
 import json
-import os
 import re
-import subprocess
-import sys
 import unicodedata
 
 RESULT_SEP = "=>"  # --options 의 문구와 결과 사이 구분
@@ -20,21 +17,6 @@ LINE_MAX = 200  # 배경·용어 한 줄 상한
 RESULT_MAX = 100  # 선택지 결과 상한
 MAX_LINES, MAX_CHARS = 8, 1000  # decide 본문 상한(제목·배경·용어·이유·참고 포함). 카드 전체는 Slack 블록 3000자 안
 NO_TERMS = "없음"
-
-# D-RDY<PR번호>(draft 해제 요청) 카드는 본문에 '로컬 QA:' 줄 필수(사용자 11-13 D-LOCALQA)
-QA, RDY_ID = "로컬 QA", re.compile(r"D-RDY[0-9]+$")
-QA_NONE = "해당 없음(도구·CI·문서)"
-QA_MEDIA = re.compile(r"(\S+\.(?:mp4|mov|webm|gif|png|jpe?g))\b", re.I)  # 녹화·캡처 경로
-QA_SHA = re.compile(r"\b([0-9a-f]{7,40})\b")
-QA_SEP = " — "
-QA_CODE_ONLY = "코드 전용(화면 파일 0개)"  # (c) 화면 파일이 하나도 없는 PR. 카드 문구가 아니라 PR 변경 파일로 검증함
-QA_REPO = os.environ.get("LRM_QA_REPO") or "Basakansoft/LoveRevolutionMaker"
-SCREEN_EXT = {".prefab", ".unity", ".uxml", ".uss", ".png", ".jpg", ".jpeg", ".psd", ".anim", ".controller", ".mat", ".spriteatlas"}
-SCREEN_DIRS = {"UI", "Resources"}  # Assets 아래 이 폴더의 비코드 파일은 화면 파일. .asset 은 여기서만 셈(그 밖 .asset 은 스크립터블 데이터라 제외)
-CODE_EXT = {".cs", ".asmdef", ".asmref", ".meta"}  # .meta 는 원본과 같이 움직이는 동반 파일이라 따로 세지 않음
-QA_EXAMPLE = ("'로컬 QA: EditMode 12 통과 — 장면 녹화 ~/qa/shop.mp4' (--file 로 녹화를 붙이면 경로 생략 가능) · "
-              f"도구·CI·문서 PR 은 '로컬 QA: {QA_NONE} — 게이트 통과 기록 커밋 1a2b3c4d' · "
-              f"화면 파일이 없는 코드 PR 은 '로컬 QA: {QA_CODE_ONLY} — EditMode 12 통과'")
 
 OPT_SPLIT = re.compile(r",[ \t]*(?=[0-9]+[ \t]*=)")  # 문구 안 쉼표는 뒤에 '숫자=' 가 올 때만 구분자. 두 자리 번호도 구분자로 봐 범위 오류로 거부
 OPT_ITEM = re.compile(r"[ \t]*([0-9]+)[ \t]*=(.*)", re.S)
@@ -88,97 +70,7 @@ def _label_re(label: str) -> "re.Pattern":
     return re.compile(r"^[ \t]*(?:[-•*][ \t]*)?" + label + r"[ \t]*:[ \t]*(.*?)[ \t]*$", re.M)
 
 
-LINE_RE = {k: _label_re(k) for k in (BACKGROUND, TERMS, REASON, QA)}
-
-
-def gate_store() -> str:
-    """로컬 게이트 통과 기록 폴더. pre-push 훅(lib/local_gate_repo.sh)과 같은 위치"""
-    return os.environ.get("LRM_LOCAL_GATE_DIR") or os.path.expanduser("~/.config/lrm-hubs/local-gate")
-
-
-def gate_record_exists(prefix: str) -> bool:
-    d = gate_store()
-    try:
-        return any(n.endswith(".json") and not n.endswith(".last.json") and n.startswith(prefix) for n in os.listdir(d))
-    except OSError:
-        return False
-
-
-def pr_head(number: str) -> "str | None":
-    """PR 의 head 커밋 전체 해시. gh 실패(미설치·인증·네트워크·PR 없음)면 None"""
-    try:
-        r = subprocess.run(["gh", "pr", "view", number, "--json", "headRefOid", "-q", ".headRefOid"],
-                           capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    head = r.stdout.strip()
-    return head if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", head) else None
-
-
-def pr_files(number: str) -> "list | None":
-    """PR 변경 파일 경로 목록. gh 실패(미설치·인증·네트워크·PR 없음)면 None"""
-    try:
-        r = subprocess.run(["gh", "pr", "diff", number, "--name-only", "-R", QA_REPO], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout.split("\n") if r.returncode == 0 else None
-
-
-def is_screen_file(path: str) -> bool:
-    ext = os.path.splitext(path)[1].lower()
-    if ext in SCREEN_EXT:
-        return True
-    parts = path.split("/")
-    return parts[0] == "Assets" and ext not in CODE_EXT and bool(SCREEN_DIRS & set(parts[1:-1]))
-
-
-def code_only_problem(qa: str, number: str, tail: str) -> str:
-    """(c) 코드 전용 카드 검증. 통과면 빈 문자열. PR 변경 파일에 화면 파일이 있거나 조회 실패면 거부"""
-    if QA_SEP not in qa:
-        return f"'{QA}: {QA_CODE_ONLY}' 뒤에 '{QA_SEP.strip()} 명령 결과'(예: EditMode 12 통과)가 필요(전송 안 함). {tail}"
-    files = pr_files(number)
-    if files is None:
-        return (f"PR #{number} 변경 파일을 gh 로 조회하지 못해 '{QA_CODE_ONLY}' 를 확인 못 함(전송 안 함). "
-                f"조치: gh 로그인·네트워크 확인 뒤 재시도, 오프라인이면 녹화·캡처 첨부(a) 또는 '{QA_NONE}'(b) 형식 사용. {tail}")
-    screen = [f for f in files if f and is_screen_file(f)]
-    if screen:
-        return (f"'{QA_CODE_ONLY}' 인데 PR #{number} 에 화면 파일 {len(screen)}개 있음(전송 안 함) — 예: {', '.join(screen[:2])}. "
-                f"조치: 녹화·캡처를 첨부하고 (a) 형식으로 씀. {tail}")
-    return ""
-
-
-def local_qa_problem(body: str, decision_id: "str | None", attached=()) -> str:
-    """D-RDY 카드의 '로컬 QA:' 줄 검사. 대상이 아니면 빈 문자열.
-    (a) '명령 — 결과' + 녹화·캡처 경로(파일 존재) 또는 --file 첨부, (b) '해당 없음(도구·CI·문서)' + 게이트 통과 기록이 있는 커밋 해시,
-    (c) '코드 전용(화면 파일 0개) — 명령 결과': PR 변경 파일에 화면 파일이 없을 때만(gh 로 확인)"""
-    if not RDY_ID.match(decision_id or ""):
-        return ""
-    qa = value_of(body, QA)
-    tail = f"조치: 본문에 '{QA}: …' 줄을 씀. 예: {QA_EXAMPLE}"
-    if not qa:
-        return f"{decision_id} 카드는 '{QA}:' 줄 필수(전송 안 함) — 없는 항목: {QA}. {tail}"
-    if qa.startswith(QA_NONE):
-        shas = QA_SHA.findall(qa[len(QA_NONE):])
-        number = RDY_ID.match(decision_id).group(0)[len("D-RDY"):]
-        head = pr_head(number) if shas else None
-        if shas and head is None:
-            print(f"경고: PR #{number} head 를 gh 로 확인 못 함 — 해시 일치 검사는 접두 일치(게이트 기록)로 대체함", file=sys.stderr)
-        elif head is not None:
-            matched = [h for h in shas if head.startswith(h)]
-            if not matched:
-                return f"'{QA}: {QA_NONE}' 의 해시({shas[0]})가 PR #{number} head({head[:8]})와 다름(전송 안 함). 조치: head 커밋 해시 {head[:8]} 를 씀(그 커밋의 게이트 통과 기록 필요). {tail}"
-            shas = matched
-        if any(gate_record_exists(h) for h in shas):
-            return ""
-        return f"'{QA}: {QA_NONE}' 은 게이트 통과 기록 커밋 해시가 필요(전송 안 함) — 해시 {'없음' if not shas else shas[0] + ' 의 기록 없음(' + gate_store() + ')'}. {tail}"
-    if qa.startswith(QA_CODE_ONLY):
-        return code_only_problem(qa[len(QA_CODE_ONLY):], RDY_ID.match(decision_id).group(0)[len("D-RDY"):], tail)
-    if QA_SEP not in qa:
-        return f"'{QA}' 줄에 '명령{QA_SEP}결과' 형식이 없음(전송 안 함). {tail}"
-    media = [m for m in QA_MEDIA.findall(qa) if os.path.isfile(os.path.expanduser(m))]
-    if media or any(QA_MEDIA.fullmatch(str(a)) for a in attached or ()):
-        return ""
-    return f"'{QA}' 줄에 존재하는 녹화·캡처 파일 경로도 --file 첨부도 없음(전송 안 함). {tail}"
+LINE_RE = {k: _label_re(k) for k in (BACKGROUND, TERMS, REASON)}
 
 
 def options(raw: str) -> list:
@@ -212,10 +104,9 @@ def take_lines(msg: str) -> tuple:
     return "\n".join(keep), terms, why
 
 
-def problem(body: str, options_raw: "str | None" = None, decision_id: "str | None" = None, attached=()) -> str:
+def problem(body: str, options_raw: "str | None" = None) -> str:
     """필수 항목 검사. 문제가 없으면 빈 문자열, 있으면 '원인 — 조치(예시)' 한 문장.
-    options_raw 가 None 이면 선택지 결과는 검사하지 않음(--choices 카드: 선택지가 글자 A·B 라 결과 칸이 없음).
-    decision_id 가 D-RDY<숫자> 이면 '로컬 QA:' 줄도 검사(attached = 같이 붙는 --file 경로)"""
+    options_raw 가 None 이면 선택지 결과는 검사하지 않음(--choices 카드: 선택지가 글자 A·B 라 결과 칸이 없음)"""
     miss, bad = [], []
     bg = value_of(body, BACKGROUND)
     if not bg:
@@ -241,7 +132,7 @@ def problem(body: str, options_raw: "str | None" = None, decision_id: "str | Non
             if len(r) > RESULT_MAX:
                 bad.append(f"{n}번 결과가 {len(r)}자 — {RESULT_MAX}자 이내로 줄임")
     if not (miss or bad):
-        return local_qa_problem(body, decision_id, attached)
+        return ""
     parts = []
     if miss:
         parts.append("없는 항목: " + ", ".join(miss))

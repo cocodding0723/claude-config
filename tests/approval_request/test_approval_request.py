@@ -140,10 +140,10 @@ class AutoGrantTest(Base):
         super().setUp()
         os.environ.pop("LRM_APPROVAL_TIERS_DIR")  # 저장소 기본 표
 
-    def test_ready_auto_logged(self):
-        self.assertTrue(areq.auto_grant("D-RDY12", "o/r#12 ready 전환", SCRIPTS))
+    def test_routine_auto_logged(self):
+        self.assertTrue(areq.auto_grant("D-CI12", "o/r#12 CI 재실행", SCRIPTS))
         with open(os.path.join(self.tmp, "approval-auto.jsonl"), encoding="utf-8") as f:
-            self.assertIn("D-RDY12", f.read())
+            self.assertIn("D-CI12", f.read())
 
     def test_merge_stays_owner(self):
         self.assertFalse(areq.auto_grant("D-MRG3", "dev 병합 묶음", SCRIPTS))

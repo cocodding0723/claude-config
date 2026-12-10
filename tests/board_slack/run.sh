@@ -59,7 +59,7 @@ import decide_card
 a = open(sys.argv[2], encoding="utf-8").read().split("\n")
 opts = a[a.index("--options") + 1]
 body = "\n".join(a[a.index("--recommend") + 2:-1]).strip()
-why = decide_card.problem(body, opts, a[a.index("--decision-id") + 1])
+why = decide_card.problem(body, opts)
 print(why or "", file=sys.stderr)
 sys.exit(1 if why else 0)
 PY
