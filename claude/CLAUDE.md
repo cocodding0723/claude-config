@@ -2,12 +2,12 @@
 
 > 상세·근거 정본: `~/.claude/docs/global-rules.md`. 아래는 요약이며 의미는 같다. 판단이 애매하면 정본을 연다.
 
-## 커밋·리뷰 흐름 (2026-10-26)
-- AI는 작업 브랜치에 승인 없이 커밋한다. 리뷰 시점은 ready 전. 커밋 전 `comment-lint`·컴파일·관련 테스트 통과. 깨진 커밋 금지.
-- 큰 기능(커밋 3개+ 또는 하루+)은 첫 커밋 검증 뒤 draft PR 을 일찍 열고 기능 단위로 push. 작은 일은 완료 뒤 연다.
-- 무승인: 자기 브랜치 일반 push, 훅이 허용하는 draft PR 생성·갱신(막히면 훅 안내대로). 사용자 승인: 리베이스·ready 전환·머지. 강제 push 는 사용자가 직접.
-- 정리: `doc-kit` 문서 → 사용자 검토 → 백업 태그 → 리베이스(ready 직전 1회) → CI 재확인 → 승인 뒤 ready → 리뷰. 리뷰 단위는 기능 3~5개 또는 하루치, 넘기 전 정리 제안.
-- 커밋마다 판단·불확실 부분을 기록해 정리 문서에 모은다.
+## PR 흐름 (12-10 오너 결정, 모든 PR 공통)
+정적 분석 → 로컬 작업 → ready → AI 리뷰 CI → 지적 수정 → 병합. 기계가 막는 곳은 ready·병합 둘(`pr-draft-guard`), 나머지 승인 카드 없음.
+1. 정적 분석: 구조·기능 리뷰 `python3 ~/.config/lrm-hubs/adv_review.py --pr <N> --head <SHA>`(draft CI 첫 통과 때 자동), Pretty code 는 C# 만 `pretty-code`. 커밋 전 `comment-lint`·컴파일·관련 테스트, 깨진 커밋 금지, 커밋마다 판단·불확실 부분을 PR 본문에 모은다. 작업 브랜치 커밋·일반 push·draft PR 은 무승인, 큰 기능(커밋 3개+ 또는 하루+)은 첫 커밋 검증 뒤 draft PR 을 일찍 연다.
+2. 로컬 작업: 에딧모드 테스트 포함 `lrm-verify gate`(증거는 `board-run editmode -- <명령>`). dev 야간 스모크가 이틀 연속 통과할 때까지 스모크는 필수 아님. E2E: 없음.
+3. ready: `gh pr ready <N>`, 조건(CI 성공·미해결 스레드 0·충돌 없음) 통과면 누구나. 변경 문서: doc-kit change_doc(PR #150, 병합 뒤 적용) → 아티팩트 → 항목·PR 에 링크. 4. AI 리뷰 CI → 5. 지적 수정: fixup 커밋 push·스레드 답변·해결, 같은 지적 3회면 결정 카드.
+6. 병합: 오너가 말로 승인한 PR 만 봇·메인 세션이 `gh pr merge <N> -R <저장소> --merge`, 병합 뒤 PR 에 승인 인용 한 줄. 작업자·코디네이터는 Ready 까지 만들고 보고. 일감에 "병합까지" 가 있으면 미리 승인이고 그 문장을 넘김 글·작업자 지시문에 그대로 싣는다. 리베이스는 사용자 승인, 강제 push 는 사용자 직접.
 
 ## 기능 단위 커밋
 - 계획 때 기능 목록을 번호로 승인받고, 기능 1개 → 관련 테스트 → 커밋 → 다음. 검토 수정은 fixup 커밋(리베이스 때 합침). squash 는 저장소 규칙.
@@ -36,7 +36,7 @@
 - 단계마다 댓글: 무엇 → 왜 → 결과 → 남은 일, 해시·PR 은 맨 아래. 팀원 누구나 읽는 말(내부 용어·AI 흔적 금지). 코드 변경 없이 닫아도 이유 댓글.
 
 ## Git
-- `main`/`master`/`develop` 직접 커밋 금지, `feat/`·`fix/`·`hotfix/`·`release/` 브랜치. 머지·리베이스는 승인 뒤. 파괴적 명령은 `git-guard.sh` 가 막으니 우회 말고 사용자에게 요청.
+- `main`/`master`/`develop` 직접 커밋 금지, `feat/`·`fix/`·`hotfix/`·`release/` 브랜치. 병합·리베이스는 「PR 흐름」대로. 파괴적 명령은 `git-guard.sh` 가 막으니 우회 말고 사용자에게 요청.
 - 공유 브랜치(main·master·develop·release/*)는 rebase·amend 금지, 병합은 `--no-ff`, 갱신은 `pull --rebase`. 작업 브랜치 기능 커밋은 squash 없이 PR(저장소 규칙 우선).
 - CI 재실행(12-07): 실패한 실행만 `gh run rerun <실행 ID> --failed`. CI 를 다시 돌리려고 PR 을 닫았다 다시 열거나 같은 커밋으로 새 PR 을 만들지 않는다.
 - 커밋 메시지: 한 줄 요약 + 필요 시 본문, 언어는 프로젝트 관례.
@@ -59,7 +59,7 @@
 ## i-am-meat-proxy
 
 공통 규칙: [WORKFLOW.md](~/.claude/meat-proxy/WORKFLOW.md). 해당 작업에서 필요한 스킬만 읽는다.
-ready 전에는 `review-before-commit`: 변경·검증 결과를 제시하고, 이번 범위에 대한 명시적 승인 뒤 ready 로 바꾼다. 작업 브랜치 커밋·일반 push·draft PR 은 「커밋·리뷰 흐름」을 따른다. 이미 받은 게시 승인은 재사용한다.
+ready·병합은 「PR 흐름」을 따른다. 이미 받은 게시 승인은 재사용한다.
 PR은 `create-pr`, Issue는 `manage-issues`. 초안 요청은 게시 승인이 아니다.
 문서 구조·문장 편집·표현 검사는 각 글쓰기 스킬을 필요할 때 선택한다. 한국어는 답부터 짧고 정확하게 쓴다.
 `i-have-adhd`는 명시적으로 호출할 때만 적용한다. 스킬 설치 위치: `~/.claude/skills`.
