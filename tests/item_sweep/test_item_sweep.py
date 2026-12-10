@@ -40,6 +40,16 @@ class CheckTest(unittest.TestCase):
         self.assertEqual([r["number"] for r in f["stale"]], [1, 2])
         self.assertIn("- PR #9 병합 대기: b #1(30h), b #2(40h)", sw.render(f, []))
 
+    def test_approval_item_goes_to_auto_done(self):
+        a = {**it(1, links=[pr(5, "merged")]), "title": "PR #5 병합 승인"}
+        b = {**it(2), "title": "o/r PR #6 검토 시작(ready) 승인"}  # 링크 없음 → 제목 번호로 조회
+        c = {**it(3), "title": "PR #8 병합 승인"}
+        state = lambda repo, n: {"6": "merged", "8": "open"}[n]
+        f = sw.check([a, b, c, it(4, links=[pr(9, "closed")])], set(), NOW, state=state)
+        self.assertEqual([(r["number"], r["pr"]) for r in f["approval_done"]], [(1, 5), (2, 6)])
+        self.assertEqual([r["number"] for r in f["pr_done"]], [4])
+        self.assertEqual(sw.title_prs(b, lambda repo, n: repo), [{"number": 6, "state": None}])
+
 
 FAKE = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -49,7 +59,9 @@ def ok(r): print(json.dumps({"ok": True, "result": r})); sys.exit(0)
 if a[:2] == ["bot", "list"]: ok({"bots": [{"name": "b"}]})
 if a[:3] == ["bot", "item", "list"]:
     ok({"items": [{"number": 7, "status": "waiting", "title": "x", "wait": {"text": "깨울: ctx_dead0000"}, "lastActivityAt": 1000,
-                   "links": [{"kind": "pr", "pr": {"number": 5, "state": "merged"}}]}]})
+                   "links": [{"kind": "pr", "pr": {"number": 5, "state": "merged"}}]},
+                  {"number": 8, "status": "in_progress", "title": "PR #6 병합 승인", "lastActivityAt": 1000,
+                   "links": [{"kind": "pr", "pr": {"number": 6, "state": "merged"}}]}]})
 if a[:2] == ["orchestration", "worker-list"]: ok({"workers": []})
 if a[:2] == ["terminal", "list"]: ok({"terminals": []})
 if a[:2] == ["automations", "list"]: ok({"automations": []})
@@ -68,9 +80,11 @@ class CliTest(unittest.TestCase):
             r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "item_sweep.py"), "--apply", "--json"], env=env, capture_output=True, text=True)
             self.assertEqual(r.returncode, 3, r.stderr)
             out = json.loads(r.stdout)
-            self.assertEqual([len(out[k]) for k in ("pr_done", "no_waker", "stale")], [1, 1, 1])
+            self.assertEqual([len(out[k]) for k in ("approval_done", "pr_done", "no_waker", "stale")], [1, 1, 1, 1])
             with open(log) as f:
-                self.assertTrue(any(l.startswith("bot item set 7 --status in-progress") for l in f))
+                lines = f.read().splitlines()
+            self.assertTrue(any(l.startswith("bot item set 7 --status in-progress") for l in lines))
+            self.assertIn("bot item done 8 --note PR #6 병합 확인 --json", lines)
 
 
 if __name__ == "__main__":
