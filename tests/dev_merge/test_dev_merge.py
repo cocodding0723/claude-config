@@ -148,6 +148,21 @@ class MergeTest(unittest.TestCase):
         new = {"name": "Unity Tests", "conclusion": "FAILURE", "completedAt": "2026-12-10T02:00:00Z"}
         self.assertIn("CI 실패", self.why(pr(checks=[new, old] + AI)))
 
+    def test_old_gate_other_count_overridden_passes(self):
+        old = {"name": "AI Review Gate (0/3)", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/1/job/1"}
+        new = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/r/actions/runs/2/job/2"}
+        self.assertEqual(self.why(pr(checks=CI + AI[:3] + [old, new])), "")
+
+    def test_new_skipped_keeps_old_fail(self):
+        old = {"name": "AI Review Gate (3/3)", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/1/job/1"}
+        new = {"name": "AI Review Gate (3/3)", "conclusion": "SKIPPED", "detailsUrl": "https://github.com/o/r/actions/runs/2/job/2"}
+        self.assertIn("AI", self.why(pr(checks=CI + AI[:3] + [old, new])))
+
+    def test_pending_zero_time_not_hidden(self):
+        new = {"name": "AI Review Gate (3/3)", "conclusion": "", "status": "IN_PROGRESS", "completedAt": "0001-01-01T00:00:00Z"}
+        old = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "completedAt": "2026-12-10T05:55:59Z"}
+        self.assertIn(dm.WAIT, self.why(pr(checks=CI + AI[:3] + [old, new])))
+
     def test_ai_missing_blocked(self):
         self.assertIn("AI", self.why(pr(checks=CI)))
 

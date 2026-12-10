@@ -89,21 +89,31 @@ RUN_ID = re.compile(r"/actions/runs/(\d+)")
 
 
 def run_key(c):
-    """실행 순서 키: (Actions 실행 ID, 완료 시각). 실행 ID 는 만든 순서라 옛 실행을 다시 돌려도 앞에 남음"""
+    """실행 순서 키: (Actions 실행 ID, 완료 시각). 실행 ID 는 만든 순서라 옛 실행을 다시 돌려도 앞에 남음.
+    진행 중(결론 전·gh 가 주는 0001- 완료 시각)은 같은 실행 안에서 가장 뒤"""
     m = RUN_ID.search(c.get("detailsUrl") or "")
-    return int(m.group(1)) if m else 0, c.get("completedAt") or "~"  # 빈 완료 시각(진행 중)은 가장 뒤
+    t = c.get("completedAt") or ""
+    if concl(c) in PENDING or not t or t.startswith("0001-"):
+        t = "~"
+    return int(m.group(1)) if m else 0, t
 
 
 def roll_of(info):
-    """같은 이름 검사는 가장 최근 실행 하나만 봄.
-    허용 범위: draft 때 실패한 옛 실행(예: AI Review Gate, 다시 돌려도 draft 이벤트로 또 실패)이 같은 이름의 더 새 실행으로 덮인 경우만 풀림.
-    완료 시각이 아니라 실행 ID 우선인 까닭: 옛 실행 재실행은 성공 실행보다 늦게 끝남(LoveRevolutionMaker #1760). 최신 실행의 실패는 그대로 거부"""
-    last = {}
+    """AI 리뷰 검사는 같은 워크플로·같은 이름(게이트는 (n/m) 뗀 이름)의 가장 최근 실행 하나만 봄. 그 밖 검사는 그대로.
+    허용 범위: draft 때 실패한 옛 AI 리뷰 실행(다시 돌려도 draft 이벤트로 또 실패)이 더 새 실행으로 덮인 경우만 풀림.
+    SKIPPED·NEUTRAL 새 실행은 옛 결론을 덮지 않음. CI 검사 실패는 실행이 여럿이어도 하나라도 실패면 거부(변경 전과 같음).
+    완료 시각이 아니라 실행 ID 우선인 까닭: 옛 실행 재실행은 성공 실행보다 늦게 끝남(LoveRevolutionMaker #1760)"""
+    keep, last = [], {}
     for c in info.get("statusCheckRollup") or []:
-        k = name_of(c)
-        if k not in last or run_key(c) >= run_key(last[k]):
+        if not AI_PART.match(name_of(c)):
+            keep.append(c)
+            continue
+        k = (c.get("workflowName") or "", "AI Review Gate" if AI_GATE.match(name_of(c)) else name_of(c))
+        if concl(c) in {"SKIPPED", "NEUTRAL"} and k in last:
+            continue
+        if k not in last or run_key(c) >= run_key(last[k]) or concl(last[k]) in {"SKIPPED", "NEUTRAL"}:
             last[k] = c
-    return list(last.values())
+    return keep + list(last.values())
 
 
 def common(repo, num, info):
