@@ -328,6 +328,11 @@ CIOK='{"name":"Unity Tests","conclusion":"SUCCESS"}'
 AIOK='{"name":"Review / a / 0","conclusion":"SUCCESS"},{"name":"Review / b / 0","conclusion":"SUCCESS"},{"name":"Review / c / 0","conclusion":"SUCCESS"},{"name":"AI Review Gate (3/3)","conclusion":"SUCCESS"}'
 fpr() { printf '{"state":"OPEN","isDraft":%s,"baseRefName":"main","headRefName":"feat/x","mergeable":"%s","mergeStateStatus":"%s","statusCheckRollup":[%s],"latestReviews":[]}' "$1" "${2:-MERGEABLE}" "${3:-CLEAN}" "${4-$CIOK,$AIOK}"; }
 export FAKE_PR=""
+# 병합은 봇·메인 세션만(12-10 항목 522). 아래 병합 시험은 메인 세션으로, 세션 제한 시험만 작업자로
+FAKE_PR=$(fpr false) ORCA_ROLE=worker exp "merge: 작업자 세션은 조건을 채워도 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
+r=$(jq -cn --arg c 'gh pr merge 12 --merge' --arg d "$PR" '{tool_input:{command:$c},cwd:$d}' | FAKE_PR=$(fpr false) ORCA_ROLE=worker HOME="$SB/home" bash "$H/$PD" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+[ "$r" = "Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 들은 봇·메인 세션이 한다" ] && ok "merge: 작업자 세션 거부 글" || ko "작업자 세션 거부 글" "$r"
+export ORCA_ROLE=main
 exp "pr-draft: ready 조회 실패는 거부" $PD 'gh pr ready 12' "$PR" deny
 FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "pr-draft: ready 조건 충족은 승인 카드 없이 통과" $PD 'gh pr ready 12' "$PR"
 FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "pr-draft: URL 인자도 통과" $PD 'gh pr ready https://github.com/Org/RepoA/pull/12' "$PR"
@@ -356,7 +361,7 @@ FAKE_PR=$(fpr false) FAKE_UNRES=2 exp "merge: 미해결 지적 있으면 거부"
 FAKE_PR=$(fpr false) exp "merge: --squash 거부" $PD 'gh pr merge 12 --squash' "$PR" deny
 FAKE_PR=$(fpr false) exp "merge: --admin 거부" $PD 'gh pr merge 12 --merge --admin' "$PR" deny
 FAKE_PR=$(fpr false) exp "merge: --auto 거부" $PD 'gh pr merge 12 --merge --auto' "$PR" deny
-export PATH=$OLDPATH; unset FAKE_PR
+export PATH=$OLDPATH; unset FAKE_PR ORCA_ROLE
 # PR 생성·Jira 승인 시험용: Orca 항목 승인 = 승인 장부의 card:<결정 번호> 한 줄
 grant() { printf '{"kind":"pr-approve","key":"card:%s","source":"orca-item","head":"","at":1}\n' "$1" >> "$HUB/pr-approve.jsonl"; }
 exp "pr-draft: ready 브랜치 인자는 번호 해석 못해 ask" $PD 'gh pr ready feat/x' "$PR" ask
@@ -377,7 +382,8 @@ for c in 'gh pr merge 12' 'gh -R Org/RepoA pr merge 12 --squash' 'gh api -X PUT 
   'gh api repos/Org/RepoA/pulls/13 -XPATCH --field=draft=false' 'gh api repos/Org/RepoA/pulls/13 -X PATCH -Fdraft=false'; do
   exp "pr-우회: $c 거부" $PD "$c" "$PR" deny
 done
-exp "pr-우회: xargs 로 번호를 넘긴 병합은 판정 불가 ask" $PD 'echo 13 | xargs -n 1 gh pr merge' "$PR" ask
+exp "pr-우회: xargs 로 번호를 넘긴 병합은 작업자 세션이라 거부" $PD 'echo 13 | xargs -n 1 gh pr merge' "$PR" deny
+ORCA_ROLE=main exp "pr-우회: 메인 세션의 xargs 병합은 번호 판정 불가 ask" $PD 'echo 13 | xargs -n 1 gh pr merge' "$PR" ask
 exp "pr-우회: 병합 여부 조회(GET)는 통과" $PD 'gh api repos/Org/RepoA/pulls/12/merge' "$PR"
 exp "pr-우회: 문구 속 gh pr merge 는 통과" $PD "echo 'gh pr merge 12'; gh pr view 12" "$PR"
 exp "pr-우회: timeout gh pr view 는 통과" $PD 'timeout 5 gh pr view 12' "$PR"

@@ -32,6 +32,8 @@ CREATE_REASON = "새 PR 은 draft 로만(사용자 11-13 D-PRDRAFT). --draft 를
 READY_REASON = "{pr} ready 조건 미충족: {why}. 조건을 채운 뒤 다시 실행"
 MERGE_REASON = "{pr} 병합 조건 미충족: {why}. 조건(전체 검사 성공·AI 리뷰 N/N·충돌 없음·미해결 지적 0, --merge)을 채운 뒤 다시 실행"
 API_MERGE_REASON = "API·GraphQL 병합은 조건 검사를 거치지 않음 — gh pr merge <번호> -R <저장소> --merge 로 실행"
+# 오너 12-10 항목 522: 병합은 오너 승인을 직접 들은 봇·메인 세션만. 작업자·코디네이터·허브 세션은 거부
+SESSION_REASON = "Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 들은 봇·메인 세션이 한다"
 MERGE_NOTE = ("병합 뒤 PR 에 오너 승인 인용 한 줄 남길 것(주간 통계가 셈): "
               "gh pr comment {num} -R {repo} --body '승인 인용: \"<오너 문장 그대로>\" — 출처: <채팅 또는 항목 번호>'")
 API_MERGE = re.compile(r"/pulls/[^/\s]+/merge/?$")
@@ -339,11 +341,15 @@ def check_segment(toks, here, depth=0):
 
 
 def check_merge(arg, repo, flags):
-    """병합 관문(12-10 항목 522): 승인 카드·장부·문장 대조 없이 기계 조건만(dev_merge.why_not_merge 재사용).
+    """병합 관문(12-10 항목 522): 봇·메인 세션만 + 승인 카드·장부·문장 대조 없이 기계 조건만(dev_merge.why_not_merge 재사용).
     허용 범위: --merge 방식·전체 검사 성공·AI 리뷰 N/N·변경 요청 0·미해결 지적 0·충돌 없음(CLEAN)·기능 브랜치 범위 검사.
     오너 승인은 말로 받고, 병합 뒤 PR 에 인용 한 줄을 남겨 주간 통계가 셈(막지 않음)"""
     if self_merge(repo):
         return None
+    # 허용 범위: 메인 세션(main_role.is_main)·봇 세션(~/.orca/bots/<봇> 에서 시작, prompt_approval.bot_session)만.
+    # 세션 기록 위치로 판별하므로 cd 로 바뀌지 않음. 그 밖 세션은 조건 판정 전에 거부
+    if not (ua.main_role.is_main(EV) or ua.bot_session(EV)):
+        return "deny", SESSION_REASON
     u = PR_URL.match(arg)
     num = u.group(2) if u else arg.lstrip("#")
     if not num.isdigit() or not repo:

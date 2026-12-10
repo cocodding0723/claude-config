@@ -107,8 +107,24 @@ class GuardTest(unittest.TestCase):
     """pr_guard 연결(12-10 항목 522): 승인 카드 없이 기계 조건만으로 ready·병합 판정"""
     def run_cmd(self, cmd, info):
         with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_ROLE": "main"}), \
              mock.patch.object(dm, "fetch", return_value=info):
             return pr_guard.check_cmd(cmd, "/tmp")
+
+    def test_worker_session_merge_denied(self):
+        """봇·메인 세션 밖(작업자·코디네이터)은 조건을 채워도 병합 거부(12-10 항목 522)"""
+        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_ROLE": "worker"}), \
+             mock.patch.object(dm, "fetch", return_value=pr()):
+            res = pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge", "/tmp")
+        self.assertEqual(res, ("deny", pr_guard.SESSION_REASON))
+
+    def test_bot_session_merge_passes(self):
+        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_ROLE": ""}), \
+             mock.patch.object(pr_guard.ua, "bot_session", return_value=True), \
+             mock.patch.object(dm, "fetch", return_value=pr()):
+            self.assertEqual(pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge", "/tmp")[0], "allow")
 
     def test_merge_met_passes_with_note(self):
         res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())

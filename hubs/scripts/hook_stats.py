@@ -34,6 +34,7 @@ BIG_BYTES = 20480  # big-output.sh 와 같은 기준
 QUOTE_MARK = "승인 인용"  # pr_guard.MERGE_NOTE 와 같은 머리말
 WAIT_MARK = "진행 중"  # dev_merge.WAIT: 기다리면 풀리는 거부
 # 에이전트가 고칠 수 없는 거부(조회 실패·번호·저장소 해석 불가·AI 게이트 없음·CI 없음·오너가 직접). 나머지는 고치면 풀림
+SESSION_MARK = "봇·메인 세션이 한다"  # pr_guard.SESSION_REASON: 작업자 세션 병합 거부(정상 동작, 따로 셈)
 STUCK_RE = re.compile(r"조회 실패|판정 불가|알 수 없음|게이트 없음|CI 검사 없음|오너가 직접")
 VALUE_FLAGS = {"-R", "--repo", "-t", "--subject", "-b", "--body", "-F", "--body-file", "--match-head-commit", "-A", "--author-email"}
 REPORT_HUB, REPORT_TASK, REPORT_KIND = "main", "없음", "info"
@@ -161,14 +162,14 @@ def quoted(repo: str, num: str, cwd: str) -> bool:
 
 
 def approval_scan(path: str, since: float) -> tuple:
-    """(ready·병합 막힘 중 기다리면 풀림, 고치면 풀림, 고칠 수 없음, [병합한 (저장소, 번호, cwd)]).
+    """(ready·병합 막힘 중 기다리면 풀림, 고치면 풀림, 고칠 수 없음, 작업자 세션 병합 거부, [병합한 (저장소, 번호, cwd)]).
     막힘 = 모든 세션(메인·봇·코디네이터·작업자)의 gh pr merge·ready 가 훅에 거부된 수.
     기다리면 풀림 = 거부 글에 '진행 중'(검사·AI 리뷰·병합 상태 계산). 목표 0 은 기다려도 안 풀림 쪽"""
-    cmds, wait, fix, stuck, merged = {}, 0, 0, 0, []
+    cmds, wait, fix, stuck, session, merged = {}, 0, 0, 0, 0, []
     try:
         f = open(path, encoding="utf-8", errors="replace")
     except OSError:
-        return 0, 0, 0, []
+        return 0, 0, 0, 0, []
     with f:
         for ln in f:
             try:
@@ -188,7 +189,9 @@ def approval_scan(path: str, since: float) -> tuple:
                     kind, num, repo, cwd = cmds.pop(b.get("tool_use_id"))
                     text = result_text(b).strip()
                     if b.get("is_error") and DENY_RE.match(text):
-                        if WAIT_MARK in text:
+                        if SESSION_MARK in text:
+                            session += 1
+                        elif WAIT_MARK in text:
                             wait += 1
                         elif STUCK_RE.search(text):
                             stuck += 1
@@ -196,7 +199,7 @@ def approval_scan(path: str, since: float) -> tuple:
                             fix += 1
                     elif not b.get("is_error") and kind == "merge":
                         merged.append((repo, num, cwd))
-    return wait, fix, stuck, merged
+    return wait, fix, stuck, session, merged
 
 
 def recent(stamp, since: float) -> bool:
@@ -215,12 +218,12 @@ def collect(days: int) -> dict:
     if not dirs:
         raise OSError("세션 기록 폴더 없음 — LRM_TRANSCRIPT_DIRS 또는 ~/.claude/projects 확인")
     calls, by, sessions, big = 0, {}, 0, 0
-    wait = fix = stuck = 0
+    wait = fix = stuck = session = 0
     merged = {}  # (저장소, 번호) → cwd. 같은 PR 을 여러 세션이 세지 않게
     files = transcripts(dirs, since)
     for p in files:
-        w, x, k, m = approval_scan(p, since)
-        wait, fix, stuck = wait + w, fix + x, stuck + k
+        w, x, k, n, m = approval_scan(p, since)
+        wait, fix, stuck, session = wait + w, fix + x, stuck + k, session + n
         merged.update({(r, n): c for r, n, c in m})
         c, denies, b = scan(p, since)
         calls += c
@@ -234,7 +237,7 @@ def collect(days: int) -> dict:
     total = sum(r["count"] for r in reasons)
     return {"days": days, "files": len(files), "calls": calls, "denies": total, "sessions_with_deny": sessions,
             "rate_pct": round(100 * total / calls, 2) if calls else 0.0, "big_outputs": big, "reasons": reasons,
-            "pr_blocked_stuck": stuck, "pr_blocked_fix": fix, "pr_blocked_wait": wait,
+            "pr_blocked_stuck": stuck, "pr_blocked_fix": fix, "pr_blocked_wait": wait, "merge_session_denied": session,
             "merges": len(merged), "unquoted_merges": sum(1 for (r, n), c in merged.items() if not quoted(r, n, c))}
 
 
@@ -245,7 +248,7 @@ def text_report(res: dict, top: int) -> str:
     if len(res["reasons"]) > top:
         lines.append(f"  … 사유 {len(res['reasons']) - top}개 더(--top 으로 늘림)")
     lines.append(f"20KB 넘는 도구 결과: {res['big_outputs']}번(주간 비교용, 줄이기 안내는 big-output.sh 훅)")
-    lines.append(f"ready·병합 막힘: 고칠 수 없음 {res['pr_blocked_stuck']}번(목표 0) · 고치면 풀림 {res['pr_blocked_fix']}번 · 기다리면 풀림 {res['pr_blocked_wait']}번 · 인용 없는 병합: {res['unquoted_merges']}/{res['merges']}번")
+    lines.append(f"ready·병합 막힘: 고칠 수 없음 {res['pr_blocked_stuck']}번(목표 0) · 고치면 풀림 {res['pr_blocked_fix']}번 · 기다리면 풀림 {res['pr_blocked_wait']}번 · 작업자 세션 병합 거부(정상) {res['merge_session_denied']}번 · 인용 없는 병합: {res['unquoted_merges']}/{res['merges']}번")
     lines.append("확인 창(ask)과 훅 실행 시간은 세션 기록에 없어 세지 않음")
     return "\n".join(lines)
 

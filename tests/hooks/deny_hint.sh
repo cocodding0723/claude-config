@@ -47,6 +47,7 @@ for _ in 1 2; do dhj "git stash drop/clear 차단됨." s3 >/dev/null; done; r=$(
 # ready·병합 조건 미충족(12-10 항목 522): 진행 중은 기다리라는 안내, 나머지는 조건 고침 안내
 r=$(dhr "o/r#5 병합 조건 미충족: CI 진행 중: Unity — gh pr checks 5 -R o/r --watch 로 끝날 때까지 기다린 뒤 한 번만 다시 실행. 조건"); case "$r" in "[pr-wait] "*"--watch"*) ok "진행 중 거부는 pr-wait·--watch 안내";; *) ko "pr-wait" "$r";; esac
 r=$(dhr "o/r#5 병합 조건 미충족: 충돌 있음. 조건"); case "$r" in "[pr-merge] "*"대신: "*) ok "병합 조건 미충족은 pr-merge";; *) ko "pr-merge" "$r";; esac
+r=$(dhr "Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 들은 봇·메인 세션이 한다"); case "$r" in "[pr-session] "*"대신: "*) ok "작업자 세션 병합 거부는 pr-session";; *) ko "pr-session" "$r";; esac
 r=$(dhr "o/r#5 ready 조건 미충족: 미해결 리뷰 스레드 1개. 조건"); case "$r" in "[pr-ready] "*) ok "ready 조건 미충족은 pr-ready";; *) ko "pr-ready" "$r";; esac
 
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
