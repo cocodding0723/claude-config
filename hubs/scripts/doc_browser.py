@@ -155,7 +155,6 @@ def make_handler(app: App):
         def log_message(self, fmt, *args):  # 접속 기록에 본문·토큰을 남기지 않음. 경로(쿼리 제외)만
             sys.stderr.write("%s %s\n" % (self.command, urlparse(self.path).path))
 
-        # ---- 응답 도구 ----
         def _send(self, code, body: bytes, ctype, csp=None, extra=None):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
@@ -182,7 +181,6 @@ def make_handler(app: App):
             self._deny("허용되지 않은 Host — http://127.0.0.1:%d 로 접속하세요" % app.port)
             return False
 
-        # ---- GET ----
         def do_GET(self):
             if not self._host_ok():
                 return

@@ -76,7 +76,6 @@ esac
 HUB_ORIGINAL="$HUB"
 if [ -d "$HUB" ]; then HUB=$(cd "$HUB" && pwd -P); else HUB=""; fi
 
-# epic·카드
 ALL=$(cd "$CFG_BOARD" && bd list --all -l "$LABEL" --json 2>/dev/null) || ALL="[]"
 EPIC=$(echo "$ALL" | jq -r '[.[] | select(.issue_type == "epic")] | (map(select(.status != "closed"))[0] // .[0]) | .id // empty')
 EPIC_STATUS=$(echo "$ALL" | jq -r --arg e "$EPIC" '.[] | select(.id == $e) | .status' | head -1)

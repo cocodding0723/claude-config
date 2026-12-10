@@ -53,8 +53,6 @@ def incidents_path() -> str:
     return os.path.join(os.environ.get("BOARD_DIR") or os.path.expanduser("~/orca/board"), "incidents.jsonl")
 
 
-# ---- 시각·작업 키 ----
-
 def to_epoch(value) -> int:
     """int·float epoch, ISO 문자열(Z·시간대 포함), 시간대 없는 ISO(이 기기 지역 시각으로 봄) → epoch 초. 못 읽으면 0"""
     if isinstance(value, bool) or value is None:
@@ -165,8 +163,6 @@ SOURCES = {
     "tasks": (lambda: os.path.join(hub_dir(), "tasks.jsonl"), from_tasks, "snapshot"),
 }
 
-
-# ---- 읽기 ----
 
 def head_sig(path: str) -> str:
     with open(path, "rb") as f:

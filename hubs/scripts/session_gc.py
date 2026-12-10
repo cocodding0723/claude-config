@@ -156,7 +156,6 @@ def screen_verdict(t: dict):
     return (st, None) if st == "idle" else (st, f"입력 칸이 비어 있지 않거나 판별 불가({st})")
 
 
-# ---- 판정 ----------------------------------------------------------------------------------------
 def decide(f: dict, ctx: dict):
     """한 워커 판정. f 는 조회 결과를 정리한 사실(facts), ctx 는 {busy, main, limits, now}.
     (대상 항목|None, 사유|None, 사람 확인 여부). 첫 회차 수집과 release 직전 재검증이 같은 함수를 씀"""
@@ -275,7 +274,6 @@ def collect(limits: Limits, now: float):
     return items, skips, ctx
 
 
-# ---- 동작 ----------------------------------------------------------------------------------------
 def recheck(it: dict, ctx: dict):
     """release 직전 재검증. (통과 여부, 사유). 조회 실패·달라진 점이 하나라도 있으면 통과 못함"""
     f = facts_from_show(it["dispatch"], it["run"], it["task_id"])

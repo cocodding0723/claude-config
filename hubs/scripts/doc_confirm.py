@@ -69,7 +69,6 @@ class Checklist:
         self._at = 0.0
         self._lock = threading.Lock()
 
-    # ---- 읽기 ----
     def refresh(self, use_pr: bool = True) -> None:
         """스냅샷을 읽어 목록을 다시 만듦. 실패하면 이전 목록을 두고 안내만 남김"""
         notes = []
@@ -123,7 +122,6 @@ class Checklist:
         repo, num = key[len(pc.PR_PREFIX):].rsplit("#", 1)
         return todo_facts.make_facts([key], {}, self.now(), True)._view(num, [repo])
 
-    # ---- 쓰기: 했음 ----
     def handle(self, req: dict) -> dict:
         if not isinstance(req, dict) or set(req) != REQUEST_KEYS or not isinstance(req["id"], str):
             raise RequestError(400, "요청 형식 오류 — id(항목 키) 하나만 받음. 문구는 서버가 만듦")
@@ -157,7 +155,6 @@ class Checklist:
         self.audit(key, "already")
         return {"ok": True, "already": True, "note": item.basis or "이미 확인됨"}
 
-    # ---- 내부 ----
     def find(self, key: str):
         with self._lock:
             return next((i for i in self._items if i.key == key), None)

@@ -19,7 +19,6 @@ sys.path.insert(0, HERE)
 import main_role  # noqa: E402
 import main_send_guard  # noqa: E402
 
-# ---- 설정 ----
 TOKEN_NAME = "slack-bot.env"
 TOKEN_RE = re.compile(r"slack-bot\.env(?!\.example)")  # 값 없는 양식 파일(.example)은 읽어도 됨
 NOTIFY_SCRIPT = "slack_notify.sh"

@@ -118,7 +118,6 @@ def usage():
     ])
 
 
-# ---- 설정 -------------------------------------------------------------------------------------
 def load_conf():
     """환경 변수가 우선. panel.env 는 정해진 키만 KEY=값 으로 읽고 실행하지 않음"""
     conf = {}
@@ -153,7 +152,6 @@ def gh_repos(conf):
     return repos
 
 
-# ---- 외부 명령 --------------------------------------------------------------------------------
 def run_json(argv, timeout):
     """명령 JSON 출력. 실패는 SourceError(종류만). 표준오류·출력 원문은 어디에도 남기지 않음"""
     try:
@@ -223,7 +221,6 @@ def run_text(argv, timeout):
     return out
 
 
-# ---- 원료: 허브 상태 ---------------------------------------------------------------------------
 def classify(preview, quiet_min=None):
     """화면 끝으로 본 허브 상태: busy(작업 중) | approval(승인창) | idle(입력 대기) | unknown(확인불가).
     순서: 대화상자 → 작업 표식 → 빈 입력 칸 → patrol 키워드 → 출력 멈춤 시간"""
@@ -338,7 +335,6 @@ def collect_hubs(conf, now, get):
     return {"rows": rows, "counts": counts, "truncated": terminals_truncated(get)}
 
 
-# ---- 원료: 결정 대기 ---------------------------------------------------------------------------
 def jsonl(path):
     out = []
     try:
@@ -373,7 +369,6 @@ def collect_pending(now, get=None):
     return {"count": len(items), "items": items}
 
 
-# ---- 원료: 최근 기록 ---------------------------------------------------------------------------
 def collect_push():
     """slack-push.log 끝 줄의 시각·결과 코드·사유 코드만"""
     try:
@@ -576,7 +571,6 @@ def collect_agents(get, now):
             "windowMin": AGENT_WINDOW_MIN, "complete": worker_pages(get)["complete"]}
 
 
-# ---- 원료: 쉬는 자원 --------------------------------------------------------------------------
 def tilde(path):
     home = os.path.expanduser("~")
     return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
@@ -709,7 +703,6 @@ def collect_idle(conf, get, prev, now, mark):
     return {"ok": True, "err": None, "at": now, "tried": now, "stale": False, "value": value}
 
 
-# ---- 원료: PR·CI ------------------------------------------------------------------------------
 def collect_gh(repos):
     """저장소별 열린 PR·CI 실패 수. GH_PR_LIMIT 건이 꽉 차면 더 있을 수 있어 capped:true(숫자는 하한)"""
     out, total_open, total_fail = [], 0, 0
@@ -736,7 +729,6 @@ def gh_due(interval, now):
         return True
 
 
-# ---- 조립·쓰기 --------------------------------------------------------------------------------
 def load_prev():
     """이전 결과. 없거나 깨졌으면 빈 값(다음 쓰기가 복구)"""
     try:

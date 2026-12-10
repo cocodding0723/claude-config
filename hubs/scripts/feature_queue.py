@@ -88,8 +88,6 @@ def repo():
     return os.environ.get("LRM_REPO") or DEFAULT_REPO
 
 
-# ---------- 대기표 ----------
-
 def parse_after(text):
     """'ticket:LRM-1,pr:2' → [('ticket','LRM-1'), ('pr','2')]. 형식 오류는 ValueError"""
     conds = []
@@ -121,8 +119,6 @@ def read_table(path):
                 bad.append((rid or f"line{n}", str(err)))
     return rows, bad
 
-
-# ---------- gh 판정 ----------
 
 def gh_json(*args):
     try:
@@ -181,8 +177,6 @@ class Checker:
         return [f"{k}:{v}" for k, v in conds if not (self.ticket_met(v) if k == "ticket" else self.pr_met(v))]
 
 
-# ---------- 상태·잠금 ----------
-
 def load_state(path):
     """상태 파일 → dict. 손상·형식 오류는 StateError(빈 상태로 보면 연 줄을 다시 엶)"""
     try:
@@ -219,8 +213,6 @@ def take_lock(path):
         return None
     return fd
 
-
-# ---------- 실행 ----------
 
 def stamp():
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")

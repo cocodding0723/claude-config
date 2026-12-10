@@ -49,7 +49,6 @@ const wobble = (cx, cy, rx, ry, { t = 0, boil = 10, amp = 5, seed = 7, turns = 1
   }
   return d;
 };
-// 화살표 path: 몸통 + 촉.
 const arrow = (x1, y1, x2, y2, head = 34) => {
   const a = Math.atan2(y2 - y1, x2 - x1);
   const h = (da) => `L${(x2 - Math.cos(a + da) * head).toFixed(1)} ${(y2 - Math.sin(a + da) * head).toFixed(1)}`;
@@ -78,7 +77,6 @@ const pop = (node, t, at, { until = Infinity, center = false, rot = 0 } = {}) =>
 };
 const S = { clamp, lerp, prog, ease, rng, svg, el, wobble, arrow, draw, show, label, appear, pop, three: () => import('./vendor/three.module.min.js') };
 
-// ───────── 무대 조립 ─────────
 const stage = document.getElementById('stage');
 let TL, SCRIPT, MODE, SCENES, roots = {}, infos = {}, capEl, capInner;
 

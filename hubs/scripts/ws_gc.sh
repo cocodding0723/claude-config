@@ -72,7 +72,6 @@ CFG_BACKUP="${WS_GC_BACKUP:-$HOME/orca/ws-gc-backup}"    # 기본 브랜치 포�
 CFG_BIG_MODE="${WS_GC_BIG_MODE:-skip}"
 CFG_PLAIN_ROOTS="${WS_GC_PLAIN_ROOTS:-$HOME/orca/claude-config-wt}"
 CFG_PLAIN_IDLE_MIN="${WS_GC_PLAIN_IDLE_MIN:-60}"          # 마지막 커밋·파일 변경 후 이 분이 지나야 대상
-# ───────────────────────────────────────────────────────────────────────────────────────────
 
 usage() {
   cat <<'EOF'
@@ -243,7 +242,6 @@ echo "$WL" | jq -r --arg root "$CFG_ROOT/" '
      (([$all[] | select(.id == $wt.parentWorktreeId) | .path][0]) // $par[.id] // "")] | @tsv' > "$TMP/rows.tsv"
 echo "$WL" | jq -r '.result.worktrees[].path' | sort -u > "$TMP/registered"
 
-# ── 곳 단위 잠금 ──────────────────────────────────────────────────────────────────────────
 # 한 곳의 판정·보관·삭제를 같은 곳의 다른 실행(전체·--path·--parent)과 겹치지 않게 함. 잠금은 곳마다 따로라 서로 다른 곳은 대기 없이 진행.
 # 잠금 보유 프로세스는 python 하나(kernel flock): 이 스크립트가 죽으면 부모가 바뀐 것을 보고 스스로 끝나 잠금이 풀림. 잠금 파일은 지우지 않음.
 # (macOS bash 3.2 는 coproc 이 없어 FIFO 로 "잡음" 신호만 받음)
@@ -278,7 +276,6 @@ place_lock() { # place_lock 경로 → 0 잡음, 1 대기 시간 초과
 }
 place_unlock() { [ -z "$LK_PID" ] || { kill "$LK_PID" 2>/dev/null; wait "$LK_PID" 2>/dev/null; LK_PID=""; }; }
 
-# ── 판정 ──────────────────────────────────────────────────────────────────────────────────
 MAIN_FOR="" MAIN_DIR=""  # same_as_main 캐시(곳마다 본체 경로 1회)
 REASON="" DETAIL="" PR_LABEL="" N_NOISE=0 N_LIC=0 N_OUT=0 N_TRACKED=0 N_UNVERIFIED=0
 # 변경 분류(확신 없으면 보존): 추적 수정·허용 목록 밖 파일(미추적·gitignore) → N_REAL(N_TRACKED·N_UNVERIFIED, 근거 $TMP/keep.txt),
@@ -680,7 +677,6 @@ evaluate() {
   return 0
 }
 
-# ── 삭제 절차 ─────────────────────────────────────────────────────────────────────────────
 # 결과물 보관: $TMP/outputs.txt 의 경로를 tar 로 복제한 뒤 항목마다 원본과 byte 단위로 대조(파일 cmp·폴더 diff -r).
 # 복사 실패·내용 불일치·보관본에 남는 파일은 모두 1(삭제하지 않음). 성공하면 ARCHIVED_FILES 에 파일 수
 # 원본·보관본 폴더가 파일 수·내용까지 같으면 0. diff -r 은 이름 바이트로 짝을 지어, tar 가 한글 이름을 NFC→NFD 로 바꿔 푼 보관본(APFS 는 같은 이름으로 취급)을
@@ -816,7 +812,6 @@ release_workers() { # 이 워크스페이스에 붙었던 쉬는 워커 기록 �
   done < "$TMP/workers.tsv"
 }
 
-# ── 부모 없는 작업 공간 자동 연결 ────────────────────────────────────────────────────────
 # create_worker_ws.sh 의 부모 연결이 경합으로 빠지면(11-13 실측) 허브 하위가 아닌 채 남음. 같은 티켓(LRM-n)을 가진 다른 작업 공간들의
 # 부모 허브가 하나로 정해지면 그 허브에 연결하고, 근거가 없거나 허브가 갈리면 연결하지 않고 경고만 남김. 전체 점검에서만 실행(--only·--path·--parent 제외)
 adopt_orphans() {
@@ -845,7 +840,6 @@ adopt_orphans() {
 }
 [ -n "$ONLY$ONLYPATH$PARENT" ] || adopt_orphans
 
-# ── 본 흐름 ───────────────────────────────────────────────────────────────────────────────
 : > "$TMP/skips"; : > "$TMP/items.jsonl"; : > "$TMP/keepcode.jsonl"; : > "$TMP/failed.txt"
 N_CAND=0 N_CAND_OUT=0 N_DEL=0 N_DEL_OUT=0 N_FAIL=0 FREED_KB=0 CAND_KB=0 N_PRDONE=0 N_HUBCLOSED=0 N_MERGEDDEF=0 N_MERGEDPR=0
 # 작업 공간별 결과 한 줄(--json 의 items). 판정: skip·candidate·deleted·failed
@@ -954,7 +948,6 @@ while IFS=$'\t' read -r p last_ms kids parent; do
   place_unlock
 done < "$TMP/rows.tsv"
 
-# ── Orca 밖 수동 작업 공간 ─────────────────────────────────────────────────────────────────
 # Orca 가 모르는 곳이라 창·워커 정보가 없음 → 조건을 좁힘: 로컬 병합·미커밋 0(미추적 포함)·프로세스 cwd 없음·유휴. 브랜치는 유지
 plain_skip() { echo "$1" >> "$TMP/skips"; log "SKIP $1 $name${2:+ — $2}"; item skip "$1" "${2:-}"; }
 sweep_plain() {
@@ -989,7 +982,6 @@ sweep_plain() {
   done
 done
 
-# ── 요약 ──────────────────────────────────────────────────────────────────────────────────
 label() { case "$1" in
   hub) echo 허브 ;; hub_reopened) echo 허브재개 ;; current) echo 현재작업 ;; children) echo 하위있음 ;; live) echo 터미널·워커 ;; idle) echo 최근활동 ;; dirty) echo 미커밋 ;; merged_keep) echo 병합·작업물보존 ;;
   pr_open) echo PR열림 ;; unmerged) echo 미병합 ;; gh_fail) echo PR조회실패 ;; protected) echo 보호브랜치 ;; submodule) echo 서브모듈 ;;

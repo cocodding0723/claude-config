@@ -53,7 +53,6 @@ class SplitError(Exception):
         self.code = code
 
 
-# ── 경로 ────────────────────────────────────────────────────────────────────────────────
 def hub_dir() -> str:
     return os.path.expanduser(os.environ.get("LRM_HUB_DIR") or "~/.config/lrm-hubs")
 
@@ -86,7 +85,6 @@ def expand(v: str) -> str:
     return os.path.expanduser(v) if v.startswith("~") else v
 
 
-# ── 허브 목록 표 ────────────────────────────────────────────────────────────────────────
 @dataclass
 class Hub:
     slug: str
@@ -163,7 +161,6 @@ def next_streak(prev: dict, hit: bool, now: float, gap: int, min_step: int = 0) 
     return {"n": n + 1 if n and now - at <= gap else 1, "at": now}
 
 
-# ── 측정 ────────────────────────────────────────────────────────────────────────────────
 def orca_json(run, args: list, what: str) -> dict:
     rc, d = run(args, 30)
     if rc != 0 or not isinstance(d, dict) or not d.get("ok", True):
@@ -423,7 +420,6 @@ def cmd_propose(a, run) -> int:
     return 0
 
 
-# ── 실행기 ──────────────────────────────────────────────────────────────────────────────
 EXIT_REFUSED = 4  # 안전 조건 미충족(승인 없음·진행 워커 남음·하위 허브 기동 실패 등). 더 진행하지 않음
 APPROVE_PICK = 1  # 결정 카드 '1=승인'
 NOTE_PARENT = ("[메인→허브] 허브 {kind}: {moved} 작업은 {child} 로 넘어감. 작업 목록에서 빼고 "
@@ -970,7 +966,6 @@ def cmd_relink(a, run) -> int:
     return EXIT_IO if any(r["action"] == "failed" for r in rows) else 0
 
 
-# ── 명령줄 ──────────────────────────────────────────────────────────────────────────────
 EPILOG = """예:
   hub_split.py measure                           # 읽기 전용 판정(정리기 시험 실행 포함)
   hub_split.py measure --topic ui-layer=6 --json # 메인의 주제 갈림 판단을 넣어 판정

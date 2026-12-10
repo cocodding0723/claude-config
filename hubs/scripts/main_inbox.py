@@ -195,7 +195,6 @@ def sender(source, kind, hub=None):
     return send
 
 
-# ---- 읽기 -------------------------------------------------------------------------------------
 def load_offset(path):
     try:
         with open(path, encoding="utf-8") as f:

@@ -50,7 +50,6 @@ tool() {
   fi
 }
 
-# ---- 운영체제·셸 ------------------------------------------------------------
 if [ "$(uname -s)" = Darwin ]; then
   ok "macOS ($(first_line sw_vers -productVersion))"
 else
@@ -59,7 +58,6 @@ fi
 if [ -x /bin/bash ]; then ok "bash (/bin/bash $(first_line /bin/bash -c 'echo $BASH_VERSION'))"
 else miss "bash" "/bin/bash 없음(허브 스크립트 첫 줄이 /bin/bash)" "macOS 기본 셸 확인"; fi
 
-# ---- 필수 명령 --------------------------------------------------------------
 tool git 'git --version' req "저장소 받기·전역 git 훅" "xcode-select --install 또는 brew install git"
 if have python3; then
   pyv=$(first_line python3 -I -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')
@@ -79,7 +77,6 @@ tool plutil 'echo macOS' opt "plist 형식 확인" "macOS 기본 포함"
 tool claude 'claude --version' req "Claude Code 세션·스킬 실행" "https://claude.com/claude-code 안내대로 설치"
 tool orca 'orca --version' req "허브·메인 코디네이터 터미널 제어" "Orca 앱 설치 뒤 앱 메뉴에서 CLI 설치"
 
-# ---- Orca 앱 실행 상태 -------------------------------------------------------
 if have orca; then
   st=$(orca status --json 2>/dev/null || true)
   running=$(printf '%s' "$st" | python3 -I -c 'import json,sys
@@ -92,7 +89,6 @@ except Exception: print("unknown")' 2>/dev/null || echo unknown)
   esac
 fi
 
-# ---- 선택 도구 --------------------------------------------------------------
 # gh --version 은 빈 HOME 에 상태 파일을 만들므로 존재만 확인
 tool gh true opt "PR 생성(create-pr)" "brew install gh && gh auth login"
 tool shellcheck 'shellcheck --version | sed -n 2p' opt "tests/install/run.sh 정적 검사" "brew install shellcheck"

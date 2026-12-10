@@ -6,11 +6,9 @@ CODE_EXT_RE='\.(cs|dart|py|ts|tsx|js|jsx|mjs|cjs|kt|java|swift|go|rs|cpp|c|h|m|m
 OV_URL="${OPENVIKING_URL:-http://localhost:1933}"
 mkdir -p "$STATE_DIR/sessions" "$STATE_DIR/repos" "$STATE_DIR/lock" "$STATE_DIR/logs"
 
-# ---- hook input -------------------------------------------------------------
 hook_input() { HOOK_JSON=$(cat); }                       # call once at top of a hook
 hj() { printf '%s' "$HOOK_JSON" | jq -r "$1 // \"\""; }  # hj '.cwd'
 
-# ---- repo -------------------------------------------------------------------
 repo_top()  { git -C "$1" rev-parse --show-toplevel 2>/dev/null; }
 # stable id shared by all worktrees of one repo (hash of the common git dir)
 repo_hash() {
@@ -56,7 +54,6 @@ fp_of() { # stdin=paths $1=top $2=worktree|staged
   [ -n "$out" ] && printf '%s' "$out" | shasum -a 256 | cut -c1-16
 }
 
-# ---- results ----------------------------------------------------------------
 save_result() { # $1=repo_hash $2=fp $3=status $4=summary $5=log $6=session_id(optional)
   local j; j=$(jq -cn --arg fp "$2" --arg st "$3" --arg su "$4" --arg lg "$5" --arg ts "$(date +%s)" \
     '{fp:$fp,status:$st,summary:$su,log:$lg,ts:($ts|tonumber),reported:false}')
@@ -86,7 +83,6 @@ run_timeout() { # $1=secs, rest=argv. exit 124 on timeout
   ' "$@"
 }
 
-# ---- misc -------------------------------------------------------------------
 prune_state() { # delete state older than 7 days
   find "$STATE_DIR/sessions" "$STATE_DIR/logs" -type f -mtime +7 -delete 2>/dev/null
   find "$STATE_DIR/repos" -path '*/results/*.json' -mtime +7 -delete 2>/dev/null

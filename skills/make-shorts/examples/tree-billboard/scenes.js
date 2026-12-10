@@ -81,7 +81,6 @@ function gizmo() { // 카메라 모양 표식
   g.add(body, lens); return g;
 }
 
-// ── 화면 위 글자 요소
 const pill = (S, root, text, { x, y, color = '#fff', size = 46, anchor = 'center' }) =>
   S.el('div', { text, style: `position:absolute;left:${x}px;top:${y}px;transform:translate(${anchor === 'center' ? '-50%' : '0'},-50%);padding:12px 26px;border-radius:999px;background:rgba(0,0,0,.78);color:${color};font-weight:800;font-size:${size}px;white-space:nowrap;visibility:hidden` }, root);
 const sticker = (S, root, text, { x, y, size = 120, rot = -10 }) =>

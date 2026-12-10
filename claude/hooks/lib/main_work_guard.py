@@ -22,7 +22,6 @@ import main_role  # noqa: E402
 import main_send_guard  # noqa: E402
 import ws_token_guard as wtg  # noqa: E402
 
-# ---- 설정 ----
 ALLOW_FILE = "~/.config/lrm-hubs/main-work.allow"  # 사용자가 직접 만듦. env LRM_MAIN_ALLOW 로 바꿈
 ALLOW_ENV = "LRM_MAIN_ALLOW"
 ALLOW_TTL = 3600  # 초. 파일 수정 시각 기준

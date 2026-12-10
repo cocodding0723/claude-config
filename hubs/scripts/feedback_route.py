@@ -442,7 +442,6 @@ def retry_notes():
     return done
 
 
-# ---- 세션 입력창 알림 ------------------------------------------------------------------------
 def wake_on():
     return os.path.exists(os.path.join(hub_dir(), WAKE_SWITCH))
 
@@ -572,7 +571,6 @@ def run_wakes(now=None):
     return out
 
 
-# ---- 한 회차 ---------------------------------------------------------------------------------
 def once(dry_run=False):
     """한 회차. 답글 전달이 작업판 실패로 멈춰도(위치를 저장하지 않아 다음 회차에 다시) 대기 중인 입력창 알림은 처리함"""
     try:
@@ -633,7 +631,6 @@ def route_new(dry_run=False):
     return res
 
 
-# ---- 카드 스레드 등록·종료 -------------------------------------------------------------------
 def open_thread(epic, ts, dry_run=False):
     if not TS_RE.match(ts):
         raise cards.Fail(2, "--ts 형식 오류. 조치: Slack 메시지 ts(숫자.숫자), slack_notify.sh 출력 'ok <ts>' 값")
