@@ -1157,5 +1157,39 @@ echo "$out" | grep -q '315k' && echo "$out" | grep -q '인계 문서' && echo "$
 out=$(jq -cn '{session_id:"c3",transcript_path:"/없는/경로"}' | CLAUDE_HOOKS_STATE="$SB/chstate" bash "$H/ctx-handoff.sh"; echo "rc=$?")
 [ "$out" = "rc=0" ] && ok "ctx-handoff: transcript 없으면 조용히 0" || ko "ctx-handoff 없는 transcript" "$out"
 
+# ---- 자기 작업 공간 되돌리기·스크립트 쓰기 통과(오너 12-10) ----
+OW="$SB/ownws"; mk "$OW" feat/own; git -C "$OW" branch feat/gone; git -C "$OW" branch dev
+OM="$SB/ownmain"; mk "$OM" main
+OO="$SB/otherws"; mk "$OO" feat/other
+export OWN_P OWN_M; OWN_P=$(cd "$OW" && pwd -P); OWN_M=$(cd "$OM" && pwd -P)
+# 스텁: 자기 공간만 부모 있는 하위 공간, 메인 저장소는 메인 체크아웃, 다른 공간은 Orca 가 모름
+printf '%s\n' '#!/bin/bash' \
+  'case "$4" in' \
+  '  "path:$OWN_P") jq -cn --arg p "$OWN_P" "{ok:true,result:{worktree:{path:\$p,branch:\"refs/heads/feat/own\",isMainWorktree:false,parentWorktreeId:\"hub::/x\"}}}";;' \
+  '  "path:$OWN_M") jq -cn --arg p "$OWN_M" "{ok:true,result:{worktree:{path:\$p,branch:\"refs/heads/main\",isMainWorktree:true,parentWorktreeId:null}}}";;' \
+  '  *) echo "{\"ok\":false}";;' 'esac' > "$SB/own-stub"; chmod +x "$SB/own-stub"
+export LRM_ORCA_BIN="$SB/own-stub"
+exp "own-ws: 하위 공간 안 reset --hard 통과" $GG 'git reset --hard origin/main' "$OW"
+exp "own-ws: 하위 공간 안 checkout -- . 통과" $GG 'git checkout -- .' "$OW"
+exp "own-ws: 하위 공간 안 restore . 통과" $GG 'git restore .' "$OW"
+exp "own-ws: 하위 공간 작업 브랜치 branch -D 통과" $GG 'git branch -D feat/gone' "$OW"
+exp "own-ws: 하위 공간이라도 공유 브랜치 branch -D 거부" $GG 'git branch -D dev' "$OW" deny
+exp "own-ws: 메인 저장소 reset --hard 거부" $GG 'git reset --hard' "$OM" deny
+exp "own-ws: 메인 저장소 checkout -- . 거부" $GG 'git checkout -- .' "$OM" deny
+exp "own-ws: 자기 공간에서 -C 로 메인 저장소 reset 거부" $GG "git -C $OM reset --hard" "$OW" deny
+exp "own-ws: 자기 공간에서 cd 로 다른 공간 checkout -- . 거부" $GG "cd $OO && git checkout -- ." "$OW" deny
+exp "own-ws: 다른 공간 branch -D 거부" $GG 'git branch -D feat/x' "$OO" deny
+exp "own-ws: 강제 push 는 자기 공간도 거부" $GG 'git push --force origin feat/own' "$OW" deny
+exp "own-ws: stash clear 는 자기 공간도 거부" $GG 'git stash clear' "$OW" deny
+git -C "$OW" checkout -q dev
+exp "own-ws: 공간이 공유 브랜치에 있으면 reset --hard 거부" $GG 'git reset --hard' "$OW" deny
+git -C "$OW" checkout -q feat/own
+cp "$SB/write_it.sh" "$OW/gen.sh"
+wexp "own-ws: 자기 공간 안 스크립트 쓰기 통과" "$(bx "bash $OW/gen.sh" "$OW")"
+wexp "own-ws: 자기 공간에서 밖 스크립트 쓰기 거부" "$(bx "bash $SB/write_it.sh" "$OW")" deny
+wexp "own-ws: 메인 저장소에서 공간 스크립트 실행 거부" "$(bx "bash $OW/gen.sh" "$OM")" deny
+wexp "own-ws: 자기 공간이라도 인라인 코드 쓰기 거부" "$(bx "python3 -c 'open(\"plan-approvals/x\",\"w\")'" "$OW")" deny
+export LRM_ORCA_BIN="$SB/no-orca"
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

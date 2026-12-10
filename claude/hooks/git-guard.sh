@@ -44,17 +44,38 @@ target_branches() {
 }
 shared_target() { local b; while IFS= read -r b; do is_shared "$b" && { printf '%s' "$b"; return 0; }; done < <(target_branches "$1"); return 1; }
 is_shared()  { printf '%s' "$1" | grep -Eq "$SHARED_RE"; }
+# 오너 12-10("통과시킨다", 7일 되돌리기 거부 64건 중 54건이 자기 공간): 부모 있는 Orca 하위 작업 공간(workspace_pr.own_space 기준)이
+# 작업 브랜치에 있을 때 그 안의 reset --hard·checkout/restore -- .·작업 브랜치 branch -D 만 통과. 메인 저장소·다른 공간·공유 브랜치·폴더 해석 불가는 계속 거부
+own_ws() {
+  local sub out line d n=0 ref
+  for sub in "$@"; do
+    out=$(printf '%s' "$raw_cmd" | python3 -I "$GUARD_DIR/lib/push_targets.py" "$cwd" "$sub" 2>/dev/null)
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      d=$(printf '%s' "$line" | jq -r '.dir // empty' 2>/dev/null); [ -n "$d" ] || return 1
+      python3 -I "$GUARD_DIR/lib/workspace_pr.py" own "$d" >/dev/null 2>&1 || return 1
+      if [ "$sub" = branch ]; then   # 지울 브랜치 이름(첫 위치 인자 + 나머지)이 모두 작업 브랜치여야 함
+        while IFS= read -r ref; do
+          [ -n "$ref" ] || continue
+          { printf '%s' "$ref" | grep -Eq "$WORK_RE" && ! is_shared "$ref"; } || return 1
+        done < <(printf '%s' "$line" | jq -r '.remote, (.refs[]?)')
+      fi
+      n=$((n + 1))
+    done <<< "$out"
+  done
+  [ "$n" -gt 0 ]
+}
 
 # ---- 하드 차단 (되돌릴 수 없는 작업) ----
 if printf '%s' "$cmd" | sed -E 's/--force-(with-lease|if-includes)(=[^[:space:]]*)?//g' | grep -Eq "${G}(push)[^|;&]*(--force\b|[[:space:]]-f\b|[[:space:]]-[a-zA-Z]*f[a-zA-Z]*\b)"; then
   deny "git push --force 차단됨. 필요하면 --force-with-lease 사용 (승인 필요)."
 fi
-printf '%s' "$cmd" | grep -Eq "${G}(reset)[^|;&]*--hard"        && deny "git reset --hard 차단됨. 작업 내용이 영구 삭제됩니다. git stash 또는 사용자에게 직접 요청."
+printf '%s' "$cmd" | grep -Eq "${G}(reset)[^|;&]*--hard"        && ! own_ws reset && deny "git reset --hard 차단됨. 작업 내용이 영구 삭제됩니다. git stash 또는 사용자에게 직접 요청."
 printf '%s' "$cmd" | grep -Eq "${G}(clean)[^|;&]*-[a-zA-Z]*[fd]" && deny "git clean -f/-d 차단됨. 추적되지 않은 파일이 영구 삭제됩니다."
-printf '%s\n%s' "$cmd" "$raw_cmd" | grep -Eq "${G}(checkout|restore)[^|;&]*[[:space:]]['\"]?(\./?|:/|:\(top\)[^[:space:]]*)['\"]?([[:space:]]|$)" && deny "작업 트리 전체 되돌리기(checkout/restore . 또는 :/) 차단됨. 파일 단위로 지정하거나 사용자에게 요청."
+printf '%s\n%s' "$cmd" "$raw_cmd" | grep -Eq "${G}(checkout|restore)[^|;&]*[[:space:]]['\"]?(\./?|:/|:\(top\)[^[:space:]]*)['\"]?([[:space:]]|$)" && ! own_ws checkout restore && deny "작업 트리 전체 되돌리기(checkout/restore . 또는 :/) 차단됨. 파일 단위로 지정하거나 사용자에게 요청."
 printf '%s' "$cmd" | grep -Eq "${G}(checkout|switch)[^|;&]*[[:space:]](-f|--force|--discard-changes)([[:space:]]|$)" && deny "checkout/switch 강제 전환 차단됨. 미커밋 변경이 사라집니다. 커밋 후 전환하거나 사용자에게 요청."
 printf '%s' "$cmd" | grep -Eq "${G}reflog[[:space:]]+(expire|delete)([[:space:]]|$)" && deny "git reflog expire/delete 차단됨. 복구 기록이 사라집니다."
-printf '%s' "$cmd" | grep -Eq "${G}(branch)[^|;&]*[[:space:]](-D\b|(-d|--delete)[[:space:]]([^|;&]*[[:space:]])?(-f|--force)([[:space:]]|$)|(-f|--force)[[:space:]]([^|;&]*[[:space:]])?(-d|--delete)([[:space:]]|$)|-(df|fd)([[:space:]]|$))"  && deny "git branch -D 차단됨. 병합 안 된 브랜치가 사라집니다. -d 사용."
+printf '%s' "$cmd" | grep -Eq "${G}(branch)[^|;&]*[[:space:]](-D\b|(-d|--delete)[[:space:]]([^|;&]*[[:space:]])?(-f|--force)([[:space:]]|$)|(-f|--force)[[:space:]]([^|;&]*[[:space:]])?(-d|--delete)([[:space:]]|$)|-(df|fd)([[:space:]]|$))"  && ! own_ws branch && deny "git branch -D 차단됨. 병합 안 된 브랜치가 사라집니다. -d 사용."
 # stash drop 은 항목 하나만 지우고 출력된 SHA 로 git stash apply 복구 가능해 허용(7일 거부 30건). clear 는 전부 지워 차단 유지
 printf '%s' "$cmd" | grep -Eq "${G}(stash)[^|;&]*clear"    && deny "git stash clear 차단됨. 모든 stash 가 사라짐. 항목별 git stash drop 사용."
 printf '%s' "$cmd" | grep -Eq "${G}(filter-branch|filter-repo)([[:space:]]|$)|${G}(update-ref)[^|;&]*[[:space:]]-d([[:space:]]|$)" && deny "히스토리 재작성 명령 차단됨."
