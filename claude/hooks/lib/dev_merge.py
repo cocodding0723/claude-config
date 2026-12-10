@@ -98,11 +98,12 @@ def run_key(c):
     return int(m.group(1)) if m else 0, t
 
 
-def roll_of(info):
+def ai_roll(info):
     """AI 리뷰 검사는 같은 워크플로·같은 이름(게이트는 (n/m) 뗀 이름)의 가장 최근 실행 하나만 봄. 그 밖 검사는 그대로.
     허용 범위: draft 때 실패한 옛 AI 리뷰 실행(다시 돌려도 draft 이벤트로 또 실패)이 더 새 실행으로 덮인 경우만 풀림.
     SKIPPED·NEUTRAL 새 실행은 옛 결론을 덮지 않음. CI 검사 실패는 실행이 여럿이어도 하나라도 실패면 거부(변경 전과 같음).
-    완료 시각이 아니라 실행 ID 우선인 까닭: 옛 실행 재실행은 성공 실행보다 늦게 끝남(LoveRevolutionMaker #1760)"""
+    완료 시각이 아니라 실행 ID 우선인 까닭: 옛 실행 재실행은 성공 실행보다 늦게 끝남(LoveRevolutionMaker #1760).
+    한계: 옛 실행을 재실행해 생긴 실패도 덮임. draft 재실행과 구분할 값이 statusCheckRollup 에 없어 받아들임"""
     keep, last = [], {}
     for c in info.get("statusCheckRollup") or []:
         if not AI_PART.match(name_of(c)):
@@ -122,7 +123,7 @@ def common(repo, num, info):
         return "PR 정보 조회 실패"
     if info.get("state") != "OPEN":
         return "열린 PR 아님"
-    checks = [c for c in roll_of(info) if not AI_PART.match(name_of(c))]
+    checks = [c for c in info.get("statusCheckRollup") or [] if not AI_PART.match(name_of(c))]
     # 표(dev_merge_repos.tsv) 저장소는 CI 가 있어야 함. 표 밖 저장소(CI 없는 개인·외부 저장소)는 있는 검사만 봄(12-10 반론 검토)
     if not checks and covers(repo):
         return "CI 검사 없음"
@@ -182,7 +183,7 @@ def scope_why(info):
 
 def ai_why(repo, info):
     """AI 리뷰 조건. 통과면 ''. 게이트가 없으면 표 저장소만 거부(표 밖은 AI 리뷰를 안 돌리는 저장소)"""
-    roll = roll_of(info)
+    roll = ai_roll(info)
     gates = [c for c in roll if AI_GATE.match(name_of(c))]
     if not gates:
         return "AI 리뷰 게이트 없음" if covers(repo) else ""
@@ -193,7 +194,7 @@ def ai_why(repo, info):
 
 def ai_passed(info):
     """AI 리뷰 게이트 N/N 성공 + 리뷰어 전부 성공. 실패·진행 중이 하나라도 있으면 아님"""
-    roll = roll_of(info)
+    roll = ai_roll(info)
     gates = [c for c in roll if AI_GATE.match(name_of(c))]
     if not gates or any(concl(c) != "SUCCESS" for c in gates):
         return False
