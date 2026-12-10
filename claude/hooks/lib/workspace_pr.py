@@ -66,3 +66,28 @@ def allowed(here, repo, head, origin_repo):
     if str(w.get("branch") or "") != f"refs/heads/{head}":
         return ""
     return top
+
+
+def own_space(d):
+    """d 가 부모 있는 Orca 하위 작업 공간 안이고 그 공간이 작업 브랜치에 있으면 공간 경로, 아니면 ''.
+    allowed 와 같은 기준(origin·PR head 대조만 뺌). 메인 체크아웃·부모 없는 공간·Orca 조회 실패는 ''"""
+    top = toplevel(d) if d and os.path.isdir(d) else ""
+    head = git_branch(top) if top else ""
+    if not top or not branch_ok(head):
+        return ""
+    w = worktree(top)
+    if not w or w.get("isMainWorktree") or not w.get("parentWorktreeId"):
+        return ""
+    if os.path.realpath(str(w.get("path") or "")) != os.path.realpath(top):
+        return ""
+    return top if str(w.get("branch") or "") == f"refs/heads/{head}" else ""
+
+
+if __name__ == "__main__":
+    # 셸 훅용: workspace_pr.py own <폴더> → 자기 작업 공간이면 경로 출력·종료 0, 아니면 종료 1
+    import sys
+    if len(sys.argv) == 3 and sys.argv[1] == "own":
+        top = own_space(sys.argv[2])
+        print(top) if top else None
+        sys.exit(0 if top else 1)
+    sys.exit(2)

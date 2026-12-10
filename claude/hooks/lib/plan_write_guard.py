@@ -21,6 +21,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import main_role  # noqa: E402
+import workspace_pr  # noqa: E402  자기 작업 공간 판정(own_space)
 
 DIR = "plan-approvals"
 # 보호 범위: 사람이 낸 승인의 원장만. slack-inbox.jsonl 은 승인 원천에서 빠져(12-10, 승인은 Orca 항목 답·승인 장부) 보호하지 않고 보관 폴더로 옮김
@@ -104,6 +105,7 @@ class Ctx:
         self.vars = {}
         self.hits = []      # (종류, 이름)
         self.opaque = []    # 해석 못 한 이유
+        self.scripts = []   # 쓰기 패턴이 걸린 스크립트의 실제 경로
 
 
 def expand_word(word, ctx):
@@ -372,6 +374,41 @@ def script(path, ctx):
     # 보호 이름만 읽는 스크립트는 통과. 이름 조각과 쓰기 패턴이 함께 보일 때만 거부(이름만으로 거부하던 오탐이 7일 52건)
     if code_writes(text):
         ctx.hits.append(("code", f"스크립트 {path}"))
+        ctx.scripts.append(os.path.realpath(p))
+
+
+def own_scripts(ctx, cwd):
+    """걸린 코드가 모두 스크립트 파일이고 그 파일이 모두 cwd 의 자기 작업 공간 안이면 True"""
+    codes = [n for k, n in ctx.hits if k == "code"]
+    if not codes or len(codes) != len(ctx.scripts) or not all(n.startswith("스크립트 ") for n in codes):
+        return False
+    top = workspace_pr.own_space(cwd)
+    if not top or not all(under(p, os.path.realpath(top)) for p in ctx.scripts):
+        return False
+    return not any(names_outside(p, top) for p in ctx.scripts)
+
+
+# 공간 안 스크립트라도 본문에 글자로 적히면 거부: 승인 기록·장부·세션 기록·훅 설정. 실행 중 조립한 경로는 못 봄
+OWN_DENY = re.compile(r"lrm-hubs|user-approvals\.jsonl|delegations\.jsonl|self_merge_repos\.tsv|board-(approve|delegate)"
+                      r"|\.claude/(projects|hooks|settings[\w.-]*\.json)")
+ORCA_PATH = re.compile(r"(?:~|\$HOME|\$\{HOME\}|/Users/[^/\s'\"]+)/orca/[^\s'\"`;|&)]+")
+
+
+def names_outside(path, top):
+    """스크립트 본문에 보호 경로나 자기 공간 밖 ~/orca 경로(메인 저장소·다른 공간)가 글자로 있으면 True"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read(262144)
+    except OSError:
+        return True
+    if OWN_DENY.search(text):
+        return True
+    home, real_top = os.path.expanduser("~"), os.path.realpath(top)
+    for m in ORCA_PATH.finditer(text):
+        p = re.sub(r"^(~|\$HOME|\$\{HOME\})", home, m.group(0))
+        if not under(os.path.realpath(p), real_top):
+            return True
+    return False
 
 
 def boxed(cmd, ctx, cwd):
@@ -452,6 +489,10 @@ def decide(ev):
     if ("plan" in kinds or "code" in kinds) and not main:
         if "plan" in kinds:
             return REASON_PLAN
+        # 오너 12-10("통과시킨다", 판단 불가 거부 7일 36건): 걸린 것이 전부 자기 작업 공간(workspace_pr.own_space) 안 스크립트 파일이면 통과.
+        # 공간 밖 스크립트·인라인·heredoc 코드·보호 기록 직접 쓰기(위 plan·ledger·transcript)는 계속 거부
+        if "plan" not in kinds and own_scripts(ctx, ev.get("cwd") or ""):
+            return ""
         new = boxed(cmd, ctx, ev.get("cwd") or "")
         if new:
             return {"command": new}
