@@ -85,13 +85,25 @@ def concl(c):
     return (c.get("conclusion") or c.get("state") or "").upper()
 
 
+def roll_of(info):
+    """같은 이름 검사는 가장 최근 실행 하나만(완료 시각 기준, 진행 중은 최신으로 봄).
+    허용 범위: draft 때 실패한 옛 실행(예: AI Review Gate)이 같은 이름의 새 실행으로 덮인 경우만 풀림. 최신 실행의 실패는 그대로 거부"""
+    last = {}
+    for c in info.get("statusCheckRollup") or []:
+        k = name_of(c)
+        t = c.get("completedAt") or "~"  # 빈 완료 시각(진행 중)은 어떤 시각보다 뒤로 정렬
+        if k not in last or t >= (last[k].get("completedAt") or "~"):
+            last[k] = c
+    return list(last.values())
+
+
 def common(repo, num, info):
     """ready·병합 공통 조건. 통과면 ''"""
     if not info:
         return "PR 정보 조회 실패"
     if info.get("state") != "OPEN":
         return "열린 PR 아님"
-    checks = [c for c in info.get("statusCheckRollup") or [] if not AI_PART.match(name_of(c))]
+    checks = [c for c in roll_of(info) if not AI_PART.match(name_of(c))]
     # 표(dev_merge_repos.tsv) 저장소는 CI 가 있어야 함. 표 밖 저장소(CI 없는 개인·외부 저장소)는 있는 검사만 봄(12-10 반론 검토)
     if not checks and covers(repo):
         return "CI 검사 없음"
@@ -151,7 +163,7 @@ def scope_why(info):
 
 def ai_why(repo, info):
     """AI 리뷰 조건. 통과면 ''. 게이트가 없으면 표 저장소만 거부(표 밖은 AI 리뷰를 안 돌리는 저장소)"""
-    roll = info.get("statusCheckRollup") or []
+    roll = roll_of(info)
     gates = [c for c in roll if AI_GATE.match(name_of(c))]
     if not gates:
         return "AI 리뷰 게이트 없음" if covers(repo) else ""
@@ -162,7 +174,7 @@ def ai_why(repo, info):
 
 def ai_passed(info):
     """AI 리뷰 게이트 N/N 성공 + 리뷰어 전부 성공. 실패·진행 중이 하나라도 있으면 아님"""
-    roll = info.get("statusCheckRollup") or []
+    roll = roll_of(info)
     gates = [c for c in roll if AI_GATE.match(name_of(c))]
     if not gates or any(concl(c) != "SUCCESS" for c in gates):
         return False

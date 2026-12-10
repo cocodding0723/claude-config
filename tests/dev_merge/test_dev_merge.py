@@ -136,6 +136,16 @@ class MergeTest(unittest.TestCase):
     def test_ai_partial_blocked(self):
         self.assertIn("AI", self.why(pr(checks=CI + [{"name": "AI Review Gate (2/3)", "conclusion": "SUCCESS"}])))
 
+    def test_old_draft_fail_overridden_passes(self):
+        old = {"name": "AI Review Gate (3/3)", "conclusion": "FAILURE", "completedAt": "2026-12-10T01:00:00Z"}
+        new = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "completedAt": "2026-12-10T02:00:00Z"}
+        self.assertEqual(self.why(pr(checks=CI + AI[:3] + [old, new])), "")
+
+    def test_latest_fail_still_blocked(self):
+        old = {"name": "Unity Tests", "conclusion": "SUCCESS", "completedAt": "2026-12-10T01:00:00Z"}
+        new = {"name": "Unity Tests", "conclusion": "FAILURE", "completedAt": "2026-12-10T02:00:00Z"}
+        self.assertIn("CI 실패", self.why(pr(checks=[new, old] + AI)))
+
     def test_ai_missing_blocked(self):
         self.assertIn("AI", self.why(pr(checks=CI)))
 
