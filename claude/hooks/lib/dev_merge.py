@@ -2,6 +2,7 @@
 모든 저장소에 적용하고, dev_merge_repos.tsv 에 있는 저장소는 CI·AI 리뷰 게이트 필수 + 병합 대상 브랜치를 표의 것으로 제한. 조건은 훅이 gh 로 직접 조회(모델 주장 믿지 않음).
 ready: 열린 draft·CI(AI 리뷰 제외) 전부 성공(표 밖 저장소는 검사 없으면 통과)·CHANGES_REQUESTED 0·미해결 스레드 0·충돌 없음.
   AI 리뷰는 draft 에서 돌지 않으므로(claude-code-review.yml if: !draft) ready 조건에 넣지 않음. 병합 단계에서 확인.
+  표 저장소 ready 는 추가로 정적 분석 결과(adv_review)·로컬 검증 기록(lrm-verify gate)이 머리 커밋 또는 그 뒤 코드 변경 없는 커밋에 있어야 함(12-10 3단계). 기록은 있는지만 봄.
 병합: 위 + 표 저장소는 대상 브랜치 일치 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공(게이트 없는 표 밖 저장소는 생략)
   + mergeStateStatus CLEAN + 병합 방식 --merge 만
   + 기능 통합 브랜치면 board-merge-check --epic 범위 통과(역할 글로만 있던 "dev 반영 전 범위 검사"를 강제, 12-03).
@@ -22,6 +23,7 @@ BAD_FLAGS = {"--squash", "-s", "--rebase", "-r", "--admin", "--auto", "--disable
 THREADS_Q = ("query($o:String!,$n:String!,$p:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$p){"
              "reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}")
 THREAD_PAGES = 20  # 2,000개까지. 넘으면 조회 실패로 봄
+DOC_ONLY = re.compile(r"(\.(md|txt|png|jpe?g|gif|svg|puml)$|^docs/)")  # 이것만 바뀐 커밋은 정적 분석·로컬 검증 기록을 이어 씀
 WAIT = "진행 중"  # 기다리면 풀리는 거부의 표시(deny_hint·hook_stats 가 이 낱말로 가름)
 
 
@@ -51,7 +53,7 @@ def fetch(repo, num):
     """PR 상태 + 미해결 스레드 수. 실패는 None"""
     try:
         info = gh(["pr", "view", str(num), "-R", repo, "--json",
-                   "state,isDraft,baseRefName,headRefName,mergeable,mergeStateStatus,statusCheckRollup,latestReviews"])
+                   "state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews"])
         info["unresolved"] = unresolved(repo, num)
         return info
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
@@ -171,12 +173,68 @@ def ai_passed(info):
     return bool(parts) and all(concl(c) == "SUCCESS" for c in parts)
 
 
+def hub_dir():
+    return os.environ.get("LRM_HUB_DIR") or os.path.join(os.path.expanduser("~"), ".config", "lrm-hubs")
+
+
+def adv_shas(num):
+    """정적 분석 결과가 있는 커밋(12자). 결과 파일 이름 PR-<번호>-<커밋>-adv.md"""
+    d = os.path.join(hub_dir(), "ci-review")
+    pre = f"PR-{num}-"
+    try:
+        names = sorted(os.listdir(d), key=lambda f: -os.path.getmtime(os.path.join(d, f)))
+    except OSError:
+        return []
+    return [f[len(pre):-7] for f in names if f.startswith(pre) and f.endswith("-adv.md")]
+
+
+def verify_shas():
+    """로컬 검증 기록이 있는 커밋(12자). lrm-verify gate 가 <허브>/local-verify/<커밋>.json 에 남김"""
+    d = os.path.join(hub_dir(), "local-verify")
+    try:
+        names = sorted(os.listdir(d), key=lambda f: -os.path.getmtime(os.path.join(d, f)))
+    except OSError:
+        return []
+    return [f[:-5] for f in names if f.endswith(".json")]
+
+
+def code_changed(repo, old, head):
+    """old..head 에 문서·그림 밖 파일 변경이 있나. 조회 실패는 변경 있음으로 봄"""
+    try:
+        files = gh(["api", f"repos/{repo}/compare/{old}...{head}", "--jq", "[.files[].filename]"])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return True
+    return any(not DOC_ONLY.search(f) for f in files)
+
+
+def has_record(repo, shas, head):
+    """머리 커밋 기록, 아니면 최근 기록 3개 중 머리까지 코드 변경 없는 것"""
+    if head[:12] in shas:
+        return True
+    return any(code_changed(repo, s, head) is False for s in shas[:3])
+
+
+def evidence_why(repo, num, info):
+    """표 저장소 ready 증거(정적 분석·로컬 검증). 통과면 ''. 거부 글에 돌릴 명령을 붙임"""
+    if not covers(repo):
+        return ""
+    head = info.get("headRefOid") or ""
+    miss = []
+    if not head or not has_record(repo, adv_shas(num), head):
+        miss.append(f"정적 분석 기록 없음 — python3 ~/.config/lrm-hubs/adv_review.py --pr {num} --head {head or '<머리 커밋>'}")
+    if not head or not has_record(repo, verify_shas(), head):
+        miss.append("로컬 검증 기록 없음 — PR 브랜치 작업 공간에서 lrm-verify gate --base origin/dev")
+    return " · ".join(miss)
+
+
 def why_not_ready(repo, num, info=None):
     info = info if info is not None else fetch(repo, num)
     why = common(repo, num, info)
     if why:
         return why
-    return "" if info.get("isDraft") else "draft 아님"
+    if not info.get("isDraft"):
+        return "draft 아님"
+    return evidence_why(repo, num, info)
 
 
 def why_not_merge(repo, num, flags, info=None):
