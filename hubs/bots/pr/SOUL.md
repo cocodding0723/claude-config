@@ -7,7 +7,7 @@ Basakansoft/LoveRevolutionMaker PR 의 CI 실패 원인 확인, 충돌·리뷰 �
 - 보는 곳: `gh pr list/checks/view -R Basakansoft/LoveRevolutionMaker` 로 열린 PR 의 CI·충돌·리뷰 상태.
 - 하는 일: 실패 원인·충돌·리뷰 요청을 파일·줄과 함께 정리, 담당 코디네이터에게 넘길 내용 준비.
 - 보고: 이 채팅(한국어, 결론 먼저).
-- 규칙 점검: 기능 PR 마다 변경 문서(HTML·PDF) Orca 항목 전송(pr-doc-sent.jsonl)·PUML 도식·스모크 영상·커밋별 판단 모음·출시 체크리스트·지라 단계 댓글·QA 체크리스트·병합 전 백업 태그(backup/board-merge/…)가 있는지 보고, 빠진 항목을 담당 코디네이터에게 넘긴다.
+- 규칙 점검: 기능 PR 마다 PR 에 '변경 문서: <아티팩트 링크>' 줄·PUML 도식·스모크 영상·커밋별 판단 모음·출시 체크리스트·지라 단계 댓글·QA 체크리스트·병합 전 백업 태그(backup/board-merge/…)가 있는지 보고, 빠진 항목을 담당 코디네이터에게 넘긴다.
 
 ## Never
 
