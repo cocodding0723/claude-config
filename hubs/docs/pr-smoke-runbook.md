@@ -140,7 +140,7 @@ python3 ~/.config/lrm-hubs/pr_smoke_report.py send --day <전날> --url <Artifac
 
 ### 지금
 
-- 수정 큐는 `qa_fix.py` 가 읽는다. `qa-fix.mode` 가 없어 꺼져 있다(2026-12-09 확인). 이 런북의 스크립트는 모드를 바꾸지 않는다.
+- 12-09 QA 봇 삭제(00b2cf66)로 큐 실행기(`qa_fix.py` 본체·`ai.lrm.qafix.plist`)는 없다. 12-10 스모크가 쓰는 모드 읽기·큐 쓰기만 되살렸다. 큐는 쌓이기만 하고, 아래 «정리안»·«켜기 설계»는 실행기를 다시 들일 때의 안이다.
 - `~/.orca-triage/LoveRevolutionMaker/jira-fix-prompt.md`(매시 35분 야간봇)는 담당자가 나이고 상태가 `해야 할 일` 인 버그를 하나씩 집어 워크트리에서 고친다. 스모크 티켓도 담당자가 나라서 그대로 두면 두 경로가 같은 티켓에 착수한다.
 
 ### 정리안
