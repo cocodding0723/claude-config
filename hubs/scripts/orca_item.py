@@ -401,11 +401,6 @@ def _deliver(rep: dict, stream: str = "main") -> str:
             approval_tier.log_auto(rep.get("decision_id", ""), first, "추천안 자동 진행")
             return iid
         mins = deadline_of(rep)
-        if not mins and not approval_tier.slot():  # 사장님 승인 건은 12:00·18:00 결재 묶음 때만 알림. 그 밖엔 질문을 댓글로 두고 묶음에 실음
-            opts = [f"{n}={lb}" for n, lb, _ in rows]
-            comment(iid, f"[결재 대기] {rep['decision_id']} {first}\n선택지: {', '.join(opts)} — 이 항목에 번호로 답\n{text}", files)
-            approval_tier.defer(iid, rep.get("decision_id", ""), first, opts)
-            return iid
         question = first
         if mins and rec:
             due = time.time() + mins * 60

@@ -1,7 +1,7 @@
 # 승인 등급 표(사장님 12-06). 판정은 hubs/scripts/approval_tier.py. 값은 여기 한 곳에만 둠. 칸은 탭
 # 결정 번호 정규식<TAB>제목·본문 정규식<TAB>등급<TAB>설명
-#   등급: auto = 사람 없이 추천안으로 진행하고 사후 보고(approval-auto.jsonl, 결재 묶음에 실음)
-#         owner = 사장님 승인. 12:00·18:00 결재 묶음에서만 알림
+#   등급: auto = 사람 없이 추천안으로 진행하고 사후 기록(approval-auto.jsonl)
+#         owner = 사장님 승인. 바로 항목 질문으로 알림
 #   위에서부터 처음 맞는 줄 하나만 씀. 정규식 칸이 - 면 그 칸은 보지 않음. 맞는 줄이 없으면 owner
 #   auto 줄은 좁게: 병합(dev/main)·외부 메시지·기획 판단은 아래 owner 줄이 받도록 auto 줄 정규식에 넣지 않음
 -	dev\s*(를|을)?\s*받(기|아)|origin/dev\s*받|dev\s*최신\s*반영	auto	dev 받기 병합(내 작업 브랜치로 가져옴). 되돌리기 쉬움

@@ -31,7 +31,7 @@ class Base(unittest.TestCase):
         with open(os.path.join(tiers, "approval_tiers.tsv"), "w", encoding="utf-8") as f:
             f.write("^D-\t-\towner\t시험\n")
         self.env = mock.patch.dict(os.environ, {"LRM_HUB_DIR": self.tmp, "LRM_REPORT_OUTBOX": os.path.join(self.tmp, "hub-reports.jsonl"),
-                                                "LRM_APPROVAL_TIERS_DIR": tiers, "LRM_APPROVAL_NOW": "12:05"})
+                                                "LRM_APPROVAL_TIERS_DIR": tiers})
         self.env.start()
         import approval_ledger
         self.store = approval_ledger.Ledger(self.tmp)
