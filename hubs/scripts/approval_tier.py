@@ -8,7 +8,7 @@ owner 병합(dev/main)·외부 메시지·기획 판단. 12:00·18:00 결재 묶
 사용:
   approval_tier.py grade --did D-x [--text 제목]   등급 출력
   approval_tier.py due                              결재 묶음 보낼 때면 종료 0, 아니면 1(자동화 precheck)
-  approval_tier.py batch [--dry-run]                결재 묶음 항목 1개(봇 채팅 실행 안에서. --dry-run 은 본문만 출력)
+  approval_tier.py batch [--dry-run] [--json]       결재 묶음 항목 1개(제목·요약만). 상세 목록은 stdout(--json 은 JSON)
 종료 코드: 0 정상, 1 보낼 것 없음·orca 실패, 2 인자 오류
 """
 from __future__ import annotations  # 시스템 python3 3.9(자동화 precheck)에서 `X | None` 주석 허용
@@ -154,27 +154,38 @@ def body(now: datetime.datetime | None = None) -> tuple:
     return f"결재 묶음 {when}시", "\n".join(lines), seen + len(autos)
 
 
-def batch(dry: bool = False, now: datetime.datetime | None = None) -> int:
+def _emit(title: str, text: str, iid: str, as_json: bool) -> None:
+    """상세 목록은 stdout 으로만. 자동화 실행이 문서로 만듦(12-10 오너: 질문 텍스트 대신 문서)"""
+    if as_json:
+        print(json.dumps({"title": title, "item": iid, "summary": text.split("\n", 1)[0], "body": text},
+                         ensure_ascii=False))
+        return
+    print(title)
+    print(text)
+    if iid:
+        print(f"{title} 항목 {iid}")
+
+
+def batch(dry: bool = False, now: datetime.datetime | None = None, as_json: bool = False) -> int:
     title, text, upto = body(now)
     if not title:
         print("보낼 결재 없음")
         return 1
     if dry:
-        print(title)
-        print(text)
+        _emit(title, text, "", as_json)
         return 0
     sys.path.insert(0, HERE)
     import orca_item
 
     try:
         iid = orca_item.add(title)
-        orca_item.ask(iid, f"{title}: 승인 대기 확인", [("확인함", "각 항목에 답을 남김")], 1, text)
+        orca_item.ask(iid, f"{title}: {text.split(chr(10), 1)[0]}", [("확인함", "각 항목에 답을 남김")], 1)
     except orca_item.ItemError as err:
         sys.stderr.write(f"오류: 결재 묶음 항목 실패 — {err}. Orca 앱 실행 확인 뒤 다음 회차가 다시 시도\n")
         return 1
     _write(QUEUE, {})  # 묶음에 실은 건 각 항목에 남아 있음. 다음 묶음엔 새로 미룬 것만
     _write(STATE, {"auto_done": upto, "last": title})
-    print(f"{title} 항목 {iid}")
+    _emit(title, text, iid, as_json)
     return 0
 
 
@@ -187,13 +198,14 @@ def main(argv=None) -> int:
     sub.add_parser("due", help="결재 묶음 창이고 보낼 것이 있으면 0")
     b = sub.add_parser("batch")
     b.add_argument("--dry-run", action="store_true")
+    b.add_argument("--json", action="store_true", help="제목·항목·요약·상세 목록을 JSON 한 줄로")
     a = p.parse_args(argv)
     if a.cmd == "grade":
         print(grade(a.did, a.text))
         return 0
     if a.cmd == "due":
         return 0 if slot() and _read(STATE, {}).get("last", "") != f"결재 묶음 {slot()}시" and body()[0] else 1
-    return batch(a.dry_run)
+    return batch(a.dry_run, as_json=a.json)
 
 
 if __name__ == "__main__":

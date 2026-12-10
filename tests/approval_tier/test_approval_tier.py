@@ -1,5 +1,8 @@
 """승인 등급 표·결재 묶음 시험. 임시 작업 폴더만 쓰고 orca 는 부르지 않음(--dry-run)."""
+import contextlib
 import datetime
+import io
+import json
 import os
 import sys
 import tempfile
@@ -55,6 +58,20 @@ class BatchTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LRM_APPROVAL_NOW": "12:10"}):
             self.assertEqual(at.main(["due"]), 0)
             self.assertEqual(at.main(["batch", "--dry-run"]), 0)
+
+    def test_batch_keeps_list_out_of_item(self):
+        at.defer("it-1", "D-MRG9", "dev 로 병합할까", ["1=승인", "2=거절"])
+        calls = {}
+        fake = mock.Mock(add=lambda t: "it-9", ItemError=Exception,
+                         ask=lambda *a, **k: calls.update(args=a, kw=k))
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, {"orca_item": fake}), contextlib.redirect_stdout(out):
+            self.assertEqual(at.batch(now=D(12), as_json=True), 0)
+        self.assertNotIn("D-MRG9", repr(calls))
+        self.assertIn("대기 1건", calls["args"][1])
+        data = json.loads(out.getvalue())
+        self.assertEqual(data["item"], "it-9")
+        self.assertIn("D-MRG9", data["body"])
 
 
 if __name__ == "__main__":
