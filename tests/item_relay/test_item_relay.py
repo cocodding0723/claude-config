@@ -89,5 +89,43 @@ class Relay(Base):
         self.assertEqual(self.sent, [])
 
 
+
+class Paging(Base):
+    """12-10 #453: show 는 쪽 단위. 첫 쪽만 읽으면 뒤 쪽 오너 답이 빠짐. 처음 보는 항목은 기준만 잡음"""
+
+    def paged(self, *args):
+        evs = self.fake.events
+        if "--after" in args:
+            cut = ir.ev_num(args[args.index("--after") + 1])
+            return {"events": [e for e in evs if ir.ev_num(e["id"]) > cut]}
+        return {"events": evs[:1], "nextCursor": evs[0]["id"]} if len(evs) > 1 else {"events": evs}
+
+    def test_reads_every_page(self):
+        deliver = lambda hub, line: self.sent.append(line) or ("sent", 1, [], 1)  # noqa: E731
+        ir.run("봇", lister=self.fake.list, shower=self.paged, deliver=deliver)
+        self.fake.answer("e12", "뒤 쪽 답")
+        ir.run("봇", lister=self.fake.list, shower=self.paged, deliver=deliver)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("뒤 쪽 답", self.sent[0])
+
+    def test_new_item_is_baseline_only(self):
+        self.run_relay()
+        late = Fake()
+        late.answer("e20", "옛 답")
+        rows = self.fake.list()["items"] + [{"number": 9, "status": "in_progress", "version": 5, "title": "요청",
+                                             "description": DESC}]
+        lister = lambda *a: {"items": rows}  # noqa: E731
+        deliver = lambda hub, line: self.sent.append(line) or ("sent", 1, [], 1)  # noqa: E731
+        ir.run("봇", lister=lister, shower=lambda *a: late.show() if a[1] == "9" else self.fake.show(), deliver=deliver)
+        self.assertEqual(self.sent, [], "처음 보는 항목의 옛 답은 보내지 않음")
+
+    def test_relayed_answer_is_remembered(self):
+        self.run_relay()
+        self.fake.answer("e12", "2번으로")
+        self.run_relay()
+        self.assertTrue(ir.relayed("7", "2번으로"))
+        self.assertFalse(ir.relayed("7", "다른 답"))
+
+
 if __name__ == "__main__":
     unittest.main()

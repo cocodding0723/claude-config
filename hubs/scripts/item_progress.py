@@ -117,15 +117,23 @@ def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
             for key in [k for k in q if k not in live]:
                 q.pop(key)  # 닫힌 항목 줄이 남으면 flush 가 매 회차 거부당함(12-10 #455)
                 res["dropped"].append(key)
+    epics = {}  # 허브 → 기능 카드. 같은 허브의 열린 항목(요청 항목 포함) 전부에 같은 칸을 씀(12-10 #453·#465)
+    for it in items:
+        epic = item_relay.epic_of_item(it)
+        if epic and "." not in epic:
+            epics.setdefault(it["hub"], epic)
+    boards = {}
     for it in items:
         key = str(it["number"])
         if only and key != only:
             continue
-        epic = item_relay.epic_of_item(it)
-        if not epic or "." in epic:
-            continue  # 하위 카드 항목은 진행 칸 없음(기능 항목 하나에만)
+        epic = epics.get(it["hub"])
+        if not epic:
+            continue
         try:
-            text = block((reader or board_text)(epic))
+            if epic not in boards:
+                boards[epic] = block((reader or board_text)(epic))
+            text = boards[epic]
         except Exception as err:  # noqa: BLE001 — 한 기능의 작업판 조회 실패가 다른 기능을 막지 않게
             res["skipped"].append((key, f"{type(err).__name__}: {str(err)[:120]}"))
             continue

@@ -27,8 +27,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import item_answer  # noqa: E402
+import item_asked  # noqa: E402
 
 STATE = "item-relay.json"
+SENT_KEEP = 300  # item_answer send 의 이중 전달 검사용 최근 전달 기록
 FAIL_LIMIT = 3  # 같은 답이 이만큼 전달 실패하면 접고 봇 몫으로 남김
 OPEN = ("needs_you", "in_progress", "waiting", "planned")
 BOT_KEY = "ITEM_BOT"  # values.env 의 항목 봇 이름
@@ -88,6 +90,21 @@ def feature_items(bot: str, lister=None) -> list:
     return out
 
 
+def norm(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def relayed(item: str, text: str) -> bool:
+    """이 항목의 같은 답을 relay 가 이미 전달했는지(기억 파일 읽기만)"""
+    try:
+        with open(os.path.join(hub_dir(), STATE), encoding="utf-8") as f:
+            sent = json.load(f).get("sent") or []
+    except (OSError, ValueError):
+        return False
+    want = norm(text)
+    return any(x.get("item") == str(item) and x.get("text") == want for x in sent)
+
+
 def ev_num(eid) -> int:
     m = re.match(r"e(\d+)$", str(eid or ""))
     return int(m.group(1)) if m else 0
@@ -129,7 +146,7 @@ def send(hub: str, line: str, deliver=None) -> dict:
 
 
 @contextlib.contextmanager
-def state():
+def state(save: bool = True):
     os.makedirs(hub_dir(), exist_ok=True)
     path = os.path.join(hub_dir(), STATE)
     with open(path + ".lock", "a") as lk:
@@ -141,7 +158,10 @@ def state():
             data = {}
         data.setdefault("items", {})
         data.setdefault("failed", [])
+        data.setdefault("sent", [])
         yield data
+        if not save:
+            return  # dry-run 은 기억을 바꾸지 않음
         with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
         os.replace(path + ".tmp", path)
@@ -151,17 +171,18 @@ def run(bot: str, dry: bool = False, lister=None, shower=None, deliver=None) -> 
     """새 오너 답을 전달. 반환 {sent, failed, seen, baseline}"""
     items = feature_items(bot, lister)
     res = {"sent": [], "failed": [], "seen": len(items), "baseline": False}
-    with state() as st:
+    with state(not dry) as st:
         first = not st.get("started")
         res["baseline"] = first
         for it in items:
             key = str(it["number"])
+            fresh = key not in st["items"]  # 나중에 '허브:' 가 붙어 처음 보는 항목도 옛 답은 보내지 않음(12-10 #453)
             mem = st["items"].setdefault(key, {"after": 0, "version": None, "tries": 0})
             if mem["version"] == it["version"] and not first:
                 continue  # 바뀐 게 없는 항목은 show 를 부르지 않음
-            events = (shower or orca)("show", key).get("events") or []
+            events = item_asked.events_of(key, lambda a: (shower or orca)("show", *a))  # 쪽 끝까지(첫 쪽만 읽으면 뒤 답 누락)
             last = max((ev_num(e.get("id")) for e in events), default=0)
-            if first:
+            if first or fresh:
                 mem.update(after=last, version=it["version"])
                 continue
             ok = True
@@ -173,6 +194,7 @@ def run(bot: str, dry: bool = False, lister=None, shower=None, deliver=None) -> 
                 r = send(it["hub"], line, deliver)
                 if r["status"] == "sent":
                     mem.update(after=n, tries=0)
+                    st["sent"] = (st["sent"] + [{"item": key, "text": norm(text)}])[-SENT_KEEP:]
                     res["sent"].append({"item": key, "hub": it["hub"], "message": r["message"]})
                     continue
                 mem["tries"] = mem.get("tries", 0) + 1

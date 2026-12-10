@@ -91,5 +91,12 @@ class Progress(Base):
         self.assertEqual(ip.pending(), ["1"], "실패 줄은 다음 회차 재시도")
 
 
+    def test_every_open_item_of_hub_gets_block(self):
+        rows = self.fake.list()["items"] + [{"number": 9, "status": "needs_you", "version": 1, "title": "요청",
+                                             "description": "참고\n- 허브: feat-shop"}]
+        res = ip.collect("봇", lister=lambda *a: {"items": rows}, reader=lambda e: BOARD)
+        self.assertEqual(sorted(res["changed"]), ["7", "9"])
+
+
 if __name__ == "__main__":
     unittest.main()
