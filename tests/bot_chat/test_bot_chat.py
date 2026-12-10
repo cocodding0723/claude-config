@@ -1,4 +1,4 @@
-"""bot_chat 시험: 허브별 봇 대화방 찾기·기록·이어 쓰기. 가짜 orca 실행 함수만 씀."""
+"""bot_chat 시험: 기본은 요청마다 새 대화방, --reuse 면 허브별 대화방 찾기·기록·이어 쓰기. 가짜 orca 실행 함수만 씀."""
 import os
 import sys
 import tempfile
@@ -29,14 +29,19 @@ class BotChatTest(unittest.TestCase):
         a = self.sent[n]
         return a[a.index("--chat") + 1]
 
+    def test_default_new_chat_per_request(self):
+        bot_chat.send(self.run_orca, "feat-mail", "CI 대기", "b", path=self.path)
+        bot_chat.send(self.run_orca, "feat-mail", "정리", "b", path=self.path)
+        self.assertEqual((self.chat_of(0), self.chat_of(1)), ("new", "new"))
+
     def test_first_new_then_reuse_and_record(self):
-        rc, chat = bot_chat.send(self.run_orca, "feat-mail", "CI 대기", "범위: PR 1\n완료 기준: 통과", path=self.path)
+        rc, chat = bot_chat.send(self.run_orca, "feat-mail", "CI 대기", "범위: PR 1\n완료 기준: 통과", path=self.path, reuse=True)
         self.assertEqual((rc, self.chat_of(0)), (0, "new"))
         self.assertEqual(chat, "c1")
         self.assertEqual(bot_chat.load(self.path), {"통합": {"feat-mail": "c1"}})
-        bot_chat.send(self.run_orca, "feat-mail", "정리", "범위: 작업 공간", path=self.path)
+        bot_chat.send(self.run_orca, "feat-mail", "정리", "범위: 작업 공간", path=self.path, reuse=True)
         self.assertEqual(self.chat_of(1), "c1")
-        bot_chat.send(self.run_orca, "feat-other", "정리", "x", path=self.path)
+        bot_chat.send(self.run_orca, "feat-other", "정리", "x", path=self.path, reuse=True)
         self.assertEqual(self.chat_of(2), "new")  # 허브가 다르면 따로
 
     def test_closed_chat_falls_back_to_new(self):

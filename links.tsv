@@ -15,6 +15,7 @@ claude/hooks/plan-approval-write-guard.sh	.claude/hooks/plan-approval-write-guar
 claude/hooks/main-send-guard.sh	.claude/hooks/main-send-guard.sh	link
 claude/hooks/item-wait-guard.sh	.claude/hooks/item-wait-guard.sh	link
 claude/hooks/item-ask-guard.sh	.claude/hooks/item-ask-guard.sh	link
+claude/hooks/poll-guard.sh	.claude/hooks/poll-guard.sh	link
 claude/hooks/unity-guard.sh	.claude/hooks/unity-guard.sh	link
 claude/hooks/notify.sh	.claude/hooks/notify.sh	link
 claude/hooks/ai-state.sh	.claude/hooks/ai-state.sh	link
@@ -103,6 +104,7 @@ hubs/scripts/html_preview.sh	.config/lrm-hubs/html_preview.sh	link
 hubs/scripts/html_pdf.sh	.config/lrm-hubs/html_pdf.sh	link
 hubs/scripts/orphan_check.sh	.config/lrm-hubs/orphan_check.sh	link
 hubs/scripts/restart_hub.sh	.config/lrm-hubs/restart_hub.sh	link
+hubs/scripts/phase_handoff.sh	.config/lrm-hubs/phase_handoff.sh	link
 hubs/scripts/resume_all.sh	.config/lrm-hubs/resume_all.sh	link
 hubs/scripts/hub_status.py	.config/lrm-hubs/hub_status.py	link
 hubs/scripts/hub_digest.py	.config/lrm-hubs/hub_digest.py	link

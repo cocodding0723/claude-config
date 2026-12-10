@@ -44,7 +44,7 @@ Claude 작업자의 model·effort 는 역할별 표(`hubs/models.tsv`)에서 `~/
 ## 중앙 보고와 HUD
 
 - 착수 때 목표·기능 단위·담당·모델·완료 조건을 알린다. 차단·범위 변경·반복 실패는 즉시 보고한다.
-- 상태 확인은 `~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>]` 1회로 한다. 바뀐 섹션만 수 KB JSON 으로, 없으면 `unchanged` 한 줄. `orchestration check`·`bd show/comments`·`board-stage`·`gh pr view` 를 따로 반복하지 않는다. 기다릴 일만 남으면 턴을 끝낸다. 작업자 보고와 주디봇·개발봇 알림(오케스트레이션 메시지)이 깨운다. sleep·while 셸 루프·`hub_wait.sh`·Monitor 감시·`/loop`(ScheduleWakeup) 로 계획 승인·받은 편지함·Discord 스레드를 주기 확인하지 않는다(12-02 사용자 결정). 매 호출이 누적 대화를 다시 읽어 호출 수가 곧 비용이다(12-02 측정: 허브 턴 28.7%가 판단 없는 폴링, 비용 11.4%).
+- 상태 확인은 `~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>]` 1회로 한다. 바뀐 섹션만 수 KB JSON 으로, 없으면 `unchanged` 한 줄. 기다릴 일만 남으면 턴을 끝낸다. 작업자 보고와 봇 알림이 깨운다. 반복 확인·sleep 은 poll-guard 훅이 경고한다(12-02 결정, 호출마다 누적 대화를 다시 읽음).
 - 보고는 `완료/진행/차단 → 근거·마지막 관찰 시각 → 다음 행동` 순이다. Task 수를 기능 진척률로 오인하지 않는다. 테스트 성공, 화면 확인, QA 수용, 커밋을 구분한다.
 - 되돌리기 쉽고 추천이 분명한 결정은 `--reversible 쉬움 --tier auto` 로 올린다(`hub_report.py add`·`slack_notify.sh` 공통). 카드 없이 추천안으로 바로 진행하고, 사용자는 하루 2번 묶음 보고에서 되돌린다. 되돌리기 답이 오면 그 안으로 바꾼다. 되돌리기 보통이면 `--tier proceed`: 카드는 가지만 추천안으로 먼저 진행하고, 30분 안에 다른 답이 오면 되돌린다. 되돌리기 쉬움·보통 카드는 24시간 무응답이면 추천안으로 확정된다. 상한은 `hubs/decide_tiers.tsv`, 승인·병합·Jira·시트 번호는 항상 답을 기다린다. Orca 봇 항목 결정(12-03): `--reversible` 은 필수다(병합·ready·삭제 `D-DEL`·외부 게시 `D-PUB` 번호만 생략 가능). 쉬움 30분·보통 2시간 기한이 질문에 붙고, 지나면 통합 봇 자동화가 추천안으로 진행 기록(`orca_item.py expire`, 작업 공간 `decisions.tsv`)한다. 기한 있는 결정은 답을 기다리지 않고 추천안으로 먼저 진행한다. 다른 답은 창 지시로 온다.
 - HUD는 읽기 전용이다. 상태를 표시할 뿐 배정·승인·메시지 소비·완료 판정을 대신하지 않는다. 오류/오래된 관찰은 확인 불가로 보이며 워커 사망으로 해석하지 않는다.
@@ -77,8 +77,8 @@ Codex 기본 상태줄은 설치된 `codex-hud` 스킬로 설정한다. Claude �
 
 - 넘길 일: 오래 기다리는 일(CI 대기·외부 응답), 운영 정리(병합된 작업 공간 정리·상태 점검), 사용자 승인 대기 추적.
 - 넘기지 않을 일: 설계·리뷰 판정·수용·사용자 결정 전달.
-- 명령: `~/.config/lrm-hubs/bot_chat.py send --hub <허브> --subject '<일>' --body '<범위·완료 기준·결과 받을 곳>'`. 내부는 `orca orchestration send --to bot:<봇> --type handoff` 이고, 같은 허브는 기존 대화방(`--chat <id>`)에 이어 붙는다. 대화방 id 는 `~/.config/lrm-hubs/bot-chats.json`, 조회는 `bot_chat.py get --hub <허브>`.
-- PR·CI 대기는 `orca automations watch-pr <owner/repo#n> --bot PR --prompt '<다음 단계·완료 기준>' --runs-in chat:<bot_chat.py get 값>` 로 봇에 맡기고 코디네이터는 기다리지 않는다(CI 끝·충돌·병합·리뷰 중 첫 사건에 1회 실행).
+- 명령: `~/.config/lrm-hubs/bot_chat.py send --hub <허브> --subject '<일>' --body '<범위·완료 기준·결과 받을 곳>'`. 요청마다 새 대화방이 열린다(같은 일의 후속만 `--reuse`).
+- PR·CI 대기는 `orca automations watch-pr <owner/repo#n> --bot PR --prompt '<다음 단계·완료 기준>' --runs-in new` 로 봇에 맡기고 코디네이터는 기다리지 않는다(CI 끝·충돌·병합·리뷰 중 첫 사건에 1회 실행).
 - PR 충돌(`pr_conflicted`)·리뷰 댓글(`review_comment`)은 봇이 담당 허브 코디네이터에게 handoff 로 넘긴다(등록 목록 `hubs/bot_automations.tsv`). 받은 코디네이터가 고칠 작업을 배정한다.
 - 본문에 범위(PR·카드·작업 공간)와 완료 기준(무엇이 되면 끝인지·실패하면 무엇을 보고할지)을 꼭 넣는다.
 

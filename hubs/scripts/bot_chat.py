@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Orca 봇 넘기기: 허브마다 봇 대화방 1개를 이어 씀(매번 --chat new 로 대화방이 늘지 않게).
+"""Orca 봇 넘기기: 요청마다 새 대화방(--chat new). --reuse 면 허브 대화방 1개를 이어 씀.
+왜(12-09): 서로 다른 요청이 한 대화방에 쌓이면 봇이 호출마다 앞 요청 문맥을 다시 읽음(접수가 한 방에 모두 쌓였음).
 
 대화방 찾기 순서: 상태 파일(bot-chats.json)의 id 가 봇 대화방 목록에 살아 있으면 그것 → 제목이 '[허브 <허브>]' 로 시작하는 열린 대화방
 → 없으면 new(제목은 --subject 로 정해지므로 머리에 '[허브 <허브>]' 를 붙임). new 로 보낸 뒤 목록에서 제목으로 id 를 찾아 기록함.
@@ -7,7 +8,7 @@
 
 사용:
   bot_chat.py get  --hub 허브 [--bot 통합]                     대화방 id 또는 'new' 출력
-  bot_chat.py send --hub 허브 --subject 제목 --body 본문 [--bot 통합] [--type handoff|question] [--dry-run]
+  bot_chat.py send --hub 허브 --subject 제목 --body 본문 [--bot 통합] [--type handoff|question] [--reuse] [--dry-run]
 예:   bot_chat.py send --hub feat-mail --subject 'CI 대기' --body $'범위: PR 1366 CI\n완료 기준: 통과·실패 원인 한 줄 보고'
 환경: LRM_HUB_DIR 상태 폴더(기본 ~/.config/lrm-hubs) · LRM_ORCA orca 실행 파일
 종료 코드: 0 성공, 1 orca 호출 실패, 2 인자 오류
@@ -87,10 +88,11 @@ def remember(path: str, bot: str, hub: str, chat: str) -> None:
     save(path, d)
 
 
-def send(run, hub: str, subject: str, body: str, bot: str = DEFAULT_BOT, kind: str = "handoff", path: str = "", dry: bool = False) -> tuple:
-    """(종료 코드, 대화방 id|'new'). 새 대화방이면 보낸 뒤 제목으로 id 를 찾아 기록"""
+def send(run, hub: str, subject: str, body: str, bot: str = DEFAULT_BOT, kind: str = "handoff", path: str = "", dry: bool = False,
+         reuse: bool = False) -> tuple:
+    """(종료 코드, 대화방 id|'new'). 새 대화방이면 보낸 뒤 제목으로 id 를 찾아 기록(--reuse·watch-pr --runs-in 용)"""
     path = path or state_path()
-    chat = resolve(run, hub, bot, path)
+    chat = resolve(run, hub, bot, path) if reuse else NEW
     head = title_head(hub)
     subj = subject if subject.startswith(head) else f"{head} {subject}"
     args = ["orchestration", "send", "--to", f"bot:{bot}", "--chat", chat, "--type", kind, "--subject", subj, "--body", body, "--json"]
@@ -109,7 +111,7 @@ def send(run, hub: str, subject: str, body: str, bot: str = DEFAULT_BOT, kind: s
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="bot_chat.py", description="허브별 Orca 봇 대화방을 찾아 이어 씀")
+    p = argparse.ArgumentParser(prog="bot_chat.py", description="Orca 봇에 요청마다 새 대화방으로 넘김")
     sub = p.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("get")
     s = sub.add_parser("send")
@@ -119,6 +121,7 @@ def main(argv=None) -> int:
     s.add_argument("--subject", required=True)
     s.add_argument("--body", required=True, help="범위·완료 기준 포함")
     s.add_argument("--type", default="handoff", choices=("handoff", "question"))
+    s.add_argument("--reuse", action="store_true", help="같은 일의 후속만: 허브 대화방에 이어 붙임")
     s.add_argument("--dry-run", action="store_true")
     args = p.parse_args(argv)
     orca = mt.find_orca()
@@ -126,7 +129,7 @@ def main(argv=None) -> int:
     if args.cmd == "get":
         print(resolve(run, args.hub, args.bot))
         return 0
-    rc, chat = send(run, args.hub, args.subject, args.body, args.bot, args.type, dry=args.dry_run)
+    rc, chat = send(run, args.hub, args.subject, args.body, args.bot, args.type, dry=args.dry_run, reuse=args.reuse)
     print(chat if rc == 0 else f"오류: 봇 전송 실패 — orca bot list 로 {args.bot} 확인")
     return rc
 
