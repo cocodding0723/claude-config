@@ -35,7 +35,6 @@ EPICS = os.path.join(DIR, "coord-watch-epics.json")  # 마지막으로 성공한
 REPORT = os.environ.get("LRM_HUB_REPORT") or os.path.join(DIR, "hub_report.py")
 REPORT_TIMEOUT_S = 30
 OPEN_STAGES = ("understand", "design", "build", "verify")  # 접수(사용자 답 대기)와 검수·반영(카드가 닫힘)은 사용자 차례
-USER_TURN_LABELS = ("review:batch", "review:batched")  # 작은 기능은 카드가 열린 채 모아 검수·병합을 기다림
 WORKING = ("busy", "shell")  # 세션 등록부의 상태. shell 은 백그라운드 명령 실행 중
 TAIL_BYTES = 400_000  # 세션 기록 끝에서 읽는 양. 긴 기록도 마지막 대화만 있으면 됨
 WAKE_TEXT = ("코디네이터 이어가기: {mins}분째 멈춰 있음. ~/orca/board/bin/board-stage {epic} 로 다음 할 일을 보고 이어서 진행. 이 줄은 승인이 아님. "
@@ -84,7 +83,7 @@ def same_pause(rec: dict, seen: Seen) -> bool:
 def judge(e: dict, seen: Seen, waiting: bool, worker: bool, rec: dict, limits: Limits, now: float) -> tuple:
     """(할 일, 이유). 할 일: wake | warn | skip"""
     labels = e.get("labels") or []
-    if e.get("status") == "closed" or not any(f"stage:{s}" in labels for s in OPEN_STAGES) or any(x in labels for x in USER_TURN_LABELS):
+    if e.get("status") == "closed" or not any(f"stage:{s}" in labels for s in OPEN_STAGES):
         return "skip", "사용자 차례 단계"
     if seen.working:
         return "skip", "작업 중"

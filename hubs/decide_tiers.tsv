@@ -19,7 +19,6 @@ id	D-[0-9A-Za-z]*SHEET	block	시트 반영(운영 데이터)
 id	D-PLAN	block	계획 승인. 작업판 관문이 사용자 답만 인정
 id	D-REVW	block	검수 통과. 작업판 관문이 사용자 답만 인정
 id	D-UNDR	block	이해 확인. 작업판 관문이 사용자 답만 인정
-id	D-BTCH	block	모아 받기 승인. 작업판 관문이 사용자 답만 인정
 id	D-DEL	block	삭제(브랜치·데이터·파일). 되돌릴 수 없음
 id	D-PUB	block	외부 게시(사람·외부 서비스에 보냄). 되돌릴 수 없음
 id	D-B	block	작업판 카드 결정(board_slack). 답이 작업판 카드로 가야 함

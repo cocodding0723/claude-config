@@ -313,7 +313,6 @@ hubs/scripts/lib/slack_off.sh	.config/lrm-hubs/lib/slack_off.sh	link
 hubs/scripts/lib/hub_name.sh	.config/lrm-hubs/lib/hub_name.sh	link
 hubs/scripts/lib/hub_name.tpl	.config/lrm-hubs/lib/hub_name.tpl	link
 hubs/scripts/pr_index.py	.config/lrm-hubs/pr_index.py	link
-hubs/scripts/review_batch_run.sh	.config/lrm-hubs/review_batch_run.sh	link
 hubs/scripts/night_inbox_report.py	.config/lrm-hubs/night_inbox_report.py	link
 knowledge	.claude/knowledge	link
 board/bin/board-delegate	orca/board/bin/board-delegate	link

@@ -9,5 +9,5 @@
 - 계획 기록: python3 ~/.config/lrm-hubs/hub_report.py add --hub feat-{{SLUG}} --task 없음 --kind info --card {{EPIC}} --ws "$PWD" --file <계획서.html> --text $'{{NAME}} 계획(기록용, 답 기다리지 않음)\n목표: <한 줄> · 확인 방법: <한 줄>'. decide 아님. 올린 즉시 board-stage {{EPIC}} build <이름> → board-ready.
 - 구현·검증: 카드마다 구현·커밋·관련 시험. 커밋 3개·하루 이상이면 첫 병합 뒤 draft PR. 미실행은 "확인 못 함".
 - 검수: 판정은 review 작업자. board-done --epic {{EPIC}} <이름> 뒤 변경·검증·미확인·판단을 보고한다. 검수 카드(1=통과, 2=고칠 점 있음)는 완료 검사가 올린다. 재검수: board-done --epic {{EPIC}} <이름> --ask-review [--review-note "<한 줄>"]. Slack 통과 답은 --user-ok "<원문>", 창에 친 '통과'는 --user-ok-typed. 원문 없이 자체 통과 금지. 고칠 점은 kind:fix 카드. 위험 영역 판정은 Fable·Opus만.
-- small: 완료 검사가 재판정, 통과면 다른 모델 검수·녹화 없이 stage:ship·review:batch(매일 18:00). '고칠 점'이면 stage:review·main 경고.
+- small: 완료 검사가 재판정, 통과면 다른 모델 검수·녹화 없이 stage:ship.
 - 반영: 검수 통과(small은 완료 검사 통과) 뒤 PR 생성이나 ready·병합 승인을 받는다. 병합 뒤 board-done --epic {{EPIC}} <이름> --shipped "<PR 번호·병합 커밋>" 로 허브 정리.

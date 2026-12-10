@@ -4,7 +4,7 @@ board-claim(집기)과 board-stage(단계 옮기기)가 같이 씀. 규칙을 �
 흐름: 0 접수 → 1 이해 → 2 설계 → 3 구현 → 4 검증 → 5 검수 → 6 반영.
 크기: 작음은 설계를 건너뜀(0 → 3). 계획 승인은 12-02 사용자 결정으로 모든 크기에서 없음(PLAN_GATE). 계획서는 기록으로만 올리고 바로 구현 카드를 집음.
 큰 기능의 이해 확인도 같은 결정으로 없음(UNDERSTAND_GATE). 이해 정리는 기록으로만 올리고 바로 설계로 감.
-보통은 사용자 검수를 모아 받되 녹화는 요구함. 작음은 다른 모델 검수·녹화 없이 반영으로 가고, 사용자 검수는 반영 뒤 모아 받음(board-done --review-batch).
+보통은 녹화는 요구함. 작음은 다른 모델 검수·녹화 없이 반영으로 감.
 적용 대상: 기능 카드(epic)에 label flow:v1 이 있는 기능만. 옛 방식으로 떠 있는 기능은 막지 않음.
 
 계획 승인(PLAN_GATE 에 크기를 넣었을 때만 검사) = 그 기능의 계획 승인 카드(결정 번호 plan_id(기능 카드 id), 1번 선택지가 '승인')에 사용자가 Orca 항목에서 1번을 답한 것,
@@ -77,21 +77,12 @@ UNDERSTAND_TAIL = " 이해 확인"
 UNDERSTAND_OPTIONS = (f"1={CONFIRM_WORD} => 설계 단계로 넘어간다,"
                       "2=다시 설명 => 답글로 적은 부분을 보완해 다시 올린다")
 UNDERSTAND_BACKGROUND = "큰 기능이라 설계 전에 요구 이해가 맞는지 확인받는다. 이해 정리는 작업 스레드에 있다."
-# 작은 기능 빠른 길: 다른 모델 검수·녹화 없이 닫고 반영 단계로 감. 사용자 검수는 반영 뒤 하루치를 한 장으로 모아 받음
+# 작은 기능 빠른 길: 다른 모델 검수·녹화 없이 닫고 반영 단계로 감
 SMALL_SKIP = ("review", "recording")  # 작은 기능이 board-done --epic 에서 요구받지 않는 증거
-NORMAL_SKIP = ("review",)  # 보통 기능: 사용자 검수 카드는 모아 받기로, 화면 녹화는 그대로 요구
+NORMAL_SKIP = ("review",)  # 보통 기능: 화면 녹화는 그대로 요구
 # 계획 승인 뒤에만 구현에 들어가는 크기. 12-02 사용자 결정으로 비움(사용자 승인은 push·PR·병합만).
 # 집기·단계 도구, 패널 '계획 승인 대기', PR·Jira 훅(feature_plan)이 모두 이 값을 따름
 PLAN_GATE = ()
-BATCH_LABEL, BATCHED_LABEL = "review:batch", "review:batched"  # 모아 받기 대기 / 모아 올림 끝
-BATCH_NOTE = "모아 받기 카드:"   # 모아 올릴 때 기능 카드에 남기는 머리. 결정 번호가 날짜·묶음 지문이라 나중에 다시 계산할 수 없음
-BATCH_HEAD = "D-BTCH"            # 모아 받기 결정 번호 머리글자. 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
-BATCH_TITLE = "작은 기능 {n}건 모아 검수"
-BATCH_OPTIONS = (f"1={PASS_WORD} => 모두 그대로 둔다,"
-                 "2=고칠 점 => 답글로 기능 이름과 고칠 점을 적으면 수정 카드로 처리한다")
-BATCH_BACKGROUND = "작은 기능은 다른 모델 검수·녹화 없이 반영 단계로 넘겼다. 하루치를 모아 한 번에 확인받는다."
-BATCH_LIST_HEAD = "기능"
-BATCH_MAX = 4  # 카드 한 장에 싣는 기능 수. 결정 카드 본문 8줄 상한 - 머리 4줄(제목·배경·용어·목록 머리)
 LABEL_PREFIX = re.compile(r"^\s*\[[^\]]*\]\s*")  # 카드 제목 앞 '[LRM-782]' 같은 티켓 머리표
 # 코디네이터 창에 직접 친 승인·건너뛰기: 글이 이 말로 시작할 때만("승인", "계획 승인한다", "스킵하고 진행", "전부 추천", "ㅇㅇ 추천대로 가자").
 # "진행해"·"ㄱㄱ" 같은 말은 세지 않음: 다른 얘기 끝에 붙는 말이라 뜻하지 않은 승인이 됨
@@ -348,11 +339,6 @@ def size_reason(epic: "dict | None") -> str:
 def skip_evidence(epic: "dict | None") -> tuple:
     """board-done --epic 이 이 기능에서 요구하지 않는 증거 종류"""
     return {SMALL: SMALL_SKIP, NORMAL: NORMAL_SKIP}.get(size_of(epic), ())
-
-
-def batch_id(day: str, ids) -> str:
-    """날짜 + 기능 id 목록 → 모아 받기 결정 번호. 같은 날 다른 묶음과 겹치지 않게 id 목록까지 넣음"""
-    return decision_id(BATCH_HEAD, f"{day}-{','.join(ids)}")
 
 
 def decision_id(head: str, card_id: str) -> str:
@@ -653,7 +639,7 @@ def ask_decide(epic: dict, hub_dir: str, did: str, tail: str, background: str, o
 
 
 def send_done(epic: dict, hub_dir: str, doc: str, dry_run: bool = False, run=subprocess.run) -> str:
-    """작은 기능 완료 보고(kind done + 보고서 첨부)를 대기열에 올림. 검수 답은 모아 받기로 따로 받음. 반환: 실패 사유, 성공·dry-run 은 ''"""
+    """작은 기능 완료 보고(kind done + 보고서 첨부)를 대기열에 올림. 반환: 실패 사유, 성공·dry-run 은 ''"""
     hub, ws = feature_hub(epic), coordinator_ws(epic)
     report = os.environ.get(REPORT_ENV) or os.path.join(hub_dir, REPORT_NAME)
     if not doc:
@@ -668,7 +654,7 @@ def send_done(epic: dict, hub_dir: str, doc: str, dry_run: bool = False, run=sub
     if len(name) > room:
         name = name[:room - len(TITLE_CUT)].rstrip() + TITLE_CUT
     cmd = ["python3", report, "add", "--hub", hub, "--task", REVIEW_TASK, "--kind", DONE_KIND, "--card", str(epic.get("id") or ""),
-           "--ws", ws, "--file", doc, "--text", name + DONE_TAIL + "\n검수는 모아 받기 카드로 받는다. 상세는 첨부 보고서."]
+           "--ws", ws, "--file", doc, "--text", name + DONE_TAIL + "\n결과는 첨부 변경 문서로 확인한다."]
     try:
         r = run(cmd, capture_output=True, text=True, env=dict(os.environ, LRM_HUB_DIR=hub_dir), stdin=subprocess.DEVNULL, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
@@ -690,51 +676,6 @@ def post(cmd: list, report: str, hub_dir: str, run) -> dict:
     if r.returncode == 0:
         return {"posted": True}
     return {"failed": f"보고 도구 종료 {r.returncode}: {(r.stderr or r.stdout).strip()[:300]}"}
-
-
-def batch_did(comments) -> str:
-    """기능 카드 코멘트 → 그 기능이 실린 가장 최근 모아 받기 결정 번호. 없으면 ''"""
-    ids = [str(c).split(BATCH_NOTE, 1)[1].split()[0] for c in comments if str(c).startswith(BATCH_NOTE) and str(c).split(BATCH_NOTE, 1)[1].split()]
-    return ids[-1] if ids else ""
-
-
-def batch_verdict(hub_dir: str, did: str) -> tuple:
-    """모아 받기 카드의 owner 답 → ('pass'|'fix'|'', 답 원문). 판정은 최근 카드의 최근 owner 답.
-    직접 쓴 답(custom)은 고칠 점을 적은 것으로 봄. 답 없음은 ''"""
-    card = last_card(hub_dir, did)
-    last = last_answer(hub_dir, did, card) if card is not None else None
-    if last is None:
-        return "", ""
-    if last["pick"] == 1:
-        return "pass", ""
-    return "fix", last["text"]
-
-
-def batch_command(report: str, hub: str, ws: str, epics: list, did: str) -> list:
-    """모아 받기 카드 명령. 본문 = 제목 / 배경 / 용어 / 기능 이름 목록"""
-    # 이름은 백틱: 기능 이름에 도구 이름이 들어 있어도 쉬운 말 검사가 묶음 전체를 거부하지 않게
-    names = [f"- `{feature_name(e)}` ({e.get('id')})" for e in epics]
-    lines = [BATCH_TITLE.format(n=len(epics)), f"배경: {BATCH_BACKGROUND}", f"용어: {REVIEW_TERMS}", f"{BATCH_LIST_HEAD}:", *names]
-    return ["python3", report, "add", "--hub", hub, "--task", REVIEW_TASK, "--kind", "decide", "--card", str(epics[0].get("id") or ""),
-            "--ws", ws, "--no-doc", "--text", "\n".join(lines), "--options", BATCH_OPTIONS, "--recommend", REVIEW_RECOMMEND,
-            "--decision-id", did, "--reversible", REVIEW_REVERSIBLE]
-
-
-def ask_review_batch(epics: list, hub_dir: str, day: str, dry_run: bool = False, run=subprocess.run) -> dict:
-    """review:batch 기능들을 검수 결정 카드 한 장으로 올림. 반환 키는 ask_review 와 같음.
-    허브·작업 공간은 둘 다 얻을 수 있는 첫 기능 것을 씀(한 장이라 한 곳에만 올림)"""
-    did = batch_id(day, [str(e.get("id") or "") for e in epics])
-    hub, ws = next(((feature_hub(e), coordinator_ws(e)) for e in epics if feature_hub(e) and coordinator_ws(e)), ("", ""))
-    report = os.environ.get(REPORT_ENV) or os.path.join(hub_dir, REPORT_NAME)
-    cmd = batch_command(report, hub or "<허브 이름>", ws or "<작업 공간>", epics, did)
-    out = {"id": did, "title": BATCH_TITLE.format(n=len(epics)), "posted": False, "skipped": "", "failed": "", "manual": shlex.join(cmd)}
-    if not (hub and ws):
-        out["failed"] = "모은 기능 어디에서도 허브 이름(label feature:<slug>)과 작업 공간(설명의 '기능 코디네이터 허브:' 줄)을 함께 얻지 못함"
-    elif dry_run:
-        out["skipped"] = "dry-run: 아래 명령으로 올릴 것"
-    else:
-        out.update(post(cmd, report, hub_dir, run))
-    return out
 
 
 def typed_approval(hub_dir: str, did: str, epic: "dict | None", typed=board_said.typed) -> bool:

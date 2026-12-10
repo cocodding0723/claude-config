@@ -443,7 +443,7 @@ f4=$(fx_card "로직 수정" "$fx_epic" logic); claim "$f4" wf; fx_ev "$f4" logi
 expect "fix: Unity 저장소는 화면 파일 변경이 없어도 캡처 필요(6)" 6 "$BIN" "$f4" wf --dry-run
 expect "일반 카드에 --no-capture 는 2" 2 "$BIN" "$u2" wn --no-capture "x" --dry-run
 
-# 작은 기능 빠른 길: review·recording 없이 닫고 반영 단계 + review:batch. 검수는 --review-batch 로 한 장에 모음
+# 작은 기능 빠른 길: review·recording 없이 닫고 반영 단계
 labs() { bd show "$1" --json | python3 -c 'import json,sys;d=json.load(sys.stdin);d=d[0] if isinstance(d,list) else d;print(",".join(sorted(d.get("labels") or [])))'; }
 sm_epic() { bd create "$1" -t epic --labels "feature:$2,size:$3,${4:-$BL}" -d "- 기능 코디네이터 허브: $SB/coord-feat-$2-hub" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])'; }
 # smbr <브랜치> <파일...>: main 에서 딴 브랜치에 파일을 커밋하고 끝 해시 출력. 작은 기능 다시 판정이 실제 diff 를 봄
@@ -478,57 +478,10 @@ n0=$(calls)
 expect "small: review·recording 없이 닫힘" 0 "$BIN" --epic "$s1" lead
 expect "small: 두 번째 기능도 닫힘" 0 "$BIN" --epic "$s2" lead
 L=$(labs "$s1")
-case ",$L," in *,review:batch,*stage:ship,*) ok "small: 닫으면 stage:ship + review:batch";; *) ko "small 표시" "$L";; esac
+case ",$L," in *,stage:ship,*) ok "small: 닫으면 stage:ship";; *) ko "small 표시" "$L";; esac
 case ",$L," in *,stage:review,*) ko "small: 검수 단계로 감" "$L";; *) ok "small: 검수 단계로 가지 않음";; esac
 case ",$L," in *,stage:build,*|*,stage:verify,*) ko "small: 옛 단계 남음" "$L";; *) ok "small: 옛 단계 뗌";; esac
 [ "$(calls)" = "$n0" ] && ok "small: 검수 카드를 올리지 않음" || ko "small: 보고 도구 호출됨" "$(calls)"
-expect "review-batch --dry-run" 0 "$BIN" --review-batch --dry-run
-[ "$(calls)" = "$n0" ] && case ",$(labs "$s1")," in *,review:batch,*) true;; *) false;; esac && ok "review-batch --dry-run: 올리지도 표시를 바꾸지도 않음" || ko "dry-run 이 씀" "$(calls) $(labs "$s1")"
-expect "--review-batch 와 --epic 을 함께 쓰면 2" 2 "$BIN" --review-batch --epic
-expect "review-batch: 한 장으로 올림" 0 "$BIN" --review-batch lead
-[ "$(calls)" = $((n0 + 1)) ] && ok "review-batch: 보고 도구 1회" || ko "review-batch 호출 수" "$(calls)"
-python3 - "$SB/hub/calls.jsonl" "$s1" "$s2" <<'PY2' && ok "review-batch: 본문에 기능 이름 목록, 결정 카드" || ko "review-batch 인자" "$(tail -1 "$SB/hub/calls.jsonl")"
-import json, sys
-d = json.loads(open(sys.argv[1]).read().splitlines()[-1])
-t = d["--text"]
-assert d["--kind"] == "decide" and d["--decision-id"].startswith("D-BTCH"), d
-assert "버튼 색" in t and "글자 크기" in t and sys.argv[2] in t and sys.argv[3] in t and "보통 기능" not in t, t
-assert t.startswith("작은 기능 2건"), t
-assert "`버튼 색`" in t, "기능 이름 백틱 없음: " + t
-PY2
-for x in "$s1" "$s2"; do L=$(labs "$x"); case ",$L," in *,review:batch,*) ko "review-batch: 표시가 남음" "$L";; *,review:batched,*) ok "review-batch: $x 표시 바뀜";; *) ko "review-batch: batched 없음" "$L";; esac; done
-expect "review-batch: 모을 기능이 없으면 0" 0 "$BIN" --review-batch
-[ "$(calls)" = $((n0 + 1)) ] && grep -q '모을 기능 없음' "$SB/out" && ok "review-batch: 빈 묶음은 올리지 않음" || ko "빈 묶음" "$(cat "$SB/out")"
-
-# 모아 받기 답 처리: 통과 → 표시 떼고 코멘트, 고칠 점 → stage:review, 답 없음·터미널 대필 → 그대로, --dry-run → 쓰지 않음
-bnote() { bd comments "$1" --json | python3 -c 'import json,sys;t=[c.get("text","") for c in json.load(sys.stdin) or [] if c.get("text","").startswith("모아 받기 카드:")];print(t[-1].split()[-1] if t else "")'; }
-cmts() { bd comments "$1" --json | python3 -c 'import json,sys;print("\n".join(c.get("text","") for c in json.load(sys.stdin) or []))'; }
-BD1=$(bnote "$s1"); BD2=$(bnote "$s2")
-[ -n "$BD1" ] && [ "$BD1" = "$BD2" ] && ok "review-batch: 기능 카드에 모아 받기 번호 코멘트" || ko "모아 받기 번호 코멘트" "$BD1/$BD2"
-s3=$(sm_epic "아이콘 여백" sd small); s4=$(sm_epic "탭 순서" se small)
-for x in "$s3" "$s4"; do bd label add "$x" review:batched >/dev/null; bd label add "$x" stage:ship >/dev/null; done
-bd comments add "$s3" "모아 받기 카드: D-BTCHX3" >/dev/null; bd comments add "$s4" "모아 받기 카드: D-BTCHX4" >/dev/null
-sent "$BD1" 7.1 "통과"; reply "$BD1" 7.1 terminal 1          # s1·s2: 터미널 대필만
-sent D-BTCHX3 7.3 "통과"; reply D-BTCHX3 7.3 owner 1         # s3: 통과
-sent D-BTCHX4 7.4 "통과"; reply D-BTCHX4 7.4 owner 2         # s4: 고칠 점 + 스레드 답글
-reply D-BTCHX4 7.4 owner "탭 순서가 반대"
-expect "batch-answers --dry-run" 0 "$BIN" --review-batch-answers --dry-run --json
-case ",$(labs "$s3"),$(labs "$s4")," in *,stage:review,*) ko "dry-run 이 씀" "$(labs "$s4")";; *,review:batched,*review:batched,*) ok "batch-answers --dry-run: 표시를 바꾸지 않음";; *) ko "dry-run 이 씀" "$(labs "$s3")";; esac
-python3 -c 'import json,sys;d={a["id"]:a["verdict"] for a in json.load(open(sys.argv[1]))["answers"]};assert d[sys.argv[2]]=="pass" and d[sys.argv[3]]=="fix" and d[sys.argv[4]] is None,d' "$SB/out" "$s3" "$s4" "$s1" && ok "batch-answers --dry-run: 판정 json" || ko "dry-run json" "$(cat "$SB/out")"
-expect "batch-answers" 0 "$BIN" --review-batch-answers lead
-L=$(labs "$s3"); case ",$L," in *,review:batched,*) ko "통과: 표시가 남음" "$L";; *,stage:ship,*) ok "통과: review:batched 뗌, stage:ship 유지";; *) ko "통과 표시" "$L";; esac
-cmts "$s3" | grep -q "user-ok: 모아 받기 D-BTCHX3 통과" && ok "통과: user-ok 코멘트" || ko "통과 코멘트" "$(cmts "$s3")"
-L=$(labs "$s4"); case ",$L," in *,review:batched,*|*,stage:ship,*) ko "고칠 점: 표시가 남음" "$L";; *,stage:review,*) ok "고칠 점: stage:review 다시 붙음";; *) ko "고칠 점 표시" "$L";; esac
-case ",$L," in *,review:v1,*) ok "고칠 점: review:v1 붙음(스스로 통과 차단)";; *) ko "고칠 점: review:v1 없음" "$L";; esac
-cmts "$s4" | grep -q "탭 순서가 반대" && grep -q "kind:fix" "$SB/out" && ok "고칠 점: 답글 코멘트·수정 카드 안내" || ko "고칠 점 코멘트" "$(cmts "$s4"; cat "$SB/out")"
-for x in "$s1" "$s2"; do case ",$(labs "$x")," in *,review:batched,*) ok "답 없음·터미널 대필: $x 그대로";; *) ko "터미널 대필을 셈" "$(labs "$x")";; esac; done
-expect "--review-batch 와 --review-batch-answers 를 함께 쓰면 2" 2 "$BIN" --review-batch --review-batch-answers
-
-# 모아 받기 5건 이상 → 4건씩 나눠 여러 장(결정 카드 8줄 상한)
-n5=$(calls); m=""; for i in 1 2 3 4 5; do x=$(sm_epic "묶음 기능 $i" "m$i" small); bd label add "$x" review:batch >/dev/null; m="$m $x"; done
-expect "review-batch: 5건은 2장" 0 "$BIN" --review-batch lead
-[ "$(calls)" = $((n5 + 2)) ] && ok "review-batch: 5건 → 카드 2장" || ko "나눠 올리기" "$(calls) vs $n5"
-for x in $m; do case ",$(labs "$x")," in *,review:batched,*) :;; *) ko "나눠 올린 뒤 표시" "$x $(labs "$x")";; esac; done
 
 # 검수 판정 json 의 위험 영역 상위 모델·1차 모델 기록(함수 단위)
 python3 -B "$REPO/tests/board_done/test_review_meta.py" >"$SB/out" 2>&1 && ok "검수 판정: 위험 영역 상위 모델·1차 모델 기록" || ko "검수 판정 함수 시험" "$(tail -5 "$SB/out")"
