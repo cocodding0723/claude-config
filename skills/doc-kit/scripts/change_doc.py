@@ -18,8 +18,6 @@ FILES_PAGE_MIN = 15
 OVERVIEW_TREE_MAX = 40
 OVERVIEW_HUNK_MAX = 4
 
-KW = "public|private|protected|internal|static|void|var|return|if|else|for|foreach|while|out|ref|in|new|const|readonly|string|int|bool|float|double|null|continue|break|true|false|sealed|class|struct|interface|enum|using|namespace|override|virtual|async|await|this|base"
-TOK = re.compile(r'(//.*$)|("(?:\\.|[^"\\])*")|(\b\d+(?:\.\d+)?f?\b)|(\b(?:%s)\b)|(\b[A-Za-z_]\w*\b)' % KW)
 
 
 def tpl(name):
@@ -46,66 +44,6 @@ def base(path):
     return path.rsplit("/", 1)[-1]
 
 
-# ---------- 코드 비교 (split_diff.py 를 일반화) ----------
-DECL_HEAD = r"\b(?:public|private|protected|internal|static|readonly|const|override|virtual|abstract|sealed|async|event|class|struct|enum|interface|record)\b[^=(;]*?\b"
-
-
-def decl_target(line, emph):
-    """이 줄이 선언하는 이름(한정자 뒤 첫 '=·(·;' 앞). 쓰임새는 칠하지 않음"""
-    for n in emph:
-        if re.search(DECL_HEAD + re.escape(n) + r"\b\s*(?:[(<=;{:]|=>|$)", line):
-            return n
-    return None
-
-
-def hl(line, emph, retyped=frozenset()):
-    target = decl_target(line, emph) if emph else None
-    out, i = [], 0
-    for m in TOK.finditer(line):
-        out.append(E(line[i:m.start()])); x = E(m.group(0)); i = m.end()
-        if m.group(1): out.append(f'<span class="cm">{x}</span>')
-        elif m.group(2): out.append(f'<span class="st">{x}</span>')
-        elif m.group(3): out.append(f'<span class="nu">{x}</span>')
-        elif m.group(4): out.append(f'<span class="kw">{x}</span>')
-        elif target and m.group(0) == target:
-            out.append(f'<mark class="tc" title="타입 바뀜">{x}</mark>' if target in retyped else f"<mark>{x}</mark>"); target = None
-        else: out.append(x)
-    out.append(E(line[i:]))
-    return "".join(out)
-
-
-def pub_line(pubs):
-    if not pubs:
-        return '<div class="cb-n">새로 생긴 공개 이름: <span class="none">없음</span></div>'
-    return '<div class="cb-n">새로 생긴 공개 이름: ' + ", ".join(name_code(m) for m in pubs) + "</div>"
-
-
-def code_block(path, h, emph, pubs=(), retyped=frozenset()):
-    texts = [r[s][1] for r in h["rows"] for s in ("old", "new") if r[s] and r[s][1].strip()]
-    ind = min((len(t) - len(t.lstrip(" ")) for t in texts), default=0)
-    trs = []
-    if all(r["old"] is None for r in h["rows"]):
-        # 새 파일: 왼쪽이 비므로 한 열로
-        trs = "".join(f'<tr><td class="n">{r["new"][0]}</td><td class="c">{hl(r["new"][1][ind:], set())}</td></tr>' for r in h["rows"])
-        loc = f'<code class="m">{E(h["func"])}</code>' if h.get("func") else ""
-        return (f'<div class="cb"><div class="cb-h"><code class="f">{E(base(path))}</code>{loc}<span class="tag t-add">새 파일</span>'
-                f'<span class="why"></span></div>\n{pub_line(pubs)}<div class="cb-s" tabindex="0"><table class="sd one"><colgroup><col style="width:3.6em"><col></colgroup><thead><tr>'
-                f'<th colspan="2">새 파일 전체</th></tr></thead><tbody>{trs}</tbody></table></div></div>')
-    for r in h["rows"]:
-        c = "" if r["kind"] == "ctx" else None
-
-        def cell(x, cls):
-            if x is None:
-                return '<td class="n e"></td><td class="c e"></td>'
-            k = cls if c is None else ""
-            return f'<td class="n {k}">{x[0]}</td><td class="c {k}">{hl(x[1][ind:], emph if c is None else set(), retyped)}</td>'
-        trs.append("<tr>" + cell(r["old"], "d") + cell(r["new"], "a") + "</tr>")
-    loc = f'<code class="m">{E(h["func"])}</code>' if h.get("func") else ""
-    return (f'<div class="cb"><div class="cb-h"><code class="f">{E(base(path))}</code>{loc}'
-            f'<span class="why"></span></div>\n<div class="cb-s" tabindex="0"><table class="sd"><colgroup><col style="width:3.6em"><col><col style="width:3.6em"><col></colgroup><thead><tr>'
-            f'<th colspan="2">변경 전</th><th colspan="2">변경 후</th></tr></thead><tbody>{"".join(trs)}</tbody></table></div></div>')
-
-
 KIND_CODE = {"type": ("c", "타입"), "ctor": ("c", "생성자"), "method": ("m", "메서드"), "field": ("v", "필드"), "serialized": ("v", "직렬화 필드"), "property": ("v", "속성")}
 
 
@@ -115,25 +53,163 @@ def name_code(m):
             + (" <small>생성자</small>" if m["kind"] == "ctor" else ""))
 
 
-def emph_names(c):
-    """그 파일의 바뀐 줄에서 선언된 이름(타입·메서드·필드). 지역 변수·호출은 없음"""
-    return {m["name"] for m in c["members_added"] + c["members_removed"] + c.get("members_retyped", [])}
+# ---------- 코드 비교: diff2html(나란히) + highlight.js. JS 가 막히면 원본 diff 를 pre 로 보임 ----------
+# 아티팩트 허용 CDN 의 고정 버전(2주 이상 된 판). CSS 는 외부 스타일시트가 막혀 templates/change/vendor.css 로 인라인
+LIBS = ("https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js",
+        "https://cdn.jsdelivr.net/npm/diff2html@3.4.48/bundles/js/diff2html-ui-base.min.js")
+RENDER_JS = r"""
+(function () {
+  if (!window.Diff2HtmlUI || !window.hljs) return;
+  function sync(el) {
+    var s = el.querySelectorAll('.d2h-file-side-diff');
+    if (s.length !== 2) return;
+    var L = s[0].querySelectorAll('tr'), R = s[1].querySelectorAll('tr');
+    for (var i = 0; i < L.length && i < R.length; i++) {
+      L[i].style.height = R[i].style.height = '';
+      var h = Math.max(L[i].offsetHeight, R[i].offsetHeight);
+      L[i].style.height = R[i].style.height = h + 'px';
+    }
+  }
+  var boxes = document.querySelectorAll('[data-diff]');
+  boxes.forEach(function (el) {
+    var raw = el.querySelector('pre.raw').textContent;
+    var ui = new Diff2HtmlUI(el, raw, {
+      outputFormat: el.dataset.format === 'line' ? 'line-by-line' : 'side-by-side',
+      drawFileList: false, matching: 'lines', diffStyle: 'word', highlight: true,
+      colorScheme: 'auto', fileContentToggle: false, stickyFileHeaders: false
+    }, hljs);
+    ui.draw(); ui.highlightCode();
+    var ids = (el.dataset.hunks || '').split(','), k = 0;
+    var first = el.querySelector('.d2h-file-side-diff') || el.querySelector('.d2h-file-diff');
+    if (first) first.querySelectorAll('tr').forEach(function (tr) {
+      if (tr.querySelector('.d2h-info') && ids[k]) tr.id = ids[k++];
+    });
+    sync(el);
+  });
+  document.querySelectorAll('.ol code.language-csharp').forEach(function (e) { hljs.highlightElement(e); });
+  var t; window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(function () { boxes.forEach(sync); }, 150); });
+  if (location.hash) { var a = document.getElementById(location.hash.slice(1)); if (a) a.scrollIntoView(); }
+})();
+"""
+
+
+def hunk_id(fi, hi):
+    return f"h{fi}-{hi}"
+
+
+def unified(c, picks):
+    """hunk 행으로 unified diff 를 다시 씀(diff2html 입력이자 JS 없을 때 보이는 원문)"""
+    old = "/dev/null" if c["status"] == "A" else "a/" + c["path"]
+    new = "/dev/null" if c["status"] == "D" else "b/" + c["path"]
+    out = [f"diff --git a/{c['path']} b/{c['path']}", f"--- {old}", f"+++ {new}"]
+    for h in picks:
+        olds = [r["old"][0] for r in h["rows"] if r["old"]]
+        news = [r["new"][0] for r in h["rows"] if r["new"]]
+        a0 = olds[0] if olds else 0
+        b0 = news[0] if news else 0
+        out.append(f"@@ -{a0},{len(olds)} +{b0},{len(news)} @@ {h.get('context', '')}".rstrip())
+        dels, adds = [], []
+        for r in h["rows"]:
+            if r["kind"] == "ctx":
+                out += ["-" + x for x in dels] + ["+" + x for x in adds]; dels, adds = [], []
+                out.append(" " + r["old"][1])
+            else:
+                if r["old"]: dels.append(r["old"][1])
+                if r["new"]: adds.append(r["new"][1])
+        out += ["-" + x for x in dels] + ["+" + x for x in adds]
+    return "\n".join(out) + "\n"
+
+
+def pub_line(pubs):
+    if not pubs:
+        return '<div class="cb-n">새로 생긴 공개 이름: <span class="none">없음</span></div>'
+    return '<div class="cb-n">새로 생긴 공개 이름: ' + ", ".join(name_code(m) for m in pubs) + "</div>"
+
+
+def scripts():
+    return "".join(f'<script src="{u}"></script>' for u in LIBS) + f"<script>{RENDER_JS}</script>"
+
+
+def shown_hunks(f, limit):
+    """(파일 번호, 덩어리 번호) 중 이 장에 싣는 것"""
+    allh = [(fi, hi) for fi, c in enumerate(f["cs_diff"]) for hi in range(len(c["hunks"]))]
+    return set(allh if limit is None else allh[:limit]), len(allh)
 
 
 def code_section(f, limit=None, link=None):
     if not f["cs_diff"]:
         return none("이번 변경에 C# 파일이 없다")
-    blocks = [(c, h) for c in f["cs_diff"] for h in c["hunks"]]
-    shown = blocks if limit is None else blocks[:limit]
-    head = ('<p>C# 변경을 왼쪽 변경 전, 오른쪽 변경 후로 나란히 놓았다. 빨간 줄은 지워진 줄, 초록 줄은 더해진 줄, 색 없는 줄은 그대로인 앞뒤 줄이다. '
-            '줄 번호는 실제 파일의 줄이다. 노랗게 칠한 이름은 바뀐 줄에서 선언이 새로 생기거나 없어진 타입·메서드·필드다. 새 파일은 칠하지 않고 위에 새로 생긴 공개 이름을 적었다.</p>\n'
-            '<p><small>프리팹(.prefab)은 줄 비교 대신 아래 프리팹 칸에 계층과 바뀐 값으로 풀었다. 좁은 화면에서는 표를 옆으로 밀어 본다.</small></p>')
+    shown, total = shown_hunks(f, limit)
+    head = ('<p>C# 변경을 왼쪽 변경 전, 오른쪽 변경 후로 나란히 놓았다. 빨간 줄은 지워진 줄, 초록 줄은 더해진 줄이고, 줄 안에서 바뀐 단어는 더 진하게 칠했다. '
+            '줄 번호는 실제 파일의 줄이다. 새 파일은 한 열로 보인다.</p>\n'
+            '<p><small>프리팹(.prefab)은 줄 비교 대신 아래 프리팹 칸에 계층과 바뀐 값으로 풀었다. 문법 색은 highlight.js, 나란히 표는 diff2html 이 그린다. 스크립트가 막히면 원본 diff 가 그대로 보인다.</small></p>')
+    blocks = []
+    for fi, c in enumerate(f["cs_diff"]):
+        his = [hi for hi in range(len(c["hunks"])) if (fi, hi) in shown]
+        if not his:
+            continue
+        raw = unified(c, [c["hunks"][hi] for hi in his])
+        ids = ",".join(hunk_id(fi, hi) for hi in his)
+        pubs = pub_line([m for m in c["members_added"] if m["public"]]) if c["status"] == "A" else ""
+        fmt = ' data-format="line"' if c["status"] == "A" else ""
+        blocks.append(f'<div class="cb" id="f{fi}"><div class="cb-h"><code class="f">{E(base(c["path"]))}</code>{status_tag(c["status"])}'
+                      f'<span class="why"></span></div>\n{pubs}<div class="dv" data-diff{fmt} data-hunks="{ids}"><pre class="raw">{E(raw)}</pre></div></div>')
     more = ""
-    if len(shown) < len(blocks):
-        more = f'<p class="back">전체 {len(blocks)}개 중 {len(shown)}개. 나머지는 <a href="{link}">코드 구조 상세</a>.</p>'
-    files = "".join(f'<li><code class="f">{E(c["path"])}</code> {status_tag(c["status"])} 덩어리 {len(c["hunks"])}개</li>' for c in f["cs_diff"])
-    return (head + f'\n<ul class="plain">{files}</ul>\n<div class="codes">\n'
-            + "\n".join(code_block(c["path"], h, emph_names(c), [m for m in c["members_added"] if m["public"]], {m["name"] for m in c.get("members_retyped", [])}) for c, h in shown) + "\n</div>" + more)
+    if len(shown) < total:
+        more = f'<p class="back">전체 {total}개 덩어리 중 {len(shown)}개. 나머지는 <a href="{link}">코드 구조 상세</a>.</p>'
+    files = "".join(f'<li><a href="#f{fi}"><code class="f">{E(c["path"])}</code></a> {status_tag(c["status"])} 덩어리 {len(c["hunks"])}개</li>'
+                    for fi, c in enumerate(f["cs_diff"]))
+    return head + f'\n<ul class="plain">{files}</ul>\n<div class="codes">\n' + "\n".join(blocks) + "\n</div>" + more + scripts()
+
+
+# ---------- 시그니처 윤곽: 타입별 선언 줄만, 각 줄은 해당 diff 덩어리로 ----------
+OUTLINE_SHOW = 14
+
+
+def line_href(f, fi, e, shown, link):
+    c = f["cs_diff"][fi]
+    for hi, h in enumerate(c["hunks"]):
+        if any(r[e["side"]] and r[e["side"]][0] == e["line"] for r in h["rows"]):
+            hid = hunk_id(fi, hi)
+            return f"#{hid}" if (fi, hi) in shown or not link else f"{link}#{hid}"
+    return f"#f{fi}"
+
+
+def outline_line(f, fi, e, shown, link):
+    cls = "add" if e["sign"] == "+" else "del"
+    note = ""
+    if e.get("note"):
+        note = f' <span class="tag t-warn">{E(e["note"])}</span>'
+    elif e["kind"] == "ctor":
+        note = ' <span class="tag t-note">생성자</span>'
+    return (f'<a class="ol-l {cls}" href="{line_href(f, fi, e, shown, link)}"><span class="sg">{E(e["sign"])}</span>'
+            f'<code class="language-csharp">{E(e["sig"])}</code>{note}</a>')
+
+
+def outline_section(f, limit=None, link=None):
+    shown, _ = shown_hunks(f, limit)
+    parts = []
+    for fi, c in enumerate(f["cs_diff"]):
+        for o in c.get("outline", []):
+            head = f'{o["kind"]} {o["type"]}' + (" : " + ", ".join(o["bases"]) if o["bases"] else "")
+            tag = '<span class="tag t-add">새 타입</span>' if o["status"] == "새 타입" else '<span class="tag t-note">변경</span>'
+            if o.get("rename_warn"):
+                tag += f' <span class="tag t-warn">{E(o["rename_warn"])}</span>'
+            pub = [e for e in o["lines"] if e["group"] < 2]
+            rest = [e for e in o["lines"] if e["group"] == 2]
+            vis, more_pub = pub[:OUTLINE_SHOW], pub[OUTLINE_SHOW:]
+            body = "".join(outline_line(f, fi, e, shown, link) for e in vis)
+            if more_pub:
+                body += f'<details><summary>그 밖 public {len(more_pub)}개 보기</summary>' + "".join(outline_line(f, fi, e, shown, link) for e in more_pub) + "</details>"
+            if rest:
+                body += f'<details><summary>private·상수 {len(rest)}개 보기</summary>' + "".join(outline_line(f, fi, e, shown, link) for e in rest) + "</details>"
+            if not vis and not more_pub and not rest:
+                continue
+            parts.append(f'<div class="ol"><div class="ol-h"><code class="language-csharp">{E(head)}</code>{tag} <small><a href="#f{fi}">{E(base(c["path"]))}</a></small></div>{body}</div>')
+    if not parts:
+        return ""
+    return ('\n<h3 style="margin-top:14px">선언 윤곽 <small>바뀐 줄의 선언만, 몸통 없이. 줄을 누르면 해당 diff 덩어리로 간다</small></h3>'
+            '<div class="ols">' + "".join(parts) + "</div>")
 
 
 def status_tag(s):
@@ -142,7 +218,7 @@ def status_tag(s):
 
 
 # ---------- 클래스 ----------
-def class_section(f):
+def class_section(f, limit=None, link=None):
     t = f["types"]
     if not (t["new"] or t["changed"] or t["same_name"]):
         return none("바뀐 C# 파일에 타입 선언이 없다")
@@ -158,23 +234,11 @@ def class_section(f):
         rows.append(f'<tr><td class="k"><span class="tag t-warn">동명</span></td><td data-l="이름">{E(d["kind"])} <code class="c">{E(d["name"])}</code></td>'
                     f'<td data-l="상속">기준에 이미 선언: <code class="f">{E(base(d["declared_in"]))}</code></td><td data-l="파일"><code class="f">{E(base(d["file"]))}</code></td></tr>')
     bc = "".join(f'<li><code class="c">{E(b["name"])}</code> 상속·구현: {E(", ".join(b["before"]) or "없음")} → {E(", ".join(b["after"]) or "없음")}</li>' for b in t["base_changes"])
-    def names(ms, cap):
-        if not ms:
-            return "없음"
-        return ", ".join(name_code(m) for m in ms[:cap]) + (f" 외 {len(ms) - cap}개" if len(ms) > cap else "")
-    mem = "".join(
-        f'<li><code class="f">{E(base(c["path"]))}</code> 추가 {names(c["members_added"], 14)}. 제거 {names(c["members_removed"], 10)}'
-        + "".join(f'. <span class="tag t-warn">타입 바뀜</span> {name_code(m)} <code>{E(m["before"])}</code> → <code>{E(m["after"])}</code>' for m in c.get("members_retyped", []))
-        + "</li>"
-        for c in f["cs_diff"] if c["members_added"] or c["members_removed"] or c.get("members_retyped"))
-    retyped = [(c, m) for c in f["cs_diff"] for m in c.get("members_retyped", [])]
-    rt = "".join(f'<li><code class="f">{E(base(c["path"]))}</code> {name_code(m)}: <code>{E(m["before"])}</code> → <code>{E(m["after"])}</code></li>' for c, m in retyped)
     return (f'<p>새 타입 {len(t["new"])}개, 손댄 기존 타입 {len(t["changed"])}개. "변경" 은 그 타입의 선언 범위 안에 바뀐 줄이 있다는 뜻이다.</p>\n'
             '<div class="wrap" tabindex="0"><table class="cards"><thead><tr><th>구분</th><th>타입</th><th>상속·구현</th><th>파일</th></tr></thead><tbody>'
             + "".join(rows) + "</tbody></table></div>"
-            + (f'\n<h3 style="margin-top:14px">타입이 바뀐 필드 <span class="tag t-warn">먼저 볼 것</span></h3><p><small>직렬화 필드의 타입이 바뀌면 프리팹에 저장된 참조가 끊길 수 있다.</small></p><ul class="plain">{rt}</ul>' if rt else "")
             + (f'\n<h3 style="margin-top:14px">상속이 바뀐 타입</h3><ul class="plain">{bc}</ul>' if bc else "")
-            + (f'\n<h3 style="margin-top:14px">선언이 늘거나 준 이름 <small>바뀐 줄 중 한정자(public·private 등)가 붙은 선언만 셈. 색: 타입·생성자 파랑, 메서드 보라, 필드·속성 청록</small></h3><ul class="plain">{mem}</ul>' if mem else ""))
+            + outline_section(f, limit, link))
 
 
 def reuse_section(f):
@@ -332,7 +396,7 @@ def detail_body(key, f):
 
 
 def render(f, out, since):
-    css = tpl("style.css")
+    css = tpl("style.css") + "\n" + tpl("vendor.css")
     t = f["target"]
     name = f'PR {t["pr"]}' if t["pr"] else t["head"]
     h1 = E(t["title"])
@@ -349,7 +413,7 @@ def render(f, out, since):
             sincehtml = f'  <section class="since"><h2>지난번 이후 바뀐 것</h2>{fp.read()}</section>'
     links = {k: f"{k}.html" for k, _ in pages}
     over = fill(tpl("overview.html"), CSS=css, TITLE=E(f"{name} 변경 문서"), SEARCH=E(search), KIND="설명", H1=h1,
-                META=meta(f, "개요"), SINCE=sincehtml, DETAILS=det, STATS=stats(f), CLASS=class_section(f),
+                META=meta(f, "개요"), SINCE=sincehtml, DETAILS=det, STATS=stats(f), CLASS=class_section(f, OVERVIEW_HUNK_MAX if "code" in links else None, links.get("code")),
                 CODE=code_section(f, OVERVIEW_HUNK_MAX if "code" in links else None, links.get("code")),
                 REUSE=reuse_section(f), PROOF_ATTR=' data-needs-video="1"' if any(x["path"].endswith(VIDEO_EXT) for x in f["files"]) else "", PREFAB=prefab_section(f, OVERVIEW_TREE_MAX if "prefab" in links else 10 ** 6, links.get("prefab")))
     written = [os.path.join(out, "index.html")]

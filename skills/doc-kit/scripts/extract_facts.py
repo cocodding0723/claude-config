@@ -402,10 +402,35 @@ MEMBER = re.compile(r"^\s*((?:\[[^\]]*\]\s*)*)((?:" + MOD + r"\s+)+)(?!class\b|s
 TYPE_DECL = re.compile(r"\b(record\s+struct|record\s+class|class|struct|interface|enum|record)\s+([A-Za-z_]\w*)")
 
 
+ACCESS = re.compile(r"\b(?:public|private|protected|internal|readonly|override|virtual|sealed|abstract|async|new|partial|extern|unsafe|volatile)\s+")
+
+
+def signature(lines, k):
+    """lines[k] 부터 괄호가 닫힐 때까지 이어 붙인 선언 머리. 몸통·초기값은 뺌"""
+    text, depth, i = "", 0, k
+    while i < len(lines):
+        ln, t = lines[i]
+        if i > k and ln != lines[i - 1][0] + 1:
+            break
+        text += (" " if text else "") + t.strip()
+        depth = text.count("(") - text.count(")")
+        if depth <= 0:
+            break
+        i += 1
+    text = re.sub(r"//.*", "", text)
+    for cut in (" =>", "{", ";"):
+        if cut in text:
+            text = text[:text.index(cut)]
+    if "(" not in text.split("=")[0]:
+        text = text.split(" =")[0]
+    text = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", text)
+    return re.sub(r"\s+", " ", ACCESS.sub("", text)).strip()
+
+
 def member_decls(lines):
-    """{이름: {kind, public}}. kind: type | method | field | serialized | property"""
+    """[(줄, 글)] → {이름: {kind, public, type, sig, line, attrs}}. kind: type | method | field | serialized | property"""
     out, prev_attr = {}, ""
-    for l in lines:
+    for k, (ln, l) in enumerate(lines):
         st = l.strip()
         if st.startswith(("using ", "//", "return ")):
             continue
@@ -414,7 +439,8 @@ def member_decls(lines):
             continue
         tm = TYPE_DECL.search(strip_cs(l))
         if tm and re.match(r"^\s*(?:\[[^\]]*\]\s*)*(?:" + MOD + r"\s+)*(class|struct|interface|enum|record)\b", strip_cs(l)):
-            out[tm.group(2)] = {"kind": "type", "public": "public" in l[:l.find(tm.group(1))]}
+            out[tm.group(2)] = {"kind": "type", "public": "public" in l[:l.find(tm.group(1))], "type": "",
+                                "sig": signature(lines, k), "line": ln, "attrs": prev_attr}
             prev_attr = ""
             continue
         m = MEMBER.match(l)
@@ -424,8 +450,69 @@ def member_decls(lines):
                 prev_attr = ""
                 continue
             kind = "method" if tail.endswith("(") else ("property" if tail in ("{", "=>") else ("serialized" if "SerializeField" in attrs else "field"))
-            out[name] = {"kind": kind, "public": "public" in mods, "type": (m.group(3) or "").strip()}
+            out[name] = {"kind": kind, "public": "public" in mods, "const": "const" in mods, "type": (m.group(3) or "").strip(),
+                         "sig": signature(lines, k), "line": ln, "attrs": attrs.strip()}
         prev_attr = ""
+    return out
+
+
+def owner_of(types, ln):
+    """줄을 담은 가장 안쪽 타입 이름"""
+    best = None
+    for d in types:
+        if d["line"] <= ln < d["end"] and (best is None or d["line"] >= best["line"]):
+            best = d
+    return best["name"] if best else "(파일)"
+
+
+def outline(path, status, da, dd, retyped, head_types, base_types):
+    """타입별 선언 윤곽: [{type, kind, bases, status, lines:[{sign, sig, kind, group, line, side, note}]}]"""
+    groups = {}
+    meta = {d["name"]: d for d in base_types}
+    meta.update({d["name"]: d for d in head_types})
+    new_names = {d["name"] for d in head_types} - {d["name"] for d in base_types}
+
+    def add(owner, e):
+        g = groups.setdefault(owner, [])
+        g.append(e)
+    rt = {r["name"] for r in retyped}
+
+    def ser(v):
+        # [SerializeField] 또는 public 인스턴스 필드(Unity 가 저장)
+        return v["kind"] == "serialized" or (v["kind"] == "field" and v["public"] and not v.get("const") and not v["sig"].startswith("static "))
+    added_ser = {n: v for n, v in da.items() if ser(v) and n not in dd}
+    removed_ser = {n: v for n, v in dd.items() if ser(v) and n not in da}
+    for side, src, types in (("-", dd, base_types), ("+", da, head_types)):
+        other = da if side == "-" else dd
+        for n, v in src.items():
+            if v["kind"] == "type":
+                continue
+            if n in other and n not in rt:
+                continue
+            note = None
+            if n in rt:
+                note = "타입 바뀜"
+            elif side == "-" and ser(v):
+                note = "직렬화 필드 제거 — 프리팹 값이 버려짐"
+            pub = v["public"] or v["kind"] == "serialized"
+            grp = 0 if pub and v["kind"] in ("field", "serialized", "property") else (1 if pub and v["kind"] in ("method", "ctor") else 2)
+            if v.get("const"):
+                grp = 2
+            sig = ("[SerializeField] " if v["kind"] == "serialized" else "") + v["sig"]
+            add(owner_of(types, v["line"]), {"sign": side, "name": n, "sig": sig, "kind": v["kind"], "group": grp,
+                                             "line": v["line"], "side": "old" if side == "-" else "new", "note": note})
+    out = []
+    for owner, ls in groups.items():
+        d = meta.get(owner, {})
+        ls.sort(key=lambda e: (e["group"], e["name"], e["sign"] == "+"))
+        # 직렬화 필드가 빠지고 새로 생겼는데 FormerlySerializedAs 가 없으면 이름만 바뀐 경우 값이 사라짐
+        rm = sum(1 for e in ls if e["sign"] == "-" and e["note"] == "직렬화 필드 제거 — 프리팹 값이 버려짐")
+        ad = sum(1 for e in ls if e["sign"] == "+" and e["name"] in added_ser and "FormerlySerializedAs" not in added_ser[e["name"]]["attrs"])
+        rename = f"직렬화 필드 {rm}개 제거·{ad}개 추가, FormerlySerializedAs 없음 — 이름만 바뀐 것이면 프리팹 값이 사라짐" if rm and ad else None
+        out.append({"type": owner, "kind": d.get("kind", ""), "bases": d.get("bases", []), "rename_warn": rename,
+                    "status": "새 타입" if owner in new_names else "변경", "lines": ls})
+    order = [d["name"] for d in head_types]
+    out.sort(key=lambda o: order.index(o["type"]) if o["type"] in order else 999)
     return out
 
 
@@ -602,11 +689,13 @@ def build(args):
         if not row[-1].endswith(".cs"):
             continue
         hunks = hunks_of[row[-1]]
-        dels = [r["old"][1] for h in hunks for r in h["rows"] if r["kind"] == "chg" and r["old"]]
-        adds = [r["new"][1] for h in hunks for r in h["rows"] if r["kind"] == "chg" and r["new"]]
+        dels = [tuple(r["old"]) for h in hunks for r in h["rows"] if r["kind"] == "chg" and r["old"]]
+        adds = [tuple(r["new"]) for h in hunks for r in h["rows"] if r["kind"] == "chg" and r["new"]]
         da, dd = member_decls(adds), member_decls(dels)
+        head_types = decls(git("show", f"{head}:{row[-1]}")) if row[0][0] != "D" else []
+        base_types = decls(git("show", f"{base}:{row[1]}")) if row[0][0] != "A" else []
         # 이름이 파일의 타입 이름과 같은 메서드는 생성자
-        tnames = {d["name"] for d in decls(git("show", f"{head}:{row[-1]}"))} if row[0][0] != "D" else set()
+        tnames = {d["name"] for d in head_types + base_types}
         for m in list(da.items()) + list(dd.items()):
             if m[1]["kind"] == "method" and m[0] in tnames:
                 m[1]["kind"] = "ctor"
@@ -617,7 +706,8 @@ def build(args):
         out["cs_diff"].append({"path": row[-1], "status": row[0][0], "hunks": hunks,
                                "members_added": [{"name": n, **da[n]} for n in sorted(set(da) - set(dd))],
                                "members_removed": [{"name": n, **dd[n]} for n in sorted(set(dd) - set(da))],
-                               "members_retyped": retyped})
+                               "members_retyped": retyped,
+                               "outline": outline(row[-1], row[0][0], da, dd, retyped, head_types, base_types)})
     out["timing"] = {k: round(v, 2) for k, v in TIMES.items()}
     out["timing"]["전체"] = round(time.time() - t_all, 2)
     return out
