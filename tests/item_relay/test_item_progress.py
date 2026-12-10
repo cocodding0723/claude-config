@@ -49,6 +49,47 @@ class Progress(Base):
         board[0] = BOARD.replace("3/5", "4/5")
         self.assertEqual(ip.collect("봇", lister=self.fake.list, reader=lambda e: board[0])["changed"], ["7"])
 
+    def test_collect_drops_closed_item_row(self):
+        ip.collect("봇", lister=self.fake.list, reader=lambda e: BOARD)
+        done = lambda *a: {"items": [dict(i, status="done") for i in self.fake.list()["items"]]}  # noqa: E731
+        res = ip.collect("봇", lister=done, reader=lambda e: BOARD)
+        self.assertEqual(res["dropped"], ["7"])
+        self.assertEqual(ip.pending(), [])
+
+    def test_flush_drops_closed_item_without_failure(self):
+        ip.collect("봇", lister=self.fake.list, reader=lambda e: BOARD)
+
+        def runner(args):
+            if args[0] == "show":
+                return {"item": {"description": DESC, "status": "in_progress"}}
+            raise RuntimeError("orca 오류 — item is already done")
+
+        self.assertEqual(ip.flush(runner=runner), (0, ""))
+        self.assertEqual(ip.pending(), [])
+
+    def test_flush_skips_closed_status_from_show(self):
+        ip.collect("봇", lister=self.fake.list, reader=lambda e: BOARD)
+        calls = []
+        runner = lambda a: calls.append(a[0]) or {"item": {"status": "done"}}  # noqa: E731
+        self.assertEqual(ip.flush(runner=runner), (0, ""))
+        self.assertEqual(calls, ["show"])
+        self.assertEqual(ip.pending(), [])
+
+    def test_flush_failure_keeps_other_items_going(self):
+        with ip.queue() as q:
+            for k in ("1", "2"):
+                q[k] = {"epic": "e", "hub": "h", "block": "## 진행 (자동 갱신)", "hash": "h" + k, "written": ""}
+
+        def runner(args):
+            if args[1] == "1":
+                raise RuntimeError("timeout")
+            return {"item": {"description": DESC}} if args[0] == "show" else {}
+
+        n, why = ip.flush(runner=runner)
+        self.assertEqual(n, 1)
+        self.assertIn("#1", why)
+        self.assertEqual(ip.pending(), ["1"], "실패 줄은 다음 회차 재시도")
+
 
 if __name__ == "__main__":
     unittest.main()
