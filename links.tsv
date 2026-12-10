@@ -207,7 +207,6 @@ hubs/scripts/task_ledger.py	.config/lrm-hubs/task_ledger.py	copy
 hubs/scripts/ledger_merged.py	.config/lrm-hubs/ledger_merged.py	copy
 hubs/scripts/bot_chat.py	.config/lrm-hubs/bot_chat.py	copy
 hubs/scripts/hub_report.py	.config/lrm-hubs/hub_report.py	copy
-hubs/scripts/pr_doc_send.py	.config/lrm-hubs/pr_doc_send.py	link
 hubs/scripts/decide_card.py	.config/lrm-hubs/decide_card.py	copy
 hubs/scripts/decide_tier.py	.config/lrm-hubs/decide_tier.py	copy
 hubs/decide_tiers.tsv	.config/lrm-hubs/decide_tiers.tsv	copy
