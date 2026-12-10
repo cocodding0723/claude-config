@@ -250,7 +250,7 @@ def write(pr, hub, head, found, model, tidy=None, struct=None, note=""):
     lines = [f"# PR #{pr['number']} 적대적 리뷰 확인 지적 {len(found)}건", "", f"- 제목: {pr.get('title', '')}",
              f"- 브랜치: {pr.get('headRefName', '')}", f"- 담당 허브: {hub}", f"- 커밋: {head}", f"- 리뷰 모델: {model}"]
     lines += [f"- 범위: {note}"] if note else []
-    lines += ["", "## 지적"]
+    lines += ["", "## 지적"] + ([] if found else ["- 없음"])
     for i, f in enumerate(found, 1):
         lines += [f"{i}. [{f.get('severity', '?')}] {f.get('title', '')} — {f.get('file', '')}:{f.get('line', '')}",
                   f"   - 재현: {f.get('scenario', '')}", f"   - 고칠 방법: {f.get('fix', '')}", f"   - 검증: {f.get('reason', '')}"]
@@ -336,7 +336,7 @@ def run(n, head, dry, force=False):
     if dry:
         print(json.dumps({"path": str(path), "raw": len(raw), "confirmed": found, "tidy": tidy, "model": model}, ensure_ascii=False, indent=1))
         return path
-    comment(n, f"정적 분석(adv_review) {head[:12]}" + (f" · {note}" if note else "") + "\n\n" + path.read_text(encoding="utf-8").split("\n", 1)[1])
+    comment(n, "### 정적 분석(adv_review) " + path.read_text(encoding="utf-8").lstrip("# "))
     note = (f" · 정리 권고 {len(tidy)}건" if tidy else "") + (f" · 구조 권고 {len(struct)}건" if struct else "")
     if found:
         text = f"[CI→메인] 적대적 리뷰 지적 {len(found)}건(high {sev['high']}·medium {sev['medium']}) PR#{n} · 담당 허브 {hub}{note} · 파일 {path}"
