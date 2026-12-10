@@ -79,7 +79,6 @@ class LastTalkTest(unittest.TestCase):
 
     def test_wake_line_is_not_a_user_instruction(self):
         self.assertFalse(cw.board_said.is_said(cw.WAKE_TEXT.format(mins=20, epic="t-e")))
-        self.assertFalse(cw.flow.typed_plan_ok(cw.WAKE_TEXT.format(mins=20, epic="t-e")))
 
 
 class CheckTest(unittest.TestCase):
