@@ -281,12 +281,13 @@ def feature_topic(card: str) -> str:
     return f"card:{card.split('.', 1)[0]}"
 
 
-def close_feature(epic: str, stream: str) -> int:
-    """기능 마무리: 기능 항목 완료 + 딸린 카드 항목(card:<epic>.*) 완료 처리하고 주제 표에서 뺌. 반환 정리한 수.
+def close_feature(epic: str, stream: str, hub: str = "") -> int:
+    """기능 마무리: 기능 항목(hub:<허브>)·옛 카드 항목(card:<epic>.*) 완료 처리. 반환 정리한 수.
+    정리한 주제는 표에서 뺌.
     이미 닫힌 항목·남의 항목 오류는 건너뜀(마무리 자체를 막지 않음)"""
     top = feature_topic(epic)
     with _locked_map(stream) as m:
-        mine = {t: i for t, i in m.items() if t == top or t.startswith(top + ".")}
+        mine = {t: i for t, i in m.items() if t == top or t.startswith(top + ".") or (hub and t == f"hub:{hub}")}
     n = 0
     for topic, iid in mine.items():
         with contextlib.suppress(ItemError):
@@ -298,9 +299,15 @@ def close_feature(epic: str, stream: str) -> int:
     return n
 
 
+def is_feature(rep: dict) -> bool:
+    return str(rep.get("hub", "")).startswith(FEATURE_HUB) and not rep.get("topic")
+
+
 def topic_of(rep: dict) -> str:
     if rep.get("topic"):  # 훅 승인 요청(approval:<결정 번호>): 요청마다 항목 하나, 답을 훅이 이 주제로 찾음
         return str(rep["topic"])
+    if is_feature(rep):  # 기능 허브는 카드·작업과 상관없이 기능당 항목 하나. 옛 card:/task: 항목은 표에 그대로 둠
+        return f"hub:{rep['hub']}"
     if rep.get("card"):
         return f"card:{rep['card']}"
     if rep.get("task") and rep["task"] != "없음":
@@ -380,7 +387,7 @@ def _deliver(rep: dict, stream: str = "main") -> str:
         if str(rep.get("hub", "")).startswith(FEATURE_HUB):  # '기능 시작: `<이름>`' 은 알림이어도 한글 이름을 기억(뒤 항목 제목용)
             feature_name(rep["hub"], rep["text"].split("\n", 1)[0])
         with _locked_map(stream) as m:
-            iid = m.get(feature_topic(rep["card"]))
+            iid = m.get(topic_of(rep)) if is_feature(rep) else m.get(feature_topic(rep["card"]))
         if iid:
             comment(iid, f"[알림] {mobile_view(rep)[1]}")
         return iid or ""  # 기능 항목이 아직 없으면 버림(알림만으로 항목을 만들지 않음)
@@ -426,7 +433,7 @@ def _deliver(rep: dict, stream: str = "main") -> str:
     else:
         comment(iid, f"[{rep['kind']}] {text}", files)
         if rep["kind"] == "done" and rep.get("card") and first.startswith(FEATURE_END):
-            close_feature(rep["card"], stream)
+            close_feature(rep["card"], stream, str(rep.get("hub", "")))
     return iid
 
 
