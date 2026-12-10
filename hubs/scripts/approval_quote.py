@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 TARGET = re.compile(r"^([\w.\-]+/[\w.\-]+)#(\d+)$")
-LINE = re.compile(r'^승인 인용: ".+" \(항목 \d+\)$')
+LINE = re.compile(r'^승인 인용: ".+"( \(항목 \d+\))?$')
 
 
 def gh(args: list) -> str:
