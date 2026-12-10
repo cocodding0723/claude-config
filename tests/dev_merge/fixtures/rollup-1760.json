@@ -1,0 +1,167 @@
+[
+{
+"name": "prepare",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498326/job/148939330107"
+},
+{
+"name": "wake",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498310/job/148933283253"
+},
+{
+"name": "wake",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026918/job/148935029750"
+},
+{
+"name": "wake",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48484554178/job/148940088700"
+},
+{
+"name": "로그 규칙",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498374/job/148933282040"
+},
+{
+"name": "cancel",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48484554402/job/148940087704"
+},
+{
+"name": "prepare",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935029692"
+},
+{
+"name": "Game Data Structure Check",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498432/job/148933282591"
+},
+{
+"name": "transition",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498385/job/148933281546"
+},
+{
+"name": "transition",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48484554233/job/148940086765"
+},
+{
+"name": "mention-author",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498318/job/148933281695"
+},
+{
+"name": "Route PR validation",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498422/job/148933282508"
+},
+{
+"name": "Principle Guard",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498376/job/148933282781"
+},
+{
+"name": "Workflow Lint",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498435/job/148933282090"
+},
+{
+"name": "Review / ${{ matrix.role }} / ${{ matrix.chunk }}",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498326/job/148939331340"
+},
+{
+"name": "GUID 참조 무결성",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498374/job/148933282630"
+},
+{
+"name": "Review / correctness / 0",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935280670"
+},
+{
+"name": "Run Unity validation / Unity validation",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498422/job/148933363663"
+},
+{
+"name": "Data→View Guard",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498376/job/148933282357"
+},
+{
+"name": "Review / security / 0",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935280619"
+},
+{
+"name": "Review / maintainability / 0",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935280536"
+},
+{
+"name": "needs.prepare.outputs.advisory == 'true' && 'AI Review Gate (3/3)' || 'AI Review self-check gate'",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498326/job/148939376364"
+},
+{
+"name": "needs.prepare.outputs.advisory == 'true' && 'AI Review Gate (3/3)' || 'AI Review self-check gate'",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935283219"
+},
+{
+"name": "Unity Tests",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498422/job/148933945855"
+},
+{
+"name": "Publish reviews and merge verdict",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498326/job/148939331665"
+},
+{
+"name": "Publish reviews and merge verdict",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935678361"
+},
+{
+"name": "Close record check of a cancelled run",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498326/job/148939331624"
+},
+{
+"name": "Close record check of a cancelled run",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935860180"
+},
+{
+"name": "AI Review Gate (3/3)",
+"conclusion": "FAILURE",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498326/job/148939329961"
+},
+{
+"name": "AI Review Gate (3/3)",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935858107"
+},
+{
+"name": "Re-run the PR run to update its gate",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48482498326/job/148939332251"
+},
+{
+"name": "Re-run the PR run to update its gate",
+"conclusion": "SKIPPED",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48483026961/job/148935859602"
+},
+{
+"name": "AI Review Record",
+"conclusion": "SUCCESS",
+"detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/runs/148935145730"
+}
+]
