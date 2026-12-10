@@ -24,21 +24,16 @@ import sys
 import shlex
 import time
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "claude", "hooks", "lib"))
-from prompt_approval import ORCA_NOTE  # noqa: E402  Orca 알림·전달 글 거르기 재사용
-
 DENY_RE = re.compile(r"PreToolUse:(\w+) hook (?:blocking )?error[^:]*:\s*(.+)", re.S)
 REASON_CUT = re.compile(r"\s+—\s+|[(:\n]")  # 사유의 첫 구절까지만(뒤는 경로·번호처럼 건마다 다른 값)
 REASON_MAX = 40
 CODE_RE = re.compile(r"\[([a-z0-9-]+)\] ")  # deny_hint.py 의 사유 코드
 DEFAULT_DIRS = ("~/.claude/projects", "~/Library/Application Support/orca/claude-profiles")
 BIG_BYTES = 20480  # big-output.sh 와 같은 기준
-# 승인 지표(12-10 항목 522): 승인 훅을 걷은 뒤 막지 않고 셈
+# ready·병합 지표(12-10 항목 522): 승인 훅을 걷은 뒤 막지 않고 셈
 QUOTE_MARK = "승인 인용"  # pr_guard.MERGE_NOTE 와 같은 머리말
 WAIT_MARK = "진행 중"  # dev_merge.WAIT: 기다리면 풀리는 거부
-AGENT_TEXT = re.compile(r"orca_session_id:|=== TASK ===|<task-notification>|<teammate-message")  # 하위 지시문·에이전트 메일·작업 알림
 VALUE_FLAGS = {"-R", "--repo", "-t", "--subject", "-b", "--body", "-F", "--body-file", "--match-head-commit", "-A", "--author-email"}
-OWNER_OK = re.compile(r"병합|머지|merge|ready|레디|ㄱㄱ|진행|올려", re.I)  # 사람 말에 ready·병합 승인 낱말
 REPORT_HUB, REPORT_TASK, REPORT_KIND = "main", "없음", "info"
 HUB_REPORT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py")
 
@@ -117,30 +112,19 @@ def scan(path: str, since: float) -> tuple:
     return calls, denies, big
 
 
-def human_text(d: dict) -> str:
-    """사람이 친 말. 도구 결과·서브에이전트·Orca 알림·에이전트 메일·하위 지시문은 ''"""
-    origin = d.get("origin") if isinstance(d.get("origin"), dict) else {}
-    if d.get("type") != "user" or d.get("isSidechain") or d.get("isMeta") or (origin and origin.get("kind") != "human"):
-        return ""
-    c = (d.get("message") or {}).get("content")
-    if isinstance(c, list) and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
-        c = " ".join(str(b.get("text") or "") for b in c if isinstance(b, dict))
-    if not isinstance(c, str) or ORCA_NOTE.match(c) or AGENT_TEXT.search(c):
-        return ""
-    return c
-
-
 def pr_cmd(cmd: str):
     """gh pr merge|ready 명령 → (종류, 번호, 저장소). 아니면 None. -R 값 속 숫자를 번호로 잡지 않음"""
     try:
-        toks = shlex.split(cmd)
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()")  # 'gh pr merge 12;' 처럼 붙은 구분자를 떼어 냄
+        lex.whitespace_split = True
+        toks = list(lex)
     except ValueError:
         return None
     for i, t in enumerate(toks):
         if os.path.basename(t) != "gh":
             continue
         rest, pos, repo, k = toks[i + 1:], [], "", 0
-        while k < len(rest) and rest[k] not in ("&&", "||", ";", "|"):
+        while k < len(rest) and not set(rest[k]) <= set(";&|()"):
             t2 = rest[k]
             if t2 in ("-R", "--repo") and k + 1 < len(rest):
                 repo, k = rest[k + 1], k + 2
@@ -175,10 +159,10 @@ def quoted(repo: str, num: str, cwd: str) -> bool:
 
 
 def approval_scan(path: str, since: float) -> tuple:
-    """(승인 뒤 거부 중 기다리면 풀림, 기다려도 안 풀림, [병합한 (저장소, 번호, cwd)]).
-    승인 뒤 거부 = 사람이 ready·병합 낱말을 말한 뒤 같은 세션의 gh pr merge·ready 가 훅에 거부된 수.
+    """(ready·병합 막힘 중 기다리면 풀림, 기다려도 안 풀림, [병합한 (저장소, 번호, cwd)]).
+    막힘 = 모든 세션(메인·봇·코디네이터·작업자)의 gh pr merge·ready 가 훅에 거부된 수.
     기다리면 풀림 = 거부 글에 '진행 중'(검사·AI 리뷰·병합 상태 계산). 목표 0 은 기다려도 안 풀림 쪽"""
-    said, cmds, wait, stuck, merged = False, {}, 0, 0, []
+    cmds, wait, stuck, merged = {}, 0, 0, []
     try:
         f = open(path, encoding="utf-8", errors="replace")
     except OSError:
@@ -191,22 +175,20 @@ def approval_scan(path: str, since: float) -> tuple:
                 continue
             if not isinstance(d, dict) or not recent(d.get("timestamp"), since):
                 continue
-            if OWNER_OK.search(human_text(d)):
-                said = True
             for b in (d.get("message") or {}).get("content") or []:
                 if not isinstance(b, dict):
                     continue
                 if b.get("type") == "tool_use":
                     p = pr_cmd(str((b.get("input") or {}).get("command") or ""))
                     if p:
-                        cmds[b.get("id")] = (*p, said, d.get("cwd") or "")
+                        cmds[b.get("id")] = (*p, d.get("cwd") or "")
                 elif b.get("type") == "tool_result" and b.get("tool_use_id") in cmds:
-                    kind, num, repo, ok, cwd = cmds.pop(b.get("tool_use_id"))
+                    kind, num, repo, cwd = cmds.pop(b.get("tool_use_id"))
                     text = result_text(b).strip()
                     if b.get("is_error") and DENY_RE.match(text):
-                        if ok and WAIT_MARK in text:
+                        if WAIT_MARK in text:
                             wait += 1
-                        elif ok:
+                        else:
                             stuck += 1
                     elif not b.get("is_error") and kind == "merge":
                         merged.append((repo, num, cwd))
@@ -248,7 +230,7 @@ def collect(days: int) -> dict:
     total = sum(r["count"] for r in reasons)
     return {"days": days, "files": len(files), "calls": calls, "denies": total, "sessions_with_deny": sessions,
             "rate_pct": round(100 * total / calls, 2) if calls else 0.0, "big_outputs": big, "reasons": reasons,
-            "denied_after_approval": stuck, "denied_after_approval_wait": wait,
+            "pr_blocked_stuck": stuck, "pr_blocked_wait": wait,
             "merges": len(merged), "unquoted_merges": sum(1 for (r, n), c in merged.items() if not quoted(r, n, c))}
 
 
@@ -259,7 +241,7 @@ def text_report(res: dict, top: int) -> str:
     if len(res["reasons"]) > top:
         lines.append(f"  … 사유 {len(res['reasons']) - top}개 더(--top 으로 늘림)")
     lines.append(f"20KB 넘는 도구 결과: {res['big_outputs']}번(주간 비교용, 줄이기 안내는 big-output.sh 훅)")
-    lines.append(f"승인 뒤 거부: 기다려도 안 풀림 {res['denied_after_approval']}번(목표 0) · 기다리면 풀림 {res['denied_after_approval_wait']}번 · 인용 없는 병합: {res['unquoted_merges']}/{res['merges']}번")
+    lines.append(f"ready·병합 막힘: 안 풀림 {res['pr_blocked_stuck']}번(목표 0) · 기다리면 풀림 {res['pr_blocked_wait']}번 · 인용 없는 병합: {res['unquoted_merges']}/{res['merges']}번")
     lines.append("확인 창(ask)과 훅 실행 시간은 세션 기록에 없어 세지 않음")
     return "\n".join(lines)
 
@@ -269,7 +251,7 @@ def slack_text(res: dict) -> str:
     first = res["reasons"][0] if res["reasons"] else None
     most = f"{first['reason']} {first['count']}번" if first else "없음"
     return (f"훅 거부 주간 집계: 최근 {res['days']}일 도구 호출 {res['calls']}번 중 {res['denies']}번 거부({res['rate_pct']}%)\n"
-            f"- 가장 많은 사유: {most}, 20KB 넘는 도구 결과 {res['big_outputs']}번, 승인 뒤 막힘 {res['denied_after_approval']}번(목표 0), 인용 없는 병합 {res['unquoted_merges']}/{res['merges']}번\n- 볼 것: `hook_stats.py --days {res['days']}` 의 사유별 목록에서 막은 사고가 없는 훅을 좁힘")
+            f"- 가장 많은 사유: {most}, 20KB 넘는 도구 결과 {res['big_outputs']}번, ready·병합 막힘(안 풀림) {res['pr_blocked_stuck']}번(목표 0), 인용 없는 병합 {res['unquoted_merges']}/{res['merges']}번\n- 볼 것: `hook_stats.py --days {res['days']}` 의 사유별 목록에서 막은 사고가 없는 훅을 좁힘")
 
 
 def report(res: dict, dry: bool) -> int:

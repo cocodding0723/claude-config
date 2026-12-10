@@ -57,7 +57,7 @@ python3 "$HS" --days 0 >/dev/null 2>&1; chk "--days 0 은 종료 2" '[ $? = 2 ]'
 mkdir -p "$SB/empty"; E=$(LRM_TRANSCRIPT_DIRS="$SB/empty" python3 "$HS" --json); chk "기록이 없으면 0건으로 성공" '[ "$(jq -c "[.denies,.rate_pct]" <<<"$E")" = "[0,0.0]" ]'
 python3 "$HS" --help | grep -q "종료 코드" && ok "--help 에 예시·종료 코드" || ko "--help"
 
-# 승인 지표(12-10 항목 522): 사람 승인 뒤 ready·병합 거부(기다리면 풀림·안 풀림), 인용 없는 병합(PR 댓글 조회)
+# ready·병합 지표(12-10 항목 522): 모든 세션의 ready·병합 막힘(기다리면 풀림·안 풀림), 인용 없는 병합(PR 댓글 조회)
 mkdir -p "$SB/ap/s" "$SB/apgh"
 cat > "$SB/apgh/gh" <<'GH'
 #!/bin/sh
@@ -72,19 +72,21 @@ say() { jq -cn --arg ts $IN --arg t "$1" '{type:"user",timestamp:$ts,message:{co
 { bash_use a1 'gh pr merge 5 -R o/student_maker_2 --merge'; res a1 true "PreToolUse:Bash hook error: 승인 전 거부"
   say "[Orca: 작업자 알림] 병합 끝남"
   say $'You are a dispatched worker. orca_session_id:x\n=== TASK ===\n병합까지 해'
-  bash_use a0 'gh pr merge 5 -R o/student_maker_2 --merge'; res a0 true "PreToolUse:Bash hook error: 알림·지시문 뒤 거부"
+  bash_use a0 'gh pr merge 5 -R o/student_maker_2 --merge; gh pr view 5'; res a0 true "PreToolUse:Bash hook error: 사람 말 없는 작업자 세션 거부"
   say "5번 머지해"
   bash_use a2 'gh -R o/student_maker_2 pr merge 5 --merge'; res a2 true "PreToolUse:Bash hook error: o/student_maker_2#5 병합 조건 미충족: CI 진행 중: x"
   bash_use a6 'gh pr merge 5 -R o/student_maker_2 --merge'; res a6 true "PreToolUse:Bash hook error: o/student_maker_2#5 병합 조건 미충족: 충돌 있음"
   bash_use a3 'gh -R o/student_maker_2 pr merge 5 --merge'; res a3 false "merged"
   bash_use a4 'gh pr merge https://github.com/o/r/pull/6 --merge'; res a4 false "merged"
+  bash_use a7 'cd /x && gh pr merge 5 -R o/student_maker_2;'; res a7 false "merged"
 } > "$SB/ap/s/s.jsonl"
 A=$(PATH="$SB/apgh:$PATH" LRM_TRANSCRIPT_DIRS="$SB/ap" python3 "$HS" --days 7 --json)
-chk "승인 뒤 거부: 사람 말 뒤만 세고 기다리면 풀림·안 풀림을 나눔(Orca 알림·지시문은 사람 말 아님)" '[ "$(jq -c "[.denied_after_approval,.denied_after_approval_wait]" <<<"$A")" = "[1,1]" ]' "$(jq -c . <<<"$A")"
+chk "ready·병합 막힘: 사람 말과 무관하게 모든 거부를 기다리면 풀림·안 풀림으로 나눔" '[ "$(jq -c "[.pr_blocked_stuck,.pr_blocked_wait]" <<<"$A")" = "[3,1]" ]' "$(jq -c . <<<"$A")"
 chk "인용 없는 병합: PR 댓글 조회로 2건 중 1건" '[ "$(jq -c "[.merges,.unquoted_merges]" <<<"$A")" = "[2,1]" ]' "$(jq -c . <<<"$A")"
 chk "-R 이 앞에 와도 저장소 이름 속 숫자를 번호로 잡지 않음" 'grep -q "view 5 --json comments -R o/student_maker_2" "$APGH_LOG" && ! grep -q "view 2 " "$APGH_LOG"' "$(cat "$APGH_LOG")"
+chk "번호 뒤 세미콜론이 붙어도 번호를 잡음(같은 PR 은 한 번만 셈)" '! grep -q "view ? \|view 5; " "$APGH_LOG"' "$(cat "$APGH_LOG")"
 T2=$(PATH="$SB/apgh:$PATH" LRM_TRANSCRIPT_DIRS="$SB/ap" python3 "$HS" --days 7)
-chk "글 출력에 승인 지표 줄" 'grep -q "기다려도 안 풀림 1번(목표 0) · 기다리면 풀림 1번 · 인용 없는 병합: 1/2번" <<<"$T2"' "$T2"
+chk "글 출력에 승인 지표 줄" 'grep -q "ready·병합 막힘: 안 풀림 3번(목표 0) · 기다리면 풀림 1번 · 인용 없는 병합: 1/2번" <<<"$T2"' "$T2"
 
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]
