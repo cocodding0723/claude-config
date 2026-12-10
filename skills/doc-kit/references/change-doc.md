@@ -55,7 +55,7 @@ python3 $S/change_doc.py check <폴더>                         # 남은 칸이 
 
 ## 게시와 전달
 
-- 개요를 페이지로, 상세 장을 `files` 로 함께 올린다(Artifact publish, `file_path=<폴더>/index.html`, `files={"code.html": ...}`).
+- 개요를 페이지로, 상세 장(doctype 포함, render 가 넣음)을 `files` 로 함께 올린다(Artifact publish, `file_path=<폴더>/index.html`, `files={"code.html": ...}`).
 - 링크를 Orca 항목과 PR 본문 맨 위 한 줄에 붙인다.
 - 수정 뒤에는 같은 링크를 갱신한다(같은 파일 경로로 다시 publish). `render --since <조각.html>` 로 맨 위에 "지난번 이후 바뀐 것" 을 둔다.
 - 알림은 Orca 항목으로만. 수정 요청의 원본은 PR 리뷰다.

@@ -352,8 +352,12 @@ def check(paths):
         n = len(re.findall(r'class="[^"]*\btodo\b', s))
         if n:
             problems.append({"file": p, "problem": f"작성 칸 {n}개가 남음", "fix": "해설을 쓰거나 \"없음 — 이유\" 로 바꾼다"})
-        if re.search(r"<(?:!doctype|html|head|body)\b", s, re.I):
+        # 아티팩트는 본 페이지만 뼈대로 감쌈. 상세 장(files 로 올림)은 doctype 이 있어야 표준 모드로 그려짐
+        main_page = os.path.basename(p) == "index.html" or 'content="구조안"' in s
+        if main_page and re.search(r"<(?:!doctype|html|head|body)\b", s, re.I):
             problems.append({"file": p, "problem": "문서 뼈대 태그가 있음", "fix": "아티팩트가 감싸므로 doctype·html·head·body 를 지운다"})
+        if not main_page and not s.lstrip().lower().startswith("<!doctype html"):
+            problems.append({"file": p, "problem": "상세 장에 doctype 이 없음", "fix": "change_doc.py render 로 다시 만든다"})
         if re.search(r"<script[^>]+src=\"(?!https://(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net/npm/|unpkg\.com))", s):
             problems.append({"file": p, "problem": "허용되지 않은 외부 스크립트", "fix": "cdnjs·jsdelivr·unpkg 의 고정 버전만 쓴다"})
         for sec in re.findall(r"<section[^>]*>\s*<h2>.*?</h2>\s*</section>", s, re.S):
