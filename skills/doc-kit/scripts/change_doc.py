@@ -58,7 +58,7 @@ def decl_target(line, emph):
     return None
 
 
-def hl(line, emph):
+def hl(line, emph, retyped=frozenset()):
     target = decl_target(line, emph) if emph else None
     out, i = [], 0
     for m in TOK.finditer(line):
@@ -68,7 +68,7 @@ def hl(line, emph):
         elif m.group(3): out.append(f'<span class="nu">{x}</span>')
         elif m.group(4): out.append(f'<span class="kw">{x}</span>')
         elif target and m.group(0) == target:
-            out.append(f"<mark>{x}</mark>"); target = None
+            out.append(f'<mark class="tc" title="타입 바뀜">{x}</mark>' if target in retyped else f"<mark>{x}</mark>"); target = None
         else: out.append(x)
     out.append(E(line[i:]))
     return "".join(out)
@@ -80,7 +80,7 @@ def pub_line(pubs):
     return '<div class="cb-n">새로 생긴 공개 이름: ' + ", ".join(name_code(m) for m in pubs) + "</div>"
 
 
-def code_block(path, h, emph, pubs=()):
+def code_block(path, h, emph, pubs=(), retyped=frozenset()):
     texts = [r[s][1] for r in h["rows"] for s in ("old", "new") if r[s] and r[s][1].strip()]
     ind = min((len(t) - len(t.lstrip(" ")) for t in texts), default=0)
     trs = []
@@ -98,7 +98,7 @@ def code_block(path, h, emph, pubs=()):
             if x is None:
                 return '<td class="n e"></td><td class="c e"></td>'
             k = cls if c is None else ""
-            return f'<td class="n {k}">{x[0]}</td><td class="c {k}">{hl(x[1][ind:], emph if c is None else set())}</td>'
+            return f'<td class="n {k}">{x[0]}</td><td class="c {k}">{hl(x[1][ind:], emph if c is None else set(), retyped)}</td>'
         trs.append("<tr>" + cell(r["old"], "d") + cell(r["new"], "a") + "</tr>")
     loc = f'<code class="m">{E(h["func"])}</code>' if h.get("func") else ""
     return (f'<div class="cb"><div class="cb-h"><code class="f">{E(base(path))}</code>{loc}'
@@ -106,17 +106,18 @@ def code_block(path, h, emph, pubs=()):
             f'<th colspan="2">변경 전</th><th colspan="2">변경 후</th></tr></thead><tbody>{"".join(trs)}</tbody></table></div></div>')
 
 
-KIND_CODE = {"type": ("c", "타입"), "method": ("m", "메서드"), "field": ("v", "필드"), "serialized": ("v", "직렬화 필드"), "property": ("v", "속성")}
+KIND_CODE = {"type": ("c", "타입"), "ctor": ("c", "생성자"), "method": ("m", "메서드"), "field": ("v", "필드"), "serialized": ("v", "직렬화 필드"), "property": ("v", "속성")}
 
 
 def name_code(m):
     cls, label = KIND_CODE.get(m["kind"], ("v", m["kind"]))
-    return f'<code class="{cls}" title="{label}">{E(m["name"])}</code>' + (" <small>직렬화</small>" if m["kind"] == "serialized" else "")
+    return (f'<code class="{cls}" title="{label}">{E(m["name"])}</code>' + (" <small>직렬화</small>" if m["kind"] == "serialized" else "")
+            + (" <small>생성자</small>" if m["kind"] == "ctor" else ""))
 
 
 def emph_names(c):
     """그 파일의 바뀐 줄에서 선언된 이름(타입·메서드·필드). 지역 변수·호출은 없음"""
-    return {m["name"] for m in c["members_added"]} | {m["name"] for m in c["members_removed"]}
+    return {m["name"] for m in c["members_added"] + c["members_removed"] + c.get("members_retyped", [])}
 
 
 def code_section(f, limit=None, link=None):
@@ -132,7 +133,7 @@ def code_section(f, limit=None, link=None):
         more = f'<p class="back">전체 {len(blocks)}개 중 {len(shown)}개. 나머지는 <a href="{link}">코드 구조 상세</a>.</p>'
     files = "".join(f'<li><code class="f">{E(c["path"])}</code> {status_tag(c["status"])} 덩어리 {len(c["hunks"])}개</li>' for c in f["cs_diff"])
     return (head + f'\n<ul class="plain">{files}</ul>\n<div class="codes">\n'
-            + "\n".join(code_block(c["path"], h, emph_names(c), [m for m in c["members_added"] if m["public"]]) for c, h in shown) + "\n</div>" + more)
+            + "\n".join(code_block(c["path"], h, emph_names(c), [m for m in c["members_added"] if m["public"]], {m["name"] for m in c.get("members_retyped", [])}) for c, h in shown) + "\n</div>" + more)
 
 
 def status_tag(s):
@@ -162,13 +163,18 @@ def class_section(f):
             return "없음"
         return ", ".join(name_code(m) for m in ms[:cap]) + (f" 외 {len(ms) - cap}개" if len(ms) > cap else "")
     mem = "".join(
-        f'<li><code class="f">{E(base(c["path"]))}</code> 추가 {names(c["members_added"], 14)}. 제거 {names(c["members_removed"], 10)}</li>'
-        for c in f["cs_diff"] if c["members_added"] or c["members_removed"])
+        f'<li><code class="f">{E(base(c["path"]))}</code> 추가 {names(c["members_added"], 14)}. 제거 {names(c["members_removed"], 10)}'
+        + "".join(f'. <span class="tag t-warn">타입 바뀜</span> {name_code(m)} <code>{E(m["before"])}</code> → <code>{E(m["after"])}</code>' for m in c.get("members_retyped", []))
+        + "</li>"
+        for c in f["cs_diff"] if c["members_added"] or c["members_removed"] or c.get("members_retyped"))
+    retyped = [(c, m) for c in f["cs_diff"] for m in c.get("members_retyped", [])]
+    rt = "".join(f'<li><code class="f">{E(base(c["path"]))}</code> {name_code(m)}: <code>{E(m["before"])}</code> → <code>{E(m["after"])}</code></li>' for c, m in retyped)
     return (f'<p>새 타입 {len(t["new"])}개, 손댄 기존 타입 {len(t["changed"])}개. "변경" 은 그 타입의 선언 범위 안에 바뀐 줄이 있다는 뜻이다.</p>\n'
             '<div class="wrap" tabindex="0"><table class="cards"><thead><tr><th>구분</th><th>타입</th><th>상속·구현</th><th>파일</th></tr></thead><tbody>'
             + "".join(rows) + "</tbody></table></div>"
+            + (f'\n<h3 style="margin-top:14px">타입이 바뀐 필드 <span class="tag t-warn">먼저 볼 것</span></h3><p><small>직렬화 필드의 타입이 바뀌면 프리팹에 저장된 참조가 끊길 수 있다.</small></p><ul class="plain">{rt}</ul>' if rt else "")
             + (f'\n<h3 style="margin-top:14px">상속이 바뀐 타입</h3><ul class="plain">{bc}</ul>' if bc else "")
-            + (f'\n<h3 style="margin-top:14px">선언이 늘거나 준 이름 <small>바뀐 줄 중 한정자(public·private 등)가 붙은 선언만 셈. 색: 타입 파랑, 메서드 보라, 필드·속성 청록</small></h3><ul class="plain">{mem}</ul>' if mem else ""))
+            + (f'\n<h3 style="margin-top:14px">선언이 늘거나 준 이름 <small>바뀐 줄 중 한정자(public·private 등)가 붙은 선언만 셈. 색: 타입·생성자 파랑, 메서드 보라, 필드·속성 청록</small></h3><ul class="plain">{mem}</ul>' if mem else ""))
 
 
 def reuse_section(f):

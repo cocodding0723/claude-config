@@ -424,7 +424,7 @@ def member_decls(lines):
                 prev_attr = ""
                 continue
             kind = "method" if tail.endswith("(") else ("property" if tail in ("{", "=>") else ("serialized" if "SerializeField" in attrs else "field"))
-            out[name] = {"kind": kind, "public": "public" in mods}
+            out[name] = {"kind": kind, "public": "public" in mods, "type": (m.group(3) or "").strip()}
         prev_attr = ""
     return out
 
@@ -605,9 +605,19 @@ def build(args):
         dels = [r["old"][1] for h in hunks for r in h["rows"] if r["kind"] == "chg" and r["old"]]
         adds = [r["new"][1] for h in hunks for r in h["rows"] if r["kind"] == "chg" and r["new"]]
         da, dd = member_decls(adds), member_decls(dels)
+        # 이름이 파일의 타입 이름과 같은 메서드는 생성자
+        tnames = {d["name"] for d in decls(git("show", f"{head}:{row[-1]}"))} if row[0][0] != "D" else set()
+        for m in list(da.items()) + list(dd.items()):
+            if m[1]["kind"] == "method" and m[0] in tnames:
+                m[1]["kind"] = "ctor"
+        # 전·후 양쪽에 같은 이름 선언이 있고 타입이 다르면 타입 바뀜(직렬화 참조가 끊길 수 있음)
+        retyped = [{"name": n, **da[n], "before": dd[n]["type"], "after": da[n]["type"]}
+                   for n in sorted(set(da) & set(dd))
+                   if da[n]["kind"] in ("field", "serialized", "property") and da[n]["type"] != dd[n]["type"]]
         out["cs_diff"].append({"path": row[-1], "status": row[0][0], "hunks": hunks,
                                "members_added": [{"name": n, **da[n]} for n in sorted(set(da) - set(dd))],
-                               "members_removed": [{"name": n, **dd[n]} for n in sorted(set(dd) - set(da))]})
+                               "members_removed": [{"name": n, **dd[n]} for n in sorted(set(dd) - set(da))],
+                               "members_retyped": retyped})
     out["timing"] = {k: round(v, 2) for k, v in TIMES.items()}
     out["timing"]["전체"] = round(time.time() - t_all, 2)
     return out

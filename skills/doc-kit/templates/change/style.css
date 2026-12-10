@@ -102,3 +102,4 @@ table.sd td.d{background:var(--del-bg)} table.sd td.a{background:var(--add-bg)} 
 .back{font-size:.88rem} .back a{color:var(--fact)}
 .since{border-left:4px solid var(--note);background:var(--note-bg);border-radius:6px;padding:12px 16px}
 table.sd.one{min-width:0} table.sd.one td.c{width:auto;border-right:0}
+.cb mark.tc{background:var(--warn-bg);color:var(--warn);outline:1.5px solid var(--warn)}
