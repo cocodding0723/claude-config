@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """대기 항목 재점검(12-07). 모든 봇의 Waiting·Planned·In progress 항목을 훑어 세 가지를 찾음:
+  0 PR 승인·ready 승인 항목의 PR 이 병합·닫힘 → --apply 면 항목 완료(링크 없으면 제목 PR 번호로 gh 조회)
   1 연결 PR 이 모두 병합·닫힘 → 후속 실행 또는 닫기 대상(--apply 면 Waiting 항목을 In progress 로 깨우고 댓글)
   2 깨울 대상(대기 사유·링크의 작업자 ctx_·자동화 id·터미널 term_)이 하나도 살아 있지 않음 → 다시 띄우거나 오너에게 한 줄
   3 24시간 넘게 변화 없음 → 이유(대기 사유)와 묶어 보고
@@ -18,6 +19,8 @@ import time
 OPEN = "waiting,planned,in-progress"
 IDS = re.compile(r"\b(ctx_[0-9a-f]{6,}|term_[0-9a-f-]{8,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b")
 PR_DONE = ("merged", "closed")
+APPROVAL = re.compile(r"주제: approval:|병합 승인|검토 시작\(ready\) 승인")
+PR_REF = re.compile(r"(?:([\w.\-]+/[\w.\-]+))?#(\d+)")
 
 
 class SweepError(Exception):
@@ -72,15 +75,39 @@ def prs(it):
     return [l.get("pr") or {} for l in it.get("links", []) if l.get("kind") == "pr"]
 
 
-def check(rows, alive, now, stale_h=24):
-    """찾은 것 {pr_done, no_waker, stale}. 각 원소 dict(bot, number, title, why)"""
-    out = {"pr_done": [], "no_waker": [], "stale": []}
+def is_approval(it):
+    return bool(APPROVAL.search(f"{it.get('title') or ''}\n{it.get('description') or ''}"))
+
+
+def gh_state(repo, num):
+    """PR 상태(merged·closed·open), 조회 실패 ""."""
+    cmd = ["gh", "pr", "view", num, "--json", "state", "-q", ".state"] + (["-R", repo] if repo else [])
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip().lower() if out.returncode == 0 else ""
+
+
+def title_prs(it, state=gh_state):
+    """PR 링크 없는 승인 항목: 제목·설명의 PR 번호로 상태 조회"""
+    m = PR_REF.search(f"{it.get('title') or ''}\n{it.get('description') or ''}")
+    return [{"number": int(m.group(2)), "state": state(m.group(1), m.group(2))}] if m else []
+
+
+def check(rows, alive, now, stale_h=24, state=gh_state):
+    """찾은 것 {approval_done, pr_done, no_waker, stale}. 각 원소 dict(bot, number, title, why)"""
+    out = {"approval_done": [], "pr_done": [], "no_waker": [], "stale": []}
     for it in rows:
         base = {"bot": it["_bot"], "number": it["number"], "status": it["status"], "title": (it.get("title") or "")[:70]}
         reason = (it.get("wait") or {}).get("text", "")
-        p = prs(it)
+        approval = is_approval(it)
+        p = prs(it) or (title_prs(it, state) if approval else [])
         if p and all(x.get("state") in PR_DONE for x in p):
-            out["pr_done"].append({**base, "why": ", ".join(f"#{x.get('number')} {x.get('state')}" for x in p)})
+            key = "approval_done" if approval else "pr_done"
+            out[key].append({**base, "why": ", ".join(f"#{x.get('number')} {x.get('state')}" for x in p), "pr": p[0].get("number")})
+            if approval:
+                continue  # 자동 완료 대상. 다른 보고에 섞지 않음
         w = wakers(it)
         if it["status"] == "waiting" and not (w & alive):
             out["no_waker"].append({**base, "why": f"깨울 대상 {', '.join(sorted(w)) or '없음'} 이 살아 있지 않음"})
@@ -91,8 +118,13 @@ def check(rows, alive, now, stale_h=24):
 
 
 def apply(found):
-    """연결 PR 이 끝난 Waiting 항목을 깨움. 반환 실패 목록"""
+    """승인 항목은 완료, 연결 PR 이 끝난 Waiting 항목은 깨움. 반환 실패 목록"""
     fails = []
+    for r in found["approval_done"]:
+        try:
+            orca("bot", "item", "done", str(r["number"]), "--note", f"PR #{r['pr']} 병합 확인")
+        except SweepError as err:
+            fails.append(f"{r['bot']} #{r['number']}: {err}")
     for r in found["pr_done"]:
         if r["status"] != "waiting":
             continue
@@ -106,7 +138,7 @@ def apply(found):
 
 def render(found, fails):
     lines = []
-    names = {"pr_done": "연결 PR 끝남(후속·닫기)", "no_waker": "깨울 대상 없음(다시 띄우거나 오너 확인)", "stale": "24시간 변화 없음"}
+    names = {"approval_done": "승인 항목 PR 끝남(자동 완료)", "pr_done": "연결 PR 끝남(후속·닫기)", "no_waker": "깨울 대상 없음(다시 띄우거나 오너 확인)", "stale": "24시간 변화 없음"}
     for k, title in names.items():
         if not found[k]:
             continue
@@ -124,7 +156,7 @@ def render(found, fails):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="item_sweep.py", description="봇 대기 항목 재점검")
-    p.add_argument("--apply", action="store_true", help="연결 PR 이 끝난 Waiting 항목을 In progress 로 깨움")
+    p.add_argument("--apply", action="store_true", help="승인 항목 완료, 연결 PR 이 끝난 Waiting 항목을 In progress 로 깨움")
     p.add_argument("--json", action="store_true")
     p.add_argument("--stale-hours", type=float, default=24)
     a = p.parse_args(argv)
