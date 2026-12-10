@@ -106,7 +106,8 @@ def ai_roll(info):
     한계: 옛 실행을 재실행해 생긴 실패도 덮임. draft 재실행과 구분할 값이 statusCheckRollup 에 없어 받아들임"""
     keep, last = [], {}
     for c in info.get("statusCheckRollup") or []:
-        if not AI_PART.match(name_of(c)):
+        # 실행 ID 없는 항목(커밋 상태·외부 check run)은 순서를 믿을 수 없어 덮기 대상에서 뺌 — 하나라도 실패면 거부(변경 전과 같음)
+        if not AI_PART.match(name_of(c)) or not RUN_ID.search(c.get("detailsUrl") or ""):
             keep.append(c)
             continue
         k = (c.get("workflowName") or "", "AI Review Gate" if AI_GATE.match(name_of(c)) else name_of(c))

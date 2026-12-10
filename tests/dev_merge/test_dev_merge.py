@@ -176,6 +176,11 @@ class MergeTest(unittest.TestCase):
         for pair in ([old, new], [new, old]):
             self.assertIn(dm.WAIT, self.why(pr(checks=CI + AI[:3] + pair)))
 
+    def test_no_run_id_fail_blocked(self):
+        new = {"name": "AI Review Gate (2/3)", "conclusion": "FAILURE"}
+        old = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS"}
+        self.assertIn("AI", self.why(pr(checks=CI + AI[:3] + [new, old])))
+
     def test_ai_missing_blocked(self):
         self.assertIn("AI", self.why(pr(checks=CI)))
 
