@@ -61,8 +61,9 @@ def transcript(ev):
     return tp
 
 
-def human_prompts(path, now, bot=False):
-    """TTL 안에 사람이 입력한 프롬프트 (시각, 본문) 목록"""
+def human_prompts(path, now, bot=False, ttl=TTL, notes=False):
+    """ttl 안에 사람이 입력한 프롬프트 (시각, 본문) 목록. ttl=None 이면 시간 제한 없이 now 이전 전부(병합 인용, 12-10 항목 555).
+    notes=True 면 봇 세션의 Orca 알림 머리 턴도 버리지 않음(알림은 호출처가 drop_notes 로 잘라 냄)"""
     out = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -78,7 +79,7 @@ def human_prompts(path, now, bot=False):
             if bot and isinstance(c, list) and c and all(isinstance(b, dict) and b.get("type") == "text" for b in c) \
                     and not origin and "toolUseResult" not in d:
                 c = "\n".join(b.get("text") or "" for b in c)
-                if ORCA_NOTE.match(c):
+                if ORCA_NOTE.match(c) and not notes:
                     continue
             elif origin.get("kind") != "human":
                 continue
@@ -89,7 +90,8 @@ def human_prompts(path, now, bot=False):
                 t = datetime.datetime.fromisoformat(str(d.get("timestamp", "")).replace("Z", "+00:00"))
             except ValueError:
                 continue
-            if t.tzinfo is None or not (-SKEW <= now - t <= TTL):
+            age = now - t if t.tzinfo else None
+            if age is None or (not (-SKEW <= age <= ttl) if ttl else age < datetime.timedelta(0)):
                 continue
             out.append((t, c))
     return out
@@ -133,3 +135,29 @@ def find(ev, kind, now=None, num=""):
             if asks(c, kind, num):
                 return f"prompt:{t.isoformat(timespec='seconds')} {c[:80]}"
     return ""
+
+
+NOTE_BLOCKS = re.compile(r"^\[Orca:.*?\]\s*$|^\[Your\b.*?(?:\n\s*\n|\Z)", re.S | re.M)  # 알림 블록·'[Your …]' 문단
+MAIL = re.compile(r"^─", re.M)  # 이 줄부터 턴 끝까지 Orca 가 붙인 메일 블록
+
+
+def drop_notes(text):
+    """봇 턴에 붙은 Orca 알림·메일 블록을 잘라 낸 사람 본문"""
+    m = MAIL.search(text)
+    return NOTE_BLOCKS.sub("\n", text[:m.start()] if m else text)
+
+
+def said_here(ev, quote, now=None):
+    """같은 메인·봇 세션에서 사람이 now 이전에 quote 를 한 줄 그대로 말했는지(앞뒤 공백 무시, 시간 제한 없음, 12-10 항목 555).
+    붙여 넣은 글·태그 블록·'[보낸 곳→메인]' 전달 줄·도구 출력·에이전트 메일은 제외. 세션 기록을 못 읽으면 OSError"""
+    bot = bot_session(ev)
+    q = (quote or "").strip()
+    path = transcript(ev) if q and (main_role.is_main(ev) or bot) else ""
+    if not path:
+        return False
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    for _, text in human_prompts(path, now, bot, ttl=None, notes=True):
+        body = BLOCK.sub("\n", drop_notes(text))
+        if not HEADER.match(body) and any(q == line.strip() for line in body.splitlines()):
+            return True
+    return False

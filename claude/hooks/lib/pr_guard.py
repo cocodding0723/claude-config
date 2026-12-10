@@ -36,11 +36,13 @@ API_MERGE_REASON = "API·GraphQL 병합은 조건 검사를 거치지 않음 —
 SESSION_REASON = "Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 들은 봇·메인 세션이 한다"
 MERGE_NOTE = "병합 뒤 정리 훅(merge-cleanup)이 --body 의 승인 인용 줄을 {repo}#{num} 댓글로 옮김(주간 통계가 셈)"
 # 오너 승인 원문은 병합 명령이 직접 싣고 훅은 항목 오너 댓글에 글자 그대로 있는지만 봄(추측 없음, 12-10 항목 555)
-QUOTE_RE = re.compile(r'승인 인용: "(.+?)" \(항목 (\d+)\)')
+# 같은 세션 오너 발화로 확인되면 항목 번호는 생략 가능(12-10 항목 555 오너 "같은 세션이면 시간 제한 없음")
+QUOTE_RE = re.compile(r'승인 인용: "(.+?)"(?: \(항목 (\d+)\))?')
 QUOTE_EXAMPLE = "gh pr merge {num} -R {repo} --merge --body '승인 인용: \"<오너 원문 그대로>\" (항목 <번호>)'"
 QUOTE_REASON = "병합 명령에 오너 승인 원문 없음 — 오너가 Orca 항목에 남긴 승인 문장을 그대로 넣어 다시 실행: " + QUOTE_EXAMPLE
-QUOTE_MISMATCH = ("항목 {item} 의 오너 댓글에 \"{quote}\" 문장이 없음 — 오너가 쓴 문장을 한 글자도 바꾸지 말고 "
-                  "부분 그대로 옮기거나 항목 번호를 확인해 다시 실행: " + QUOTE_EXAMPLE)
+QUOTE_OTHER_PR = "인용 \"{quote}\" 은 다른 PR 번호를 적은 승인 — #{num} 병합 승인 원문으로 다시 실행: " + QUOTE_EXAMPLE
+QUOTE_MISMATCH = ("이 세션 오너 발화에도 항목 {item} 의 오너 댓글에도 \"{quote}\" 문장이 없음 — 이 세션에서 오너가 한 말 한 줄 "
+                  "또는 항목 오너 댓글을 한 글자도 바꾸지 말고 옮겨 다시 실행: " + QUOTE_EXAMPLE)
 LITERAL_REASON = "저장소·PR 번호에 변수($)가 있음 — 저장소를 글자 그대로 써서 gh pr merge <번호> -R <owner/repo> --merge 로 다시 실행"
 API_MERGE = re.compile(r"/pulls/[^/\s]+/merge/?$")
 GRAPHQL_MERGE = re.compile(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b")
@@ -411,8 +413,16 @@ def quote_why(body, repo, num):
     if not m:
         return QUOTE_REASON.format(repo=repo, num=num)
     quote, item = m.groups()
-    if not any(said(quote, t) for t in owner_texts(item)):
-        return QUOTE_MISMATCH.format(item=item, quote=quote, repo=repo, num=num)
+    nums = ua.NUM.findall(quote)
+    if nums and num not in nums:  # 원문에 PR 번호가 있으면 병합 대상 번호여야 함(다른 PR 승인 재사용 방지)
+        return QUOTE_OTHER_PR.format(quote=quote, repo=repo, num=num)
+    try:
+        if ua.said_here(EV, quote):  # 같은 세션 오너 발화(병합 명령보다 앞, 시간 제한 없음)면 항목 조회 생략
+            return ""
+    except OSError:
+        pass  # 세션 기록을 못 읽으면 항목 대조로
+    if not item or not any(said(quote, t) for t in owner_texts(item)):
+        return QUOTE_MISMATCH.format(item=item or "<번호>", quote=quote, repo=repo, num=num)
     return ""
 
 
@@ -433,7 +443,7 @@ def check_merge(arg, repo, flags, body=""):
         return "deny", LITERAL_REASON
     if not num.isdigit() or not repo:
         raise Unknown("병합할 PR 번호·저장소를 알 수 없음 — gh pr merge <번호> -R <저장소> --merge 로 다시 실행")
-    # 허용 범위: --body 의 '승인 인용: "<원문>" (항목 N)' 이 항목 N 오너 댓글에 글자 그대로 있을 때만. 없거나 다르면 거부
+    # 허용 범위: --body 의 '승인 인용: "<원문>" (항목 N)' 원문이 이 세션 사람 발화 한 줄이거나 항목 N 오너 댓글에 글자 그대로 있을 때만
     why = quote_why(body, repo, num)
     if why:
         return "deny", why

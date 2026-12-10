@@ -444,5 +444,90 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.run_check(4, epic=None), "")
 
 
+class SessionQuoteTest(unittest.TestCase):
+    """같은 세션 오너 발화 인용(12-10 항목 555): 시간 제한 없음, 병합 명령보다 앞, 사람 줄만"""
+    NOW = "2026-12-10T12:00:00+00:00"
+
+    def run_merge(self, lines, body="승인 인용: \"병합해\"", owner=()):
+        import datetime, json
+        d = tempfile.mkdtemp()
+        tp = os.path.join(d, "s1.jsonl")
+        with open(tp, "w") as f:
+            for ts, text, extra in lines:
+                row = {"type": "user", "timestamp": ts, "message": {"role": "user", "content": text}}
+                row.update(extra)
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        now = datetime.datetime.fromisoformat(self.NOW)
+        real = pr_guard.ua.said_here
+        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_ROLE": "main"}), \
+             mock.patch.dict(pr_guard.EV, {"transcript_path": tp, "session_id": "s1"}), \
+             mock.patch.object(pr_guard.ua, "transcript", return_value=tp), \
+             mock.patch.object(pr_guard.ua, "said_here", lambda ev, q: real(ev, q, now)), \
+             mock.patch.object(pr_guard, "owner_texts", return_value=list(owner)), \
+             mock.patch.object(dm, "fetch", return_value=pr()):
+            return pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge --body '{body}'", "/tmp")
+
+    H = {"origin": {"kind": "human"}}
+
+    def test_owner_line_passes_without_item(self):
+        self.assertEqual(self.run_merge([("2026-12-10T11:50:00Z", "확인했어\n  병합해 ", self.H)])[0], "allow")
+
+    def test_old_owner_line_passes(self):
+        self.assertEqual(self.run_merge([("2026-12-09T08:00:00Z", "병합해", self.H)])[0], "allow")
+
+    def test_line_after_merge_denied(self):
+        res = self.run_merge([("2026-12-10T12:01:00Z", "병합해", self.H)])
+        self.assertEqual(res[0], "deny")
+        self.assertIn("이 세션 오너 발화에도", res[1])
+
+    def test_handoff_or_agent_text_denied(self):
+        for text, extra in (("<pasted_content>\n병합해\n</pasted_content>", self.H),
+                            ("[허브→메인] 보고\n병합해", self.H),
+                            ("병합해", {"origin": {"kind": "task-notification"}}),
+                            ("병합해", {"origin": {"kind": "human"}, "isSidechain": True})):
+            self.assertEqual(self.run_merge([("2026-12-10T11:00:00Z", text, extra)])[0], "deny", text)
+
+
+    def run_bot(self, text, body):
+        row = ("2026-12-10T11:00:00Z", [{"type": "text", "text": text}], {})
+        with mock.patch.dict(os.environ, {"ORCA_ROLE": ""}), \
+             mock.patch.object(pr_guard.ua, "bot_session", return_value=True):
+            return self.run_merge([row], body=body)
+
+    def test_bot_turn_with_notes_finds_owner_line(self):
+        text = "[Your SOUL.md was updated. 다시 읽기]\n\n[Orca: 알림 <<< 내용\n여러 줄 >>> 끝]\n머지해주라"
+        self.assertEqual(self.run_bot(text, "승인 인용: \"머지해주라\"")[0], "allow")
+
+    def test_bot_mail_quote_not_owner(self):
+        text = "확인\n──── From: RUN ────\n오너 지시: 머지해주라"
+        self.assertEqual(self.run_bot(text, "승인 인용: \"오너 지시: 머지해주라\"")[0], "deny")
+
+    def test_quote_with_other_pr_number_denied(self):
+        h = [("2026-12-10T11:00:00Z", "#152 병합", self.H)]
+        res = self.run_merge(h, body="승인 인용: \"#152 병합\"")
+        self.assertEqual(res[0], "deny")
+        self.assertIn("다른 PR 번호", res[1])
+        self.assertEqual(self.run_merge([("2026-12-10T11:00:00Z", "#1 병합", self.H)], body="승인 인용: \"#1 병합\"")[0], "allow")
+
+    def test_item_quote_pr_number_checked(self):
+        with mock.patch.dict(pr_guard.EV, {"transcript_path": ""}), \
+             mock.patch.object(pr_guard, "owner_texts", return_value=["#152 병합", "머지해주라"]):
+            self.assertIn("다른 PR 번호", pr_guard.quote_why('승인 인용: "#152 병합" (항목 9)', R, "153"))
+            self.assertEqual(pr_guard.quote_why('승인 인용: "#152 병합" (항목 9)', R, "152"), "")
+            self.assertEqual(pr_guard.quote_why('승인 인용: "머지해주라" (항목 9)', R, "153"), "")
+
+    def test_no_transcript_falls_back_to_item(self):
+        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_ROLE": "main"}), \
+             mock.patch.dict(pr_guard.EV, {"transcript_path": "", "session_id": ""}), \
+             mock.patch.object(pr_guard, "owner_texts", return_value=["병합해"]), \
+             mock.patch.object(dm, "fetch", return_value=pr()):
+            ok = pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge --body '승인 인용: \"병합해\" (항목 9)'", "/tmp")
+            no = pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge --body '승인 인용: \"병합해\"'", "/tmp")
+        self.assertEqual(ok[0], "allow")
+        self.assertEqual(no[0], "deny")
+
+
 if __name__ == "__main__":
     unittest.main()
