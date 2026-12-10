@@ -26,7 +26,7 @@ LEDGER = "delegations.jsonl"
 DIR = "delegations"
 CMD = "board-delegate"
 # 종류 → 결정 번호 머리. 병합(D-MRG·D-PR)은 일부러 없음
-KINDS = {"sheet": "D-SHEET", "review": "D-REVW", "plan": "D-PLAN", "jira": "D-JST", "autopilot": "decide_tiers.tsv autopilot 줄",
+KINDS = {"sheet": "D-SHEET", "review": "D-REVW", "jira": "D-JST", "autopilot": "decide_tiers.tsv autopilot 줄",
          "away": "자리 비움. 승인 아님, 자율주행 결정을 카드 없이 진행(decide_tiers.tsv cowork 줄)"}
 CONDS = ("checks", "any")
 AUTOPILOT = "autopilot"

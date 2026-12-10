@@ -1,4 +1,4 @@
-"""작업판 관문(계획 승인 D-PLAN·검수 D-REVW·이해 확인 D-UNDR)의 기간 위임·자율주행 적용. 위임 판정은 claude/hooks/lib/delegation.py,
+"""작업판 관문(검수 D-REVW)의 기간 위임·자율주행 적용. 위임 판정은 claude/hooks/lib/delegation.py,
 자율주행 범위는 hubs/decide_tiers.tsv(decide_tier.autopilot_covers) 한 곳. 모듈을 못 찾거나 위임이 없으면 False(기존 관문 그대로)."""
 import os
 import subprocess

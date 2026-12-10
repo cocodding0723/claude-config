@@ -70,8 +70,6 @@ class ApplyTest(test_delegation.DelegationTest):
         self.assertEqual(dt.gate("block", hard, "삭제", "feat-x", self.hub), "block")
         for did in ("D-REVWX1", "D-PR1", "D-JSTX1", "D-XSHEET1"):
             self.assertEqual(dt.gate("block", {**easy, "decision_id": did, "reversible": "쉬움"}, "t", "feat-x", self.hub), "block", did)
-        self.assertEqual(dt.gate("block", {**easy, "decision_id": "D-PLANX1", "reversible": "어려움"}, "계획", "feat-x", self.hub),
-                         "auto D-PLANX1 2")
         text = dt.digest_text(dt.pending_rows(self.hub, 0))
         self.assertIn("자율주행으로 자동 진행(2번 GIF", text)
         self.assertIn("board-delegate --revoke feat-x autopilot", text)
@@ -123,18 +121,9 @@ class ApplyTest(test_delegation.DelegationTest):
 
     def test_autopilot_board_gates(self):
         import board_delegation
-        import board_flow
-        epic = {"id": "c1", "labels": ["feature:x"]}
-        plan = board_flow.approval(self.hub, epic)
-        self.assertFalse(plan("D-PLANC1"))
-        self.assertFalse(board_delegation.autopilot(["feat-x"], "D-UNDRC1", "이해", self.hub))
         self.grant("feat-x", "autopilot", "7d", "자율주행")
         self.grant("*", "away", "1d", "자리 비움")
-        self.assertTrue(plan("D-PLANC1"))
-        self.assertTrue(board_delegation.autopilot(["feat-x"], "D-UNDRC1", "이해", self.hub))
         self.assertFalse(board_delegation.autopilot(["feat-x"], "D-REVWC1", "검수", self.hub))  # 최종 검수는 범위 밖
-        self.assertFalse(board_delegation.autopilot(["feat-y"], "D-PLANC2", "계획", self.hub))
-        self.assertIn("자율주행으로 자동 진행", __import__("decide_tier").digest_text(__import__("decide_tier").pending_rows(self.hub, 0)))
 
     def test_review_gate_uses_delegation(self):
         import board_delegation

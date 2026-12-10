@@ -120,26 +120,26 @@ class DelegationTest(unittest.TestCase):
         pa.show_item = lambda n: item if str(n) == "77" else None
         self.addCleanup(setattr, pa, "show_item", old)
         os.makedirs(os.path.join(self.hub, "delegations"), exist_ok=True)
-        rec = {"id": "d1", "kind": "plan", "project": "feat-x", "cond": "any", "until": self.until(hours),
+        rec = {"id": "d1", "kind": "sheet", "project": "feat-x", "cond": "any", "until": self.until(hours),
                "approver_quote": quote, "source": {"item": 77}}
         with open(os.path.join(self.hub, "delegations", "d1.json"), "w") as f:
             json.dump(rec, f, ensure_ascii=False)
 
     def test_slack_quote_matches(self):
-        self.slack("계획 승인 18시까지 위임", "오늘 계획 승인 18시까지 위임할게")
-        self.assertIsNotNone(self.d.allows("plan", ["feat-x"]))
+        self.slack("시트 반영 18시까지 위임", "오늘 시트 반영 18시까지 위임할게")
+        self.assertIsNotNone(self.d.allows("sheet", ["feat-x"]))
 
     def test_slack_quote_not_said_ignored(self):
         self.slack("계획 승인 18시까지 위임", "확인")
-        self.assertIsNone(self.d.active("plan", ["feat-x"]))
+        self.assertIsNone(self.d.active("sheet", ["feat-x"]))
 
     def test_slack_quote_without_word_ignored(self):
         self.slack("좋아", "좋아")
-        self.assertIsNone(self.d.active("plan", ["feat-x"]))
+        self.assertIsNone(self.d.active("sheet", ["feat-x"]))
 
     def test_slack_span_over_24h_ignored(self):
         self.slack("위임", "위임", hours=30)
-        self.assertIsNone(self.d.active("plan", ["feat-x"]))
+        self.assertIsNone(self.d.active("sheet", ["feat-x"]))
 
     def guard(self, ev, role=""):
         p = subprocess.run([sys.executable, GUARD], input=json.dumps(ev), env={**self.env, "ORCA_ROLE": role}, capture_output=True, text=True)

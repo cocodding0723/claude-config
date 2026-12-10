@@ -117,7 +117,7 @@ P5=$(env -u PANEL_GH_REPOS PANEL_BD="$FAILBD" PANEL_ORCA=/usr/bin/false LRM_HUB_
 KS=$(echo "$P5" | jq -c --arg e "$E2" '.sources.board.value.features[] | select(.id==$e) | .kids')
 [ "$(ev_of "$K0")/$(ev_of "$K1")/$(ev_of "$K5")" = "unk/ok/unk" ] && ok "코멘트를 못 읽으면(bd export 실패) 없음 대신 ? — metadata 증거는 그대로" || ko "export 실패" "$(echo "$KS" | jq -c '[.[]|{id,ev}]')"
 
-# 단계 띠·다음 차례: 단계 이름·순서와 계획 승인 판정은 board/lib/board_flow.py 를 읽어 씀(수집기에 다시 적지 않음)
+# 단계 띠·다음 차례: 단계 이름·순서은 board/lib/board_flow.py 를 읽어 씀(수집기에 다시 적지 않음)
 SB_BUILD=$(b create "구현 중 기능" -t epic -l flow:v1,stage:build,size:normal --json | id_of)
 SB_PLAN=$(b create "계획 올린 큰 기능" -t epic -l flow:v1,stage:design,size:large --json | id_of)
 SB_PLAN0=$(b create "계획서 쓰는 중 기능" -t epic -l flow:v1,stage:design,size:normal --json | id_of)
@@ -131,8 +131,6 @@ SB_ASK=$(b create "결정 대기 기능" -t epic -l flow:v1,stage:build,size:nor
 "$SCRIPTS/board-ask" --runnable no "단계 시험 결정" --options "가 => 하나|나 => 둘" --recommend 가 --parent "$SB_ASK" "${FILL[@]}" >/dev/null
 SB_OLD=$(b create "옛 방식 기능" -t epic -l stage:build --json | id_of)
 SB_NOST=$(b create "단계 칸 없는 새 기능" -t epic -l flow:v1 --json | id_of)
-plan_did() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.plan_id(sys.argv[2]))' "$SCRIPTS/../../board/lib" "$1"; }
-printf '{"decision_id":"%s","form_kind":"decide","options":{"1":"승인","2":"수정"},"ts":"1.1","at":1}\n' "$(plan_did "$SB_PLAN")" >> "$SB/hub/slack-sent.jsonl"
 collect_stage() { env -u PANEL_GH_REPOS PANEL_ORCA=/usr/bin/false LRM_HUB_DIR="$SB/hub" "$@" bash "$SCRIPTS/panel_collect.sh" --print 2>/dev/null; }
 PS=$(collect_stage env)
 sf() { echo "$PS" | jq -r --arg e "$1" ".sources.board.value.features[] | select(.id==\$e) | $2"; }

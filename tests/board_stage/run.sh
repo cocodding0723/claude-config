@@ -14,7 +14,6 @@ unset LRM_REPORT_OUTBOX
 mkdir -p "$BOARD_DIR" "$LRM_HUB_DIR" && cd "$BOARD_DIR" && git init -q && bd init --quiet >/dev/null 2>&1 || { echo "bd init 실패"; exit 1; }
 expect() { local name=$1 want=$2; shift 2; "$@" >"$SB/out" 2>&1; local got=$?; [ "$got" = "$want" ] && ok "$name" || ko "$name" "종료 $got(기대 $want): $(head -c 300 "$SB/out")"; }
 labels() { bd show "$1" --json | jq -r '(if type=="array" then .[0] else . end).labels // [] | sort | join(",")'; }
-planid() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.plan_id(sys.argv[2]))' "$LIB" "$1"; }
 
 E=$(bd create "[LRM-1] 결말 개선" -t epic --labels "feature:end,flow:v1" --json | jq -r .id)
 expect "접수 칸이 비면 이해로 못 넘어감(2)" 2 "$BIN" "$E" understand co
@@ -27,10 +26,8 @@ bd comments "$E" --json | jq -r '.[].text' | grep -q '^작업 종류: 기능' &&
 bd comments "$E" --json | jq -r '.[].text' | grep -q '단계: 1 이해 — 기획 대조 시작' && ok "단계가 바뀐 것과 한 줄 메모가 코멘트로 남음" || ko "코멘트" "$(bd comments "$E" --json | jq -r '.[].text')"
 expect "번호로도 옮김(2 = 설계)" 0 "$BIN" "$E" 2 co
 [ "$(labels "$E")" = "feature:end,flow:v1,play:기능,size:normal,stage:design" ] && ok "단계 label 은 하나만 남음" || ko "단계 하나" "$(labels "$E")"
-expect "보통 크기는 계획 승인 없이 구현으로(12-01)" 0 "$BIN" "$E" build co
-"$FAKE" card "$LRM_HUB_DIR" "$(planid "$E")" 100 승인 "수정 요청"
-"$FAKE" reply "$LRM_HUB_DIR" "$(planid "$E")" owner 승인
-expect "사용자가 승인하면 구현으로" 0 "$BIN" "$E" 구현 co
+expect "보통 크기는 계획 승인 없이 구현으로" 0 "$BIN" "$E" build co
+expect "한글 단계 이름으로도 옮김" 0 "$BIN" "$E" 구현 co
 expect "검수 단계는 손으로 못 옮김(2)" 2 "$BIN" "$E" review co
 # 크기를 낮추면 사용자 확인(건별 검수·녹화)이 줄어들므로 코디네이터 혼자 못 낮춤. 사용자 원문을 함께 줄 때만
 expect "보통에서 작음으로 낮추기는 사용자 원문 없이 거부(2)" 2 "$BIN" "$E" build co --size small
@@ -39,9 +36,9 @@ expect "사용자 원문을 함께 주면 낮춤" 0 "$BIN" "$E" build co --size 
 bd comments "$E" --json | jq -r '.[].text' | grep -q '크기 변경: 보통 → 작음 (사용자 원문: 이건 문구만 바꾸는 거라 작게 가자)' && ok "크기를 낮춘 근거가 코멘트로 남음" || ko "낮춘 근거" "$(bd comments "$E" --json | jq -r '.[].text' | tail -2)"
 expect "작음에서 보통으로 올리기는 그냥 됨" 0 "$BIN" "$E" build co --size normal
 "$BIN" "$E" >"$SB/out" 2>&1; RC=$?
-[ "$RC" = 0 ] && grep -q '3 구현' "$SB/out" && grep -q '보통' "$SB/out" && grep -q '계획 승인: 필요 없음' "$SB/out" && ok "단계만 물으면 지금 단계·크기와 계획 승인이 필요 없음을 보여 줌(12-02)" || ko "조회" "rc=$RC $(cat "$SB/out")"
+[ "$RC" = 0 ] && grep -q '3 구현' "$SB/out" && grep -q '보통' "$SB/out" && ok "단계만 물으면 지금 단계·크기를 보여 줌" || ko "조회" "rc=$RC $(cat "$SB/out")"
 "$BIN" "$E" --json >"$SB/out" 2>&1
-[ "$(jq -r '[.stage,.size,(.plan_needed|tostring),(.plan_approved|tostring),.plan_id]|join(",")' "$SB/out")" = "build,normal,false,true,$(planid "$E")" ] && ok "--json 조회" || ko "json" "$(cat "$SB/out")"
+[ "$(jq -r '[.stage,.size]|join(",")' "$SB/out")" = "build,normal" ] && ok "--json 조회" || ko "json" "$(cat "$SB/out")"
 RID=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.review_id(sys.argv[2]))' "$LIB" "$E")
 [ "$(jq -r '[.review_id,(.review_passed|tostring)]|join(",")' "$SB/out")" = "$RID,false" ] && ok "조회가 검수 결정 번호와 통과 여부(아직 안 됨)를 보여 줌" || ko "검수 번호 json" "$(cat "$SB/out")"
 "$FAKE" card "$LRM_HUB_DIR" "$RID" 200 통과
@@ -101,7 +98,6 @@ expect "안내 표 따옴표 조회 성공(0)" 0 "$COPY" "$S"
 grep -qx -- '- "승인" 답 확인' "$SB/out" && grep -qx -- '- "미완료 안내' "$SB/out" && ok "닫힌·열린 따옴표 원문 보존" || ko "따옴표" "$(cat "$SB/out")"
 
 # 큰 기능도 이해 확인 없이 설계로(12-02): 카드를 올리지 않음. 가짜 보고 도구로 올린 카드가 없는지 봄
-# 관문 장치(카드 1장·차수·1번 답만 인정)는 tests/board_flow/test_understand.py 가 UNDERSTAND_GATE 를 바꿔 봄
 printf '%s\n' 'import json, os, sys, time' 'a = sys.argv[1:]' \
   'rec = {"decision_id": a[a.index("--decision-id") + 1], "kind": "decide", "text": a[a.index("--text") + 1], "at": time.time()}' \
   'p = os.path.join(os.environ["LRM_HUB_DIR"], "hub-reports.jsonl")' \
@@ -110,15 +106,13 @@ printf '%s\n' 'import json, os, sys, time' 'a = sys.argv[1:]' \
   'open(p, "a").write(json.dumps(rec, ensure_ascii=False) + "\n")' > "$SB/fake-report"
 export LRM_HUB_REPORT="$SB/fake-report"
 L=$(bd create "[LRM-3] 큰 기능" -t epic --labels "feature:big,flow:v1" -d $'- 목표: 큰 것\n- 확인 방법: 시험\n- 확인하는 사람: 사용자\n- 작업 종류: 기능\n- 기능 코디네이터 허브: /w/coord-feat-big-hub' --json | jq -r .id)
-UND=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.understand_id(sys.argv[2]))' "$LIB" "$L")
-cards() { cat "$LRM_HUB_DIR/hub-reports.jsonl" 2>/dev/null | grep -c "\"$UND\""; }
+cards() { cat "$LRM_HUB_DIR/hub-reports.jsonl" 2>/dev/null | grep -c '"decide"'; }
+n0=$(cards)
 expect "큰 기능도 이해로는 그냥 넘어감" 0 "$BIN" "$L" understand co --size large
-expect "큰 기능도 이해 확인 답 없이 설계로(12-02)" 0 "$BIN" "$L" design co
-[ "$(cards)" = 0 ] && ! grep -q "이해 확인" "$SB/out" && ok "이해 확인 카드를 올리지 않고 대기 안내도 없음" || ko "카드 0건" "$(cards) $(cat "$SB/out")"
-"$BIN" "$L" > "$SB/out" 2>&1
-grep -q "이해 확인: 필요 없음" "$SB/out" && ok "조회에 이해 확인 필요 없음" || ko "조회 글" "$(cat "$SB/out")"
+expect "큰 기능도 이해 확인 답 없이 설계로" 0 "$BIN" "$L" design co
+[ "$(cards)" = "$n0" ] && ok "결정 카드를 올리지 않음" || ko "카드 0건" "$(cards) $(cat "$SB/out")"
 "$BIN" "$L" --json > "$SB/out" 2>&1
-jq -e --arg u "$UND" '.understand_id == $u and .understand_needed == false' "$SB/out" >/dev/null && ok "조회 JSON 에 이해 확인 번호·필요 없음" || ko "조회 JSON" "$(cat "$SB/out")"
+jq -e 'has("understand_id") | not' "$SB/out" >/dev/null && ok "조회 JSON 에 이해 확인 칸 없음" || ko "조회 JSON" "$(cat "$SB/out")"
 unset LRM_HUB_REPORT
 
 # 구현 동시 상한: 같은 프로젝트의 구현 단계 기능이 상한이면 거부(18) + 끝낼 후보, 사용자 원문이면 넘김. 다른 프로젝트는 따로 셈

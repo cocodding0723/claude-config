@@ -1,15 +1,10 @@
-"""작업 흐름 규칙(한 곳): 단계 이름, 작업 크기, 계획 승인 판정, 구현 카드 집기 조건.
+"""작업 흐름 규칙(한 곳): 단계 이름, 작업 크기, 구현 카드 집기 조건.
 board-claim(집기)과 board-stage(단계 옮기기)가 같이 씀. 규칙을 글로만 두면 건너뛰므로 집기 도구가 막음.
 
 흐름: 0 접수 → 1 이해 → 2 설계 → 3 구현 → 4 검증 → 5 검수 → 6 반영.
-크기: 작음은 설계를 건너뜀(0 → 3). 계획 승인은 12-02 사용자 결정으로 모든 크기에서 없음(PLAN_GATE). 계획서는 기록으로만 올리고 바로 구현 카드를 집음.
-큰 기능의 이해 확인도 같은 결정으로 없음(UNDERSTAND_GATE). 이해 정리는 기록으로만 올리고 바로 설계로 감.
+크기: 작음은 설계를 건너뜀(0 → 3). 계획 승인·이해 확인 관문은 없음(12-02 꺼짐, 12-10 코드 삭제). 계획서·이해 정리는 기록으로만 올림.
 보통은 녹화는 요구함. 작음은 다른 모델 검수·녹화 없이 반영으로 감.
 적용 대상: 기능 카드(epic)에 label flow:v1 이 있는 기능만. 옛 방식으로 떠 있는 기능은 막지 않음.
-
-계획 승인(PLAN_GATE 에 크기를 넣었을 때만 검사) = 그 기능의 계획 승인 카드(결정 번호 plan_id(기능 카드 id), 1번 선택지가 '승인')에 사용자가 Orca 항목에서 1번을 답한 것,
-또는 사용자가 그 기능 코디네이터 창에 '승인'·'스킵'으로 시작하는 글을 직접 친 것(세션 기록에서 읽음, board_said).
-터미널에서 남긴 답은 세지 않음: 코디네이터가 스스로 승인할 수 있게 되기 때문.
 
 건너뛰기(11-19 사용자 결정: 준비만): 사용자가 급한 일에서 이해(1)·계획(2)을 건너뛰게 한 기능은 label skip:understand·skip:plan 을 가짐.
 skip:plan 이 있으면 계획서를 쓰지 않고 구현으로 감(작은 일과 같은 길). 검증·검수·병합 승인은 건너뛰지 못함.
@@ -32,10 +27,8 @@ SIZE_HEAD = "size:"
 STAGE_HEAD = "stage:"
 SMALL, NORMAL, LARGE = "small", "normal", "large"
 SIZES = {SMALL: "작음", NORMAL: "보통", LARGE: "큼"}
-PLAN_HEAD = "D-PLAN"
-ID_BODY_MAX = 16 - len("PLAN")  # 결정 번호는 D- 뒤 16자까지(hub_report.DECISION_ID_RE)
-APPROVE_WORD = "승인"            # 계획 승인 카드의 1번 선택지는 이 말로 시작
-REVIEW_HEAD = "D-REVW"           # 검수 결정 번호 머리글자. D-PLAN 과 겹치지 않음. 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
+ID_BODY_MAX = 12  # 결정 번호는 D- 뒤 16자까지(hub_report.DECISION_ID_RE). 머리글자 4자를 뺀 몸통
+REVIEW_HEAD = "D-REVW"           # 검수 결정 번호 머리글자
 PASS_WORD = "통과"               # 검수 결정 카드의 1번 선택지는 이 말로 시작
 REVIEW_LABEL = "review:v1"       # 검수 단계로 넘어갈 때(board-done --epic) 붙음. 이 표시가 있는 기능만 통과 답을 Orca 항목 답과 대조
 ITEM_MAPS = ("orca-items.json", "orca-items-feature.json")  # 주제 → Orca 항목 id(hubs/scripts/orca_item.STREAMS 와 같은 이름)
@@ -65,33 +58,16 @@ DONE_KIND = "done"
 DONE_TAIL = " 완료"
 REVIEW_TERMS = "없음"
 REVIEW_NOTE_HEAD = "확인할 것"
-# 이해 확인(UNDERSTAND_GATE 에 든 크기만): 설계 이상으로 옮기기 전 사용자가 이해 확인 카드 1번을 눌러야 함. Orca 항목 답만 인정(계획서 결정)
-# 12-02 사용자 결정으로 비움(사용자 승인은 push·PR·병합만). 되살리면 board-stage 가 카드를 올리고 종료 16 으로 막음
-UNDERSTAND_GATE = ()
-UNDERSTAND_HEAD = "D-UNDR"       # 몸통 길이는 PLAN 과 같아 ID_BODY_MAX 공용
-CONFIRM_WORD = "확인"            # 이해 확인 카드의 1번 선택지는 이 말로 시작
-UNDERSTAND_FROM = "design"       # 이 단계 이상으로 옮길 때 검사. build 직행 우회 차단. 이미 이 단계 이상인 기능은 면제(진행 중 이동·되돌리기)
-UNDERSTAND_ROUND = "{n}번째 이해 확인 요청"  # 차수마다 본문을 달리함. 보고 도구가 같은 본문을 내용 해시로 중복 무시함
 DUPLICATE_MARK = "중복 무시"     # 보고 도구가 중복일 때 종료 0 과 함께 내는 출력 머리
-UNDERSTAND_TAIL = " 이해 확인"
-UNDERSTAND_OPTIONS = (f"1={CONFIRM_WORD} => 설계 단계로 넘어간다,"
-                      "2=다시 설명 => 답글로 적은 부분을 보완해 다시 올린다")
-UNDERSTAND_BACKGROUND = "큰 기능이라 설계 전에 요구 이해가 맞는지 확인받는다. 이해 정리는 작업 스레드에 있다."
 # 작은 기능 빠른 길: 다른 모델 검수·녹화 없이 닫고 반영 단계로 감
 SMALL_SKIP = ("review", "recording")  # 작은 기능이 board-done --epic 에서 요구받지 않는 증거
 NORMAL_SKIP = ("review",)  # 보통 기능: 화면 녹화는 그대로 요구
-# 계획 승인 뒤에만 구현에 들어가는 크기. 12-02 사용자 결정으로 비움(사용자 승인은 push·PR·병합만).
-# 집기·단계 도구, 패널 '계획 승인 대기', PR·Jira 훅(feature_plan)이 모두 이 값을 따름
-PLAN_GATE = ()
 LABEL_PREFIX = re.compile(r"^\s*\[[^\]]*\]\s*")  # 카드 제목 앞 '[LRM-782]' 같은 티켓 머리표
 # 코디네이터 창에 직접 친 승인·건너뛰기: 글이 이 말로 시작할 때만("승인", "계획 승인한다", "스킵하고 진행", "전부 추천", "ㅇㅇ 추천대로 가자").
 # "진행해"·"ㄱㄱ" 같은 말은 세지 않음: 다른 얘기 끝에 붙는 말이라 뜻하지 않은 승인이 됨
 # 앞의 맞장구("ㅇㅇ"·"네")는 허용. 11-19~20 실제 입력에서 "전부 추천"·"추천대로"가 승인으로 안 읽혀 Slack 카드를 다시 기다렸음
 YES_HEAD = r"(?:(?:ㅇㅇ|ㅇㅋ|응|네|넵|예|오케이|ok|okay)[\s,.!~]*)?"
 TYPED_OK = re.compile(r"^\s*" + YES_HEAD + r"(?:계획\s*)?(?:승인|스킵|skip|건너뛰|전부\s*추천|추천\s*대로)", re.I)
-# 계획 카드를 아직 안 올렸을 때 계획 승인으로 세는 말. '승인'·'추천대로'는 다른 질문의 답일 수 있어 빼고, 준비를 건너뛰라는 말만 셈
-# (11-25: 큰 기능이 이해 단계 질문에 친 '추천대로 ㄱㄱ'만으로 계획 없이 승인됨으로 나옴)
-TYPED_SKIP = re.compile(r"^\s*" + YES_HEAD + r"(?:계획\s*)?(?:스킵|skip|건너뛰)", re.I)
 # 검수 통과로 친 글: "통과", "검수 통과", "통과, PR 올려", "LGTM"
 REVIEW_OK = re.compile(r"^\s*" + YES_HEAD + r"(?:검수\s*)?(?:통과|lgtm)", re.I)
 # 첫 문장에 이 말이 있으면 승인·통과가 아님: "승인 전에 하나만", "통과 못 시킴", "승인?", "통과는 보류"
@@ -199,7 +175,7 @@ def play_steps(name: str) -> str:
     return ""
 
 
-def stage_block(epic: dict, target: str, approved) -> str:
+def stage_block(epic: dict, target: str) -> str:
     """기능을 이 단계로 옮기면 안 되는 이유(원인 — 조치). 옮겨도 되면 ''. 옛 방식 기능(flow:v1 없음)은 표시만 하고 막지 않음"""
     st = stage(target)
     if st is None:
@@ -218,7 +194,7 @@ def stage_block(epic: dict, target: str, approved) -> str:
     if not size_of(epic):
         return f"크기를 정하지 않음 — --size {SMALL}|{NORMAL}|{LARGE} 를 함께 주거나 bd label add {epic.get('id')} {SIZE_HEAD}<크기>"
     if order(st) >= order(stage(BUILD)):
-        return claim_block({"id": "", "issue_type": "task", "status": "open"}, epic, approved)
+        return claim_block({"id": "", "issue_type": "task", "status": "open"}, epic)
     return ""
 
 
@@ -296,14 +272,6 @@ def says(pattern, text: str) -> bool:
     return bool(pattern.match(text)) and not TYPED_NO.search(FIRST_SENTENCE.match(text.strip()).group(0))
 
 
-def typed_plan_ok(text: str, pattern=TYPED_OK) -> bool:
-    """창에 친 글이 계획 승인인가. 항목을 붙인 건너뛰기('스킵 이해')는 그 항목만 건너뛰고 계획 승인으로 세지 않음"""
-    items = typed_skips(text)
-    if items:
-        return "plan" in items
-    return says(pattern, text) and not refused_skips(text)
-
-
 def typed_review_ok(text: str) -> bool:
     """창에 친 글이 검수 통과인가"""
     return says(REVIEW_OK, text)
@@ -326,11 +294,6 @@ def size_of(epic: "dict | None") -> str:
     return v if v in SIZES else ""
 
 
-def plan_needed(epic: "dict | None") -> bool:
-    """구현 전에 계획 승인을 받아야 하는가. 크기가 PLAN_GATE 에 들고 계획 건너뛰기가 없을 때만"""
-    return size_of(epic) in PLAN_GATE and "plan" not in skips(epic)
-
-
 def size_reason(epic: "dict | None") -> str:
     """크기를 정한 근거. 확장 지점: 크기 자동 판정 도구(board_size)를 나중에 여기 연결함. 지금은 늘 ''"""
     return ""
@@ -349,43 +312,9 @@ def decision_id(head: str, card_id: str) -> str:
     return head + body
 
 
-def plan_id(card_id: str) -> str:
-    """기능 카드 id → 그 기능의 계획 승인 결정 번호. 번호를 손으로 정하지 않게 해 다른 결정의 승인을 끌어다 쓰지 못하게 함"""
-    return decision_id(PLAN_HEAD, card_id)
-
-
 def review_id(card_id: str) -> str:
     """기능 카드 id → 그 기능의 검수 결정 번호. 계획 승인 번호와 머리글자가 달라 서로의 답을 쓸 수 없음"""
     return decision_id(REVIEW_HEAD, card_id)
-
-
-def understand_id(card_id: str) -> str:
-    """기능 카드 id → 그 기능의 이해 확인 결정 번호"""
-    return decision_id(UNDERSTAND_HEAD, card_id)
-
-
-def understood(hub_dir: str, did: str) -> bool:
-    """이해 확인 카드의 최근 카드에 사용자가 1번 '확인'으로 답했는가"""
-    return first_option_picked(hub_dir, did, CONFIRM_WORD)
-
-
-def understand_needed(epic: "dict | None") -> bool:
-    """설계 전에 사용자 이해 확인을 받아야 하는가. 크기가 UNDERSTAND_GATE 에 들고 이해 건너뛰기가 없을 때만"""
-    return size_of(epic) in UNDERSTAND_GATE and "understand" not in skips(epic)
-
-
-def understand_block(epic: "dict | None", target: str, hub_dir: str) -> str:
-    """이 단계로 옮기기 전 이해 확인이 빠진 이유(원인 — 조치). 문제없으면 ''"""
-    st, now, gate = stage(target), current(epic), order(stage(UNDERSTAND_FROM))
-    if (st is None or FLOW_LABEL not in feature_labels(epic) or not understand_needed(epic)
-            or order(st) < gate or (now is not None and order(now) >= gate)):
-        return ""
-    did = understand_id(str(epic.get("id") or ""))
-    if understood(hub_dir, did) or board_delegation.autopilot([feature_hub(epic), feature_name(epic)], did,
-                                                              f"이해 확인: {feature_name(epic) or epic['id']}", hub_dir):
-        return ""
-    return (f"{SIZES[size_of(epic)]} 기능 {epic['id']} 의 이해 확인 결정 카드 {did} 에 사용자의 1번('{CONFIRM_WORD}') 답이 Orca 항목에 없음 — "
-            f"항목에 사용자가 1번을 답한 뒤 다시 실행. 급한 일이면 사용자가 이해를 건너뛰게 함(board-skip)")
 
 
 def read_jsonl(path: str) -> list:
@@ -403,13 +332,6 @@ def read_jsonl(path: str) -> list:
         if isinstance(r, dict):
             out.append(r)
     return out
-
-
-def plan_approved(hub_dir: str, did: str) -> bool:
-    """계획 승인 카드에 사용자가 승인으로 답했는가. 기록을 못 읽으면 승인 아님.
-    답은 가장 최근에 올린 카드(메시지)에 달린 것만 봄: 계획을 고쳐 같은 번호로 다시 올리면 옛 카드의 승인은 새 계획의 승인이 아님.
-    그 카드의 답이 여럿이면 가장 최근 것이 기준(승인 뒤 수정 요청으로 바꾸면 승인이 풀림)"""
-    return first_option_picked(hub_dir, did, APPROVE_WORD)
 
 
 def review_passed(hub_dir: str, did: str) -> bool:
@@ -611,14 +533,6 @@ def ask_review(epic: dict, hub_dir: str, note: str = "", dry_run: bool = False, 
                       note, dry_run, run, doc=doc)
 
 
-def ask_understand(epic: dict, hub_dir: str, note: str = "", dry_run: bool = False, run=subprocess.run) -> dict:
-    """이해 확인 결정 카드(1=확인, 2=다시 설명)를 보고 대기열에 올림. 반환 키는 ask_review 와 같음"""
-    did = understand_id(str(epic.get("id") or ""))
-    n = sum(1 for r in outbox(hub_dir) if r.get("decision_id") == did and r.get("kind") == "decide") + 1
-    return ask_decide(epic, hub_dir, did, UNDERSTAND_TAIL, UNDERSTAND_BACKGROUND, UNDERSTAND_OPTIONS, "이해 확인", note, dry_run, run,
-                      UNDERSTAND_ROUND.format(n=n))
-
-
 def ask_decide(epic: dict, hub_dir: str, did: str, tail: str, background: str, options: str, what: str,
                note: str = "", dry_run: bool = False, run=subprocess.run, extra: str = "", doc: str = "") -> dict:
     """기능 하나의 결정 카드 올리기. 답 대기 카드가 있으면 다시 올리지 않음(여러 번 불러도 1건)"""
@@ -678,25 +592,6 @@ def post(cmd: list, report: str, hub_dir: str, run) -> dict:
     return {"failed": f"보고 도구 종료 {r.returncode}: {(r.stderr or r.stdout).strip()[:300]}"}
 
 
-def typed_approval(hub_dir: str, did: str, epic: "dict | None", typed=board_said.typed) -> bool:
-    """사용자가 그 기능 코디네이터 창에 승인·건너뛰기를 직접 쳤는가(11-19: 카드 답을 기다리지 않고 진행하는 길).
-    가장 최근 계획 카드를 올린 뒤에 친 글만 봄(카드를 다시 올리면 그 전 승인은 새 계획의 승인이 아님).
-    카드가 없으면 기능을 연 뒤의 건너뛰기 글만. 그 카드에 항목으로 수정 요청을 했으면 그 뒤에 친 글만 봄(나중 답이 기준)"""
-    ws = coordinator_ws(epic)
-    if not ws:
-        return False
-    card = last_card(hub_dir, did)
-    since = board_said.stamp((epic or {}).get("created_at"))
-    if card is not None:
-        if isinstance(card.get("at"), (int, float)) and not isinstance(card.get("at"), bool):
-            since = max(since, float(card["at"]))
-        ans = last_answer(hub_dir, did, card)
-        if ans is not None and isinstance(ans.get("received_at"), (int, float)):
-            since = max(since, float(ans["received_at"]))
-        return any(typed_plan_ok(text) for _, text in typed(ws, since))
-    return any(typed_plan_ok(text, TYPED_SKIP) for _, text in typed(ws, since))
-
-
 def typed_review(epic: "dict | None", typed=board_said.typed) -> str:
     """검수 대기 중인 기능의 코디네이터 창에 사용자가 직접 친 검수 통과 글(가장 최근 것). 없으면 ''.
     완료 검사가 기능 카드를 닫은 뒤(closed_at)에 친 글만 봄: 그 전의 '통과'는 다른 것에 대한 말일 수 있음.
@@ -708,18 +603,8 @@ def typed_review(epic: "dict | None", typed=board_said.typed) -> str:
     return next((text for _, text in reversed(typed(ws, since)) if typed_review_ok(text)), "")
 
 
-def approval(hub_dir: str, epic: "dict | None"):
-    """계획 승인 조회 함수(결정 번호 -> bool): Orca 항목 답, 또는 코디네이터 창에 직접 친 승인·건너뛰기"""
-    return lambda did: (plan_approved(hub_dir, did) or typed_approval(hub_dir, did, epic)
-                        or board_delegation.delegated("plan", [feature_hub(epic), feature_name(epic)], did,
-                                                      f"계획 승인: {feature_name(epic) or (epic or {}).get('id', '')}", coordinator_ws(epic), hub_dir)
-                        or board_delegation.autopilot([feature_hub(epic), feature_name(epic)], did,
-                                                      f"계획 승인: {feature_name(epic) or (epic or {}).get('id', '')}", hub_dir))
-
-
-
-def claim_block(card: dict, epic: "dict | None", approved) -> str:
-    """이 카드를 지금 집으면 안 되는 이유(원인 — 조치). 집어도 되면 ''. approved(결정 번호) -> bool 는 계획 승인 조회"""
+def claim_block(card: dict, epic: "dict | None") -> str:
+    """이 카드를 지금 집으면 안 되는 이유(원인 — 조치). 집어도 되면 ''"""
     if epic is None or FLOW_LABEL not in feature_labels(epic):
         return ""
     if card.get("id") == epic.get("id") or card.get("issue_type") == "epic" or card.get("status") == "in_progress":
@@ -731,11 +616,4 @@ def claim_block(card: dict, epic: "dict | None", approved) -> str:
     if play_of(epic) == SCREEN_PLAY and not baseline(epic):
         return (f"화면 작업 {epic['id']} 에 바꾸기 전 캡처(baseline)가 없음 — 구현 전에 지금 화면을 찍어 "
                 f"bd comments add {epic['id']} \"evidence:baseline=<png>\" 로 남긴 뒤 다시 집음(바꾼 뒤 image_diff 비교 기준)")
-    if not plan_needed(epic):
-        return ""
-    did = plan_id(epic["id"])
-    if approved(did):
-        return ""
-    return (f"기능 {epic['id']}({SIZES[size]}) 의 계획 승인이 없음 — 계획서를 작업 스레드에 결정 카드 {did} 로 올리고"
-            f"(1번 선택지 '{APPROVE_WORD}') 사용자가 승인한 뒤 다시 집음. 사용자가 코디네이터 창에 '승인'이나 '스킵'이라고 직접 쳐도 됨. "
-            f"작은 일이면 {SIZE_HEAD}{SMALL} 로 바꿈. 급한 일이면 사용자가 코디네이터 창에 '급함'이라고 치거나 /orca-feature skip 으로 준비를 건너뜀(board-skip)")
+    return ""

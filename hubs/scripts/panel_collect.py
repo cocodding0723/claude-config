@@ -911,17 +911,12 @@ def feature_stage(e, flow):
 
 
 def feature_turn(e, stage, asks, flow):
-    """다음 차례 {who: user|ai, why}. 사용자 차례: 계획 승인 대기·검수 대기(board_flow 규칙)·열린 결정 카드.
-    단계도 없고 사용자 차례도 아니면 None. 계획 승인 판정은 집기 도구와 같은 board_flow.claim_block"""
+    """다음 차례 {who: user|ai, why}. 사용자 차례: 검수 대기(board_flow 규칙)·열린 결정 카드.
+    단계도 없고 사용자 차례도 아니면 None"""
     if flow is not None and stage is not None:
         try:
             if stage["key"] == "review":
                 return {"who": "user", "why": "검수 통과 답 대기"}
-            # 계획 카드를 올리기 전은 AI 가 계획서를 쓰는 중이라 사용자 차례가 아님
-            if stage["key"] == "design" and flow.size_of(e) and flow.last_card(DIR, flow.plan_id(str(e.get("id", "")))) is not None:
-                approved = flow.approval(DIR, e)
-                if flow.claim_block({"id": "", "issue_type": "task", "status": "open"}, e, approved):
-                    return {"who": "user", "why": "계획 승인 대기"}
         except Exception:  # noqa: BLE001 — 승인 기록을 못 읽어도 수집은 계속
             pass
     if asks > 0:

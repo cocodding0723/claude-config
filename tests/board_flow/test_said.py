@@ -1,4 +1,4 @@
-"""사용자가 코디네이터 창에 직접 친 글 읽기(board_said)와 그 글로 하는 승인·건너뛰기(board_flow.typed_approval) 시험.
+"""사용자가 코디네이터 창에 직접 친 글 읽기(board_said)와 검수 통과 글 시험.
 세션 기록은 임시 폴더에 만든 가짜 파일만 씀."""
 import json
 import os
@@ -73,90 +73,6 @@ class TypedTest(unittest.TestCase):
 
     def test_no_transcript_means_nothing_typed(self):
         self.assertEqual(said.typed("/w/none", 0.0, dirs=[self.dir]), [])
-
-
-class TypedApprovalTest(unittest.TestCase):
-    """코디네이터 창에 직접 친 승인·건너뛰기. 경우를 더할 때는 CASES 에 한 줄: (이름, 친 글들 [(카드 올린 뒤 몇 초, 글)], 기대)"""
-    DID = "D-PLANTE"
-    CARD_AT = T0 + 100
-    CASES = [
-        ("'승인'이라고 치면 승인", [(10, "승인")], True),
-        ("'스킵하고 진행'도 승인", [(10, "스킵하고 진행")], True),
-        ("'승인 건너뛰고 진행해'도 승인", [(10, "승인 건너뛰고 진행해")], True),
-        ("'계획 승인한다'도 승인", [(10, "계획 승인한다")], True),
-        ("영문 skip 도 승인", [(10, "Skip")], True),
-        ("'전부 추천'도 승인(11-20 실제 입력)", [(10, "전부 추천")], True),
-        ("맞장구 뒤의 '추천대로'도 승인", [(10, "ㅇㅇ 추천대로 가자")], True),
-        ("'승인 ㄱㄱ 빠르게 PR 올리고 병합하자'도 승인", [(10, "승인 ㄱㄱ 빠르게 PR 올리고 병합하자")], True),
-        ("부정이 붙은 승인은 승인이 아님", [(10, "승인 안 함"), (20, "승인 보류"), (30, "승인 못 해 이건")], False),
-        ("묻는 글은 승인이 아님", [(10, "승인?"), (20, "승인하면 바로 시작함?")], False),
-        ("'승인 전에 …'는 승인이 아님", [(10, "승인 전에 하나만 고치자")], False),
-        ("첫 문장이 승인이면 뒤 문장의 부정은 보지 않음", [(10, "승인. 녹화는 하지 마")], True),
-        ("'진행해'·'ㄱㄱ'만으로는 승인이 아님(다른 얘기 끝에 붙는 말)", [(10, "작업 빠르게 진행 ㄱㄱ"), (20, "진행해")], False),
-        ("글 중간의 승인은 세지 않음", [(10, "이거 승인 전에 하나만 고치자")], False),
-        ("계획 카드를 올리기 전에 친 승인은 그 카드의 승인이 아님", [(-10, "승인")], False),
-        ("아무 글도 없으면 승인 아님", [], False),
-    ]
-
-    def setUp(self):
-        d = tempfile.TemporaryDirectory()
-        self.addCleanup(d.cleanup)
-        self.hub = d.name
-        self.epic = {"id": "t-e", "created_at": iso(T0), "description": f"- 목표: x\n- 기능 코디네이터 허브: {WS}\n"}
-
-    def post(self, at=None):
-        with open(os.path.join(self.hub, bf.OUTBOX_NAME), "a", encoding="utf-8") as f:
-            f.write(json.dumps({"decision_id": self.DID, "at": at or self.CARD_AT, "kind": "decide", "card": "t-e",
-                                "options": fx.PLAN_OPTIONS}, ensure_ascii=False) + "\n")
-
-    def ok(self, texts, epic=None):
-        typed = lambda ws, since: [(self.CARD_AT + dt, t) for dt, t in texts if self.CARD_AT + dt > since and ws == WS]  # noqa: E731
-        return bf.typed_approval(self.hub, self.DID, epic or self.epic, typed=typed)
-
-    def test_cases(self):
-        self.post()
-        for name, texts, want in self.CASES:
-            with self.subTest(name):
-                self.assertEqual(self.ok(texts), want)
-
-    def test_reposted_plan_needs_a_new_typed_approval(self):
-        self.post()
-        self.assertTrue(self.ok([(10, "승인")]))
-        self.post(at=self.CARD_AT + 60)
-        self.assertFalse(self.ok([(10, "승인")]), "다시 올린 카드보다 먼저 친 승인")
-        self.assertTrue(self.ok([(10, "승인"), (70, "승인")]))
-
-    def test_without_any_plan_card_a_typed_skip_after_opening_counts(self):
-        self.assertTrue(self.ok([(10, "스킵하고 바로 구현해")]))
-        self.assertFalse(self.ok([(-200, "스킵")]), "기능을 열기 전에 친 글")
-
-    def test_without_any_plan_card_other_approval_words_do_not_count(self):
-        # 11-25: 이해 단계 질문에 친 '추천대로 ㄱㄱ'가 계획 없이 계획 승인으로 세어짐
-        for text in ("추천대로 ㄱㄱ", "전부 추천", "승인", "ㅇㅇ 추천대로 가자"):
-            with self.subTest(text):
-                self.assertFalse(self.ok([(10, text)]))
-        self.assertTrue(self.ok([(10, "스킵 계획")]))
-        self.assertTrue(self.ok([(10, "급함")]))
-
-    def test_plan_report_waiting_to_be_sent_accepts_typed_approval_after_it(self):
-        with open(os.path.join(self.hub, bf.OUTBOX_NAME), "w", encoding="utf-8") as f:
-            f.write(json.dumps({"decision_id": self.DID, "at": self.CARD_AT, "kind": "decide"}) + "\n")
-        self.assertTrue(self.ok([(10, "승인")]))
-        self.assertFalse(self.ok([(-10, "승인")]), "보고를 접수하기 전에 친 글")
-
-    def test_later_change_request_on_item_overrides_an_earlier_typed_approval(self):
-        with fx.hub(self.hub, [fx.card(self.DID, self.CARD_AT, fx.PLAN_OPTIONS, epic="t-e")],
-                    [fx.answer(0, "수정 요청", at=self.CARD_AT + 50)]):
-            self.assertFalse(self.ok([(10, "승인")]))
-            self.assertTrue(self.ok([(10, "승인"), (60, "승인")]))
-
-    def test_feature_without_coordinator_workspace_line_cannot_be_approved_this_way(self):
-        self.post()
-        self.assertFalse(self.ok([(10, "승인")], epic={"id": "t-e", "created_at": iso(T0), "description": "- 목표: x"}))
-
-    def test_approval_lookup_accepts_either_way(self):
-        self.post()
-        self.assertFalse(bf.approval(self.hub, self.epic)(self.DID))
 
 
 class TypedReviewTest(TypedTest):

@@ -137,9 +137,7 @@ def main():
 
     cands = [c for c in descendants(a.epic) if c.get("status") == "open" and deps_done(c)]
     # board-claim 과 같은 조건. 여기서 안 거르면 승인 전 카드가 '시작 가능'으로 나와 집기에서 거부됨
-    hub = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
-    approved = bf.approval(hub, epic)
-    blocked = [(c, bf.claim_block(c, epic, approved)) for c in cands]
+    blocked = [(c, bf.claim_block(c, epic)) for c in cands]
     blocked = [(c, why) for c, why in blocked if why]
     cands = [c for c in cands if c["id"] not in {b["id"] for b, _ in blocked}]
     busy = [(o["id"], loc) for o in bd_json("list", "--status", "in_progress", "--limit", "0")
