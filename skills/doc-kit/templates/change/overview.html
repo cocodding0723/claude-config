@@ -1,0 +1,87 @@
+<title>{{TITLE}}</title>
+<meta name="claude:search" content="{{SEARCH}}">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="doc-kit-kind" content="{{KIND}}">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+{{CSS}}
+</style>
+<!-- 변경 문서 개요. 사실 칸은 change_doc.py 가 채움. 해설·미확인 칸(class="todo")은 봇이 채우고, 없으면 "없음 — 이유" 로 바꿈 -->
+<div class="page">
+{{SINCE}}
+  <header>
+    <h1>{{H1}}</h1>
+    <div class="meta">{{META}}</div>
+  </header>
+
+  <div class="legend">
+    <span><span class="tag t-fact">사실</span> 도구가 git 에서 뽑음. 에이전트가 고치지 못함</span>
+    <span><span class="tag t-note">해설</span> 에이전트가 씀. 틀릴 수 있음</span>
+    <span><span class="tag t-warn">미확인</span> 검증하지 않았거나 못 한 것</span>
+  </div>
+  <div class="kinds"><span>이름 표시</span><code class="f">파일</code><code class="c">클래스</code><code class="m">함수</code><code class="v">변수·값</code><code class="n">프리팹 노드</code></div>
+
+  <nav class="toc" aria-label="목차">
+    <a href="#sum">요약</a><a href="#first">먼저 볼 곳</a><a href="#struct">구조 전·후</a><a href="#class">클래스</a><a href="#code">코드 비교</a><a href="#reuse">재사용·신규</a><a href="#prefab">프리팹</a><a href="#proof">동작·증거</a><a href="#risk">미확인·위험</a><a href="#tune">조정 값</a><a href="#decide">결정</a>
+  </nav>
+{{DETAILS}}
+  <section id="sum">
+    <h2>요약 <span class="tag t-note">해설</span></h2>
+    <div class="stats">{{STATS}}</div>
+    <p class="todo"><b>무엇이 바뀌었나.</b> 한두 문장. <b>어떻게.</b> 한두 문장. <b>관리자가 할 일.</b> 한 문장.</p>
+  </section>
+
+  <section id="first">
+    <h2>먼저 볼 곳 <span class="tag t-note">해설</span></h2>
+    <ol class="first"><li class="todo">이번 변경의 본체인 함수·노드 1~3곳과 왜 거기부터 보는지.</li></ol>
+  </section>
+
+  <section id="struct">
+    <h2>구조 전·후 <span class="tag t-note">해설</span></h2>
+    <div class="ba">
+      <div><h3>과거 <span class="tag t-del">제거</span></h3><ol class="steps"><li class="todo">변경 전 흐름 3~5단계.</li></ol></div>
+      <div><h3>현재 <span class="tag t-add">추가</span></h3><ol class="steps"><li class="todo">변경 후 흐름 3~5단계.</li></ol></div>
+    </div>
+  </section>
+
+  <section id="class">
+    <h2>클래스 변경 <span class="tag t-fact">사실</span></h2>
+{{CLASS}}
+  </section>
+
+  <section id="code">
+    <h2>코드 변경 비교 <span class="tag t-fact">사실</span></h2>
+{{CODE}}
+  </section>
+
+  <section id="reuse">
+    <h2>재사용한 것과 새로 만든 것</h2>
+{{REUSE}}
+  </section>
+
+  <section id="prefab">
+    <h2>프리팹 <span class="tag t-fact">사실</span></h2>
+{{PREFAB}}
+  </section>
+
+  <section id="proof">
+    <h2>동작과 증거</h2>
+    <p class="todo">검증 단계 녹화(영상은 아티팩트 자산으로 올려 &lt;video&gt; 로) 또는 "녹화 없음 — 이유". 검증은 <code>명령 — 결과</code> 표.</p>
+  </section>
+
+  <section id="risk">
+    <h2>확인 못 한 것과 위험 <span class="tag t-warn">미확인</span></h2>
+    <ul class="plain"><li class="todo">검증하지 않은 경우·의존 조건. 없으면 "없음 — 이유".</li></ul>
+  </section>
+
+  <section id="tune">
+    <h2>나중에 조정할 때 <span class="tag t-note">해설</span></h2>
+    <p class="todo">에디터·데이터에서 바꿀 값과 위치·지금 값 표. 조정 값이 없으면 "없음 — 이유".</p>
+  </section>
+
+  <section id="decide">
+    <h2>결정</h2>
+    <p>답은 이 문서가 딸린 항목의 버튼이나 PR 리뷰로 한다. 승인하면 검사 전부 성공·AI 리뷰 통과·충돌 없음·미해결 지적 0을 확인한 뒤 봇이 병합한다.</p>
+    <div class="decide"><span class="go">병합 승인</span><span>보류 (Ready 로 둠)</span><span>수정 요청</span></div>
+  </section>
+</div>

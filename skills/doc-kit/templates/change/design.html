@@ -1,0 +1,65 @@
+<title>{{TITLE}}</title>
+<meta name="claude:search" content="{{SEARCH}}">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="doc-kit-kind" content="구조안">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+{{CSS}}
+</style>
+<!-- 설계·구조 확인 한 장. 구현 전에 오너 확인을 받음. 모든 칸이 해설이므로 근거(파일·문서)를 붙이고, 모르는 것은 미확인 칸에 둠 -->
+<div class="page">
+{{SINCE}}
+  <header>
+    <h1>{{H1}}</h1>
+    <div class="meta">{{META}}</div>
+  </header>
+  <div class="legend">
+    <span><span class="tag t-fact">사실</span> 코드·도구 출력에서 옮김</span>
+    <span><span class="tag t-note">해설</span> 에이전트 제안</span>
+    <span><span class="tag t-warn">미확인</span> 아직 모르는 것</span>
+  </div>
+  <div class="kinds"><span>이름 표시</span><code class="f">파일</code><code class="c">클래스</code><code class="m">함수</code><code class="v">변수·값</code><code class="n">프리팹 노드</code></div>
+
+  <section id="goal">
+    <h2>무엇을 왜 <span class="tag t-note">해설</span></h2>
+    <p class="todo">지금 문제 → 하려는 조치 → 그러면 달라지는 것. 세 문장.</p>
+  </section>
+
+  <section id="struct">
+    <h2>구조 전·후 <span class="tag t-note">해설</span></h2>
+    <div class="ba">
+      <div><h3>지금 <span class="tag t-fact">사실</span></h3><ol class="steps"><li class="todo">지금 흐름 3~5단계와 근거 파일.</li></ol></div>
+      <div><h3>바꾼 뒤 <span class="tag t-note">해설</span></h3><ol class="steps"><li class="todo">제안 흐름 3~5단계.</li></ol></div>
+    </div>
+    <p class="todo">클래스 도식(인라인 SVG, PUML 렌더) 전·후. 바뀐 곳에 색.</p>
+  </section>
+
+  <section id="reuse">
+    <h2>재사용할 것과 새로 만들 것 <span class="tag t-note">해설</span></h2>
+    <div class="wrap" tabindex="0"><table class="cards">
+      <thead><tr><th>구분</th><th>이름</th><th>어디에 쓰나</th><th>근거</th></tr></thead>
+      <tbody><tr><td class="k todo" colspan="4">기존 클래스·프리팹(바리언트 원본 포함)은 재사용, 새것은 이유와 함께.</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section id="prefab">
+    <h2>프리팹 계획 <span class="tag t-note">해설</span></h2>
+    <p class="todo">쓸 프리팹, 바리언트 원본, 스크립트를 붙일 노드. 프리팹을 안 건드리면 "없음 — 이유".</p>
+  </section>
+
+  <section id="choice">
+    <h2>고를 것 <span class="tag t-note">해설</span></h2>
+    <p class="todo">정할 것 + 선택지 2~3개 + 추천 + 배경 한 줄. 없으면 "없음 — 이유".</p>
+  </section>
+
+  <section id="risk">
+    <h2>모르는 것과 위험 <span class="tag t-warn">미확인</span></h2>
+    <ul class="plain"><li class="todo">아직 확인 못 한 것. 없으면 "없음 — 이유".</li></ul>
+  </section>
+
+  <section id="decide">
+    <h2>결정</h2>
+    <p>답은 이 문서가 딸린 항목의 버튼으로 한다. 승인하면 이 설계대로 구현을 시작한다.</p>
+    <div class="decide"><span class="go">이대로 진행</span><span>수정 요청</span></div>
+  </section>
+</div>

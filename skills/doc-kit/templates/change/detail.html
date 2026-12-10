@@ -1,0 +1,25 @@
+<title>{{TITLE}}</title>
+<meta name="claude:search" content="{{SEARCH}}">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="doc-kit-kind" content="{{KIND}}">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+{{CSS}}
+</style>
+<!-- 변경 문서 상세 한 장. 개요에서 한 단계만 내려옴(더 내려가지 않음) -->
+<div class="page">
+  <p class="back"><a href="index.html">← 개요로</a></p>
+  <header>
+    <h1>{{H1}}</h1>
+    <div class="meta">{{META}}</div>
+  </header>
+
+  <div class="legend">
+    <span><span class="tag t-fact">사실</span> 도구가 git 에서 뽑음. 에이전트가 고치지 못함</span>
+    <span><span class="tag t-note">해설</span> 에이전트가 씀. 틀릴 수 있음</span>
+    <span><span class="tag t-warn">미확인</span> 검증하지 않았거나 못 한 것</span>
+  </div>
+  <div class="kinds"><span>이름 표시</span><code class="f">파일</code><code class="c">클래스</code><code class="m">함수</code><code class="v">변수·값</code><code class="n">프리팹 노드</code></div>
+
+{{BODY}}
+</div>
