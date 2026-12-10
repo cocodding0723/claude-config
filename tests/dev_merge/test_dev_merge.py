@@ -143,7 +143,7 @@ class MergeTest(unittest.TestCase):
                "detailsUrl": "https://github.com/o/r/actions/runs/48483026961/job/2"}
         self.assertEqual(self.why(pr(checks=CI + AI[:3] + [old, new])), "")
 
-    def test_latest_fail_still_blocked(self):
+    def test_ci_any_fail_still_blocked(self):
         old = {"name": "Unity Tests", "conclusion": "SUCCESS", "completedAt": "2026-12-10T01:00:00Z"}
         new = {"name": "Unity Tests", "conclusion": "FAILURE", "completedAt": "2026-12-10T02:00:00Z"}
         self.assertIn("CI 실패", self.why(pr(checks=[new, old] + AI)))
@@ -168,6 +168,13 @@ class MergeTest(unittest.TestCase):
         new = {"name": "AI Review Gate (3/3)", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/2/job/2"}
         for pair in ([old, new], [new, old]):
             self.assertIn("AI", self.why(pr(checks=CI + AI[:3] + pair)))
+
+    def test_newer_ai_pending_waits(self):
+        old = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/r/actions/runs/1/job/1"}
+        new = {"name": "AI Review Gate (3/3)", "conclusion": "", "status": "IN_PROGRESS", "completedAt": "0001-01-01T00:00:00Z",
+               "detailsUrl": "https://github.com/o/r/actions/runs/2/job/2"}
+        for pair in ([old, new], [new, old]):
+            self.assertIn(dm.WAIT, self.why(pr(checks=CI + AI[:3] + pair)))
 
     def test_ai_missing_blocked(self):
         self.assertIn("AI", self.why(pr(checks=CI)))
