@@ -75,41 +75,5 @@ class TypedTest(unittest.TestCase):
         self.assertEqual(said.typed("/w/none", 0.0, dirs=[self.dir]), [])
 
 
-class TypedReviewTest(TypedTest):
-    """코디네이터 창에 직접 친 검수 통과. 완료 검사가 기능 카드를 닫은 뒤(closed_at)에 친 글만 셈"""
-
-    def review(self, rows):
-        self.write(*[user(text, T0 + sec) for sec, text in rows])
-        epic = {"id": "t-e", "created_at": iso(T0 - 500), "closed_at": iso(T0), "description": f"- 기능 코디네이터 허브: {WS}"}
-        return bf.typed_review(epic, typed=lambda ws, since: said.typed(ws, since, dirs=[self.dir]))
-
-    def test_table(self):
-        cases = [
-            ("'통과'", [(10, "통과")], "통과"),
-            ("'통과, PR 올려'(11-19 실제 입력)", [(10, "통과, PR 올려")], "통과, PR 올려"),
-            ("'통과 ㄱㄱ'", [(10, "통과 ㄱㄱ")], "통과 ㄱㄱ"),
-            ("'검수 통과'·맞장구", [(10, "ㅇㅇ 검수 통과")], "ㅇㅇ 검수 통과"),
-            ("여럿이면 가장 최근 것", [(10, "통과"), (20, "토스트는?"), (30, "통과 ㄱㄱ")], "통과 ㄱㄱ"),
-            ("완료 검사 전에 친 통과는 세지 않음", [(-10, "통과")], ""),
-            ("묻는 글·부정은 통과가 아님", [(10, "통과?"), (20, "통과 못 시킴"), (30, "통과는 보류")], ""),
-            ("글 중간의 통과는 세지 않음", [(10, "이거 컴파일은 통과함?")], ""),
-            ("'진행해'만으로는 통과가 아님", [(10, "진행해")], ""),
-        ]
-        for name, rows, want in cases:
-            with self.subTest(name):
-                self.setUp()
-                self.assertEqual(self.review(rows), want)
-
-    def test_needs_the_coordinator_workspace_and_a_closed_card(self):
-        self.write(user("통과", T0 + 10))
-        typed = lambda ws, since: said.typed(ws, since, dirs=[self.dir])
-        self.assertEqual(bf.typed_review({"id": "t-e", "closed_at": iso(T0), "description": "- 목표: x"}, typed=typed), "", "코디네이터 작업 공간을 모름")
-        self.assertEqual(bf.typed_review({"id": "t-e", "description": f"- 기능 코디네이터 허브: {WS}"}, typed=typed), "", "아직 닫히지 않은 기능")
-
-    def test_typed_pass_is_not_logged_as_an_instruction(self):
-        self.assertTrue(bf.is_control("통과"))
-        self.assertFalse(bf.is_control("통과 못 시킴. 버튼 위치 고쳐"), "고칠 점이 붙은 글은 지시로 남김")
-
-
 if __name__ == "__main__":
     unittest.main()

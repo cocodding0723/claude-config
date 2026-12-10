@@ -24,8 +24,6 @@ new_card() { bd create "$1" --labels "${2:+$2,}$BL" --json | python3 -c 'import 
 claim() { BD_ACTOR="$2" bd update "$1" --claim --json >/dev/null; sleep 1; }
 ev() { bd comments add "$1" "evidence:$2 commit=$HEAD_W" >/dev/null; }
 status() { bd show "$1" --json | python3 -c 'import json,sys;d=json.load(sys.stdin);print((d[0] if isinstance(d,list) else d)["status"])'; }
-# 검수 결정 카드(가짜 항목): sent <번호> <올린 시각> <1번 선택지>, reply <번호> <ts(안 씀)> <owner|terminal> <답 글·번호>
-rid() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import board_flow; print(board_flow.review_id(sys.argv[2]))' "$REPO/board/lib" "$1"; }
 FAKE="$HERE/../board_flow/fake_items.py"  # 결정 카드·owner 답 재료와 가짜 orca
 sent() { "$FAKE" card "$SB/hub" "$1" "$2" "$3"; }
 reply() { local who=owner; [ "$3" = terminal ] && who=bot; "$FAKE" reply "$SB/hub" "$1" "$who" "$4"; }  # terminal = 사람 아닌 대필
@@ -134,7 +132,7 @@ if code:
     sys.stderr.write("오류: 가짜 거부\n")
     sys.exit(code)
 with open(os.path.join(hub, "hub-reports.jsonl"), "a") as f:
-    f.write(json.dumps({"decision_id": d["--decision-id"], "kind": "decide", "text": d["--text"], "at": time.time()}, ensure_ascii=False) + "\n")
+    f.write(json.dumps({"decision_id": d.get("--decision-id", ""), "kind": d.get("--kind", ""), "text": d["--text"], "at": time.time()}, ensure_ascii=False) + "\n")
 PY
 calls() { [ -f "$SB/hub/calls.jsonl" ] && wc -l < "$SB/hub/calls.jsonl" | tr -d ' ' || echo 0; }
 
@@ -154,75 +152,25 @@ printf '{"verdict":"fail","reviewer_model":"claude-fable-5","author_model":"gpt-
 expect "검수 불합격 판정 거부" 7 "$BIN" --epic "$e" lead
 printf '{"verdict":"pass","reviewer_model":"claude-fable-5","author_model":"gpt-6-astra"}' > "$SB/ev/rv.json"
 expect "epic 닫힘" 0 "$BIN" --epic "$e" lead
-grep -q '경고: 검수 카드를 올리지 못함' "$SB/out" && grep -q -- '--ask-review' "$SB/out" && grep -q 'hub_report.py add' "$SB/out" \
-  && ok "허브·작업 공간을 못 얻으면 건너뛰고 경고·다시 올리는 명령·직접 올릴 명령을 출력(종료 0)" || ko "허브 모름 경고" "$(cat "$SB/out")"
-[ "$(calls)" = 0 ] && ok "허브를 모르면 보고 도구를 부르지 않음" || ko "허브를 모르는데 보고 도구 호출" "$(calls)"
-bd show "$e" --json | grep -q '"stage:review"' && ok "닫힌 epic 은 사용자 검수 대기 label" || ko "검수 대기 label"
-expect "--user-ok 원문 없으면 2" 2 "$BIN" --epic "$e" lead --user-ok ""
-bd show "$e" --json | grep -q 'review:v1' && ok "검수 대기에 들어갈 때 대조 표시 label 이 붙음" || ko "review:v1 label"
-RV=$(rid "$e")
-expect "검수 카드 답이 없으면 --user-ok 거부(4)" 4 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
-grep -q "$RV" "$SB/out" && grep -q -- '--user-ok-typed' "$SB/out" && ok "거부 글에 번호와 창에 친 통과 안내가 있음" || ko "거부 안내" "$(cat "$SB/out")"
-sent "$RV" 1.1 "통과"; reply "$RV" 1.1 terminal 1
-expect "터미널에서 남긴 답은 거부(4)" 4 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
-reply "$RV" 1.1 owner 2
-expect "'고칠 점' 답은 거부(4)" 4 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
-reply "$RV" 1.1 owner 1; sent "$RV" 2.2 "통과"
-expect "검수 카드를 다시 올리면 옛 카드의 통과는 거부(4)" 4 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
-bd show "$e" --json | grep -q '"stage:ship"' && ko "거부했는데 반영 단계로 넘어감" || ok "거부하면 단계가 그대로"
-reply "$RV" 2.2 owner 1
-expect "--user-ok 로 검수 대기 해제" 0 "$BIN" --epic "$e" lead --user-ok "좋아 반영해"
-bd show "$e" --json | grep -q '"stage:review"' && ko "검수 대기 해제" || ok "검수 대기 label 떼짐"
-bd show "$e" --json | grep -q '"stage:ship"' && ok "검수 통과 뒤에는 반영 단계 label" || ko "반영 단계 label"
+grep -q '경고: 완료 보고를 올리지 못함' "$SB/out" && ok "변경 문서·허브를 못 얻으면 완료 보고는 건너뛰고 경고(종료 0)" || ko "완료 보고 경고" "$(cat "$SB/out")"
+[ "$(calls)" = 0 ] && ok "변경 문서가 없으면 보고 도구를 부르지 않음" || ko "변경 문서 없는데 보고 도구 호출" "$(calls)"
+bd show "$e" --json | grep -q '"stage:ship"' && ok "닫힌 epic 은 반영 단계 label(검수 카드 없음)" || ko "반영 단계 label"
+bd show "$e" --json | grep -q '"stage:review"' && ko "검수 대기 label 이 붙음" || ok "검수 대기 label 없음"
 
-# 검수 카드 자동 올리기·다시 올리기: 기능 카드(label feature:<slug> + 설명의 허브 줄)에서 허브·작업 공간을 얻어 보고 도구를 하위 프로세스로 부름
+# 완료 보고: 기능 카드의 '기능 완료 <링크>' 코멘트에서 변경 문서 링크를 얻어 kind done 보고에 실음
 rw="$SB/coord-feat-rv-hub"
 re_=$(bd create "[LRM-9] 우편함" -t epic --labels "feature:rv,$BL" -d "- 기능 코디네이터 허브: $rw" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
 sleep 1; printf 'png' > "$SB/ev/s4.png"; printf 'mp4' > "$SB/ev/r4.mp4"; cp "$SB/ev/rv.json" "$SB/ev/rv4.json"; ev "$re_" "$SB/ev/s4.png"; ev "$re_" "$SB/ev/r4.mp4"; ev "$re_" "review=$SB/ev/rv4.json"
-RR=$(rid "$re_")
-expect "ask-review: 검수 단계가 아니면 거부(4)" 4 "$BIN" --epic "$re_" lead --ask-review
-grep -q 'stage:review' "$SB/out" && grep -q '조치' "$SB/out" && ok "ask-review: 거부에 원인·조치" || ko "ask-review 거부 문구" "$(cat "$SB/out")"
-[ "$(calls)" = 0 ] && ok "ask-review: 거부하면 보고 도구를 부르지 않음" || ko "거부했는데 호출" "$(calls)"
-expect "epic 닫힘(보고 도구 실패 흉내)" 0 env FAKE_REPORT_EXIT=3 BOARD_FEATURE_CLOSE=off "$BIN" --epic "$re_" lead
-grep -q '경고: 검수 카드를 올리지 못함' "$SB/out" && grep -q "board-done --epic $re_ lead --ask-review" "$SB/out" && grep -q '종료 3' "$SB/out" \
-  && ok "보고 도구가 실패해도 완료 검사는 종료 0, 경고와 다시 올리는 명령 출력" || ko "보고 도구 실패 경고" "$(cat "$SB/out")"
-bd show "$re_" --json | grep -q '"stage:review"' && ok "보고 도구가 실패해도 검수 단계로 넘어감" || ko "검수 단계 label"
-expect "ask-review: 실패하면 종료 9" 9 env FAKE_REPORT_EXIT=3 "$BIN" --epic "$re_" lead --ask-review
-expect "ask-review --dry-run: 올릴 내용만 출력" 0 "$BIN" --epic "$re_" lead --ask-review --dry-run
-grep -q "$RR" "$SB/out" && grep -q '우편함 검수' "$SB/out" && ok "dry-run 에 번호·제목·명령이 보임(티켓 머리표 제거)" || ko "dry-run 출력" "$(cat "$SB/out")"
-n0=$(calls)
-expect "ask-review: 보고 도구가 성공하면 카드를 올림" 0 "$BIN" --epic "$re_" lead --ask-review --review-note "툴팁 위치를 고침"
-python3 - "$SB/hub/calls.jsonl" "$RR" "$rw" <<'PY' && ok "ask-review: 결정 번호·허브·작업 공간·1번 통과·추천 1·메모가 보고 도구 인자로 감" || ko "ask-review 인자" "$(tail -1 "$SB/hub/calls.jsonl")"
+bd comments add "$re_" "기능 완료 https://claude.ai/artifact/doc-1" >/dev/null
+expect "epic 닫힘(완료 보고)" 0 env BOARD_FEATURE_CLOSE=off "$BIN" --epic "$re_" lead --json
+python3 - "$SB/hub/calls.jsonl" "$rw" "$SB/out" <<'PY' && ok "완료 보고: kind done·허브·작업 공간·변경 문서 링크가 보고 도구 인자로 감" || ko "완료 보고 인자" "$(tail -1 "$SB/hub/calls.jsonl")"
 import json, sys
 d = json.loads(open(sys.argv[1]).read().splitlines()[-1])
-assert d["--decision-id"] == sys.argv[2] and d["--hub"] == "feat-rv" and d["--ws"] == sys.argv[3] and d["--card"], d
-assert d["--kind"] == "decide" and d["--recommend"] == "1" and d["--options"].startswith("1=통과 =>"), d
-t = d["--text"].split("\n")
-assert t[0] == "우편함 검수" and t[1].startswith("배경: ") and "확인할 것: 툴팁 위치를 고침" in t, t
+assert d["--kind"] == "done" and d["--hub"] == "feat-rv" and d["--ws"] == sys.argv[2], d
+assert "https://claude.ai/artifact/doc-1" in d["--text"], d
+o = json.loads(open(sys.argv[3]).read().splitlines()[-1])
+assert o["change_doc"] == "https://claude.ai/artifact/doc-1", o
 PY
-expect "ask-review: 답 기다리는 카드가 있으면 올리지 않음(종료 0)" 0 "$BIN" --epic "$re_" lead --ask-review
-# 수정 카드 모아 올리기: 지난 검수 카드 뒤 '수정 완료:' 코멘트가 있으면 그 뒤에 만든 다른 모델 검수 1건을 요구하고 고친 것을 한 장에
-sleep 1; bd comments add "$re_" "수정 완료: $re_.9 툴팁 글자 잘림" >/dev/null
-expect "ask-review: 수정 뒤 검수 증거가 낡으면 거부(7)" 7 "$BIN" --epic "$re_" lead --ask-review --dry-run
-grep -q '오래됨' "$SB/out" && grep -q '조치' "$SB/out" && ok "ask-review: 낡은 검수 증거 거부에 원인·조치" || ko "낡은 검수 거부 문구" "$(cat "$SB/out")"
-sleep 1; cp "$SB/ev/rv.json" "$SB/ev/rv5.json"; ev "$re_" "review=$SB/ev/rv5.json"
-expect "ask-review: 새 검수 증거가 있으면 모아 올림" 0 "$BIN" --epic "$re_" lead --ask-review --dry-run
-grep -q '고친 것: .*툴팁 글자 잘림' "$SB/out" && ok "ask-review: 고친 것이 검수 카드 본문에 모임" || ko "고친 것 모음" "$(cat "$SB/out")"
-grep -q '이미 답을 기다리는' "$SB/out" && [ "$(calls)" = $((n0 + 1)) ] && ok "ask-review: 대기열 카드가 있으면 건너뜀" || ko "중복 카드 방지" "$(cat "$SB/out") calls=$(calls)"
-# 고칠 점 답을 받은 뒤 다시 올림: 보낸 카드 기록과 사용자 답이 있어야 '답 기다리는 카드' 가 아님. 제목은 앞 카드 그대로
-"$FAKE" ask "$SB/hub" "$RR" "$(date +%s)"
-reply "$RR" 9.1 owner 2
-expect "ask-review: 고칠 점 답 뒤 다시 올림" 0 "$BIN" --epic "$re_" lead --ask-review --json
-python3 - "$SB/out" "$SB/hub/calls.jsonl" "$RR" <<'PY' && ok "ask-review: --json 에 번호·제목·올림 여부, 제목은 앞 카드 그대로" || ko "ask-review --json" "$(cat "$SB/out")"
-import json, sys
-o = json.loads(open(sys.argv[1]).read().splitlines()[-1])
-r = o["review_card"]
-assert r["id"] == sys.argv[3] and r["posted"] is True and not r["skipped"] and not r["failed"], r
-last = json.loads(open(sys.argv[2]).read().splitlines()[-1])
-assert last["--text"].split("\n")[0] == r["title"] == "우편함 검수", (last, r)
-PY
-expect "ask-review: --review-note 만 쓰면 2" 2 "$BIN" --epic "$re_" lead --review-note "x"
-expect "ask-review: --user-ok 와 함께 쓰면 2" 2 "$BIN" --epic "$re_" lead --ask-review --user-ok "통과"
 
 # epic 게이트: 직접 닫은 하위 카드·board-merge 기록 없는 병합 거부
 ME=$(git -C "$GR" rev-parse w)
@@ -285,39 +233,24 @@ rm -f "$BOARD_DIR/repos.json"
 "$BIN" "$gc" w1 --dry-run >"$SB/out" 2>&1; grep -q '게이트 컴파일 설정 없음' "$SB/out" && ok "컴파일 설정 없으면 경고" || ko "컴파일 설정 없음 경고"
 ls "$BOARD_DIR"/.evidence/"$gc"-compile-*.log >/dev/null 2>&1 && ok "게이트 컴파일 로그를 작업판에 남김" || ko "게이트 컴파일 로그"
 
-# 기능 코디네이터는 검수와 반영이 끝날 때까지 남음: 닫힘 → 검수 통과(--user-ok) → 반영 끝(--shipped) 순서의 마지막에만 정리 실행
+# 기능 코디네이터는 반영이 끝날 때까지 남음: 닫힘(반영 단계) → 반영 끝(--shipped) 순서의 마지막에만 정리 실행
 printf '#!/bin/bash\necho "$@" > "%s/fc.args"\n' "$SB" > "$SB/fc.sh"
 fe=$(bd create "기능 묶음" -t epic --labels "feature:demo,$BL" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
 sleep 1; printf 'png' > "$SB/ev/s2.png"; printf 'mp4' > "$SB/ev/r2.mp4"; cp "$SB/ev/rv.json" "$SB/ev/rv2.json"; ev "$fe" "$SB/ev/s2.png"; ev "$fe" "$SB/ev/r2.mp4"; ev "$fe" "review=$SB/ev/rv2.json"
 expect "feature: epic 닫힘" 0 env BOARD_FEATURE_CLOSE="$SB/fc.sh" "$BIN" --epic "$fe" lead
 sleep 1.5
-[ ! -e "$SB/fc.args" ] && ok "epic 이 닫혀도 코디네이터 정리는 아직 실행하지 않음(검수 답을 받을 세션 유지)" || ko "검수 전 정리 실행됨" "$(cat "$SB/fc.args" 2>/dev/null)"
-expect "--shipped 는 검수 통과 전에는 거부(4)" 4 env BOARD_FEATURE_CLOSE="$SB/fc.sh" "$BIN" --epic "$fe" lead --shipped "PR #9 병합"
-bd label remove "$fe" review:v1 >/dev/null 2>&1   # 대조 표시가 없는 옛 기능: 막지 않고 경고만
-expect "feature: 검수 통과 기록(옛 기능은 대조 없이)" 0 env BOARD_FEATURE_CLOSE="$SB/fc.sh" "$BIN" --epic "$fe" lead --user-ok "통과"
-grep -q '옛 기능' "$SB/out" && ok "옛 기능은 확인하지 않았다는 경고를 냄" || ko "옛 기능 경고" "$(cat "$SB/out")"
-sleep 1.5
-[ ! -e "$SB/fc.args" ] && ok "검수 통과만으로는 정리하지 않음(PR·병합이 남음)" || ko "검수 통과에 정리 실행됨" "$(cat "$SB/fc.args" 2>/dev/null)"
+[ ! -e "$SB/fc.args" ] && ok "epic 이 닫혀도 코디네이터 정리는 아직 실행하지 않음(PR·병합 동안 세션 유지)" || ko "반영 전 정리 실행됨" "$(cat "$SB/fc.args" 2>/dev/null)"
 expect "--shipped 근거 없으면 2" 2 env BOARD_FEATURE_CLOSE="$SB/fc.sh" "$BIN" --epic "$fe" lead --shipped ""
 expect "feature: 반영 끝 기록" 0 env BOARD_FEATURE_CLOSE="$SB/fc.sh" "$BIN" --epic "$fe" lead --shipped "PR #9 병합(abc1234)"
 
-# 창에 친 검수 통과(--user-ok-typed): 완료 검사 뒤 코디네이터 창에 친 '통과'를 세션 기록에서 읽어 기록. Slack 카드 답을 기다리지 않음
+# commit= 없는 촬영·녹화·판정 증거: 브랜치 끝 커밋보다 오래된 파일은 거부
 TW="$(cd "$SB" && pwd -P)/coord-feat-typed-hub"; TP="$SB/cfg/projects/$(printf '%s' "$TW" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$TP"
-typed_line() { python3 -c 'import json,sys,datetime;print(json.dumps({"type":"user","timestamp":datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),"message":{"role":"user","content":sys.argv[1]}},ensure_ascii=False))' "$1" >> "$TP/s.jsonl"; }
 te=$(bd create "창 통과 기능" -t epic --labels "$BL" -d "- 기능 코디네이터 허브: $TW" --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
-typed_line "통과"   # 완료 검사 전에 친 글은 세지 않음
 sleep 1; printf 'png' > "$SB/ev/s3.png"; printf 'mp4' > "$SB/ev/r3.mp4"; cp "$SB/ev/rv.json" "$SB/ev/rv3.json"; printf 'png' > "$SB/ev/old.png"; touch -t 202001010000 "$SB/ev/old.png"
 bd comments add "$te" "evidence:$SB/ev/old.png" >/dev/null; bd comments add "$te" "evidence:$SB/ev/r3.mp4" >/dev/null; bd comments add "$te" "evidence:review=$SB/ev/rv3.json" >/dev/null
 expect "commit= 없는 촬영 파일이 브랜치 끝 커밋보다 오래되면 거부" 6 env BOARD_CLAUDE_DIRS="$SB/cfg" "$BIN" --epic "$te" lead --dry-run
 bd comments add "$te" "evidence:$SB/ev/s3.png" >/dev/null
-expect "typed: epic 닫힘(commit= 없는 촬영·녹화·판정 증거)" 0 env BOARD_CLAUDE_DIRS="$SB/cfg" "$BIN" --epic "$te" lead
-grep -q -- '--user-ok-typed' "$SB/out" && ok "typed: 닫을 때 창 입력으로 통과하는 법을 알려 줌" || ko "typed: 안내 줄 없음" "$(cat "$SB/out")"
-expect "typed: 완료 검사 뒤에 친 통과가 없으면 4" 4 env BOARD_CLAUDE_DIRS="$SB/cfg" "$BIN" --epic "$te" lead --user-ok-typed
-expect "typed: --user-ok 와 같이 쓰면 2" 2 env BOARD_CLAUDE_DIRS="$SB/cfg" "$BIN" --epic "$te" lead --user-ok-typed --user-ok "통과"
-sleep 1; typed_line "토스트는 나오나?"; typed_line "통과 ㄱㄱ"
-expect "typed: 창에 친 통과로 검수 통과 기록" 0 env BOARD_CLAUDE_DIRS="$SB/cfg" "$BIN" --epic "$te" lead --user-ok-typed
-bd show "$te" --json | grep -q '"stage:ship"' && ok "typed: 반영 단계 label" || ko "typed: 반영 단계 label 없음"
-bd comments "$te" 2>/dev/null | grep -q 'user-ok: (창에 친 글) 통과 ㄱㄱ' && ok "typed: 사용자 원문을 카드에 남김" || ko "typed: 원문 코멘트 없음" "$(bd comments "$te" 2>&1 | tail -3)"
+expect "epic 닫힘(commit= 없는 촬영·녹화·판정 증거)" 0 env BOARD_CLAUDE_DIRS="$SB/cfg" "$BIN" --epic "$te" lead
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$SB/fc.args" ] && break; sleep 0.3; done
 [ "$(cat "$SB/fc.args" 2>/dev/null)" = "--slug demo --yes" ] && ok "반영이 끝나면 feature_close --slug --yes 실행" || ko "feature_close 연결" "$(cat "$SB/fc.args" 2>/dev/null)"
 bd show "$fe" --json | grep -q '"stage:ship"' && ko "반영 단계 label 남음" || ok "반영이 끝나면 단계 label 을 뗌"

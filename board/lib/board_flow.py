@@ -19,7 +19,6 @@ import shlex
 import subprocess
 from dataclasses import dataclass
 
-import board_delegation
 import board_said
 
 FLOW_LABEL = "flow:v1"
@@ -28,9 +27,6 @@ STAGE_HEAD = "stage:"
 SMALL, NORMAL, LARGE = "small", "normal", "large"
 SIZES = {SMALL: "작음", NORMAL: "보통", LARGE: "큼"}
 ID_BODY_MAX = 12  # 결정 번호는 D- 뒤 16자까지(hub_report.DECISION_ID_RE). 머리글자 4자를 뺀 몸통
-REVIEW_HEAD = "D-REVW"           # 검수 결정 번호 머리글자
-PASS_WORD = "통과"               # 검수 결정 카드의 1번 선택지는 이 말로 시작
-REVIEW_LABEL = "review:v1"       # 검수 단계로 넘어갈 때(board-done --epic) 붙음. 이 표시가 있는 기능만 통과 답을 Orca 항목 답과 대조
 ITEM_MAPS = ("orca-items.json", "orca-items-feature.json")  # 주제 → Orca 항목 id(hubs/scripts/orca_item.STREAMS 와 같은 이름)
 DID_RE = re.compile(r"\bD-[A-Z0-9]{3,}")  # 질문 글 속 결정 번호(hub_report.DECISION_ID_RE 의 느슨한 꼴)
 ANSWER_ARROW = "→"  # 선택지를 고른 owner 답은 "<질문> → <선택지 문구>" 모양(12-09 실제 답)
@@ -45,15 +41,12 @@ REVIEW_TASK = "없음"             # 보고 도구의 작업 번호 칸. 기능 
 TITLE_MAX = 40                   # decide 첫 줄 상한(hub_report.MAX_TITLE)
 TITLE_TAIL = " 검수"
 TITLE_CUT = "…"
-REVIEW_OPTIONS = (f"1={PASS_WORD} => 반영 단계로 넘어가 PR·병합 승인을 요청한다,"
-                  "2=고칠 점 => 답글로 적어 준 내용을 고친 뒤 다시 검수를 요청한다")
 REVIEW_RECOMMEND, REVIEW_REVERSIBLE = "1", "쉬움"
-REVIEW_BACKGROUND = "구현·검증이 끝나 사용자 검수만 남았다. 결과 상세는 첨부한 완료 보고서에 있다."
-REVIEW_BACKGROUND_NODOC = "구현·검증이 끝나 사용자 검수만 남았다. 완료 보고서는 찾지 못했다."
 # 완료 보고서: 기능 카드의 "기능 완료" 코멘트에 적힌 html 경로. 검수 카드·작은 기능 완료 보고에 첨부
 # (11-24 사용자: 완료 때 draft PR 만 오고 보고서가 안 옴)
 DONE_NOTE = "기능 완료"
 DOC_PATH_RE = re.compile(r"(?:~|/)[^\s`'\"]+\.html")
+LINK_RE = re.compile(r"https://[^\s`'\")>]+")  # 변경 문서 아티팩트 링크
 DONE_KIND = "done"
 DONE_TAIL = " 완료"
 REVIEW_TERMS = "없음"
@@ -68,8 +61,6 @@ LABEL_PREFIX = re.compile(r"^\s*\[[^\]]*\]\s*")  # 카드 제목 앞 '[LRM-782]'
 # 앞의 맞장구("ㅇㅇ"·"네")는 허용. 11-19~20 실제 입력에서 "전부 추천"·"추천대로"가 승인으로 안 읽혀 Slack 카드를 다시 기다렸음
 YES_HEAD = r"(?:(?:ㅇㅇ|ㅇㅋ|응|네|넵|예|오케이|ok|okay)[\s,.!~]*)?"
 TYPED_OK = re.compile(r"^\s*" + YES_HEAD + r"(?:계획\s*)?(?:승인|스킵|skip|건너뛰|전부\s*추천|추천\s*대로)", re.I)
-# 검수 통과로 친 글: "통과", "검수 통과", "통과, PR 올려", "LGTM"
-REVIEW_OK = re.compile(r"^\s*" + YES_HEAD + r"(?:검수\s*)?(?:통과|lgtm)", re.I)
 # 첫 문장에 이 말이 있으면 승인·통과가 아님: "승인 전에 하나만", "통과 못 시킴", "승인?", "통과는 보류"
 TYPED_NO = re.compile(r"[?？]|말고|말아|마라|지\s*마|지\s*말|지\s*않|안\s*(?:함|해|할|돼|됨|된)|못\s*(?:함|해|하|시)|보류|취소|전에|아니|아님|불가|기다려|나중에")
 FIRST_SENTENCE = re.compile(r"^[^\n.!?？。]*[?？]?")
@@ -181,7 +172,7 @@ def stage_block(epic: dict, target: str) -> str:
     if st is None:
         return f"모르는 단계 '{target}' — {' · '.join(f'{i} {x.name}({x.key})' for i, x in enumerate(STAGES))} 중 하나"
     if st.key in HAND_OFF:
-        return f"{st.name} 단계는 손으로 옮기지 않음 — 완료 검사 board-done --epic {epic.get('id')} <이름> 이 검수로 옮기고, 사용자 검수 답(--user-ok)이 그다음으로 옮김"
+        return f"{st.name} 단계는 손으로 옮기지 않음 — 완료 검사 board-done --epic {epic.get('id')} <이름> 이 반영으로 옮김"
     if FLOW_LABEL not in feature_labels(epic) or st.key == STAGES[0].key:
         return ""
     gaps = intake_gaps(epic.get("description") or "")
@@ -217,7 +208,7 @@ def stray_marks(card: "dict | None") -> list:
     """하위 카드에 잘못 붙은 기능 표시(단계·크기·흐름·검수 대조)"""
     if is_feature(card):
         return []
-    return [x for x in labels(card) if x.startswith((STAGE_HEAD, SIZE_HEAD)) or x in (FLOW_LABEL, REVIEW_LABEL)]
+    return [x for x in labels(card) if x.startswith((STAGE_HEAD, SIZE_HEAD)) or x in (FLOW_LABEL, "review:v1")]
 
 
 def current(epic: "dict | None") -> "Stage | None":
@@ -272,11 +263,6 @@ def says(pattern, text: str) -> bool:
     return bool(pattern.match(text)) and not TYPED_NO.search(FIRST_SENTENCE.match(text.strip()).group(0))
 
 
-def typed_review_ok(text: str) -> bool:
-    """창에 친 글이 검수 통과인가"""
-    return says(REVIEW_OK, text)
-
-
 def refused_skips(text: str) -> tuple:
     """'스킵 <낱말…>' 꼴 글에 든, 건너뛸 수 없는 것의 이름들. 그런 글은 계획 승인도 건너뛰기도 아님"""
     m = SKIP_TEXT.match(text or "")
@@ -285,7 +271,7 @@ def refused_skips(text: str) -> tuple:
 
 def is_control(text: str) -> bool:
     """승인·건너뛰기로 친 글인가(지시 장부에 지시로 적지 않는 글)"""
-    return bool(says(TYPED_OK, text) or says(REVIEW_OK, text) or typed_skips(text))
+    return bool(says(TYPED_OK, text) or typed_skips(text))
 
 
 def size_of(epic: "dict | None") -> str:
@@ -312,11 +298,6 @@ def decision_id(head: str, card_id: str) -> str:
     return head + body
 
 
-def review_id(card_id: str) -> str:
-    """기능 카드 id → 그 기능의 검수 결정 번호. 계획 승인 번호와 머리글자가 달라 서로의 답을 쓸 수 없음"""
-    return decision_id(REVIEW_HEAD, card_id)
-
-
 def read_jsonl(path: str) -> list:
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -334,11 +315,6 @@ def read_jsonl(path: str) -> list:
     return out
 
 
-def review_passed(hub_dir: str, did: str) -> bool:
-    """검수 결정 카드에 사용자가 통과로 답했는가. 판정 규칙은 계획 승인과 같음(최근 카드의 최근 사용자 답이 1번 '통과')"""
-    return first_option_picked(hub_dir, did, PASS_WORD)
-
-
 def first_option_picked(hub_dir: str, did: str, word: str) -> bool:
     """그 번호로 가장 최근에 올린 결정 카드의 1번 선택지가 word 로 시작하고, 그 카드에 owner 가 낸 가장 최근 답이 1번인가"""
     card = last_card(hub_dir, did)
@@ -346,22 +322,6 @@ def first_option_picked(hub_dir: str, did: str, word: str) -> bool:
         return False
     last = last_answer(hub_dir, did, card)
     return last is not None and last["action"] == "pick" and last.get("pick") == 1
-
-
-def review_block(epic: "dict | None", hub_dir: str) -> str:
-    """검수 통과 답(--user-ok)을 받아 주면 안 되는 이유(원인 — 조치). 받아도 되면 ''.
-    검수 단계로 넘어갈 때 REVIEW_LABEL 이 붙은 기능만 대조함. 표시 없는 옛 기능은 이미 검수 카드를 번호 없이 올렸을 수 있어 막지 않음(경고는 호출자)"""
-    if REVIEW_LABEL not in labels(epic):
-        return ""
-    did = review_id(str((epic or {}).get("id") or ""))
-    if review_passed(hub_dir, did):
-        return ""
-    if board_delegation.delegated("review", [feature_hub(epic), feature_name(epic)], did, f"검수 통과: {feature_name(epic) or epic['id']}",
-                                  coordinator_ws(epic), hub_dir):
-        return ""
-    return (f"기능 {epic['id']} 의 검수 결정 카드 {did} 에 사용자의 통과 답(1번)이 Orca 항목에 없음 — 검수 결정 카드를 번호 {did}, "
-            f"1번 선택지 '{PASS_WORD}'(2번 '고칠 점 있음')으로 올리고 사용자가 항목에서 1번을 답한 뒤 다시 실행. "
-            f"번호는 board-stage {epic['id']} 가 보여 줌. 사용자가 코디네이터 창에 '통과'라고 직접 쳤으면 --user-ok-typed")
 
 
 def outbox(hub_dir: str) -> list:
@@ -507,9 +467,14 @@ def result_doc(comments) -> str:
     return ""
 
 
-def review_command(report: str, hub: str, ws: str, epic: dict, title: str, note: str = "") -> list:
-    """검수 카드를 올리는 보고 도구 명령(인자 목록). 본문 = 제목 / 배경 / 용어 / (덧붙임)"""
-    return decide_command(report, hub, ws, epic, title, REVIEW_BACKGROUND_NODOC, REVIEW_OPTIONS, review_id(str(epic.get("id") or "")), note)
+def result_link(comments) -> str:
+    """기능 카드 코멘트 → 가장 최근 "기능 완료" 코멘트의 변경 문서 링크(doc-kit change_doc 아티팩트). 없으면 ''"""
+    for text in reversed([str(c) for c in comments]):
+        if DONE_NOTE in text:
+            found = LINK_RE.findall(text)
+            if found:
+                return found[-1]
+    return ""
 
 
 def decide_command(report: str, hub: str, ws: str, epic: dict, title: str, background: str, options: str, did: str, note: str = "",
@@ -521,16 +486,6 @@ def decide_command(report: str, hub: str, ws: str, epic: dict, title: str, backg
     return ["python3", report, "add", "--hub", hub, "--task", REVIEW_TASK, "--kind", "decide", "--card", str(epic.get("id") or ""),
             "--ws", ws, *(["--file", doc] if doc else ["--no-doc"]), "--text", "\n".join(lines), "--options", options, "--recommend", REVIEW_RECOMMEND,
             "--decision-id", did, "--reversible", REVIEW_REVERSIBLE]
-
-
-def ask_review(epic: dict, hub_dir: str, note: str = "", dry_run: bool = False, run=subprocess.run, doc: str = "") -> dict:
-    """검수 결정 카드(1=통과, 2=고칠 점)를 보고 대기열에 올림. 반환:
-    {id(결정 번호), title, posted, skipped(건너뛴 이유, 없으면 ''), failed(실패 사유, 없으면 ''), manual(직접 올릴 명령)}.
-    skipped 는 올릴 필요가 없는 경우(답 대기 카드 있음, dry-run), failed 는 올리지 못한 경우(허브·작업 공간 모름, 보고 도구 없음·거부).
-    허브 이름·작업 공간은 기능 카드에서 얻음: label feature:<slug>, 설명의 '기능 코디네이터 허브:' 줄(--shipped 와 같은 근거)"""
-    did = review_id(str(epic.get("id") or ""))
-    return ask_decide(epic, hub_dir, did, TITLE_TAIL, REVIEW_BACKGROUND if doc else REVIEW_BACKGROUND_NODOC, REVIEW_OPTIONS, "검수",
-                      note, dry_run, run, doc=doc)
 
 
 def ask_decide(epic: dict, hub_dir: str, did: str, tail: str, background: str, options: str, what: str,
@@ -552,12 +507,14 @@ def ask_decide(epic: dict, hub_dir: str, did: str, tail: str, background: str, o
     return out
 
 
-def send_done(epic: dict, hub_dir: str, doc: str, dry_run: bool = False, run=subprocess.run) -> str:
-    """작은 기능 완료 보고(kind done + 보고서 첨부)를 대기열에 올림. 반환: 실패 사유, 성공·dry-run 은 ''"""
+def send_done(epic: dict, hub_dir: str, doc: str, dry_run: bool = False, run=subprocess.run, link: str = "") -> str:
+    """기능 완료 보고(kind done + 변경 문서 링크·보고서 첨부)를 대기열에 올림. 사용자는 이 링크로 결과를 확인함(12-10 검수 카드 대체).
+    반환: 실패 사유, 성공·dry-run 은 ''"""
     hub, ws = feature_hub(epic), coordinator_ws(epic)
     report = os.environ.get(REPORT_ENV) or os.path.join(hub_dir, REPORT_NAME)
-    if not doc:
-        return f"완료 보고서 없음 — 기능 카드에 '{DONE_NOTE} <보고서.html 경로>' 코멘트를 남긴 뒤 hub_report.py add --kind done --file 로 직접 보냄"
+    if not (doc or link):
+        return (f"변경 문서 없음 — doc-kit change_doc 아티팩트를 만들고 기능 카드에 '{DONE_NOTE} <아티팩트 링크>' 코멘트를 남긴 뒤 "
+                "hub_report.py add --kind done 으로 직접 보냄")
     if not (hub and ws):
         return "기능 카드에서 허브 이름·작업 공간을 얻지 못함"
     if dry_run:
@@ -568,7 +525,8 @@ def send_done(epic: dict, hub_dir: str, doc: str, dry_run: bool = False, run=sub
     if len(name) > room:
         name = name[:room - len(TITLE_CUT)].rstrip() + TITLE_CUT
     cmd = ["python3", report, "add", "--hub", hub, "--task", REVIEW_TASK, "--kind", DONE_KIND, "--card", str(epic.get("id") or ""),
-           "--ws", ws, "--file", doc, "--text", name + DONE_TAIL + "\n결과는 첨부 변경 문서로 확인한다."]
+           "--ws", ws, *(["--file", doc] if doc else []),
+           "--text", name + DONE_TAIL + (f"\n변경 문서: {link}" if link else "\n결과는 첨부 변경 문서로 확인한다.")]
     try:
         r = run(cmd, capture_output=True, text=True, env=dict(os.environ, LRM_HUB_DIR=hub_dir), stdin=subprocess.DEVNULL, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
@@ -590,17 +548,6 @@ def post(cmd: list, report: str, hub_dir: str, run) -> dict:
     if r.returncode == 0:
         return {"posted": True}
     return {"failed": f"보고 도구 종료 {r.returncode}: {(r.stderr or r.stdout).strip()[:300]}"}
-
-
-def typed_review(epic: "dict | None", typed=board_said.typed) -> str:
-    """검수 대기 중인 기능의 코디네이터 창에 사용자가 직접 친 검수 통과 글(가장 최근 것). 없으면 ''.
-    완료 검사가 기능 카드를 닫은 뒤(closed_at)에 친 글만 봄: 그 전의 '통과'는 다른 것에 대한 말일 수 있음.
-    11-19: 한 코디네이터가 창의 '통과'를 두 번 거절하고 Slack 버튼을 기다렸음(터미널 답을 세지 않는 규칙을 넓게 읽음)"""
-    ws = coordinator_ws(epic)
-    since = board_said.stamp((epic or {}).get("closed_at"))
-    if not ws or not since:
-        return ""
-    return next((text for _, text in reversed(typed(ws, since)) if typed_review_ok(text)), "")
 
 
 def claim_block(card: dict, epic: "dict | None") -> str:

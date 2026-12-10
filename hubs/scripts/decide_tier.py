@@ -47,7 +47,7 @@ PROCEED_MIN = 30  # proceed 카드의 되돌리기 창
 EXPIRED = "expired"
 DELEGATED = "delegated"  # delegation.REPORT_KIND 와 같음
 DIGEST_KINDS = (AUTO, EXPIRED, DELEGATED)
-# 결정 카드 길에서 위임을 적용하는 종류. 계획·검수는 작업판 관문(board_delegation)이 직접 봄
+# 결정 카드 길에서 위임을 적용하는 종류
 DELEGABLE = (("sheet", re.compile(r"D-[0-9A-Za-z]*SHEET")), ("jira", re.compile(r"D-JST")))
 AUTOPILOT = "autopilot"  # delegation.AUTOPILOT 과 같음. 표 줄 머리이기도 함
 COWORK, PRESENT, AWAY = "cowork", "present", "away"  # 표 줄 머리·자리 상태. away 는 delegation 종류 이름이기도 함

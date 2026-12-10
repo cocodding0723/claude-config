@@ -65,22 +65,6 @@ STAGE_CASES = [
     ("옛 방식 기능도 단계 표시는 할 수 있고 막지 않음", feature(drop=("flow:v1", "size:normal"), desc=""), "build", False),
 ]
 
-REVIEW = "D-REVWLRMSPN"
-REVIEW_SENT = fx.card(REVIEW, 100, fx.REVIEW_OPTIONS)
-REVIEW_AGAIN = fx.card(REVIEW, 200, fx.REVIEW_OPTIONS)
-
-# (설명, 올린 카드들, owner 답들, 통과로 보나)
-REVIEW_CASES = [
-    ("1번(통과)", [REVIEW_SENT], [A(0, "검수: 통과로 볼까요? → 통과 — 반영으로 간다\n덧붙인 말")], True),
-    ("답 없음", [REVIEW_SENT], [], False),
-    ("2번(고칠 점 있음)", [REVIEW_SENT], [A(0, "고칠 점 있음")], False),
-    ("통과 뒤 고칠 점으로 바꿈(최근 답이 기준)", [REVIEW_SENT], [A(0, "통과"), A(0, "2번")], False),
-    ("다시 올린 카드에는 옛 카드의 통과를 쓰지 않음", [REVIEW_SENT, REVIEW_AGAIN], [A(0, "통과")], False),
-    ("다시 올린 카드에 통과", [REVIEW_SENT, REVIEW_AGAIN], [A(0, "통과"), A(1, "통과")], True),
-    ("owner 가 아닌 답", [REVIEW_SENT], [A(0, "통과", actor="bot")], False),
-    ("1번이 '통과'가 아닌 카드는 검수 카드가 아님", [fx.card(REVIEW, 100, "1=승인,2=통과")], [A(0, "1")], False),
-]
-
 # 하위 카드에 복사된 기능 표시는 기능 판정에서 무시함. (설명, 카드, 단계 key 또는 None, 크기, 잘못 붙은 표시)
 COPIED = ["stage:review", "size:normal", "flow:v1", "review:v1", "kind:fix"]
 FEATURE_MARK_CASES = [
@@ -129,24 +113,6 @@ class FlowTest(unittest.TestCase):
 
     def test_block_message_says_what_to_do_next(self):
         self.assertIn("size:", bf.claim_block(card(), epic(drop=("size:normal",))))
-
-    def test_review_decision_id_is_derived_from_the_feature_card(self):
-        self.assertEqual(bf.review_id("lrm-spn"), REVIEW)
-        long_id = "tutorial-coaching-off-1-2"
-        self.assertLessEqual(len(bf.review_id(long_id)) - 2, 16)
-        self.assertNotEqual(bf.review_id(long_id), bf.review_id(long_id + "x"))
-
-    def test_what_counts_as_review_pass(self):
-        for name, cards, answers, want in REVIEW_CASES:
-            with self.subTest(name), tempfile.TemporaryDirectory(prefix="cc-flow-") as d, fx.hub(d, cards, answers):
-                self.assertEqual(bf.review_passed(d, REVIEW), want)
-
-    def test_only_marked_features_need_the_review_card(self):
-        with tempfile.TemporaryDirectory(prefix="cc-flow-") as d:
-            why = bf.review_block(epic(bf.REVIEW_LABEL), d)
-            self.assertIn(REVIEW, why)
-            self.assertIn("--user-ok-typed", why)
-            self.assertEqual(bf.review_block(epic(), d), "")  # 표시 없는 옛 기능은 막지 않음
 
     def test_stage_names_are_in_order_and_review_keeps_its_old_label(self):
         self.assertEqual([s.key for s in bf.STAGES], ["intake", "understand", "design", "build", "verify", "review", "ship"])
