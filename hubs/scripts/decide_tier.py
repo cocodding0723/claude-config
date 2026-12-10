@@ -308,7 +308,6 @@ def gate(tier: str, card: dict, title: str, tag: str, hub_dir: str = "", needs_u
     return f"{AUTO} {did} {card['recommended']}"
 
 
-# ---- 묶음 보고 ----
 def state_path(hub_dir: str) -> str:
     return os.path.join(hub_dir, STATE_NAME)
 

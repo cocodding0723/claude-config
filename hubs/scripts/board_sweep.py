@@ -164,7 +164,6 @@ class Sweeper:
         self.feature_terminal_rows = []
         self.feature_hub_available = False
 
-    # ---------- 바깥 명령 ----------
 
     def run(self, cmd, timeout):
         try:
@@ -239,7 +238,6 @@ class Sweeper:
         self.pr_cache[number] = result
         return result
 
-    # ---------- 기록 ----------
 
     def log(self, rule, card_id, action, reason):
         line = "\t".join([self.now.isoformat(timespec="seconds"), "dry" if self.dry else "apply",
@@ -255,7 +253,6 @@ class Sweeper:
     def count(self, key):
         self.counts[key] += 1
 
-    # ---------- 카드 ----------
 
     def cards(self):
         rc, out, err = self.bd("list", "--all", "--json", "-n", "0")
@@ -301,7 +298,6 @@ class Sweeper:
         self.log(rule, cid, "close-blocked", f"{reason} / 막힌 이유: {(err or out).strip()[:120]}")
         self.bd_write("label", "add", cid, self.cfg["candidate_label"])
 
-    # ---------- 규칙 ----------
 
     def merged_prs(self):
         """최근 병합 PR 목록. 조회 실패면 None"""

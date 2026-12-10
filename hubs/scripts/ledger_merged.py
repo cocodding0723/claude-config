@@ -59,8 +59,6 @@ def state_path() -> str:
     return os.environ.get("LRM_MERGED_STATE") or os.path.join(hub_dir(), STATE_NAME)
 
 
-# ---------- gh ----------
-
 def gh_json(*args):
     """gh 실행 → JSON. 실행 파일 없음·실패·JSON 오류는 모두 exit 1(원인·조치 포함)"""
     cmd = [os.environ.get("LRM_GH") or "gh", *args]
@@ -88,8 +86,6 @@ def fetch_open() -> list:
 def fetch_state(number: int) -> dict:
     return gh_json("pr", "view", str(number), "-R", REPO, "--json", "number,state,baseRefName")
 
-
-# ---------- 판정 ----------
 
 def keys_in(text: str) -> set:
     return set(TICKET.findall(text or ""))
@@ -187,8 +183,6 @@ def plan(rows: list, merged: list, opened: list, processed: set, is_merged=None)
     return {"auto": auto, "candidates": cands, "skipped": j.skipped, "merged_seen": len(j.by_num)}
 
 
-# ---------- 상태 파일 ----------
-
 def load_state(path: str) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
@@ -219,8 +213,6 @@ def since_date(arg_since, state: dict, now: float) -> str:
         raise LedgerError(f"--since 형식 오류: {raw} — YYYY-MM-DD", EXIT_USAGE)
     return raw[:10]
 
-
-# ---------- 실행 ----------
 
 def run(since: str, apply: bool, now: float) -> dict:
     tasks = tl.tasks_path()
