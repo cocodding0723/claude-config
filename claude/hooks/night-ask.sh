@@ -10,7 +10,7 @@ POLICY="${LRM_NIGHT_POLICY:-$HUB_DIR/night_policy.tsv}"  # 야간 창(window_sta
 INBOX="${LRM_NIGHT_INBOX:-$HUB_DIR/night-inbox.jsonl}"
 SOFT_ASK_RE="새 브랜치 이름|판단하지 못한 명령"   # 경고만 남기고 통과할 확인 사유(git-guard 이름 규칙·main-work 판단 불가)
 # 사유(명령 글 포함)에 섞이면 경고로 낮추지 않음. 12-10 항목 522: 병합·merge·ready·approve 낱말 금지 뺌 —
-# ready·병합은 pr_guard 가 기계 조건으로 허용·거부만 내고 ask 를 내지 않으므로 낱말로 아침에 넘기지 않음
+# ready·병합은 pr_guard 가 기계 조건으로 판정. pr_guard 의 ask 는 번호·저장소를 못 푼 경우뿐이고, 그 ask 는 SOFT_ASK_RE 에 안 맞아 밤에는 deny 로 남음
 HARD_ASK_RE="force|push|게시|commit|커밋|jira|gh |curl|slack"
 
 policy() { awk -F'\t' -v k="$1" '$1 == k { print $2; exit }' "$POLICY" 2>/dev/null; }

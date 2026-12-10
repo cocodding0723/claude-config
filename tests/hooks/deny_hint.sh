@@ -44,10 +44,10 @@ r=$(dhj "$A" s3); printf '%s' "$r" | jq -e '.continue == false and (.stopReason 
 for _ in 1 2; do dhj "git stash drop/clear 차단됨." s3 >/dev/null; done; r=$(dhj "git stash drop/clear 차단됨." s3)
 [ "$(printf '%s' "$r" | jq -r '.continue')" = null ] && ok "다른 코드는 3회째도 계속" || ko "다른 코드 멈춤" "$r"
 
-# 승인 통과 뒤 초기화(12-10): reset 하면 다음 승인 거부는 첫 안내부터
-dhj "$A" s4 >/dev/null; dhj "$A" s4 >/dev/null
-python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import deny_hint; deny_hint.reset("s4", "approval")' "$H/lib"
-r=$(dhj "$A" s4); case "$(printf '%s' "$r" | jq -r '.hookSpecificOutput.permissionDecisionReason')" in *"회째"*) ko "초기화 뒤 첫 안내" "$r";; *) ok "승인 통과 뒤 횟수 초기화";; esac
+# ready·병합 조건 미충족(12-10 항목 522): 진행 중은 기다리라는 안내, 나머지는 조건 고침 안내
+r=$(dhr "o/r#5 병합 조건 미충족: CI 진행 중: Unity — gh pr checks 5 -R o/r --watch 로 끝날 때까지 기다린 뒤 한 번만 다시 실행. 조건"); case "$r" in "[pr-wait] "*"--watch"*) ok "진행 중 거부는 pr-wait·--watch 안내";; *) ko "pr-wait" "$r";; esac
+r=$(dhr "o/r#5 병합 조건 미충족: 충돌 있음. 조건"); case "$r" in "[pr-merge] "*"대신: "*) ok "병합 조건 미충족은 pr-merge";; *) ko "pr-merge" "$r";; esac
+r=$(dhr "o/r#5 ready 조건 미충족: 미해결 리뷰 스레드 1개. 조건"); case "$r" in "[pr-ready] "*) ok "ready 조건 미충족은 pr-ready";; *) ko "pr-ready" "$r";; esac
 
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

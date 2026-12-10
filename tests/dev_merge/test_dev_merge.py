@@ -24,8 +24,39 @@ class ReadyTest(unittest.TestCase):
     def test_draft_dev_ci_ok_passes_without_ai(self):
         self.assertEqual(dm.why_not_ready(R, 1, pr(draft=True, checks=CI)), "")
 
-    def test_main_base_blocked(self):
-        self.assertIn("대상 브랜치", dm.why_not_ready(R, 1, pr(draft=True, base="main")))
+    def test_ready_any_base(self):
+        """대상 브랜치 제한은 병합에만(ready 는 검토 시작)"""
+        self.assertEqual(dm.why_not_ready(R, 1, pr(draft=True, base="release/1.0", checks=CI)), "")
+
+    def test_ci_pending_says_watch(self):
+        why = dm.why_not_ready(R, 7, pr(draft=True, checks=[{"name": "Unity Tests", "status": "IN_PROGRESS", "conclusion": ""}]))
+        self.assertIn(dm.WAIT, why)
+        self.assertIn("gh pr checks 7", why)
+
+    def test_ci_failed_not_wait(self):
+        why = dm.why_not_ready(R, 7, pr(draft=True, checks=[{"name": "Unity Tests", "conclusion": "FAILURE"}]))
+        self.assertIn("CI 실패", why)
+        self.assertNotIn(dm.WAIT, why)
+
+    def test_table_repo_needs_ci(self):
+        self.assertIn("CI 검사 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=[])))
+
+    def test_no_ci_repo_passes(self):
+        """표 밖 저장소(CI 없음)는 있는 검사만 봄"""
+        self.assertEqual(dm.why_not_ready("o/ext", 1, pr(draft=True, checks=[])), "")
+        self.assertEqual(dm.why_not_merge("o/ext", 1, ["--merge"], pr(checks=[])), "")
+
+    def test_table_repo_needs_ai_gate(self):
+        self.assertIn("게이트 없음", dm.why_not_merge(R, 1, ["--merge"], pr(checks=CI)))
+
+    def test_unresolved_paginates(self):
+        pages = [{"data": {"repository": {"pullRequest": {"reviewThreads": {
+                    "pageInfo": {"hasNextPage": True, "endCursor": "c1"}, "nodes": [{"isResolved": False}] * 100}}}}},
+                 {"data": {"repository": {"pullRequest": {"reviewThreads": {
+                    "pageInfo": {"hasNextPage": False}, "nodes": [{"isResolved": False}, {"isResolved": True}]}}}}}]
+        with mock.patch.object(dm, "gh", side_effect=pages) as g:
+            self.assertEqual(dm.unresolved(R, 1), 101)
+        self.assertIn("c=c1", g.call_args_list[1][0][0])
 
     def test_other_repo_any_base(self):
         self.assertEqual(dm.why_not_ready("o/r", 1, pr(draft=True, base="main", checks=CI)), "")
@@ -37,7 +68,7 @@ class ReadyTest(unittest.TestCase):
         self.assertIn("스레드", dm.why_not_ready(R, 1, pr(draft=True, unresolved=2)))
 
     def test_fetch_fail_blocked(self):
-        self.assertIn("조회 실패", dm.common(R, None))
+        self.assertIn("조회 실패", dm.common(R, 1, None))
 
 
 class MergeTest(unittest.TestCase):
@@ -69,7 +100,7 @@ class MergeTest(unittest.TestCase):
         self.assertIn("draft", self.why(pr(draft=True)))
 
     def test_release_base_blocked(self):
-        self.assertIn("대상 브랜치", self.why(pr(base="release/1.0")))
+        self.assertIn("오너가 직접", self.why(pr(base="release/1.0")))
 
 
 class GuardTest(unittest.TestCase):

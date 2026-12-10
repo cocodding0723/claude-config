@@ -326,7 +326,7 @@ GH
 chmod +x "$FG/gh"; OLDPATH=$PATH; export PATH="$FG:$PATH"
 CIOK='{"name":"Unity Tests","conclusion":"SUCCESS"}'
 AIOK='{"name":"Review / a / 0","conclusion":"SUCCESS"},{"name":"Review / b / 0","conclusion":"SUCCESS"},{"name":"Review / c / 0","conclusion":"SUCCESS"},{"name":"AI Review Gate (3/3)","conclusion":"SUCCESS"}'
-fpr() { printf '{"state":"OPEN","isDraft":%s,"baseRefName":"main","headRefName":"feat/x","mergeable":"%s","mergeStateStatus":"%s","statusCheckRollup":[%s],"latestReviews":[]}' "$1" "${2:-MERGEABLE}" "${3:-CLEAN}" "${4:-$CIOK,$AIOK}"; }
+fpr() { printf '{"state":"OPEN","isDraft":%s,"baseRefName":"main","headRefName":"feat/x","mergeable":"%s","mergeStateStatus":"%s","statusCheckRollup":[%s],"latestReviews":[]}' "$1" "${2:-MERGEABLE}" "${3:-CLEAN}" "${4-$CIOK,$AIOK}"; }
 export FAKE_PR=""
 exp "pr-draft: ready 조회 실패는 거부" $PD 'gh pr ready 12' "$PR" deny
 FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "pr-draft: ready 조건 충족은 승인 카드 없이 통과" $PD 'gh pr ready 12' "$PR"
@@ -337,7 +337,21 @@ FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") FAKE_UNRES=1 exp "pr-draft: ready �
 FAKE_PR=$(fpr true MERGEABLE CLEAN '{"name":"Unity Tests","conclusion":"FAILURE"}') exp "pr-draft: ready 검사 실패면 거부" $PD 'gh pr ready 12' "$PR" deny
 FAKE_PR=$(fpr false) exp "merge: 조건 충족이면 승인 카드 없이 통과 + 인용 안내" $PD 'gh pr merge 12 --merge' "$PR" warn
 FAKE_PR=$(fpr false CONFLICTING DIRTY) exp "merge: 충돌 있으면 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
-FAKE_PR=$(fpr false MERGEABLE CLEAN "$CIOK") exp "merge: AI 리뷰 없으면 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
+FAKE_PR=$(fpr false MERGEABLE CLEAN "$CIOK,{\"name\":\"AI Review Gate (2/3)\",\"conclusion\":\"FAILURE\"}") exp "merge: AI 리뷰 게이트 실패면 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
+FAKE_PR=$(fpr false MERGEABLE CLEAN "$CIOK") exp "merge: 표 밖 저장소는 AI 게이트 없으면 그 조건 생략" $PD 'gh pr merge 12 --merge' "$PR" warn
+FAKE_PR=$(fpr true MERGEABLE CLEAN "") exp "pr-draft: 표 밖 저장소는 CI 없어도 ready 통과" $PD 'gh pr ready 12' "$PR"
+FAKE_PR=$(fpr false MERGEABLE CLEAN "") exp "merge: 표 밖 저장소는 CI 없어도 병합 통과" $PD 'gh pr merge 12 --merge' "$PR" warn
+FAKE_PR=$(fpr false) exp "merge: -R 이 앞에 와도 번호 해석" $PD 'gh -R Org/RepoA pr merge 12 --merge' "$PR" warn
+FAKE_PR=$(fpr true MERGEABLE CLEAN '{"name":"Unity Tests","status":"IN_PROGRESS","conclusion":""}') exp "pr-draft: 검사 진행 중이면 거부" $PD 'gh pr ready 12' "$PR" deny
+r=$(jq -cn --arg c 'gh pr ready 12' --arg d "$PR" '{tool_input:{command:$c},cwd:$d}' | FAKE_PR=$(fpr true MERGEABLE CLEAN '{"name":"Unity Tests","status":"IN_PROGRESS","conclusion":""}') HOME="$SB/home" bash "$H/$PD" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r" in *"진행 중"*"gh pr checks 12 -R Org/RepoA --watch"*) ok "pr-draft: 진행 중 거부 글에 --watch 안내";; *) ko "진행 중 안내" "$r";; esac
+# 표(dev_merge_repos.tsv) 저장소: CI·AI 게이트 필수, dev 밖 대상 병합은 오너가 직접. ready 는 대상과 무관
+DM="$H/lib/dev_merge_repos.tsv"; DMB=$(cat "$DM"); printf 'Org/RepoA\tdev\n' > "$DM"
+FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "dev-table: dev 밖(main) 대상도 ready 통과" $PD 'gh pr ready 12' "$PR"
+r=$(jq -cn --arg c 'gh pr merge 12 --merge' --arg d "$PR" '{tool_input:{command:$c},cwd:$d}' | FAKE_PR=$(fpr false) HOME="$SB/home" bash "$H/$PD" | jq -r '.hookSpecificOutput | .permissionDecision + " " + .permissionDecisionReason')
+case "$r" in "deny "*"오너가 직접"*) ok "dev-table: dev 밖 대상 병합은 거부 + 오너가 직접";; *) ko "dev-table 병합" "$r";; esac
+FAKE_PR=$(fpr true MERGEABLE CLEAN "") exp "dev-table: 표 저장소는 CI 없으면 ready 거부" $PD 'gh pr ready 12' "$PR" deny
+printf '%s\n' "$DMB" > "$DM"
 FAKE_PR=$(fpr false) FAKE_UNRES=2 exp "merge: 미해결 지적 있으면 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
 FAKE_PR=$(fpr false) exp "merge: --squash 거부" $PD 'gh pr merge 12 --squash' "$PR" deny
 FAKE_PR=$(fpr false) exp "merge: --admin 거부" $PD 'gh pr merge 12 --merge --admin' "$PR" deny
