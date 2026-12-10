@@ -348,7 +348,7 @@ def check(paths):
         files += [os.path.join(p, x) for x in sorted(os.listdir(p)) if x.endswith(".html")] if os.path.isdir(p) else [p]
     problems = []
     for p in files:
-        s = open(p).read()
+        s = re.sub(r"<!--.*?-->", "", open(p).read(), flags=re.S)
         n = len(re.findall(r'class="[^"]*\btodo\b', s))
         if n:
             problems.append({"file": p, "problem": f"작성 칸 {n}개가 남음", "fix": "해설을 쓰거나 \"없음 — 이유\" 로 바꾼다"})
