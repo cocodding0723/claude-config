@@ -79,7 +79,6 @@ Codex 기본 상태줄은 설치된 `codex-hud` 스킬로 설정한다. Claude �
 - 넘기지 않을 일: 설계·리뷰 판정·수용·사용자 결정 전달.
 - 명령: `~/.config/lrm-hubs/bot_chat.py send --hub <허브> --subject '<일>' --body '<범위·완료 기준·결과 받을 곳>'`. 내부는 `orca orchestration send --to bot:<봇> --type handoff` 이고, 같은 허브는 기존 대화방(`--chat <id>`)에 이어 붙는다. 대화방 id 는 `~/.config/lrm-hubs/bot-chats.json`, 조회는 `bot_chat.py get --hub <허브>`.
 - PR·CI 대기는 `orca automations watch-pr <owner/repo#n> --bot PR --prompt '<다음 단계·완료 기준>' --runs-in chat:<bot_chat.py get 값>` 로 봇에 맡기고 코디네이터는 기다리지 않는다(CI 끝·충돌·병합·리뷰 중 첫 사건에 1회 실행).
-- dev 대상 PR(12-09 자동 병합 폐지): AI 리뷰 지적 반영 → push·스레드 해결 → 재리뷰 → 지적 0·CI 통과·CLEAN 이면 ready·병합 승인을 오너에게 묻는다(항목 Needs you). 같은 지적 3회면 decide 카드로 묻는다.
 - PR 충돌(`pr_conflicted`)·리뷰 댓글(`review_comment`)은 봇이 담당 허브 코디네이터에게 handoff 로 넘긴다(등록 목록 `hubs/bot_automations.tsv`). 받은 코디네이터가 고칠 작업을 배정한다.
 - 본문에 범위(PR·카드·작업 공간)와 완료 기준(무엇이 되면 끝인지·실패하면 무엇을 보고할지)을 꼭 넣는다.
 

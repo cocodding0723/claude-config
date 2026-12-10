@@ -85,11 +85,10 @@
 
 ## 승인 경계 (11-13 사용자 D-CFGAPPLY '1. 전부 적용', 앞의 상충 문장보다 우선)
 - 승인 경계(사용자 11-13 D-CFGAPPLY, 앞의 상충 문장보다 우선): 무승인 = 작업 브랜치 push(일반)·열린 PR 갱신(본문·커밋 추가)·추천안이 있는 결정·개발 Firebase(loverevolutionmaker-dev) 쓰기·승인된 계획의 시트 쓰기(행 전체 단위·백업 먼저)·push 전 작업 브랜치 리베이스. 사용자 승인 = 훅이 무승인으로 허용하지 않는 draft PR 생성(결정 카드 `D-PR<해시>`)·Jira 이슈 생성(`D-JIRA<요약 해시>`)·Jira 상태 변경(`D-JST<이슈 키>`)(사용자 11-16, 훅이 기록 검사)·draft 해제(ready), 아래 PR draft 규칙. 사용자 직접 = dev/main 병합, 라이브 Firebase(읽기 포함), 강제 push(--force·--force-with-lease), CI 변수·시크릿 삭제. 그 밖 금지 유지: 서브모듈 수정, 다른 사람 PR·브랜치 수정, 이 Mac Unity(QA 촬영은 화면 잠금 해제 때만). 무승인 일은 할 때마다 decisions.tsv 기록.
-- PR draft 규칙(사용자 11-13 D-PRDRAFT): 새 PR 은 항상 `--draft` 로 게시한다(없으면 훅 `pr-draft-guard` 가 거부). draft 해제(`gh pr ready`·`gh api` 로 draft=false)는 그 PR 에 대한 사용자 승인(결정 카드 `D-RDY<PR번호>` 의 1번 답 또는 문서 사이트 병합 승인) 뒤에만 한다. 훅이 승인 기록을 읽어 검사하며 기록이 없으면 거부, 판정 불가는 확인을 띄운다. 새 draft PR 생성은 Orca 하위 작업 공간의 자기 작업 브랜치와 계획 승인된 기능의 통합 브랜치면 무승인이다(11-17·11-20). 그 밖은 사용자 승인이 필요하고 정확한 결정 번호는 훅 거부 메시지에 나온다.
+- PR draft·ready·병합(12-10 항목 522): 전역 CLAUDE.md 「PR 흐름」이 정본. 새 PR 은 `--draft`(pr-draft-guard), D-RDY 카드·로컬 QA 줄 요구는 폐기.
 - 사용자 승인이 필요한 것은 허브 창에 텍스트로 묻지 말고 `hub_report.py decide` Slack 카드로 올린다(허브 창의 질문은 사용자가 보지 못한다).
 - 문서 사이트 병합 승인 = 그 PR(기록된 헤드 커밋)에 대한 사용자 승인 기록이다. 병합을 누가 실행하는지는 기존 규칙 그대로다(사용자 직접 병합 대상은 계속 사용자가 한다). `사용자 원문: PR … 병합 승인(헤드 …) … (출처: 문서 사이트)` 줄은 이 승인 기록일 뿐 권한을 넓히지 않으며, PR 헤드가 바뀌면 승인은 무효라 다시 승인받는다. 문서 사이트는 병합·push 를 실행하지 않는다.
 - 로컬 게이트(사용자 11-13 D-LOCALGATE): 게임 저장소 push 는 `Tools/ci/local-gate.sh` 통과가 필수다. pre-push 훅이 강제하고 통과 기록(`~/.config/lrm-hubs/local-gate/<커밋>.<기준>.json`, 같은 커밋도 기준 브랜치가 다르면 다시 검사)을 남긴다. `--no-verify`·`core.hooksPath` 변경·`hooks.localGate=off` 는 우회라 금지(훅이 거부). 통과 기록은 `create-pr/scripts/gate-lines.sh` 로 PR 검증 절에 붙인다.
-- 로컬 QA(사용자 11-13 D-LOCALQA): 기능·화면·게임 흐름을 바꾸는 PR 은 ready 전환 요청(D-RDY 카드) 전에 로컬 Unity 로 관련 EditMode 시험과, 시트 데이터대로 그 장면을 돌린 녹화·캡처를 만들고 결과(`명령 — 결과`, 녹화 경로)를 PR 검증 절과 D-RDY 카드 본문 `로컬 QA:` 줄에 붙인다(녹화는 --file 첨부). 연출은 기존대로 사용자가 녹화를 확인한다. 도구·CI·문서 PR 은 로컬 게이트만 하고 `로컬 QA: 해당 없음(도구·CI·문서) — 게이트 통과 기록 커밋 <해시>` 로 쓴다. `decide_card.py` 가 D-RDY 카드에 이 줄이 없거나 근거가 없으면 거부한다.
 - 워커 지시서(task spec)에 한 줄 넣는다(11-16): AI 흔적 줄(Co-Authored-By AI·Generated with)은 커밋 메시지에 넣지 않음, 게임 저장소는 commit-msg 훅이 지움. 훅이 지워도 push 훅 흔적 검사는 최후 검사로 남는다.
 ```
 
