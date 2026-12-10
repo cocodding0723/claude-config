@@ -47,7 +47,19 @@ def base(path):
 
 
 # ---------- 코드 비교 (split_diff.py 를 일반화) ----------
+DECL_HEAD = r"\b(?:public|private|protected|internal|static|readonly|const|override|virtual|abstract|sealed|async|event|class|struct|enum|interface|record)\b[^=(;]*?\b"
+
+
+def decl_target(line, emph):
+    """이 줄이 선언하는 이름(한정자 뒤 첫 '=·(·;' 앞). 쓰임새는 칠하지 않음"""
+    for n in emph:
+        if re.search(DECL_HEAD + re.escape(n) + r"\b\s*(?:[(<=;{:]|=>|$)", line):
+            return n
+    return None
+
+
 def hl(line, emph):
+    target = decl_target(line, emph) if emph else None
     out, i = [], 0
     for m in TOK.finditer(line):
         out.append(E(line[i:m.start()])); x = E(m.group(0)); i = m.end()
@@ -55,21 +67,29 @@ def hl(line, emph):
         elif m.group(2): out.append(f'<span class="st">{x}</span>')
         elif m.group(3): out.append(f'<span class="nu">{x}</span>')
         elif m.group(4): out.append(f'<span class="kw">{x}</span>')
-        else: out.append(f"<mark>{x}</mark>" if m.group(0) in emph else x)
+        elif target and m.group(0) == target:
+            out.append(f"<mark>{x}</mark>"); target = None
+        else: out.append(x)
     out.append(E(line[i:]))
     return "".join(out)
 
 
-def code_block(path, h, emph):
+def pub_line(pubs):
+    if not pubs:
+        return '<div class="cb-n">새로 생긴 공개 이름: <span class="none">없음</span></div>'
+    return '<div class="cb-n">새로 생긴 공개 이름: ' + ", ".join(name_code(m) for m in pubs) + "</div>"
+
+
+def code_block(path, h, emph, pubs=()):
     texts = [r[s][1] for r in h["rows"] for s in ("old", "new") if r[s] and r[s][1].strip()]
     ind = min((len(t) - len(t.lstrip(" ")) for t in texts), default=0)
     trs = []
     if all(r["old"] is None for r in h["rows"]):
         # 새 파일: 왼쪽이 비므로 한 열로
-        trs = "".join(f'<tr><td class="n">{r["new"][0]}</td><td class="c">{hl(r["new"][1][ind:], emph)}</td></tr>' for r in h["rows"])
+        trs = "".join(f'<tr><td class="n">{r["new"][0]}</td><td class="c">{hl(r["new"][1][ind:], set())}</td></tr>' for r in h["rows"])
         loc = f'<code class="m">{E(h["func"])}</code>' if h.get("func") else ""
         return (f'<div class="cb"><div class="cb-h"><code class="f">{E(base(path))}</code>{loc}<span class="tag t-add">새 파일</span>'
-                f'<span class="why"></span></div>\n<div class="cb-s" tabindex="0"><table class="sd one"><colgroup><col style="width:3.6em"><col></colgroup><thead><tr>'
+                f'<span class="why"></span></div>\n{pub_line(pubs)}<div class="cb-s" tabindex="0"><table class="sd one"><colgroup><col style="width:3.6em"><col></colgroup><thead><tr>'
                 f'<th colspan="2">새 파일 전체</th></tr></thead><tbody>{trs}</tbody></table></div></div>')
     for r in h["rows"]:
         c = "" if r["kind"] == "ctx" else None
@@ -78,7 +98,7 @@ def code_block(path, h, emph):
             if x is None:
                 return '<td class="n e"></td><td class="c e"></td>'
             k = cls if c is None else ""
-            return f'<td class="n {k}">{x[0]}</td><td class="c {k}">{hl(x[1][ind:], emph)}</td>'
+            return f'<td class="n {k}">{x[0]}</td><td class="c {k}">{hl(x[1][ind:], emph if c is None else set())}</td>'
         trs.append("<tr>" + cell(r["old"], "d") + cell(r["new"], "a") + "</tr>")
     loc = f'<code class="m">{E(h["func"])}</code>' if h.get("func") else ""
     return (f'<div class="cb"><div class="cb-h"><code class="f">{E(base(path))}</code>{loc}'
@@ -86,28 +106,33 @@ def code_block(path, h, emph):
             f'<th colspan="2">변경 전</th><th colspan="2">변경 후</th></tr></thead><tbody>{"".join(trs)}</tbody></table></div></div>')
 
 
-def emph_names(f):
-    names = {d["name"] for d in f["types"]["new"]}
-    for c in f["cs_diff"]:
-        names |= set(c["members_added"]) | set(c["members_removed"])
-    return names
+KIND_CODE = {"type": ("c", "타입"), "method": ("m", "메서드"), "field": ("v", "필드"), "serialized": ("v", "직렬화 필드"), "property": ("v", "속성")}
+
+
+def name_code(m):
+    cls, label = KIND_CODE.get(m["kind"], ("v", m["kind"]))
+    return f'<code class="{cls}" title="{label}">{E(m["name"])}</code>' + (" <small>직렬화</small>" if m["kind"] == "serialized" else "")
+
+
+def emph_names(c):
+    """그 파일의 바뀐 줄에서 선언된 이름(타입·메서드·필드). 지역 변수·호출은 없음"""
+    return {m["name"] for m in c["members_added"]} | {m["name"] for m in c["members_removed"]}
 
 
 def code_section(f, limit=None, link=None):
     if not f["cs_diff"]:
         return none("이번 변경에 C# 파일이 없다")
-    emph = emph_names(f)
-    blocks = [(c["path"], h) for c in f["cs_diff"] for h in c["hunks"]]
+    blocks = [(c, h) for c in f["cs_diff"] for h in c["hunks"]]
     shown = blocks if limit is None else blocks[:limit]
     head = ('<p>C# 변경을 왼쪽 변경 전, 오른쪽 변경 후로 나란히 놓았다. 빨간 줄은 지워진 줄, 초록 줄은 더해진 줄, 색 없는 줄은 그대로인 앞뒤 줄이다. '
-            '줄 번호는 실제 파일의 줄이다. 노랗게 칠한 이름이 이번에 새로 생겼거나 없어진 것이다.</p>\n'
+            '줄 번호는 실제 파일의 줄이다. 노랗게 칠한 이름은 바뀐 줄에서 선언이 새로 생기거나 없어진 타입·메서드·필드다. 새 파일은 칠하지 않고 위에 새로 생긴 공개 이름을 적었다.</p>\n'
             '<p><small>프리팹(.prefab)은 줄 비교 대신 아래 프리팹 칸에 계층과 바뀐 값으로 풀었다. 좁은 화면에서는 표를 옆으로 밀어 본다.</small></p>')
     more = ""
     if len(shown) < len(blocks):
         more = f'<p class="back">전체 {len(blocks)}개 중 {len(shown)}개. 나머지는 <a href="{link}">코드 구조 상세</a>.</p>'
     files = "".join(f'<li><code class="f">{E(c["path"])}</code> {status_tag(c["status"])} 덩어리 {len(c["hunks"])}개</li>' for c in f["cs_diff"])
     return (head + f'\n<ul class="plain">{files}</ul>\n<div class="codes">\n'
-            + "\n".join(code_block(p, h, emph) for p, h in shown) + "\n</div>" + more)
+            + "\n".join(code_block(c["path"], h, emph_names(c), [m for m in c["members_added"] if m["public"]]) for c, h in shown) + "\n</div>" + more)
 
 
 def status_tag(s):
@@ -132,16 +157,18 @@ def class_section(f):
         rows.append(f'<tr><td class="k"><span class="tag t-warn">동명</span></td><td data-l="이름">{E(d["kind"])} <code class="c">{E(d["name"])}</code></td>'
                     f'<td data-l="상속">기준에 이미 선언: <code class="f">{E(base(d["declared_in"]))}</code></td><td data-l="파일"><code class="f">{E(base(d["file"]))}</code></td></tr>')
     bc = "".join(f'<li><code class="c">{E(b["name"])}</code> 상속·구현: {E(", ".join(b["before"]) or "없음")} → {E(", ".join(b["after"]) or "없음")}</li>' for b in t["base_changes"])
+    def names(ms, cap):
+        if not ms:
+            return "없음"
+        return ", ".join(name_code(m) for m in ms[:cap]) + (f" 외 {len(ms) - cap}개" if len(ms) > cap else "")
     mem = "".join(
-        f'<li><code class="f">{E(base(c["path"]))}</code> 추가 '
-        + (", ".join(f'<code class="v">{E(n)}</code>' for n in c["members_added"][:14]) or "없음")
-        + " · 제거 " + (", ".join(f'<code class="v">{E(n)}</code>' for n in c["members_removed"][:10]) or "없음") + "</li>"
+        f'<li><code class="f">{E(base(c["path"]))}</code> 추가 {names(c["members_added"], 14)}. 제거 {names(c["members_removed"], 10)}</li>'
         for c in f["cs_diff"] if c["members_added"] or c["members_removed"])
-    return (f'<p>새 타입 {len(t["new"])}개, 손댄 기존 타입 {len(t["changed"])}개. "변경" 은 그 타입이 든 파일이 바뀌었다는 뜻이고 선언이 바뀐 것은 아니다.</p>\n'
+    return (f'<p>새 타입 {len(t["new"])}개, 손댄 기존 타입 {len(t["changed"])}개. "변경" 은 그 타입의 선언 범위 안에 바뀐 줄이 있다는 뜻이다.</p>\n'
             '<div class="wrap" tabindex="0"><table class="cards"><thead><tr><th>구분</th><th>타입</th><th>상속·구현</th><th>파일</th></tr></thead><tbody>'
             + "".join(rows) + "</tbody></table></div>"
             + (f'\n<h3 style="margin-top:14px">상속이 바뀐 타입</h3><ul class="plain">{bc}</ul>' if bc else "")
-            + (f'\n<h3 style="margin-top:14px">선언이 늘거나 준 이름 <small>diff 의 선언 줄에서 셈. 근사값</small></h3><ul class="plain">{mem}</ul>' if mem else ""))
+            + (f'\n<h3 style="margin-top:14px">선언이 늘거나 준 이름 <small>바뀐 줄 중 한정자(public·private 등)가 붙은 선언만 셈. 색: 타입 파랑, 메서드 보라, 필드·속성 청록</small></h3><ul class="plain">{mem}</ul>' if mem else ""))
 
 
 def reuse_section(f):
@@ -150,8 +177,12 @@ def reuse_section(f):
         for v in p.get("variant_chain", []):
             rows.append(("재사용", f'<code class="f">{E(base(v["path"]))}</code>', f'<code class="f">{E(base(p["path"]))}</code> 의 바리언트 원본', "프리팹 m_SourcePrefab"))
     for r in f["types"]["reused"][:20]:
-        rows.append(("재사용", f'{E(r["kind"])} <code class="c">{E(r["name"])}</code>' + (' <span class="tag t-warn">동명 여럿</span>' if r["ambiguous"] else ""),
-                     "새 파일 " + ", ".join(f'<code class="f">{E(u)}</code>' for u in r["used_by"]), "이름 일치"))
+        where = "새 파일 " + ", ".join(f'<code class="f">{E(u)}</code>' for u in r["used_by"])
+        decl = ", ".join(f'<code class="f">{E(x)}</code>' for x in r["files"][:3]) + (f" 외 {len(r['files']) - 3}곳" if len(r["files"]) > 3 else "")
+        if r["certain"]:
+            rows.append(("재사용", f'{E(r["kind"])} <code class="c">{E(r["name"])}</code>', where, "선언 " + decl))
+        else:
+            rows.append(("추정", f'<code class="c">{E(r["name"])}</code>', where, f"이름 일치, 선언 후보 {len(r['files'])}곳: " + decl))
     for d in f["types"]["new"]:
         rows.append(("신규", f'{E(d["kind"])} <code class="c">{E(d["name"])}</code>', f'<code class="f">{E(base(d["file"]))}</code>', "diff"))
     for p in f["prefabs"]:
@@ -159,9 +190,9 @@ def reuse_section(f):
             rows.append(("신규", f'노드 <code class="n">{E(n)}</code>', f'<code class="f">{E(base(p["path"]))}</code>', "프리팹 diff"))
     if not rows:
         return none("새 파일·새 타입·바리언트가 없어 재사용 관계를 뽑을 것이 없다") + todo("코드에서 재사용한 기존 클래스가 있으면 적는다(해설).")
-    tag = {"재사용": "t-fact", "신규": "t-add"}
+    tag = {"재사용": "t-fact", "신규": "t-add", "추정": "t-warn"}
     body = "".join(f'<tr><td class="k"><span class="tag {tag[a]}">{a}</span></td><td data-l="이름">{b}</td><td data-l="어디">{c}</td><td data-l="출처">{d}</td></tr>' for a, b, c, d in rows)
-    return ('<p><span class="tag t-fact">사실</span> 아래 표는 도구가 뽑았다. 새 파일이 이름으로 참조하는 기존 타입은 이름 일치로 찾았으므로 동명 표시가 있으면 확인이 필요하다.</p>\n'
+    return ('<p><span class="tag t-fact">사실</span> 아래 표는 도구가 뽑았다. 새 파일이 참조하는 기존 타입은 저장소 안 선언 파일이 하나일 때만 재사용(사실)으로 두고 선언 파일을 적었다. 같은 이름이 여러 곳에 선언되면 <span class="tag t-warn">추정</span> 이다.</p>\n'
             '<div class="wrap" tabindex="0"><table class="cards"><thead><tr><th>구분</th><th>이름</th><th>어디에 썼나</th><th>출처</th></tr></thead><tbody>'
             + body + "</tbody></table></div>")
 
@@ -314,7 +345,7 @@ def render(f, out, since):
     over = fill(tpl("overview.html"), CSS=css, TITLE=E(f"{name} 변경 문서"), SEARCH=E(search), KIND="설명", H1=h1,
                 META=meta(f, "개요"), SINCE=sincehtml, DETAILS=det, STATS=stats(f), CLASS=class_section(f),
                 CODE=code_section(f, OVERVIEW_HUNK_MAX if "code" in links else None, links.get("code")),
-                REUSE=reuse_section(f), PREFAB=prefab_section(f, OVERVIEW_TREE_MAX if "prefab" in links else 10 ** 6, links.get("prefab")))
+                REUSE=reuse_section(f), PROOF_ATTR=' data-needs-video="1"' if any(x["path"].endswith(VIDEO_EXT) for x in f["files"]) else "", PREFAB=prefab_section(f, OVERVIEW_TREE_MAX if "prefab" in links else 10 ** 6, links.get("prefab")))
     written = [os.path.join(out, "index.html")]
     with open(written[0], "w") as fp:
         fp.write(over)
@@ -341,6 +372,10 @@ def design(out, title, since):
     return [out]
 
 
+# 녹화가 있어야 하는 변경: 프리팹·씬·셰이더·UI
+VIDEO_EXT = (".prefab", ".unity", ".shader", ".shadergraph", ".uxml", ".uss")
+
+
 def check(paths):
     """남은 작성 칸·빈 칸·뼈대 태그를 셈"""
     files = []
@@ -362,6 +397,11 @@ def check(paths):
             problems.append({"file": p, "problem": "허용되지 않은 외부 스크립트", "fix": "cdnjs·jsdelivr·unpkg 의 고정 버전만 쓴다"})
         for sec in re.findall(r"<section[^>]*>\s*<h2>.*?</h2>\s*</section>", s, re.S):
             problems.append({"file": p, "problem": "내용 없는 칸: " + re.sub("<[^>]+>", "", sec)[:30].strip(), "fix": "내용 또는 \"없음 — 이유\""})
+    texts = {p: open(p).read() for p in files}
+    needs = [p for p, s in texts.items() if "data-needs-video" in s]
+    if needs and not any("<video" in s for s in texts.values()):
+        problems.append({"file": needs[0], "problem": "프리팹·셰이더·UI 가 바뀐 변경인데 녹화(<video>)가 없음",
+                         "fix": "검증 단계 녹화를 아티팩트 자산으로 올려 <video> 로 넣는다. 이유 한 줄로는 통과하지 않는다"})
     return files, problems
 
 

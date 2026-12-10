@@ -307,7 +307,8 @@ DECL = re.compile(
 
 
 def strip_cs(src):
-    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    # 줄 번호를 지키려고 여러 줄 주석은 줄바꿈만 남김
+    src = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), src, flags=re.S)
     src = re.sub(r"//[^\n]*", "", src)
     src = re.sub(r'@"(?:[^"]|"")*"', '""', src)
     src = re.sub(r'"(?:\\.|[^"\\\n])*"', '""', src)
@@ -332,8 +333,12 @@ def split_bases(s):
 
 def decls(src):
     res = []
-    for m in DECL.finditer(strip_cs(src)):
-        res.append({"kind": m.group(2), "name": m.group(3), "generic": m.group(4) or "", "bases": split_bases(m.group(5))})
+    s = strip_cs(src)
+    for m in DECL.finditer(s):
+        res.append({"kind": m.group(2), "name": m.group(3), "generic": m.group(4) or "", "bases": split_bases(m.group(5)),
+                    "line": s.count("\n", 0, m.start(3)) + 1})
+    for i, d in enumerate(res):
+        d["end"] = res[i + 1]["line"] if i + 1 < len(res) else 10 ** 9
     return res
 
 
@@ -390,19 +395,38 @@ def cs_hunks(base, head, old_path, new_path):
     return out
 
 
-MEMBER = re.compile(r"^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|private|protected|internal|static|readonly|override|virtual|async|sealed|abstract|const|new|partial)\s+)*"
-                    r"[\w<>\[\],.? ]+?\s+([A-Za-z_]\w*)\s*(?:\(|=|;|\{|=>)")
+# 선언 줄만: 접근·저장 한정자가 하나 이상 있어야 함(지역 변수·호출 배제)
+MOD = r"(?:public|private|protected|internal|static|readonly|override|virtual|async|sealed|abstract|const|new|partial|event|extern|unsafe|volatile)"
+MEMBER = re.compile(r"^\s*((?:\[[^\]]*\]\s*)*)((?:" + MOD + r"\s+)+)(?!class\b|struct\b|interface\b|enum\b|record\b)"
+                    r"([\w<>\[\],.?() ]+?\s+)?([A-Za-z_]\w*)\s*(\(|<[^>]*>\s*\(|=>|=|;|\{)")
+TYPE_DECL = re.compile(r"\b(record\s+struct|record\s+class|class|struct|interface|enum|record)\s+([A-Za-z_]\w*)")
 
 
-def member_names(lines):
-    names = set()
+def member_decls(lines):
+    """{이름: {kind, public}}. kind: type | method | field | serialized | property"""
+    out, prev_attr = {}, ""
     for l in lines:
-        if l.lstrip().startswith(("using ", "return ", "//")):
+        st = l.strip()
+        if st.startswith(("using ", "//", "return ")):
+            continue
+        if re.fullmatch(r"(\[[^\]]*\]\s*)+", st):
+            prev_attr = st
+            continue
+        tm = TYPE_DECL.search(strip_cs(l))
+        if tm and re.match(r"^\s*(?:\[[^\]]*\]\s*)*(?:" + MOD + r"\s+)*(class|struct|interface|enum|record)\b", strip_cs(l)):
+            out[tm.group(2)] = {"kind": "type", "public": "public" in l[:l.find(tm.group(1))]}
+            prev_attr = ""
             continue
         m = MEMBER.match(l)
-        if m and len(m.group(1)) > 1 and m.group(1) not in ("return", "new", "if", "else", "var", "for", "foreach", "while", "continue", "break", "using", "throw"):
-            names.add(m.group(1))
-    return names
+        if m:
+            attrs, mods, name, tail = m.group(1) + prev_attr, m.group(2), m.group(4), m.group(5)
+            if m.group(3) is None and tail != "(":
+                prev_attr = ""
+                continue
+            kind = "method" if tail.endswith("(") else ("property" if tail in ("{", "=>") else ("serialized" if "SerializeField" in attrs else "field"))
+            out[name] = {"kind": kind, "public": "public" in mods}
+        prev_attr = ""
+    return out
 
 
 # ---------- 대상 ----------
@@ -520,6 +544,12 @@ def build(args):
     for row in ns:
         if row[-1].endswith(".prefab"):
             out["prefabs"].append(prefab_facts(row[0], row, idx_h, idx_b, base, head, args.pkg, cache, args.tree_max))
+    hunks_of = {}
+    t = time.time()
+    for row in ns:
+        if row[-1].endswith(".cs"):
+            hunks_of[row[-1]] = cs_hunks(base, head, row[1], row[-1])
+    lap("C# diff", t)
     # 타입
     tidx = type_index(base)
     t = time.time()
@@ -531,9 +561,16 @@ def build(args):
         src = git("show", f"{head}:{path}")
         ds = decls(src)
         old = {} if s0[0] == "A" else {d["name"]: d for d in decls(git("show", f"{base}:{row[1]}"))}
+        hs = hunks_of.get(path, [])
+        new_ln = {r["new"][0] for h in hs for r in h["rows"] if r["kind"] == "chg" and r["new"]}
+        old_ln = {r["old"][0] for h in hs for r in h["rows"] if r["kind"] == "chg" and r["old"]}
         for d in ds:
             d["file"] = path
             if d["name"] in old:
+                o = old[d["name"]]
+                # 같은 파일에 있었을 뿐인 타입은 뺌: 선언 범위 안에 바뀐 줄이 있어야 함
+                if not any(d["line"] <= n < d["end"] for n in new_ln) and not any(o["line"] <= n < o["end"] for n in old_ln):
+                    continue
                 changed_t.append(d)
                 if sorted(old[d["name"]]["bases"]) != sorted(d["bases"]):
                     base_ch.append({"name": d["name"], "before": old[d["name"]]["bases"], "after": d["bases"]})
@@ -544,7 +581,8 @@ def build(args):
                 new_t.append(d)
         if s0[0] == "A":
             own = {d["name"] for d in ds}
-            for tk in set(re.findall(r"\b[A-Z][A-Za-z0-9_]{2,}\b", strip_cs(src))) - own:
+            # 앞이 "." 인 이름(Mathf.Max 같은 멤버 접근)은 타입 참조가 아님
+            for tk in set(re.findall(r"(?<![.\w])[A-Z][A-Za-z0-9_]{2,}\b", strip_cs(src))) - own:
                 if tk in tidx:
                     reuse.setdefault(tk, set()).add(os.path.basename(path))
     newset = {d["name"] for d in new_t}
@@ -556,21 +594,20 @@ def build(args):
             where.append("새 타입" if bn in newset else ("기존 " + tidx[bn][0][1] if bn in tidx else "외부"))
         d["base_origin"] = where
     out["types"] = {"new": new_t, "changed": changed_t, "same_name": partial_t, "base_changes": base_ch,
-                    "reused": [{"name": k, "kind": tidx[k][0][0], "file": tidx[k][0][1], "used_by": sorted(v),
-                                "ambiguous": len({f for _, f in tidx[k]}) > 1}
+                    "reused": [{"name": k, "kind": tidx[k][0][0], "files": sorted({f for _, f in tidx[k]}), "used_by": sorted(v),
+                                "certain": len({f for _, f in tidx[k]}) == 1}
                                for k, v in sorted(reuse.items(), key=lambda kv: -len(kv[1])) if k not in newset]}
     lap("C# 파싱", t)
-    t = time.time()
     for row in ns:
         if not row[-1].endswith(".cs"):
             continue
-        hunks = cs_hunks(base, head, row[1], row[-1])
+        hunks = hunks_of[row[-1]]
         dels = [r["old"][1] for h in hunks for r in h["rows"] if r["kind"] == "chg" and r["old"]]
         adds = [r["new"][1] for h in hunks for r in h["rows"] if r["kind"] == "chg" and r["new"]]
-        da, dd = member_names(adds), member_names(dels)
+        da, dd = member_decls(adds), member_decls(dels)
         out["cs_diff"].append({"path": row[-1], "status": row[0][0], "hunks": hunks,
-                               "members_added": sorted(da - dd), "members_removed": sorted(dd - da)})
-    lap("C# diff", t)
+                               "members_added": [{"name": n, **da[n]} for n in sorted(set(da) - set(dd))],
+                               "members_removed": [{"name": n, **dd[n]} for n in sorted(set(dd) - set(da))]})
     out["timing"] = {k: round(v, 2) for k, v in TIMES.items()}
     out["timing"]["전체"] = round(time.time() - t_all, 2)
     return out
