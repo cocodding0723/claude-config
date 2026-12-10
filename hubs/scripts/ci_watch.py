@@ -43,7 +43,7 @@ SEEN = "_seen"
 REVIEWER_ERROR = "리뷰어 오류(재실행 대상)"
 HEAD = "_head"  # 마지막으로 본 PR 머리 커밋
 FAIL_SENT = "_fail_sent"
-ADV_HEAD = "_adv_head"  # 적대적 리뷰를 띄운 head 커밋. 묶음 PR 당 1회(fixup 마다 재실행 안 함)
+ADV_HEAD = "_adv_head"  # 적대적 리뷰를 띄운 head 커밋. 새 커밋이 조건을 다시 맞추면 재실행(ready 관문이 머리 커밋 결과를 봄)
 ADV_BRANCH = re.compile(os.environ.get("LRM_ADV_BRANCH", r"(^|/)bundle-"))  # 묶음 PR 브랜치
 ADV_LABEL = os.environ.get("LRM_ADV_LABEL", "bundle")
 def adv_conf(key, default):
@@ -300,18 +300,21 @@ def is_bundle(pr):
 
 def adv_due(pr, verdict):
     """적대적 리뷰를 띄울 때인가. ① ready 로 처음 보임(ADV_SCOPE=bundle 이면 묶음 PR 만)
-    ② 묶음 아닌 draft PR 의 CI 가 처음 통과(ready 전 1회). 코디네이터 밖 작업자 PR 도 ready 전에 리뷰되게(오너 12-04). ADV_DRAFT=off 로 끔"""
+    ② draft PR 의 CI 가 통과(묶음 포함, ready 관문이 정적 분석 결과를 요구해 ready 전에 돌아야 함). 코디네이터 밖 작업자 PR 도 ready 전에 리뷰되게(오너 12-04). ADV_DRAFT=off 로 끔"""
     if not pr.get("isDraft"):
         return adv_scope() != "bundle" or is_bundle(pr)
-    return verdict == "pass" and not is_bundle(pr) and adv_conf("ADV_DRAFT", "on") != "off"
+    return verdict == "pass" and adv_conf("ADV_DRAFT", "on") != "off"
 
 
 def start_adv(pr, prev, baseline, dry, verdict=None):
-    """조건(adv_due)이 처음 맞으면 적대적 리뷰를 백그라운드로 PR 당 1회. fixup 커밋마다 재실행 안 함.
+    """조건(adv_due)이 맞는 새 head 마다 적대적 리뷰를 백그라운드로 1회(같은 커밋 재실행 없음).
     비용 상한은 adv_review.py 의 ADV_DAILY_MAX. 다시 돌리려면 adv_review.py --pr N"""
     head = pr.get("headRefOid")
-    if not head or prev.get(ADV_HEAD) or not adv_due(pr, verdict):
+    if not head or prev.get(ADV_HEAD) == head or not adv_due(pr, verdict):
         return
+    lock = DIR / "adv-review.lock"
+    if not baseline and not dry and lock.exists() and time.time() - lock.stat().st_mtime < 7200:
+        return  # 다른 리뷰가 도는 중이면 띄워도 종료 코드 3 으로 건너뜀 → head 를 적지 않고 다음 주기에 다시
     if not baseline:
         if dry:
             print(f"--- adv\nPR #{pr['number']} 적대적 리뷰 시작 예정 ({head[:12]})")
@@ -351,7 +354,7 @@ def main():
         sha = pr.get("headRefOid")
         if sha and prev.get(HEAD) not in (None, sha):
             # 새 커밋: 검사별 결론·PR 결론을 비워 같은 검사의 재실패도 다시 알림. 리뷰 지적·실패 전달 기록은 유지
-            prev = {k: v for k, v in prev.items() if k in (SEEN, FAIL_SENT, ADV_HEAD)}  # 적대적 리뷰는 PR 당 1회라 유지
+            prev = {k: v for k, v in prev.items() if k in (SEEN, FAIL_SENT, ADV_HEAD)}  # 같은 커밋 재실행을 막으려 유지
         if sha:
             prev[HEAD] = sha
         mine = list(filter(watched, checks))

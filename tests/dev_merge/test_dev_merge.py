@@ -1,6 +1,7 @@
 """ready·병합 기계 조건 판정 시험. gh 는 부르지 않고 PR 정보를 직접 넘김."""
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -15,9 +16,57 @@ AI = [{"name": f"Review / {r} / 0", "conclusion": "SUCCESS"} for r in ("correctn
      [{"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS"}]
 
 
-def pr(draft=False, base="dev", checks=None, reviews=(), unresolved=0, mergeable="MERGEABLE", status="CLEAN"):
-    return {"state": "OPEN", "isDraft": draft, "baseRefName": base, "mergeable": mergeable, "mergeStateStatus": status,
+HEAD = "a" * 40
+HUB = tempfile.mkdtemp(prefix="dm-hub.")
+
+
+def setUpModule():
+    """ready 증거(정적 분석·로컬 검증) 기록을 PR 1·7 머리 커밋에 깔아 둠"""
+    os.environ["LRM_HUB_DIR"] = HUB
+    os.makedirs(os.path.join(HUB, "ci-review"), exist_ok=True)
+    os.makedirs(os.path.join(HUB, "local-verify"), exist_ok=True)
+    for n in (1, 7):
+        open(os.path.join(HUB, "ci-review", f"PR-{n}-{HEAD[:12]}-adv.md"), "w").close()
+    open(os.path.join(HUB, "local-verify", f"{HEAD[:12]}.json"), "w").close()
+
+
+def pr(draft=False, base="dev", checks=None, reviews=(), unresolved=0, mergeable="MERGEABLE", status="CLEAN", head=HEAD):
+    return {"state": "OPEN", "headRefOid": head, "isDraft": draft, "baseRefName": base, "mergeable": mergeable, "mergeStateStatus": status,
             "statusCheckRollup": CI + AI if checks is None else checks, "latestReviews": list(reviews), "unresolved": unresolved}
+
+
+class EvidenceTest(unittest.TestCase):
+    def test_no_static_result_denied_with_command(self):
+        why = dm.why_not_ready(R, 5, pr(draft=True, checks=CI))
+        self.assertIn("정적 분석 기록 없음", why)
+        self.assertIn(f"adv_review.py --pr 5 --head {HEAD}", why)
+        self.assertNotIn("로컬 검증", why)
+
+    def test_no_local_record_denied_with_command(self):
+        b = "b" * 40
+        open(os.path.join(HUB, "ci-review", f"PR-1-{b[:12]}-adv.md"), "w").close()
+        with mock.patch.object(dm, "code_changed", return_value=True):
+            why = dm.why_not_ready(R, 1, pr(draft=True, checks=CI, head=b))
+        self.assertIn("로컬 검증 기록 없음", why)
+        self.assertIn("lrm-verify gate", why)
+        self.assertNotIn("정적 분석", why)
+
+    def test_doc_only_commits_after_record_pass(self):
+        with mock.patch.object(dm, "gh", return_value=["docs/a.md", "x.png"]):
+            self.assertEqual(dm.why_not_ready(R, 1, pr(draft=True, checks=CI, head="c" * 40)), "")
+
+    def test_code_commit_after_record_denied(self):
+        with mock.patch.object(dm, "gh", return_value=["docs/a.md", "A.cs"]):
+            self.assertIn("기록 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=CI, head="c" * 40)))
+
+    def test_other_repo_needs_no_record(self):
+        self.assertEqual(dm.why_not_ready("o/ext", 5, pr(draft=True, checks=[])), "")
+
+    def test_deny_hint_code(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "claude", "hooks", "lib"))
+        import deny_hint
+        code = next(c for c, pat, _ in deny_hint.HINTS if __import__("re").search(pat, "o#1 ready 조건 미충족: 정적 분석 기록 없음 — x"))
+        self.assertEqual(code, "pr-evidence")
 
 
 class ReadyTest(unittest.TestCase):

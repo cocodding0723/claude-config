@@ -744,6 +744,16 @@ def observe_plan(repo, base):
     return "\n".join(lines)
 
 
+def record(report, rc):
+    """ready 관문(pr_guard)이 찾는 로컬 검증 기록. 내용 판정 없이 커밋별 1개"""
+    d = Path(os.environ.get("LRM_HUB_DIR") or Path.home() / ".config/lrm-hubs") / "local-verify"
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{report['head'][:12]}.json").write_text(json.dumps({**report, "rc": rc, "at": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False))
+    except OSError as e:
+        print(f"lrm-verify: 검증 기록 쓰기 실패 {d}: {e}", file=sys.stderr)
+
+
 def finish(report, path, rc):
     report["total_seconds"] = round(sum(s.get("seconds", 0) for s in report["steps"]), 1)
     if path:
@@ -803,6 +813,8 @@ def main(argv=None):
             rc |= run_impact(repo, a.base, report)
             if a.md or a.cmd == "impact":
                 print(impact_md(report["steps"][-1]))
+        if a.cmd == "gate":
+            record(report, rc)
         return finish(report, a.report, rc)
     except EnvError as e:
         print(f"lrm-verify 환경: {e}", file=sys.stderr)
