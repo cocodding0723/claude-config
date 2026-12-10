@@ -64,5 +64,28 @@ class TopicTest(Base):
         self.assertEqual(oi.close_feature("lrm-1", "main", "feat-mail"), 2)
 
 
+class ClosedTest(Base):
+    def test_report_after_close_feature_comments_closed_item(self):
+        self.put("hub:feat-mail", "H")
+        oi.close_feature("lrm-1", "main", "feat-mail")
+        self.status["H"] = "done"
+        self.assertEqual(oi.deliver(rep(card="lrm-1.3")), "H")
+        self.assertEqual(self.added, [])
+        self.assertEqual(self.comments[-1][0], "H")
+
+    def test_closed_item_error_falls_back_to_comment(self):
+        self.put("hub:feat-mail", "H")
+        self.status["H"] = "done"
+        with mock.patch.object(oi, "_deliver", side_effect=oi.ItemError("closed")):
+            self.assertEqual(oi.deliver(rep()), "H")
+        self.assertEqual(self.added, [])
+
+    def test_decide_on_closed_feature_opens_new_item(self):
+        self.put("hub:feat-mail", "H")
+        self.status["H"] = "done"
+        with mock.patch.object(oi, "_deliver", lambda r, stream: oi.ensure(oi.topic_of(r), "결정", stream)):
+            self.assertEqual(oi.deliver(rep(kind="decide")), "N1")
+
+
 if __name__ == "__main__":
     unittest.main()
