@@ -168,6 +168,7 @@ hubs/scrum-share.example.md	.config/lrm-hubs/scrum-share.example.md	link
 hubs/scripts/set_main_terminal.sh	.config/lrm-hubs/set_main_terminal.sh	link
 hubs/scripts/unity_slot.sh	.config/lrm-hubs/unity_slot.sh	link
 hubs/scripts/unity-run	.config/lrm-hubs/unity-run	link
+hubs/scripts/device_test.py	.config/lrm-hubs/device_test.py	link
 hubs/scripts/unity_res.py	.config/lrm-hubs/unity_res.py	link
 hubs/scripts/feature_open.sh	.config/lrm-hubs/feature_open.sh	link
 hubs/scripts/feature_close.sh	.config/lrm-hubs/feature_close.sh	link

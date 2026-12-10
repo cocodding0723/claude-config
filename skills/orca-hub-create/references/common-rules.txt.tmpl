@@ -5,7 +5,7 @@
 2. 사실은 근거와 함께: 화면 인용·시각·파일·해시를 적고 추정은 구분한다.
 3. 워커는 기본 1명이 순차 카드를 이어 받는다. 파일이 겹치지 않는 독립 카드 2장 이상일 때만 병렬(pick_host.sh 상한). 끝난 워커는 바로 닫는다.
 4. 카드는 board-claim <카드> <이름> 뒤 착수, 병합·완료는 board-merge <카드> <작업자>. git merge·bd close 직접 금지. 증거는 board-run 으로만. dev 반영 전 board-merge-check.
-5. 워커 반납 release_ws.sh, 허브당 하위 공간 20개 이하. Unity 는 unity-run 으로만(직접 acquire/release 금지).
+5. 워커 반납 release_ws.sh, 허브당 하위 공간 20개 이하. Unity 는 unity-run 으로만(직접 acquire/release 금지). 실기기 확인은 device_test.py 로 기기를 잡고(lock acquire·release), 로그인은 익명만(실계정 금지), 앱 삭제는 사람 승인 뒤.
 6. 사용자 원문 보존: 전달·결정 기록에 사용자 말을 그대로 옮긴다.
 7. 쉬운 말 보고: 처음 보는 사람 기준, 내부 기호 금지, 결정은 배경·선택지·추천.
 8. 서브모듈·라이브·다른 사람 PR 은 건드리지 않는다. AI 흔적 금지: 커밋·PR 에 Co-Authored-By·Generated with 를 넣지 않는다(ai-trace-guard).
