@@ -30,8 +30,12 @@ def setUpModule():
     open(os.path.join(HUB, "local-verify", f"{HEAD[:12]}.json"), "w").close()
 
 
-def pr(draft=False, base="dev", checks=None, reviews=(), unresolved=0, mergeable="MERGEABLE", status="CLEAN", head=HEAD):
-    return {"state": "OPEN", "headRefOid": head, "isDraft": draft, "baseRefName": base, "mergeable": mergeable, "mergeStateStatus": status,
+DOC = "변경 문서: https://claude.ai/artifact/abc-123"
+
+
+def pr(draft=False, base="dev", checks=None, reviews=(), unresolved=0, mergeable="MERGEABLE", status="CLEAN", head=HEAD,
+       body=DOC, comments=(), files=("A.cs",)):
+    return {"body": body, "comments": [{"body": c} for c in comments], "files": [{"path": f} for f in files],"state": "OPEN", "headRefOid": head, "isDraft": draft, "baseRefName": base, "mergeable": mergeable, "mergeStateStatus": status,
             "statusCheckRollup": CI + AI if checks is None else checks, "latestReviews": list(reviews), "unresolved": unresolved}
 
 
@@ -193,17 +197,164 @@ class MergeTest(unittest.TestCase):
     def test_draft_blocked(self):
         self.assertIn("draft", self.why(pr(draft=True)))
 
+    def test_no_doc_link_blocked(self):
+        why = self.why(pr(body="본문"))
+        self.assertIn("변경 문서 링크 없음", why)
+        self.assertIn("doc-kit", why)
+
+    def test_doc_link_in_comment_passes(self):
+        self.assertEqual(self.why(pr(body="", comments=["변경 문서 https://claude.ai/code/artifact/0f-9"])), "")
+
+    def test_artifact_without_doc_word_blocked(self):
+        """다른 아티팩트(게임·리뷰 퀴즈 등) 링크만으로는 통과 못 함"""
+        self.assertIn("변경 문서 링크 없음", self.why(pr(body="PR 게임: https://claude.ai/artifact/q1\n변경 문서는 나중에")))
+
+    def test_txt_or_image_needs_link(self):
+        for f in ("notes.txt", "a.png"):
+            self.assertIn("변경 문서 링크 없음", self.why(pr(body="", files=(f,))), f)
+
+    def test_doc_only_pr_needs_no_link(self):
+        self.assertEqual(self.why(pr(body="", files=("docs/a.md", "README.md"))), "")
+
+    def test_stale_draft_gate_failure_ignored(self):
+        """#1751·#1760 실제 검사 목록: 옛 실행의 게이트 실패가 남아도 최신 실행이 성공이면 통과"""
+        import json
+        for n in (1751, 1760):
+            with open(os.path.join(HERE, "fixtures", f"rollup-{n}.json"), encoding="utf-8") as f:
+                self.assertEqual(self.why(pr(checks=json.load(f))), "", n)
+
+    def test_latest_gate_failure_blocked(self):
+        old = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "detailsUrl": "https://x/actions/runs/1/job/1"}
+        new = {"name": "AI Review Gate (3/3)", "conclusion": "FAILURE", "detailsUrl": "https://x/actions/runs/2/job/2"}
+        self.assertIn("AI", self.why(pr(checks=CI + AI[:3] + [old, new])))
+
+    def test_late_all_skipped_run_ignored(self):
+        ok = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "detailsUrl": "https://x/actions/runs/1/job/1"}
+        skip = {"name": "AI Review Gate (3/3)", "conclusion": "SKIPPED", "detailsUrl": "https://x/actions/runs/2/job/2"}
+        revs = [dict(c, detailsUrl="https://x/actions/runs/1/job/9") for c in AI[:3]]
+        self.assertEqual(self.why(pr(checks=CI + revs + [ok, skip])), "")
+
+    def test_new_run_without_gate_waits(self):
+        """최신 실행의 리뷰어만 뜨고 게이트가 아직 없으면 옛 실행 성공으로 통과하지 않음"""
+        old = [dict(c, detailsUrl="https://x/actions/runs/1/job/1") for c in AI]
+        new = {"name": "Review / correctness / 0", "conclusion": "", "detailsUrl": "https://x/actions/runs/2/job/2"}
+        why = self.why(pr(checks=CI + old + [new]))
+        self.assertIn(dm.WAIT, why)
+
+    def test_finished_run_without_gate_uses_earlier(self):
+        """끝난 최신 실행의 게이트가 SKIPPED·다른 이름이면 영구 대기 대신 게이트 있는 전 실행을 봄"""
+        old = [dict(c, detailsUrl="https://x/actions/runs/1/job/1") for c in AI]
+        for gate in ({"name": "AI Review Gate (3/3)", "conclusion": "SKIPPED"}, {"name": "AI Review self-check gate", "conclusion": "SUCCESS"}):
+            new = [{"name": "Review / correctness / 0", "conclusion": "SUCCESS", "detailsUrl": "https://x/actions/runs/2/job/2"},
+                   dict(gate, detailsUrl="https://x/actions/runs/2/job/3")]
+            self.assertEqual(self.why(pr(checks=CI + old + new)), "", gate)
+
+    def test_finished_run_failed_reviewer_blocked(self):
+        """끝난 최신 실행의 리뷰어가 실패·취소·시간 초과면 게이트가 없어도 옛 성공 실행으로 넘어가지 않음"""
+        old = [dict(c, detailsUrl="https://x/actions/runs/1/job/1") for c in AI]
+        for bad in ("FAILURE", "CANCELLED", "TIMED_OUT"):
+            new = [{"name": "Review / correctness / 0", "conclusion": bad, "detailsUrl": "https://x/actions/runs/2/job/2"},
+                   {"name": "AI Review Gate (3/3)", "conclusion": "SKIPPED", "detailsUrl": "https://x/actions/runs/2/job/3"}]
+            why = self.why(pr(checks=CI + old + new))
+            self.assertIn("최신 AI 리뷰 실행 실패", why, bad)
+            self.assertIn("gh run rerun", why)
+
+    def test_finished_run_no_gate_anywhere_blocked(self):
+        new = [{"name": "Review / correctness / 0", "conclusion": "SUCCESS", "detailsUrl": "https://x/actions/runs/2/job/2"}]
+        why = self.why(pr(checks=CI + new))
+        self.assertIn("AI", why)
+        self.assertNotIn(dm.WAIT, why)
+
+    def test_skipped_alt_gate_passes(self):
+        skip = {"name": "AI Review Gate (3/3)", "conclusion": "SKIPPED"}
+        self.assertEqual(self.why(pr(checks=CI + AI + [skip])), "")
+
+    def test_only_skipped_gate_blocked(self):
+        self.assertIn("AI", self.why(pr(checks=CI + AI[:3] + [{"name": "AI Review Gate (3/3)", "conclusion": "SKIPPED"}])))
+
+    def test_over_100_files_no_exception(self):
+        info = dict(pr(body="", files=("docs/a.md",)), changedFiles=150)
+        self.assertIn("변경 문서 링크 없음", self.why(info))
+
+    def test_app_generated_only_needs_no_link(self):
+        info = dict(pr(body="", files=("Tools/game-data/data/a.json", "Assets/Resources/Localization/ko.csv")),
+                    author={"login": "app/lrm-localization-ci"})
+        self.assertEqual(self.why(info), "")
+
+    def test_real_app_prs_need_no_link(self):
+        """실제 app/lrm-localization-ci PR 의 파일 목록(#1759 표 구조·#1766 시나리오 상태·#1768 로컬라이제이션)"""
+        for files in (("Assets/Game/Data/Table/Generated/TableFormat.g.cs", "Tools/game-data/data/sheet-pin.json"),
+                      ("Tools/events/event_identity_map.json", "Tools/game-data/data/manuscript-pin.json"),
+                      ("Assets/Game/Data/ExternalModule/LocalizationModule/Generated/LocalizationKey.g.cs",
+                       "Assets/Resources/Localization/ko.json", "Tools/localization/dev-preview/index.html")):
+            info = dict(pr(body="", files=files), author={"login": "app/lrm-localization-ci"})
+            self.assertEqual(dm.why_not_merge(R, 1, ["--merge"], info), "", files)
+
+    def test_app_mixed_files_blocked(self):
+        info = dict(pr(body="", files=("Tools/game-data/data/a.json", "A.cs")), author={"login": "app/lrm-localization-ci"})
+        self.assertIn("변경 문서 링크 없음", self.why(info))
+
+    def test_human_generated_only_blocked(self):
+        info = dict(pr(body="", files=("Tools/game-data/data/a.json",)), author={"login": "someone"})
+        self.assertIn("변경 문서 링크 없음", self.why(info))
+
     def test_release_base_blocked(self):
         self.assertIn("오너가 직접", self.why(pr(base="release/1.0")))
 
 
 class GuardTest(unittest.TestCase):
     """pr_guard 연결(12-10 항목 522): 승인 카드 없이 기계 조건만으로 ready·병합 판정"""
-    def run_cmd(self, cmd, info):
+    QUOTE = " --body '승인 인용: \"PR 병합할까? → 병합\" (항목 9)'"
+    OWNER = ["다른 질문 → 좋아\nPR 병합할까? → 병합"]
+
+    def run_cmd(self, cmd, info, quote=True, owner=None):
+        """병합 명령에는 기본으로 오너 원문 인용(--body)을 붙이고 항목 9 오너 댓글을 OWNER 로 둠"""
+        if quote and " pr merge " in f" {cmd} ":
+            cmd += self.QUOTE
         with mock.patch.object(pr_guard, "self_merge", return_value=False), \
              mock.patch.dict(os.environ, {"ORCA_ROLE": "main"}), \
+             mock.patch.object(pr_guard, "owner_texts", return_value=self.OWNER if owner is None else owner), \
              mock.patch.object(dm, "fetch", return_value=info):
             return pr_guard.check_cmd(cmd, "/tmp")
+
+    def test_merge_without_quote_denied(self):
+        res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(), quote=False)
+        self.assertEqual(res[0], "deny")
+        self.assertIn("--body '승인 인용:", res[1])
+        self.assertIn("(항목 <번호>)", res[1])
+
+    def test_merge_quote_not_in_owner_comment_denied(self):
+        """지어낸 원문·다른 항목·봇 말은 거부(추측 없음)"""
+        res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(), owner=["PR 병합할까? → 보류"])
+        self.assertEqual(res[0], "deny")
+        self.assertIn("항목 9 의 오너 댓글에", res[1])
+
+    def test_merge_quote_lookup_failure_asks(self):
+        with mock.patch.object(pr_guard, "owner_texts", side_effect=pr_guard.Unknown("항목 9 조회 실패")):
+            with self.assertRaises(pr_guard.Unknown):
+                pr_guard.quote_why('승인 인용: "x" (항목 9)', R, "1")
+
+    def test_quote_whole_line_or_whole_answer(self):
+        text = "다른 질문 → 좋아\nPR #5 병합할까? → 병합\n배포는 ㄱㄱ? → ㄱㄱ"
+        for q in ("병합", "ㄱㄱ", "PR #5 병합할까? → 병합", "  병합 "):
+            self.assertTrue(pr_guard.said(q, text), q)
+        for q in ("병", "PR #5 병합할까?", "#5", "합", "좋"):
+            self.assertFalse(pr_guard.said(q, text), q)
+
+    def test_partial_quote_denied(self):
+        res = self.run_cmd(f"gh pr merge 1 -R {R} --merge --body '승인 인용: \"병\" (항목 9)'", pr(), quote=False)
+        self.assertEqual(res[0], "deny")
+
+    def test_bash_c_merge_is_judged(self):
+        """bash -c·eval 안의 병합도 관문이 판정함(인용 없으면 거부)"""
+        for cmd in (f"bash -c 'gh pr merge 1 -R {R} --merge'", f"eval 'gh pr merge 1 -R {R} --merge'"):
+            res = self.run_cmd(cmd, pr(), quote=False)
+            self.assertEqual(res[0], "deny", cmd)
+            self.assertIn("승인 원문 없음", res[1])
+
+    def test_body_value_not_taken_as_pr_number(self):
+        res = self.run_cmd(f"gh pr merge --body '승인 인용: \"PR 병합할까? → 병합\" (항목 9)' 1 -R {R} --merge", pr(), quote=False)
+        self.assertEqual(res[0], "allow")
 
     def test_worker_session_merge_denied(self):
         """봇·메인 세션 밖(작업자·코디네이터)은 조건을 채워도 병합 거부(12-10 항목 522)"""
@@ -217,8 +368,9 @@ class GuardTest(unittest.TestCase):
         with mock.patch.object(pr_guard, "self_merge", return_value=False), \
              mock.patch.dict(os.environ, {"ORCA_ROLE": ""}), \
              mock.patch.object(pr_guard.ua, "bot_session", return_value=True), \
+             mock.patch.object(pr_guard, "owner_texts", return_value=self.OWNER), \
              mock.patch.object(dm, "fetch", return_value=pr()):
-            self.assertEqual(pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge", "/tmp")[0], "allow")
+            self.assertEqual(pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge" + self.QUOTE, "/tmp")[0], "allow")
 
     def test_merge_met_passes_with_note(self):
         res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())
@@ -238,6 +390,16 @@ class GuardTest(unittest.TestCase):
 
     def test_admin_denied(self):
         self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge --admin", pr())[0], "deny")
+
+    def test_repo_variable_denied_literal(self):
+        """#1700·재대입·bash -c 작은따옴표 등 '$' 가 든 저장소는 풀지 않고 글자 그대로 쓰라고 거부"""
+        for cmd in (f"R={R}; gh pr merge 1 -R $R --merge", "gh pr merge 1 -R $R --merge",
+                    f"R={R}; IFS= read -r R <<< Org/Bad; gh pr merge 1 -R $R --merge",
+                    f"R={R}; bash -c 'R=Org/Bad; gh pr merge 1 -R $R --merge'", "gh pr merge 1 -R ${R} --merge"):
+            with self.subTest(cmd=cmd):
+                res = self.run_cmd(cmd, pr())
+                self.assertEqual(res[0], "deny")
+                self.assertIn("글자 그대로", res[1])
 
     def test_api_merge_denied(self):
         self.assertEqual(self.run_cmd(f"gh api -X PUT repos/{R}/pulls/1/merge", pr())[0], "deny")

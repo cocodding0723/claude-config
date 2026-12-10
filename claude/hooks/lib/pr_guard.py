@@ -30,12 +30,18 @@ KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 CREATE_REASON = "새 PR 은 draft 로만(사용자 11-13 D-PRDRAFT). --draft 를 붙여 다시 실행"
 READY_REASON = "{pr} ready 조건 미충족: {why}. 조건을 채운 뒤 다시 실행"
-MERGE_REASON = "{pr} 병합 조건 미충족: {why}. 조건(전체 검사 성공·AI 리뷰 N/N·충돌 없음·미해결 지적 0, --merge)을 채운 뒤 다시 실행"
+MERGE_REASON = "{pr} 병합 조건 미충족: {why}. 조건(전체 검사 성공·AI 리뷰 N/N·충돌 없음·미해결 지적 0·변경 문서 링크, --merge)을 채운 뒤 다시 실행"
 API_MERGE_REASON = "API·GraphQL 병합은 조건 검사를 거치지 않음 — gh pr merge <번호> -R <저장소> --merge 로 실행"
 # 오너 12-10 항목 522: 병합은 오너 승인을 직접 들은 봇·메인 세션만. 작업자·코디네이터·허브 세션은 거부
 SESSION_REASON = "Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 들은 봇·메인 세션이 한다"
-MERGE_NOTE = ("병합 뒤 PR 에 오너 승인 인용 한 줄 남길 것(주간 통계가 셈): "
-              "gh pr comment {num} -R {repo} --body '승인 인용: \"<오너 문장 그대로>\" — 출처: <채팅 또는 항목 번호>'")
+MERGE_NOTE = "병합 뒤 정리 훅(merge-cleanup)이 --body 의 승인 인용 줄을 {repo}#{num} 댓글로 옮김(주간 통계가 셈)"
+# 오너 승인 원문은 병합 명령이 직접 싣고 훅은 항목 오너 댓글에 글자 그대로 있는지만 봄(추측 없음, 12-10 항목 555)
+QUOTE_RE = re.compile(r'승인 인용: "(.+?)" \(항목 (\d+)\)')
+QUOTE_EXAMPLE = "gh pr merge {num} -R {repo} --merge --body '승인 인용: \"<오너 원문 그대로>\" (항목 <번호>)'"
+QUOTE_REASON = "병합 명령에 오너 승인 원문 없음 — 오너가 Orca 항목에 남긴 승인 문장을 그대로 넣어 다시 실행: " + QUOTE_EXAMPLE
+QUOTE_MISMATCH = ("항목 {item} 의 오너 댓글에 \"{quote}\" 문장이 없음 — 오너가 쓴 문장을 한 글자도 바꾸지 말고 "
+                  "부분 그대로 옮기거나 항목 번호를 확인해 다시 실행: " + QUOTE_EXAMPLE)
+LITERAL_REASON = "저장소·PR 번호에 변수($)가 있음 — 저장소를 글자 그대로 써서 gh pr merge <번호> -R <owner/repo> --merge 로 다시 실행"
 API_MERGE = re.compile(r"/pulls/[^/\s]+/merge/?$")
 GRAPHQL_MERGE = re.compile(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b")
 BOOL_SHORT = re.compile(r"^-[fwed]*d[fwed]*$")  # -d 단독·불리언 짧은 옵션 묶음
@@ -324,13 +330,13 @@ def check_segment(toks, here, depth=0):
     if exe != "gh":
         return None
     rest = toks[1:]
-    flags, pos, repo = parse_gh(rest)
+    flags, pos, repo = parse_gh(strip_body(rest))
     if pos[:1] == ["api"]:
         return api_checks(rest, here)
     if pos[:2] == ["pr", "merge"]:
         m = PR_URL.match(pos[2]) if len(pos) > 2 else None  # URL 인자면 그 저장소가 대상
         target = m.group(1) if m else (repo or os.environ.get("GH_REPO", "") or (origin_repo(here) if here else ""))
-        return check_merge(pos[2] if len(pos) > 2 else "", target, flags)
+        return check_merge(pos[2] if len(pos) > 2 else "", target, flags, merge_body(rest))
     if pos[:2] in (["pr", "create"], ["pr", "new"]):
         return check_create(rest, flags, repo, here)
     if pos[:2] == ["pr", "ready"]:
@@ -340,7 +346,77 @@ def check_segment(toks, here, depth=0):
     return None
 
 
-def check_merge(arg, repo, flags):
+BODY_FLAGS = ("--body", "-b", "--body-file", "-F")
+
+
+def merge_body(toks):
+    """gh pr merge 의 --body 값. --body-file 은 읽지 않음('' → 원문 없음으로 거부)"""
+    for i, t in enumerate(toks):
+        if t in ("--body", "-b") and i + 1 < len(toks):
+            return toks[i + 1]
+        if t.startswith("--body="):
+            return t.split("=", 1)[1]
+    return ""
+
+
+def strip_body(toks):
+    """--body 값이 위치 인자(PR 번호 자리)로 섞이지 않게 뺌"""
+    out, skip = [], False
+    for t in toks:
+        if skip:
+            skip = False
+            continue
+        if t in BODY_FLAGS:
+            skip = True
+            continue
+        out.append(t)
+    return out
+
+
+def owner_texts(item):
+    """항목 오너 댓글 원문들(item_asked 로 쪽 넘김). 조회 실패는 Unknown"""
+    mod = store_module_dir()
+    if not mod:
+        raise Unknown("항목 조회 모듈(item_asked.py)을 찾지 못함")
+    sys.path.insert(0, mod)
+    import item_asked
+
+    def show(args):
+        p = subprocess.run([os.environ.get("ORCA_BIN", "orca"), "bot", "item", "show", *args, "--json"],
+                           capture_output=True, text=True, timeout=30)
+        d = json.loads(p.stdout or "{}") if p.returncode == 0 else {}
+        if not d or d.get("ok") is False:
+            raise OSError(p.stderr.strip()[:200] or "orca 조회 실패")
+        return d.get("result", d)
+    try:
+        events = item_asked.events_of(item, show)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        raise Unknown(f"항목 {item} 조회 실패({e}) — Orca 앱 실행 확인 뒤 다시 실행")
+    return [str((e.get("data") or {}).get("text") or "") for e in events
+            if (e.get("actor") or {}).get("kind") == "owner" and e.get("kind") == "commented"]
+
+
+def said(quote, text):
+    """인용이 오너 댓글의 한 줄 전체이거나, '질문 → 답' 줄의 답 전체인지(앞뒤 공백 무시). 부분 문자열은 아님"""
+    q = quote.strip()
+    for line in text.splitlines():
+        if q == line.strip() or ("→" in line and q == line.rsplit("→", 1)[1].strip()):
+            return True
+    return False
+
+
+def quote_why(body, repo, num):
+    """승인 인용 원문 확인. 통과면 ''"""
+    m = QUOTE_RE.search(body or "")
+    if not m:
+        return QUOTE_REASON.format(repo=repo, num=num)
+    quote, item = m.groups()
+    if not any(said(quote, t) for t in owner_texts(item)):
+        return QUOTE_MISMATCH.format(item=item, quote=quote, repo=repo, num=num)
+    return ""
+
+
+def check_merge(arg, repo, flags, body=""):
     """병합 관문(12-10 항목 522): 봇·메인 세션만 + 승인 카드·장부·문장 대조 없이 기계 조건만(dev_merge.why_not_merge 재사용).
     허용 범위: --merge 방식·전체 검사 성공·AI 리뷰 N/N·변경 요청 0·미해결 지적 0·충돌 없음(CLEAN)·기능 브랜치 범위 검사.
     오너 승인은 말로 받고, 병합 뒤 PR 에 인용 한 줄을 남겨 주간 통계가 셈(막지 않음)"""
@@ -352,28 +428,61 @@ def check_merge(arg, repo, flags):
         return "deny", SESSION_REASON
     u = PR_URL.match(arg)
     num = u.group(2) if u else arg.lstrip("#")
+    # 변수 풀이는 하지 않음(재대입·따옴표·중첩 셸을 다 막을 수 없음, 12-10 항목 555). '$' 가 든 값은 판정 없이 거부
+    if "$" in repo or "$" in num:
+        return "deny", LITERAL_REASON
     if not num.isdigit() or not repo:
         raise Unknown("병합할 PR 번호·저장소를 알 수 없음 — gh pr merge <번호> -R <저장소> --merge 로 다시 실행")
+    # 허용 범위: --body 의 '승인 인용: "<원문>" (항목 N)' 이 항목 N 오너 댓글에 글자 그대로 있을 때만. 없거나 다르면 거부
+    why = quote_why(body, repo, num)
+    if why:
+        return "deny", why
     why = dev_merge.why_not_merge(repo, num, flags)
     if why:
         return "deny", MERGE_REASON.format(why=why, pr=f"{repo}#{num}")
     return "allow", MERGE_NOTE.format(repo=repo, num=num)
 
 
-def check_cmd(cmd, here, depth=0):
+def walk(cmd, here):
+    """조각마다 (토큰, 그때 위치). cd 만 따라감. 변수는 풀지 않음(병합 대상의 '$' 는 check_merge 가 거부)"""
     for toks in pt.segments(pt.drop_heredoc(cmd)):
         if toks and toks[0] == "cd":
             args = [t for t in toks[1:] if t not in ("-P", "-L", "--")]
             # 경로를 못 풀어도 여기서 ask 하지 않음. gh 조각이 저장소를 필요로 할 때만 판정 불가(here=None)
             here = pt.resolve(here, args[0]) if args else HOME
             continue
-        res = check_segment(toks, here, depth)
+        yield toks, here
+
+
+def check_cmd(cmd, here, depth=0):
+    for toks, where in walk(cmd, here):
+        res = check_segment(toks, where, depth)
         if res:
             return res
     return None
 
 
+def merge_target(cmd, here):
+    """명령 속 첫 gh pr merge 의 '저장소#번호<TAB>승인 인용 줄'(merge-cleanup 이 씀). 못 풀면 ''"""
+    for toks, where in walk(cmd, here):
+        k = next((i for i, t in enumerate(toks) if os.path.basename(t) == "gh"), None)
+        if k is None:
+            continue
+        flags, pos, repo = parse_gh(strip_body(toks[k + 1:]))
+        if pos[:2] != ["pr", "merge"] or len(pos) < 3:
+            continue
+        m = PR_URL.match(pos[2])
+        repo, num = (m.group(1), m.group(2)) if m else (repo or os.environ.get("GH_REPO", "") or (origin_repo(where) if where else ""), pos[2].lstrip("#"))
+        q = QUOTE_RE.search(merge_body(toks[k + 1:]))
+        line = q.group(0) if q else ""
+        return f"{repo}#{num}\t{line}" if REPO_RE.fullmatch(repo or "") and num.isdigit() else ""
+    return ""
+
+
 def main():
+    if sys.argv[1:2] == ["--merge-target"]:  # 인자: --merge-target <cwd>. stdin: 명령
+        print(merge_target(sys.stdin.read(), sys.argv[2] if len(sys.argv) > 2 else os.getcwd()))
+        return
     cwd = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else os.getcwd()
     EV.update(transcript_path=sys.argv[2] if len(sys.argv) > 2 else "", session_id=sys.argv[3] if len(sys.argv) > 3 else "")
     try:

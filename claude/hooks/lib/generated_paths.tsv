@@ -1,0 +1,8 @@
+# 시트 동기화 생성물 경로(12-10 항목 555 오너 답). 작성자가 app/* 이고 바뀐 파일이 전부 여기 경로면 변경 문서 링크 없이 병합 통과.
+# 한 줄 = 저장소<TAB>경로 앞부분(/ 로 끝나면 폴더). 12-10 app/lrm-localization-ci PR(빌드 전 dev 반영 제외) 경로에서 모음
+Basakansoft/LoveRevolutionMaker	Assets/Game/Data/ExternalModule/LocalizationModule/Generated/
+Basakansoft/LoveRevolutionMaker	Assets/Resources/Localization/
+Basakansoft/LoveRevolutionMaker	Tools/game-data/data/
+Basakansoft/LoveRevolutionMaker	Tools/localization/dev-preview/
+Basakansoft/LoveRevolutionMaker	Assets/Game/Data/Table/Generated/
+Basakansoft/LoveRevolutionMaker	Tools/events/event_identity_map.json

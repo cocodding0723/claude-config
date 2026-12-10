@@ -4,7 +4,7 @@ ready: 열린 draft·CI(AI 리뷰 제외) 전부 성공(표 밖 저장소는 검
   AI 리뷰는 draft 에서 돌지 않으므로(claude-code-review.yml if: !draft) ready 조건에 넣지 않음. 병합 단계에서 확인.
   표 저장소 ready 는 추가로 정적 분석 결과(adv_review)·로컬 검증 기록(lrm-verify gate)이 머리 커밋 또는 그 뒤 코드 변경 없는 커밋에 있어야 함(12-10 3단계). 기록은 있는지만 봄.
 병합: 위 + 표 저장소는 대상 브랜치 일치 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공(게이트 없는 표 밖 저장소는 생략)
-  + mergeStateStatus CLEAN + 병합 방식 --merge 만
+  + mergeStateStatus CLEAN + 병합 방식 --merge 만 + 변경 문서 링크(본문·댓글, 문서만 바뀐 PR 은 예외)
   + 기능 통합 브랜치면 board-merge-check --epic 범위 통과(역할 글로만 있던 "dev 반영 전 범위 검사"를 강제, 12-03).
 조회 실패는 허용 아님. 기다리면 풀리는 거부(검사 진행 중)는 사유에 WAIT 낱말을 넣음."""
 import json
@@ -14,16 +14,20 @@ import subprocess
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 RULES_FILE = os.path.join(HERE, "dev_merge_repos.tsv")
+GENERATED_FILE = os.path.join(HERE, "generated_paths.tsv")  # 저장소별 시트 동기화 생성물 경로
 GH_TIMEOUT = 20
 OK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 PENDING = {"", "PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED"}  # 결론 전(statusCheckRollup 의 빈 conclusion 포함)
+FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ERROR", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 AI_GATE = re.compile(r"^AI Review Gate \((\d+)/(\d+)\)$")
 AI_PART = re.compile(r"^(Review / |Publish reviews|Close gate check|AI Review Gate)")
 BAD_FLAGS = {"--squash", "-s", "--rebase", "-r", "--admin", "--auto", "--disable-auto"}
 THREADS_Q = ("query($o:String!,$n:String!,$p:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$p){"
              "reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}")
 THREAD_PAGES = 20  # 2,000개까지. 넘으면 조회 실패로 봄
+DOC_LINK_FREE = re.compile(r"(\.md$|^docs/)")  # 변경 문서 링크 없이 병합되는 문서 파일(.txt·그림 제외)
 DOC_ONLY = re.compile(r"(\.(md|txt|png|jpe?g|gif|svg|puml)$|^docs/)")  # 이것만 바뀐 커밋은 정적 분석·로컬 검증 기록을 이어 씀
+DOC_LINK = re.compile(r"https://claude\.ai/(?:code/)?artifact/[\w\-]+")  # 변경 문서(doc-kit change_doc) 아티팩트 주소
 WAIT = "진행 중"  # 기다리면 풀리는 거부의 표시(deny_hint·hook_stats 가 이 낱말로 가름)
 
 
@@ -53,7 +57,8 @@ def fetch(repo, num):
     """PR 상태 + 미해결 스레드 수. 실패는 None"""
     try:
         info = gh(["pr", "view", str(num), "-R", repo, "--json",
-                   "state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews"])
+                   "state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,"
+                   "body,comments,files,author,changedFiles"])
         info["unresolved"] = unresolved(repo, num)
         return info
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
@@ -182,11 +187,41 @@ def scope_why(info):
     return f"범위 검사 실패(board-merge-check 종료 {rc}) — 직접 실행해 원인 확인"
 
 
+def rid(c):
+    m = RUN_ID.search(c.get("detailsUrl") or "")
+    return int(m.group(1)) if m else None
+
+
+def latest_ai_run(roll):
+    """AI 리뷰 검사 중 가장 최근 실행(run id 최대)의 것만. 같은 머리 커밋이라도 draft 때 돈 옛 실행의 실패가 남아 막던 오차단(#1751·#1760).
+    실행 고르기는 게이트가 아니라 AI 리뷰 검사 전체로 함: 게이트가 아직 목록에 안 뜬 새 실행을 옛 실행 성공으로 덮지 않게.
+    전부 SKIPPED 인 늦은 실행(draft 전환 등)은 고르지 않음. 최신 실행이 끝났는데 건너뛰지 않은 게이트가 없으면
+    (게이트 SKIPPED·다른 이름) 영구 대기로 막지 않고 그런 게이트가 있는 그 전 실행을 봄. run id 가 없는 검사(상태 컨텍스트)는 그대로 둠"""
+    live = [c for c in roll if AI_PART.match(name_of(c)) and concl(c) != "SKIPPED" and rid(c) is not None]
+    if not live:
+        return roll
+    top = max(rid(c) for c in live)
+    gated = {rid(c) for c in live if AI_GATE.match(name_of(c))}
+    running = any(concl(c) in PENDING for c in live if rid(c) == top)
+    # 최신 실행의 리뷰어가 실패·취소·시간 초과면 옛 실행으로 넘어가지 않음(ai_why 가 원인으로 거부)
+    broken = any(concl(c) in FAILED for c in live if rid(c) == top)
+    if top not in gated and not running and not broken and gated:
+        top = max(gated)
+    return [c for c in roll if rid(c) in (None, top)]
+
+
 def ai_why(repo, info):
     """AI 리뷰 조건. 통과면 ''. 게이트가 없으면 표 저장소만 거부(표 밖은 AI 리뷰를 안 돌리는 저장소)"""
-    roll = ai_roll(info)
-    gates = [c for c in roll if AI_GATE.match(name_of(c))]
+    roll = latest_ai_run(ai_roll(info))  # 같은 이름 최신(ai_roll, #159) 위에서 최신 실행 하나를 고름
+    gates = [c for c in roll if AI_GATE.match(name_of(c)) and concl(c) != "SKIPPED"]
+    bad = [name_of(c) for c in roll if AI_PART.match(name_of(c)) and concl(c) in FAILED]
+    if not gates and bad:
+        return (f"최신 AI 리뷰 실행 실패({', '.join(bad[:3])}) — gh pr checks 로 원인 확인 뒤 "
+                "실패한 실행만 gh run rerun <실행 ID> --failed 로 다시 돌리고 끝나면 다시 실행")
     if not gates:
+        # 최신 실행이 아직 도는데 게이트가 없음: 게이트 작업이 리뷰어 뒤에 뜸
+        if any(AI_PART.match(name_of(c)) and concl(c) in PENDING for c in roll if rid(c) is not None):
+            return f"AI 리뷰 {WAIT} — gh pr checks 로 게이트가 끝날 때까지 기다린 뒤 한 번만 다시 실행"
         return "AI 리뷰 게이트 없음" if covers(repo) else ""
     if any(concl(c) in PENDING for c in gates):
         return f"AI 리뷰 {WAIT}"
@@ -195,8 +230,9 @@ def ai_why(repo, info):
 
 def ai_passed(info):
     """AI 리뷰 게이트 N/N 성공 + 리뷰어 전부 성공. 실패·진행 중이 하나라도 있으면 아님"""
-    roll = ai_roll(info)
-    gates = [c for c in roll if AI_GATE.match(name_of(c))]
+    roll = latest_ai_run(ai_roll(info))
+    # SKIPPED 게이트는 대체 게이트 경로가 건너뛴 것이라 통과로 셈(#1751). 성공 게이트는 하나 이상 있어야 함
+    gates = [c for c in roll if AI_GATE.match(name_of(c)) and concl(c) != "SKIPPED"]
     if not gates or any(concl(c) != "SUCCESS" for c in gates):
         return False
     m = AI_GATE.match(name_of(gates[-1]))
@@ -260,6 +296,38 @@ def evidence_why(repo, num, info):
     return " · ".join(miss)
 
 
+def generated(repo, path=GENERATED_FILE):
+    """저장소의 생성물 경로 앞부분 목록. 읽기 실패는 빈 목록(예외 없음)"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [l.rstrip("\n").split("\t") for l in f if l.strip() and not l.startswith("#")]
+    except OSError:
+        return []
+    return [r[1] for r in rows if len(r) >= 2 and r[0].lower() == (repo or "").lower()]
+
+
+def doc_why(info, repo=""):
+    """변경 문서 링크 조건(12-10 항목 555). 통과면 ''"""
+    files = [f.get("path") or "" for f in info.get("files") or []]
+    if len(files) < int(info.get("changedFiles") or 0):  # gh 는 파일 100개까지만 줌. 다 못 읽으면 예외 판정을 하지 않음
+        files = []
+    # 예외 범위: 바뀐 파일이 전부 .md 또는 docs/ 아래(DOC_LINK_FREE)인 PR 만. .txt·그림은 코드성일 수 있어 제외. 파일 목록이 비면(조회 누락) 예외 아님
+    if files and all(DOC_LINK_FREE.search(f) for f in files):
+        return ""
+    # 예외 범위(오너 답 12-10 항목 555): 작성자가 GitHub 앱(app/*)이고 바뀐 파일이 전부 generated_paths.tsv 의 생성물 경로인 PR 만.
+    # 사람 작성자이거나 다른 파일이 하나라도 섞이면 링크 필요
+    gen = generated(repo)
+    if gen and files and str((info.get("author") or {}).get("login") or "").startswith("app/") \
+            and all(any(f.startswith(g) for g in gen) for f in files):
+        return ""
+    texts = [info.get("body") or ""] + [c.get("body") or "" for c in info.get("comments") or []]
+    # 아티팩트 링크와 '변경 문서' 낱말이 같은 줄에 있어야 함(다른 아티팩트 링크로 통과하지 않게)
+    if any(DOC_LINK.search(l) and "변경 문서" in l for t in texts for l in t.splitlines()):
+        return ""
+    return ("변경 문서 링크 없음 — doc-kit change_doc 으로 변경 문서를 만들어 게시한 뒤 "
+            "'변경 문서: https://claude.ai/artifact/…'(또는 claude.ai/code/artifact/…)처럼 낱말과 주소를 한 줄로 PR 본문이나 댓글에 남길 것")
+
+
 def why_not_ready(repo, num, info=None):
     info = info if info is not None else fetch(repo, num)
     why = common(repo, num, info)
@@ -293,4 +361,4 @@ def why_not_merge(repo, num, flags, info=None):
         return f"병합 상태 계산 {WAIT} — 잠시 뒤 한 번만 다시 실행"
     if info.get("mergeStateStatus") != "CLEAN":
         return f"병합 상태 CLEAN 아님({info.get('mergeStateStatus')})"
-    return scope_why(info)
+    return doc_why(info, repo) or scope_why(info)
