@@ -8,7 +8,6 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "claude", "hooks", "lib"))
 import approval_request as areq  # noqa: E402
-import bot_merge  # noqa: E402
 import orca_item  # noqa: E402
 
 FAKE = r'''#!/usr/bin/env python3
@@ -37,15 +36,6 @@ class PagesTest(unittest.TestCase):
         it = orca_item.show("453", orca=self.bin)
         self.assertEqual(len(it["events"]), 120)
         self.assertEqual(it["events"][-1]["id"], "e119")
-
-    def test_owner_approval_on_last_page(self):
-        old = os.environ["PATH"]
-        os.environ["PATH"] = self.dir + os.pathsep + old
-        try:
-            it = bot_merge.load("453")
-        finally:
-            os.environ["PATH"] = old
-        self.assertTrue(bot_merge.owner_approved(it, "merge"))
 
     def test_approval_request_show_reads_last_page(self):
         os.environ["ORCA_BIN"] = self.bin

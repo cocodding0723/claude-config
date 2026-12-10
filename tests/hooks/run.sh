@@ -311,39 +311,63 @@ exp "pr-draft: bash -c 안 create 는 거부" $PD 'bash -c "gh pr create -t x"' 
 exp "pr-draft: 연결 명령 뒤 create 는 거부" $PD 'git push -u origin HEAD && gh pr create --fill' "$PR" deny
 exp "pr-draft: gh api 로 PR 생성(draft 아님)은 거부" $PD 'gh api repos/Org/RepoA/pulls -f title=t -f head=x -f base=main' "$PR" deny
 exp "pr-draft: gh api 로 draft PR 생성은 승인 확인 불가라 ask" $PD 'gh api repos/Org/RepoA/pulls -f title=t -F draft=true' "$PR" ask
-exp "pr-draft: ready 는 기록 폴더 없으면 ask" $PD 'gh pr ready 12' "$PR" ask
 mkdir -p "$HUB"
-# 아래 ready 시험은 사람 승인 경로. 저장소 승인 등급 표는 ready 를 auto 로 두므로 owner 만 있는 표로 고정(12-06)
-mkdir -p "$SB/tiers-owner"; printf '^D-\t-\towner\t시험\n' > "$SB/tiers-owner/approval_tiers.tsv"
-export LRM_APPROVAL_TIERS_DIR="$SB/tiers-owner"
-LRM_APPROVAL_TIERS_DIR="$SB/none" exp "pr-draft: 승인 등급 auto 면 ready 는 사후 보고로 통과" $PD 'gh pr ready 12' "$PR"
-exp "pr-draft: ready 승인 기록 없음 거부" $PD 'gh pr ready 12' "$PR" deny
+# ready·병합은 기계 조건만(12-10 항목 522). 가짜 gh 가 PR 상태를 돌려줌: FAKE_PR(pr view JSON)·FAKE_UNRES(미해결 스레드 수)
+FG="$SB/fakegh"; mkdir -p "$FG"
+cat > "$FG/gh" <<'GH'
+#!/bin/sh
+case "$1 $2" in
+  "pr view") [ -n "$FAKE_PR" ] && printf '%s' "$FAKE_PR" || exit 1 ;;
+  "api graphql") n=${FAKE_UNRES:-0}; i=0; s=""; while [ $i -lt $n ]; do s="$s{\"isResolved\":false},"; i=$((i+1)); done
+    printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"totalCount":%s,"nodes":[%s{"isResolved":true}]}}}}}' "$n" "$s" ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$FG/gh"; OLDPATH=$PATH; export PATH="$FG:$PATH"
+CIOK='{"name":"Unity Tests","conclusion":"SUCCESS"}'
+AIOK='{"name":"Review / a / 0","conclusion":"SUCCESS"},{"name":"Review / b / 0","conclusion":"SUCCESS"},{"name":"Review / c / 0","conclusion":"SUCCESS"},{"name":"AI Review Gate (3/3)","conclusion":"SUCCESS"}'
+fpr() { printf '{"state":"OPEN","isDraft":%s,"baseRefName":"main","headRefName":"feat/x","mergeable":"%s","mergeStateStatus":"%s","statusCheckRollup":[%s],"latestReviews":[]}' "$1" "${2:-MERGEABLE}" "${3:-CLEAN}" "${4-$CIOK,$AIOK}"; }
+export FAKE_PR=""
+# 병합은 봇·메인 세션만(12-10 항목 522). 아래 병합 시험은 메인 세션으로, 세션 제한 시험만 작업자로
+FAKE_PR=$(fpr false) ORCA_ROLE=worker exp "merge: 작업자 세션은 조건을 채워도 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
+r=$(jq -cn --arg c 'gh pr merge 12 --merge' --arg d "$PR" '{tool_input:{command:$c},cwd:$d}' | FAKE_PR=$(fpr false) ORCA_ROLE=worker HOME="$SB/home" bash "$H/$PD" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+[ "$r" = "Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 들은 봇·메인 세션이 한다" ] && ok "merge: 작업자 세션 거부 글" || ko "작업자 세션 거부 글" "$r"
+export ORCA_ROLE=main
+exp "pr-draft: ready 조회 실패는 거부" $PD 'gh pr ready 12' "$PR" deny
+FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "pr-draft: ready 조건 충족은 승인 카드 없이 통과" $PD 'gh pr ready 12' "$PR"
+FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "pr-draft: URL 인자도 통과" $PD 'gh pr ready https://github.com/Org/RepoA/pull/12' "$PR"
+FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "pr-draft: gh api PATCH draft=false 도 조건 충족이면 통과" $PD 'gh api -X PATCH repos/Org/RepoA/pulls/12 -F draft=false' "$PR"
+FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "pr-draft: cd 로 옮긴 저장소 기준으로 판정" $PD "cd $PR && gh pr ready 20" /tmp
+FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") FAKE_UNRES=1 exp "pr-draft: ready 미해결 지적 있으면 거부" $PD 'gh pr ready 12' "$PR" deny
+FAKE_PR=$(fpr true MERGEABLE CLEAN '{"name":"Unity Tests","conclusion":"FAILURE"}') exp "pr-draft: ready 검사 실패면 거부" $PD 'gh pr ready 12' "$PR" deny
+FAKE_PR=$(fpr false) exp "merge: 조건 충족이면 승인 카드 없이 통과 + 인용 안내" $PD 'gh pr merge 12 --merge' "$PR" warn
+FAKE_PR=$(fpr false CONFLICTING DIRTY) exp "merge: 충돌 있으면 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
+FAKE_PR=$(fpr false MERGEABLE CLEAN "$CIOK,{\"name\":\"AI Review Gate (2/3)\",\"conclusion\":\"FAILURE\"}") exp "merge: AI 리뷰 게이트 실패면 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
+FAKE_PR=$(fpr false MERGEABLE CLEAN "$CIOK") exp "merge: 표 밖 저장소는 AI 게이트 없으면 그 조건 생략" $PD 'gh pr merge 12 --merge' "$PR" warn
+FAKE_PR=$(fpr true MERGEABLE CLEAN "") exp "pr-draft: 표 밖 저장소는 CI 없어도 ready 통과" $PD 'gh pr ready 12' "$PR"
+FAKE_PR=$(fpr false MERGEABLE CLEAN "") exp "merge: 표 밖 저장소는 CI 없어도 병합 통과" $PD 'gh pr merge 12 --merge' "$PR" warn
+FAKE_PR=$(fpr false) exp "merge: -R 이 앞에 와도 번호 해석" $PD 'gh -R Org/RepoA pr merge 12 --merge' "$PR" warn
+FAKE_PR=$(fpr true MERGEABLE CLEAN '{"name":"Unity Tests","status":"IN_PROGRESS","conclusion":""}') exp "pr-draft: 검사 진행 중이면 거부" $PD 'gh pr ready 12' "$PR" deny
+r=$(jq -cn --arg c 'gh pr ready 12' --arg d "$PR" '{tool_input:{command:$c},cwd:$d}' | FAKE_PR=$(fpr true MERGEABLE CLEAN '{"name":"Unity Tests","status":"IN_PROGRESS","conclusion":""}') HOME="$SB/home" bash "$H/$PD" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r" in *"진행 중"*"gh pr checks 12 -R Org/RepoA --watch"*) ok "pr-draft: 진행 중 거부 글에 --watch 안내";; *) ko "진행 중 안내" "$r";; esac
+# 표(dev_merge_repos.tsv) 저장소: CI·AI 게이트 필수, dev 밖 대상 병합은 오너가 직접. ready 는 대상과 무관
+DM="$H/lib/dev_merge_repos.tsv"; DMB=$(cat "$DM"); printf 'Org/RepoA\tdev\n' > "$DM"
+FAKE_PR=$(fpr true MERGEABLE CLEAN "$CIOK") exp "dev-table: dev 밖(main) 대상도 ready 통과" $PD 'gh pr ready 12' "$PR"
+r=$(jq -cn --arg c 'gh pr merge 12 --merge' --arg d "$PR" '{tool_input:{command:$c},cwd:$d}' | FAKE_PR=$(fpr false) HOME="$SB/home" bash "$H/$PD" | jq -r '.hookSpecificOutput | .permissionDecision + " " + .permissionDecisionReason')
+case "$r" in "deny "*"오너가 직접"*) ok "dev-table: dev 밖 대상 병합은 거부 + 오너가 직접";; *) ko "dev-table 병합" "$r";; esac
+FAKE_PR=$(fpr true MERGEABLE CLEAN "") exp "dev-table: 표 저장소는 CI 없으면 ready 거부" $PD 'gh pr ready 12' "$PR" deny
+printf '%s\n' "$DMB" > "$DM"
+FAKE_PR=$(fpr false) FAKE_UNRES=2 exp "merge: 미해결 지적 있으면 거부" $PD 'gh pr merge 12 --merge' "$PR" deny
+FAKE_PR=$(fpr false) exp "merge: --squash 거부" $PD 'gh pr merge 12 --squash' "$PR" deny
+FAKE_PR=$(fpr false) exp "merge: --admin 거부" $PD 'gh pr merge 12 --merge --admin' "$PR" deny
+FAKE_PR=$(fpr false) exp "merge: --auto 거부" $PD 'gh pr merge 12 --merge --auto' "$PR" deny
+export PATH=$OLDPATH; unset FAKE_PR ORCA_ROLE
+# PR 생성·Jira 승인 시험용: Orca 항목 승인 = 승인 장부의 card:<결정 번호> 한 줄
+grant() { printf '{"kind":"pr-approve","key":"card:%s","source":"orca-item","head":"","at":1}\n' "$1" >> "$HUB/pr-approve.jsonl"; }
 exp "pr-draft: ready 브랜치 인자는 번호 해석 못해 ask" $PD 'gh pr ready feat/x' "$PR" ask
 exp "pr-draft: ready 인자 없음은 ask" $PD 'gh pr ready' "$PR" ask
 exp "pr-draft: ready --undo(draft 로 되돌림)는 통과" $PD 'gh pr ready 12 --undo' "$PR"
-exp "pr-draft: gh api PATCH draft=false 승인 없음 거부" $PD 'gh api -X PATCH repos/Org/RepoA/pulls/12 -F draft=false' "$PR" deny
 exp "pr-draft: GraphQL markPullRequestReadyForReview 는 ask" $PD "gh api graphql -f query='mutation { markPullRequestReadyForReview(input:{pullRequestId:\"X\"}) { clientMutationId } }'" "$PR" ask
-# D-RDY 승인: 원천은 Orca 항목 답뿐(12-09). 항목 승인을 받으면 승인 장부에 card:<결정 번호> 한 줄
-grant() { printf '{"kind":"pr-approve","key":"card:%s","source":"orca-item","head":"","at":1}\n' "$1" >> "$HUB/pr-approve.jsonl"; }
-printf '{"D-RDY12":{"at":1,"title":"t","repo":"Org/RepoA"}}' > "$HUB/approval-requests.json"
-exp "pr-draft: D-RDY 항목 승인이 없으면 거부" $PD 'gh pr ready 12' "$PR" deny
-printf '{"type":"button","parent_ts":"1.1","decision_id":"D-RDY12","kind":"decide","action":"pick","pick":1,"source":"slack"}\n' > "$HUB/slack-inbox.jsonl"
-exp "pr-draft: Slack 시절 답 기록은 승인으로 치지 않음" $PD 'gh pr ready 12' "$PR" deny
-grant D-RDY12
-exp "pr-draft: D-RDY 항목 승인이면 통과" $PD 'gh pr ready 12' "$PR"
-exp "pr-draft: URL 인자도 통과" $PD 'gh pr ready https://github.com/Org/RepoA/pull/12' "$PR"
-exp "pr-draft: -R 로 다른 저장소의 같은 번호는 요청 저장소가 달라 거부" $PD 'gh pr ready 12 -R Org/RepoB' "$PR" deny
-exp "pr-draft: 다른 번호는 거부" $PD 'gh pr ready 13' "$PR" deny
-exp "pr-draft: gh api PATCH draft=false 도 승인 있으면 통과" $PD 'gh api -X PATCH repos/Org/RepoA/pulls/12 -F draft=false' "$PR"
-# 문서 사이트 병합 승인 기록
-printf '{"kind":"pr-approve","key":"pr:Org/RepoA#20","source":"docsite","head":"abc1234","at":1}\n' >> "$HUB/pr-approve.jsonl"
-exp "pr-draft: 병합 승인 기록 있으면 통과" $PD 'gh pr ready 20' "$PR"
-exp "pr-draft: 병합 승인도 저장소가 다르면 거부(-R)" $PD 'gh pr ready 20 -R Org/RepoB' "$PR" deny
-exp "pr-draft: cd 로 옮긴 저장소 기준으로 판정" $PD "cd $PR && gh pr ready 20" /tmp
-# 기록 읽기 실패
-chmod 000 "$HUB/pr-approve.jsonl"
-exp "pr-draft: 승인 기록을 못 읽으면 ask" $PD 'gh pr ready 12' "$PR" ask
-chmod 600 "$HUB/pr-approve.jsonl"
 # cd 경로가 변수여도 gh 조각이 없으면 판정 대상 아님 / gh 가 있으면 경로와 무관한 규칙은 그대로
 exp "pr-draft: cd 변수 뒤 worker-start 지시서의 gh 글자는 통과" $PD 'cd "$W" && orca orchestration worker-start --from t --spec "끝나면 gh pr create 하지 말 것" --agent claude' "$PR"
 exp "pr-draft: cd 변수 뒤 echo 인자의 gh 글자는 통과" $PD "cd \"\$W\" && echo 'gh pr create -t x'" "$PR"
@@ -354,10 +378,12 @@ exp "pr-draft: cd 변수 뒤 ready 는 저장소 모르면 ask 유지" $PD 'cd "
 exp "pr-draft: cd 변수 뒤 ready -R 는 승인 기록 기준으로 판정" $PD 'cd "$W" && gh pr ready 12 -R Org/RepoB' "$PR" deny
 # 우회 형태: 병합·실행기·별칭·붙여 쓴 옵션
 for c in 'gh pr merge 12' 'gh -R Org/RepoA pr merge 12 --squash' 'gh api -X PUT repos/Org/RepoA/pulls/12/merge' 'gh api -XPUT repos/{owner}/{repo}/pulls/12/merge' \
-  "gh api graphql -f query='mutation{mergePullRequest(input:{})}'" 'timeout 5 gh pr ready 13' 'timeout 5 bash -c "gh pr ready 13"' 'echo 13 | xargs -n 1 gh pr merge' 'gh pr new -t x' \
+  "gh api graphql -f query='mutation{mergePullRequest(input:{})}'" 'timeout 5 gh pr ready 13' 'timeout 5 bash -c "gh pr ready 13"' 'gh pr new -t x' \
   'gh api repos/Org/RepoA/pulls/13 -XPATCH --field=draft=false' 'gh api repos/Org/RepoA/pulls/13 -X PATCH -Fdraft=false'; do
   exp "pr-우회: $c 거부" $PD "$c" "$PR" deny
 done
+exp "pr-우회: xargs 로 번호를 넘긴 병합은 작업자 세션이라 거부" $PD 'echo 13 | xargs -n 1 gh pr merge' "$PR" deny
+ORCA_ROLE=main exp "pr-우회: 메인 세션의 xargs 병합은 번호 판정 불가 ask" $PD 'echo 13 | xargs -n 1 gh pr merge' "$PR" ask
 exp "pr-우회: 병합 여부 조회(GET)는 통과" $PD 'gh api repos/Org/RepoA/pulls/12/merge' "$PR"
 exp "pr-우회: 문구 속 gh pr merge 는 통과" $PD "echo 'gh pr merge 12'; gh pr view 12" "$PR"
 exp "pr-우회: timeout gh pr view 는 통과" $PD 'timeout 5 gh pr view 12' "$PR"
@@ -590,11 +616,6 @@ uexp "said: 도구 출력에 흉내 낸 줄은 거부" "$(uline 'x' "" '.message
 uexp "said: 서브에이전트 줄(isSidechain)은 거부" "$(uline 'PR 올려' "" '.isSidechain=true')" deny
 uexp "said: 세션 id 와 기록 파일이 다르면 거부" "$(uline 'PR 올려')" deny "$SAID" main pr other
 uexp "said: 지시가 있어도 --draft 없으면 거부" "$(uline 'PR 올려')" deny 'gh pr create -R Org/RepoA --head wip/said -t t'
-# 12-10 "저 훅 풀어": 메인 대화의 ready·병합 지시는 ready 승인. 부정·다른 PR 번호는 그대로 거부
-uexp "said: 메인 대화의 'ready 도 해' 는 ready 통과" "$(uline 'PR 올려. ready 도 해')" pass 'gh pr ready 40 -R Org/RepoA'
-uexp "said: 'ready 하지 마' 는 ready 거부" "$(uline 'ready 하지 마')" deny 'gh pr ready 40 -R Org/RepoA'
-uexp "said: 다른 PR 번호 병합 지시는 ready 거부" "$(uline '41 병합 ㄱㄱ')" deny 'gh pr ready 40 -R Org/RepoA'
-uexp "said: 'PR 올려' 만으로는 ready 거부" "$(uline 'PR 올려')" deny 'gh pr ready 40 -R Org/RepoA'
 uexp "said: Jira 지시는 PR 승인이 아님" "$(uline '에픽 만들어')" deny
 JS='{"tool_name":"mcp__atlassian__createJiraIssue","tool_input":{"projectKey":"LRM","summary":"공통 작업 에픽"}}'
 uexp "said: Jira 지시 없어도 발급 통과(11-17)" "$(uline 'PR 올려')" pass "$JS" main jira

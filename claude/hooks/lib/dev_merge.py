@@ -1,10 +1,11 @@
-"""dev 대상 PR 조건 판정(12-03 도입, 12-09 자동 ready·병합 폐지로 훅은 covers 만 씀).
-대상은 dev_merge_repos.tsv 의 (저장소, 대상 브랜치) 쌍만. 조건은 훅이 gh 로 직접 조회(모델 주장 믿지 않음).
-ready: 열린 draft·대상 브랜치 일치·CI(AI 리뷰 제외) 전부 성공·CHANGES_REQUESTED 0·미해결 스레드 0·충돌 없음.
+"""PR ready·병합 기계 조건 판정(12-03 도입, 12-10 항목 522: pr_guard 의 ready·병합 관문은 이 조건만 봄).
+모든 저장소에 적용하고, dev_merge_repos.tsv 에 있는 저장소는 CI·AI 리뷰 게이트 필수 + 병합 대상 브랜치를 표의 것으로 제한. 조건은 훅이 gh 로 직접 조회(모델 주장 믿지 않음).
+ready: 열린 draft·CI(AI 리뷰 제외) 전부 성공(표 밖 저장소는 검사 없으면 통과)·CHANGES_REQUESTED 0·미해결 스레드 0·충돌 없음.
   AI 리뷰는 draft 에서 돌지 않으므로(claude-code-review.yml if: !draft) ready 조건에 넣지 않음. 병합 단계에서 확인.
-병합: 위 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공 + mergeStateStatus CLEAN + 병합 방식 --merge 만
+병합: 위 + 표 저장소는 대상 브랜치 일치 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공(게이트 없는 표 밖 저장소는 생략)
+  + mergeStateStatus CLEAN + 병합 방식 --merge 만
   + 기능 통합 브랜치면 board-merge-check --epic 범위 통과(역할 글로만 있던 "dev 반영 전 범위 검사"를 강제, 12-03).
-조회 실패는 허용 아님(호출자가 기존 거부·카드 길로 감)."""
+조회 실패는 허용 아님. 기다리면 풀리는 거부(검사 진행 중)는 사유에 WAIT 낱말을 넣음."""
 import json
 import os
 import re
@@ -14,11 +15,14 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 RULES_FILE = os.path.join(HERE, "dev_merge_repos.tsv")
 GH_TIMEOUT = 20
 OK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+PENDING = {"", "PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED"}  # 결론 전(statusCheckRollup 의 빈 conclusion 포함)
 AI_GATE = re.compile(r"^AI Review Gate \((\d+)/(\d+)\)$")
 AI_PART = re.compile(r"^(Review / |Publish reviews|Close gate check|AI Review Gate)")
 BAD_FLAGS = {"--squash", "-s", "--rebase", "-r", "--admin", "--auto", "--disable-auto"}
-THREADS_Q = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){"
-             "reviewThreads(first:100){totalCount nodes{isResolved}}}}}")
+THREADS_Q = ("query($o:String!,$n:String!,$p:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$p){"
+             "reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}")
+THREAD_PAGES = 20  # 2,000개까지. 넘으면 조회 실패로 봄
+WAIT = "진행 중"  # 기다리면 풀리는 거부의 표시(deny_hint·hook_stats 가 이 낱말로 가름)
 
 
 def rules(path=RULES_FILE):
@@ -48,13 +52,27 @@ def fetch(repo, num):
     try:
         info = gh(["pr", "view", str(num), "-R", repo, "--json",
                    "state,isDraft,baseRefName,headRefName,mergeable,mergeStateStatus,statusCheckRollup,latestReviews"])
-        o, n = repo.split("/", 1)
-        t = gh(["api", "graphql", "-f", f"query={THREADS_Q}", "-F", f"o={o}", "-F", f"n={n}", "-F", f"p={num}"])
-        nodes = t["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
-        info["unresolved"] = sum(1 for x in nodes if not x.get("isResolved"))
+        info["unresolved"] = unresolved(repo, num)
         return info
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         return None
+
+
+def unresolved(repo, num):
+    """미해결 리뷰 스레드 수. 100개씩 페이지를 넘겨 다 셈"""
+    o, n = repo.split("/", 1)
+    count, cursor = 0, None
+    for _ in range(THREAD_PAGES):
+        args = ["api", "graphql", "-f", f"query={THREADS_Q}", "-F", f"o={o}", "-F", f"n={n}", "-F", f"p={num}"]
+        if cursor:
+            args += ["-f", f"c={cursor}"]
+        t = gh(args)["data"]["repository"]["pullRequest"]["reviewThreads"]
+        count += sum(1 for x in t["nodes"] if not x.get("isResolved"))
+        page = t.get("pageInfo") or {}
+        if not page.get("hasNextPage"):
+            return count
+        cursor = page.get("endCursor")
+    raise ValueError("리뷰 스레드가 너무 많음")
 
 
 def name_of(c):
@@ -65,20 +83,22 @@ def concl(c):
     return (c.get("conclusion") or c.get("state") or "").upper()
 
 
-def common(repo, info):
+def common(repo, num, info):
     """ready·병합 공통 조건. 통과면 ''"""
     if not info:
         return "PR 정보 조회 실패"
     if info.get("state") != "OPEN":
         return "열린 PR 아님"
-    if (repo.lower(), info.get("baseRefName")) not in rules():
-        return f"자동 병합 대상 브랜치 아님(대상: {info.get('baseRefName')})"
     checks = [c for c in info.get("statusCheckRollup") or [] if not AI_PART.match(name_of(c))]
-    if not checks:
+    # 표(dev_merge_repos.tsv) 저장소는 CI 가 있어야 함. 표 밖 저장소(CI 없는 개인·외부 저장소)는 있는 검사만 봄(12-10 반론 검토)
+    if not checks and covers(repo):
         return "CI 검사 없음"
-    bad = [name_of(c) for c in checks if concl(c) not in OK]
-    if bad:
-        return f"CI 미통과·진행 중: {', '.join(bad[:3])}"
+    failed = [name_of(c) for c in checks if concl(c) not in OK | PENDING]
+    if failed:
+        return f"CI 실패: {', '.join(failed[:3])}"
+    pending = [name_of(c) for c in checks if concl(c) in PENDING]
+    if pending:
+        return f"CI {WAIT}: {', '.join(pending[:3])} — gh pr checks {num} -R {repo} --watch 로 끝날 때까지 기다린 뒤 한 번만 다시 실행"
     if any(r.get("state") == "CHANGES_REQUESTED" for r in info.get("latestReviews") or []):
         return "변경 요청 리뷰 남음"
     if info.get("unresolved", 1):
@@ -127,6 +147,17 @@ def scope_why(info):
     return f"범위 검사 실패(board-merge-check 종료 {rc}) — 직접 실행해 원인 확인"
 
 
+def ai_why(repo, info):
+    """AI 리뷰 조건. 통과면 ''. 게이트가 없으면 표 저장소만 거부(표 밖은 AI 리뷰를 안 돌리는 저장소)"""
+    roll = info.get("statusCheckRollup") or []
+    gates = [c for c in roll if AI_GATE.match(name_of(c))]
+    if not gates:
+        return "AI 리뷰 게이트 없음" if covers(repo) else ""
+    if any(concl(c) in PENDING for c in gates):
+        return f"AI 리뷰 {WAIT}"
+    return "" if ai_passed(info) else "AI 리뷰 전부 통과 아님"
+
+
 def ai_passed(info):
     """AI 리뷰 게이트 N/N 성공 + 리뷰어 전부 성공. 실패·진행 중이 하나라도 있으면 아님"""
     roll = info.get("statusCheckRollup") or []
@@ -142,7 +173,7 @@ def ai_passed(info):
 
 def why_not_ready(repo, num, info=None):
     info = info if info is not None else fetch(repo, num)
-    why = common(repo, info)
+    why = common(repo, num, info)
     if why:
         return why
     return "" if info.get("isDraft") else "draft 아님"
@@ -156,13 +187,19 @@ def why_not_merge(repo, num, flags, info=None):
     if used:
         return f"허용 안 되는 옵션: {' '.join(used)}"
     info = info if info is not None else fetch(repo, num)
-    why = common(repo, info)
+    why = common(repo, num, info)
     if why:
         return why
+    # 대상 브랜치 제한은 병합에만(ready 는 검토 시작이라 대상과 무관). 표 저장소의 dev 밖 대상(release/* 등)은 오너가 직접 병합
+    if covers(repo) and (repo.lower(), info.get("baseRefName")) not in rules():
+        return f"{info.get('baseRefName')} 대상 병합은 오너가 직접(에이전트 병합 대상 아님)"
     if info.get("isDraft"):
         return "draft PR"
-    if not ai_passed(info):
-        return "AI 리뷰 전부 통과 아님"
+    why = ai_why(repo, info)
+    if why:
+        return why
+    if info.get("mergeStateStatus") == "UNKNOWN":  # GitHub 가 병합 가능 여부를 계산하는 중
+        return f"병합 상태 계산 {WAIT} — 잠시 뒤 한 번만 다시 실행"
     if info.get("mergeStateStatus") != "CLEAN":
         return f"병합 상태 CLEAN 아님({info.get('mergeStateStatus')})"
     return scope_why(info)

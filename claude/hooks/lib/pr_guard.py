@@ -1,7 +1,7 @@
-"""gh 명령 해석 + PR 규칙 판정(pr-draft-guard.sh 가 부름). PR 병합(gh pr merge·API)은 거부하되, 봇 세션이 ORCA_BOT_ITEM=<n> 으로 owner 승인 항목을 밝힌 gh pr merge 만 허용(12-03, bot_merge). 인자: 시작 cwd. stdin: 원본 명령.
+"""gh 명령 해석 + PR 규칙 판정(pr-draft-guard.sh 가 부름). 인자: 시작 cwd. stdin: 원본 명령.
+ready·병합(12-10 항목 522): 승인 카드·장부·문장 대조 없이 기계 조건(dev_merge)만 봄. API·GraphQL 병합은 거부(gh pr merge 로).
 규칙: 새 PR 은 draft 로만(11-13 D-PRDRAFT) + 생성 자체도 사용자 승인 뒤에만(11-16). 승인 = Orca 하위 작업 공간의 자기 브랜치(11-17, workspace_pr)
-·D-PR<해시> 카드·계획 기록·계획 승인된 기능의 통합 브랜치(11-20, feature_plan)·터미널 승인·메인 대화의 사용자 직접 지시(11-17, 인자 2·3 = 훅 입력 transcript_path·session_id) /
-draft 해제(ready)는 그 PR 에 대한 사용자 승인 기록이 있거나, 화면·위험 변경 없이 검사를 통과한 PR(auto_ready, 12-01)만.
+·D-PR<해시> 카드·계획 기록·계획 승인된 기능의 통합 브랜치(11-20, feature_plan)·터미널 승인·메인 대화의 사용자 직접 지시(11-17, 인자 2·3 = 훅 입력 transcript_path·session_id).
 출력: 판정 있으면 hook JSON 한 줄(deny|ask), 통과면 빈 출력. 따옴표 안·heredoc 본문의 글자는 명령이 아니라 무시하되
 bash -c·eval 문자열은 다시 해석함. 판정 불가(PR 번호·저장소 해석 실패, 기록 읽기 실패)는 deny 가 아니라 ask."""
 import hashlib
@@ -10,7 +10,6 @@ import os
 import re
 import shlex
 import subprocess
-import time
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -20,11 +19,8 @@ import plan_approval as pa  # noqa: E402
 import prompt_approval as ua  # noqa: E402  메인 대화의 사용자 직접 지시
 import workspace_pr as ws  # noqa: E402  Orca 하위 작업 공간 상시 허용
 import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
-import auto_ready  # noqa: E402  카드 없는 ready 판정(12-01)
-import bot_merge  # noqa: E402  봇 항목 승인 병합(12-03)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
-import dev_merge  # noqa: E402  ready 자동 통과 제외 저장소 표(12-09 자동 ready·병합 폐지)
-import deny_hint  # noqa: E402  승인 거부 반복 횟수(12-10 승인 뒤 초기화)
+import dev_merge  # noqa: E402  ready·병합 기계 조건(12-10 항목 522)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -33,17 +29,20 @@ WRAPPERS = {"env", "command", "nohup", "time", "exec", "builtin"}
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 CREATE_REASON = "새 PR 은 draft 로만(사용자 11-13 D-PRDRAFT). --draft 를 붙여 다시 실행"
-READY_REASON = "이 PR 을 여는 건 사용자 승인 뒤에만 — 결정 카드(번호 D-RDY{num})로 승인 요청"
-MERGE_REASON = "PR 병합은 사용자 승인 뒤에만 — 세션에서 직접 병합하지 않음. 사용자에게 요청하거나 작업판 병합 절차(board-merge)를 씀"
+READY_REASON = "{pr} ready 조건 미충족: {why}. 조건을 채운 뒤 다시 실행"
+MERGE_REASON = "{pr} 병합 조건 미충족: {why}. 조건(전체 검사 성공·AI 리뷰 N/N·충돌 없음·미해결 지적 0, --merge)을 채운 뒤 다시 실행"
+API_MERGE_REASON = "API·GraphQL 병합은 조건 검사를 거치지 않음 — gh pr merge <번호> -R <저장소> --merge 로 실행"
+# 오너 12-10 항목 522: 병합은 오너 승인을 직접 들은 봇·메인 세션만. 작업자·코디네이터·허브 세션은 거부
+SESSION_REASON = "Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 들은 봇·메인 세션이 한다"
+MERGE_NOTE = ("병합 뒤 PR 에 오너 승인 인용 한 줄 남길 것(주간 통계가 셈): "
+              "gh pr comment {num} -R {repo} --body '승인 인용: \"<오너 문장 그대로>\" — 출처: <채팅 또는 항목 번호>'")
 API_MERGE = re.compile(r"/pulls/[^/\s]+/merge/?$")
 GRAPHQL_MERGE = re.compile(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b")
 BOOL_SHORT = re.compile(r"^-[fwed]*d[fwed]*$")  # -d 단독·불리언 짧은 옵션 묶음
 PR_URL = re.compile(r"^https?://[^/]+/([\w.\-]+/[\w.\-]+)/pull/(\d+)")
 API_PULL = re.compile(r"repos/([\w.\-]+/[\w.\-]+)/pulls(?:/(\d+))?/?$")
 REPO_RE = re.compile(r"[\w.\-]+/[\w.\-]+")
-RDY_PREFIX = "D-RDY"
 PR_PREFIX = "D-PR"
-MRG_PREFIX = "D-MRG"  # 훅이 올리는 병합 승인 질문 번호
 API_CREATE_REASON = "gh api 로 새 PR 생성 — 승인 기록을 확인할 수 없음. gh pr create --draft 로 다시 실행(D-PR 승인 검사)하거나 사용자 승인 확인"
 CREATE_APPROVAL_REASON = ("새 PR 생성은 사용자 승인 뒤에만(사용자 11-16) — [{repo} {branch}]. Orca 하위 작업 공간(부모 있음)에서 그 공간의 "
                           "작업 브랜치로 여는 draft PR 은 승인 없이 통과하므로 그 공간 폴더에서 다시 실행. feat/·fix/·hotfix/·feature/·sprint-*/ 브랜치는 어디서든 통과. "
@@ -163,67 +162,6 @@ def decided(did, repo=""):
         raise Unknown(f"승인 기록 확인 실패: {e}")
 
 
-def passed():
-    """승인으로 통과하면 이 세션의 승인 거부 횟수를 지움(12-10: 승인 뒤 재시도가 반복 거부 멈춤에 걸리지 않게)"""
-    deny_hint.reset(EV.get("session_id", ""), "approval")
-    return None
-
-
-def said(kind, num):
-    """대화 직접 지시. 기록을 못 읽으면 False(카드 길로)"""
-    try:
-        return prompt_ok(kind, num)
-    except Unknown:
-        return False
-
-
-def approved(repo, num):
-    """draft 해제 승인 조회. ① 문서 사이트 PR 병합 승인(pr:저장소#번호) ② 결정 카드 D-RDY<번호> 1번 답. 기록을 못 읽으면 Unknown"""
-    try:
-        store = open_store()
-        if f"pr:{repo}#{num}" in store.approvals():
-            return True
-        return areq.approved(f"{RDY_PREFIX}{num}", store, hub_dir(), repo=repo)
-    except Unknown:
-        raise
-    except Exception as e:  # noqa: BLE001 기록 형식·모듈 오류는 판정 불가
-        raise Unknown(f"승인 기록 확인 실패: {e}")
-
-
-ADMIN_USED = "admin-merge-used.json"  # --admin 병합 승인 소모 기록(PR → 사용 시각)
-ADMIN_TTL = 24 * 3600  # pr: 승인 기록의 --admin 유효 기한
-
-
-def admin_ok(repo, num, now=None):
-    """--admin 병합 허용: 이 PR 번호의 승인 기록이 있고 아직 쓰지 않았을 때만. 허용하면 소모 기록. 못 읽으면 False"""
-    now = time.time() if now is None else now
-    key = f"{repo}#{num}"
-    path = os.path.join(hub_dir(), ADMIN_USED)
-    try:
-        with open(path, encoding="utf-8") as f:
-            used = json.load(f)
-        used = used if isinstance(used, dict) else {}
-    except (OSError, ValueError):
-        used = {}
-    try:
-        rec = open_store().approvals().get(f"pr:{key}") or {}
-        at = rec.get("at", 0)
-        # 허용 범위: 기한 안의 pr:<저장소>#<번호> 승인이 마지막 사용보다 새로울 때, 또는 D-MRG<번호> 카드 승인이 한 번도 안 쓰였을 때
-        ok = (now - at <= ADMIN_TTL and at > used.get(key, 0)) or (key not in used and decided(f"{MRG_PREFIX}{num}", repo))
-    except Unknown:
-        return False
-    if not ok:
-        return False
-    used[key] = int(now)
-    try:
-        with open(path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(used, f)
-        os.replace(path + ".tmp", path)
-    except OSError:
-        return False  # 소모를 못 남기면 재사용을 막을 수 없어 거부
-    return True
-
-
 def parse_gh(toks):
     """gh 토큰 → (하위 명령 목록, 플래그, 위치 인자). -R/--repo 값은 repo 로 뺌"""
     flags, pos, repo, k = [], [], "", 0
@@ -312,30 +250,18 @@ def check_create(toks, flags, repo, here):
     return None
 
 
-def check_ready(arg, repo, here, item=""):
+def check_ready(arg, repo, here):
     r, n = resolve_pr(arg, repo, here)
-    if self_merge(r) or approved(r, n):
+    return gate_ready(r, n)
+
+
+def gate_ready(r, n):
+    """ready 관문(12-10 항목 522): 승인 카드·장부·문장 대조 없이 기계 조건만.
+    허용 범위: 열린 draft·전체 검사(AI 리뷰 제외, draft 에서 안 돎) 성공·변경 요청 0·미해결 지적 0·충돌 없음. 조회 실패는 거부"""
+    if self_merge(r):
         return None
-    if item.isdigit() and not bot_merge.why_not(item, n, here, kind="ready"):  # 봇 항목 owner 승인(12-03, 병합과 같은 확인)
-        return passed()
-    # 승인 한 번(12-07·12-10): 이 PR 을 가리키는 봇 항목에 owner 가 ready·병합으로 답했으면 카드를 다시 올리지 않음.
-    # 허용 범위: 그 저장소#번호를 직접 링크·작업자 링크의 PR·PR 주소로 가리키는 봇 항목의 owner 답만(bot_merge.linked_approval).
-    # 다른 PR·저장소 없는 '#번호' 글자는 통과 안 함
-    if bot_merge.linked_approval(r, n, "ready"):
-        return passed()
-    # 12-10 사용자 "다음부터 저 훅 풀어": 메인·봇 대화에서 사람이 직접 친 ready·병합 지시(60분 안, 다른 PR 번호를 적은 문장 제외)
-    if said("ready", n):
-        return passed()
-    why = auto_ready.why_not(r, n)  # 화면·위험 변경 없고 검사 통과면 카드 없이(12-01)
-    if not why:
-        return None
-    # 승인 등급 auto(사장님 12-06): ready 는 사후 보고로 통과. 허용 범위: dev_merge_repos.tsv 밖 저장소만 —
-    # 표 안 저장소는 ready·병합 모두 오너 승인(12-09 dev 자동 병합 폐지). 병합은 merge 검사(D-MRG owner)가 막음
-    if not dev_merge.covers(r) and store_module_dir() and areq.auto_grant(f"{RDY_PREFIX}{n}", f"{r}#{n} ready 전환", store_module_dir()):
-        return None
-    return "deny", ask_human(f"{RDY_PREFIX}{n}", f"PR #{n} 검토 시작(ready) 승인", READY_REASON.format(num=n) + f" [{r}#{n}] (자동 통과 안 됨: {why})",
-                             here, r, n, why=f"작업을 마쳐 검토를 받으려 함. 자동 통과 안 된 이유: {why}",
-                             yes="PR 이 검토 대기로 바뀌고 AI 리뷰가 돎", no="PR 은 초안(draft)으로 남음")
+    why = dev_merge.why_not_ready(r, n)
+    return ("deny", READY_REASON.format(why=why, pr=f"{r}#{n}")) if why else None
 
 
 def api_checks(toks, here):
@@ -345,7 +271,7 @@ def api_checks(toks, here):
     if "markPullRequestReadyForReview" in body:
         raise Unknown("GraphQL markPullRequestReadyForReview 는 PR 번호를 알 수 없음 — 승인 기록 확인 필요")
     if GRAPHQL_MERGE.search(body):
-        return "deny", MERGE_REASON
+        return "deny", API_MERGE_REASON
     if "createPullRequest" in body:
         return ("ask", API_CREATE_REASON) if re.search(r"draft\W{0,3}true", body) else ("deny", CREATE_REASON)
     method, kv = "GET", []
@@ -364,7 +290,7 @@ def api_checks(toks, here):
             kv.append(t[2:])
     path = next((t for t in toks[1:] if "repos/" in t), "").split("?")[0]
     if API_MERGE.search(path) and method != "GET":
-        return "deny", MERGE_REASON
+        return "deny", API_MERGE_REASON
     m = API_PULL.search(path)
     if not m:
         return None
@@ -373,24 +299,11 @@ def api_checks(toks, here):
             return ("ask", API_CREATE_REASON) if "draft=true" in kv else ("deny", CREATE_REASON)
         return None
     if method in ("PATCH", "PUT") and "draft=false" in kv:
-        # 승인 등급 auto(12-06): check_ready 와 같은 범위(dev_merge_repos.tsv 저장소 제외)
-        auto = not dev_merge.covers(m.group(1)) and store_module_dir() and areq.auto_grant(
-            f"{RDY_PREFIX}{m.group(2)}", f"{m.group(1)}#{m.group(2)} ready 전환", store_module_dir())
-        if not auto and not approved(m.group(1), m.group(2)):
-            return "deny", ask_human(f"{RDY_PREFIX}{m.group(2)}", f"PR #{m.group(2)} 검토 시작(ready) 승인",
-                                     READY_REASON.format(num=m.group(2)) + f" [{m.group(1)}#{m.group(2)}]",
-                                     here, m.group(1), m.group(2), why="작업을 마쳐 검토를 받으려 함",
-                                     yes="PR 이 검토 대기로 바뀌고 AI 리뷰가 돎", no="PR 은 초안(draft)으로 남음")
+        return gate_ready(m.group(1), m.group(2))
     return None
 
 
 def check_segment(toks, here, depth=0):
-    item = os.environ.get("ORCA_BOT_ITEM", "")
-    for t in toks:  # 명령 앞 ORCA_BOT_ITEM=<n> 이 병합·ready 근거 항목
-        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t):
-            break
-        if t.startswith("ORCA_BOT_ITEM="):
-            item = t.split("=", 1)[1]
     while toks and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0]) or toks[0] in WRAPPERS or toks[0] in KEYWORDS):
         toks = toks[1:]
     if not toks:
@@ -417,61 +330,38 @@ def check_segment(toks, here, depth=0):
     if pos[:2] == ["pr", "merge"]:
         m = PR_URL.match(pos[2]) if len(pos) > 2 else None  # URL 인자면 그 저장소가 대상
         target = m.group(1) if m else (repo or os.environ.get("GH_REPO", "") or (origin_repo(here) if here else ""))
-        if self_merge(target):
-            return None
-        if "--admin" in flags:  # 오너 12-04: --admin 은 이 PR 승인 기록이 있을 때 한 번만, 없으면 거부
-            u = PR_URL.match(pos[2]) if len(pos) > 2 else None
-            num = u.group(2) if u else (pos[2].lstrip("#") if len(pos) > 2 else "")
-            if num.isdigit() and target and admin_ok(target, num):
-                return None
-            return "deny", MERGE_REASON + f" (--admin 은 PR #{num or '?'} 승인 기록(결정 카드 {MRG_PREFIX}{num or '<번호>'}·pr: 승인)이 있을 때 한 번만)"
-        return check_bot_merge(item, pos[2] if len(pos) > 2 else "", target, here)
+        return check_merge(pos[2] if len(pos) > 2 else "", target, flags)
     if pos[:2] in (["pr", "create"], ["pr", "new"]):
         return check_create(rest, flags, repo, here)
     if pos[:2] == ["pr", "ready"]:
         if "--undo" in flags:
             return None  # draft 로 되돌림
-        return check_ready(pos[2] if len(pos) > 2 else "", repo, here, item)
+        return check_ready(pos[2] if len(pos) > 2 else "", repo, here)
     return None
 
 
-def check_bot_merge(item, arg, repo, here):
-    """봇 항목 근거 병합(12-03). 근거 항목 없거나 PR 번호를 못 풀면 지금처럼 거부"""
+def check_merge(arg, repo, flags):
+    """병합 관문(12-10 항목 522): 봇·메인 세션만 + 승인 카드·장부·문장 대조 없이 기계 조건만(dev_merge.why_not_merge 재사용).
+    허용 범위: --merge 방식·전체 검사 성공·AI 리뷰 N/N·변경 요청 0·미해결 지적 0·충돌 없음(CLEAN)·기능 브랜치 범위 검사.
+    오너 승인은 말로 받고, 병합 뒤 PR 에 인용 한 줄을 남겨 주간 통계가 셈(막지 않음)"""
+    if self_merge(repo):
+        return None
+    # 허용 범위: 메인 세션(main_role.is_main)·봇 세션(~/.orca/bots/<봇> 에서 시작, prompt_approval.bot_session)만.
+    # 세션 기록 위치로 판별하므로 cd 로 바뀌지 않음. 그 밖 세션은 조건 판정 전에 거부
+    if not (ua.main_role.is_main(EV) or ua.bot_session(EV)):
+        return "deny", SESSION_REASON
     u = PR_URL.match(arg)
     num = u.group(2) if u else arg.lstrip("#")
-    if not item.isdigit():
-        if not num.isdigit():
-            return "deny", MERGE_REASON
-        did = f"{MRG_PREFIX}{num}"
-        try:
-            if decided(did, repo):  # 훅이 올린 병합 승인 질문에 owner 가 승인(12-03)
-                return passed()
-        except Unknown:
-            pass  # 기록을 못 읽으면 지금처럼 거부(ask 로 풀지 않음)
-        # 승인 한 번(12-07·12-10): 이 PR 을 가리키는 봇 항목에 owner 가 '병합'으로 답했으면 카드를 다시 올리지 않음.
-        # 허용 범위: 그 저장소#번호를 직접 링크·작업자 링크의 PR·PR 주소로 가리키는 봇 항목의 owner 병합 답만. ready 답은 병합 근거가 아님(APPROVE 만 봄)
-        if repo and bot_merge.linked_approval(repo, num, "merge"):
-            return passed()
-        # 12-10: 메인·봇 대화에서 사람이 직접 친 병합 지시(병합·머지 + 요청 동사·ㄱㄱ, 60분 안, 다른 PR 번호 문장 제외).
-        # ready 지시만으로는 병합 안 됨. --admin 은 위 admin_ok 가 따로 막음
-        if said("merge", num):
-            return passed()
-        return "deny", ask_human(did, f"PR #{num} 병합 승인", MERGE_REASON, here, repo, num,
-                                 why="검토가 끝나 대상 브랜치에 합치려 함",
-                                 yes="PR 이 대상 브랜치에 병합됨(되돌리려면 revert 필요)", no="PR 은 병합되지 않고 열린 채 남음")
-    if not num.isdigit():
-        return "deny", MERGE_REASON + " (봇 항목 병합은 PR 번호를 명시)"
-    why = bot_merge.why_not(item, num, here)
-    return ("deny", MERGE_REASON + f" (봇 항목 {item}: {why})") if why else passed()
+    if not num.isdigit() or not repo:
+        raise Unknown("병합할 PR 번호·저장소를 알 수 없음 — gh pr merge <번호> -R <저장소> --merge 로 다시 실행")
+    why = dev_merge.why_not_merge(repo, num, flags)
+    if why:
+        return "deny", MERGE_REASON.format(why=why, pr=f"{repo}#{num}")
+    return "allow", MERGE_NOTE.format(repo=repo, num=num)
 
 
 def check_cmd(cmd, here, depth=0):
     for toks in pt.segments(pt.drop_heredoc(cmd)):
-        # 12-10: 'ORCA_BOT_ITEM=210; gh pr ready …' 처럼 앞 조각에 따로 적은 근거 항목도 뒤 gh 에 적용(항목 210 재현)
-        bare = [t for t in toks if t.startswith("ORCA_BOT_ITEM=")]
-        if bare and (len(toks) == 1 or toks[0] == "export"):
-            os.environ["ORCA_BOT_ITEM"] = bare[-1].split("=", 1)[1]
-            continue
         if toks and toks[0] == "cd":
             args = [t for t in toks[1:] if t not in ("-P", "-L", "--")]
             # 경로를 못 풀어도 여기서 ask 하지 않음. gh 조각이 저장소를 필요로 할 때만 판정 불가(here=None)
@@ -490,7 +380,9 @@ def main():
         res = check_cmd(sys.stdin.read(), cwd)
     except Unknown as e:
         res = ("ask", f"PR 규칙 판정 불가: {e}. 이 PR 생성·열기가 사용자 승인된 것인지 확인 필요")
-    if res:
+    if res and res[0] == "allow":  # 병합 통과: 막지 않고 인용 안내만 덧붙임
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": res[1]}}, ensure_ascii=False))
+    elif res:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": res[0], "permissionDecisionReason": res[1]}}, ensure_ascii=False))
 
 

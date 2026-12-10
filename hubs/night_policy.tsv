@@ -9,9 +9,6 @@ disk_free_gb_min	20	디스크 여유 하한(GB)
 workers_active_max	25	야간 동시 활성 워커 합계 상한
 night_total_max	12	하룻밤 전달 상한(건)
 item_tries_max	2	같은 항목 하룻밤 전달 상한(회)
-forbid	병합	본문에 있으면 아침 결재함으로(허브가 gate 를 잘못 적어도 밤에 새지 않게 하는 이중 검사)
-forbid	merge
-forbid	ready
-forbid	라이브
+forbid	라이브	본문에 있으면 아침 결재함으로(허브가 gate 를 잘못 적어도 밤에 새지 않게 하는 이중 검사). 병합·merge·ready 는 12-10 항목 522 로 뺌(ready·병합은 기계 조건 관문이 판정)
 forbid	live
 forbid	결정

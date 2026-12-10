@@ -27,8 +27,15 @@ HINTS = (
      "임시 보관은 WIP 커밋(git commit -m wip)으로 · stash 정리는 사용자에게 요청"),
     ("direct-merge", r"통합 브랜치.*board-merge",
      "board-merge <카드> <작업자> --repo <통합 작업 공간> (사용법: board-merge --help)"),
-    ("pr-merge", r"PR 병합은 사용자 승인",
-     "사용자에게 병합 요청(PR 번호·검증 결과 한 줄) · 카드 병합은 board-merge"),
+    # 12-10 항목 522: pr_guard 의 ready·병합 조건 미충족 글. 진행 중(기다리면 풀림)을 먼저 가름
+    ("pr-wait", r"(ready|병합) 조건 미충족: .*진행 중",
+     "gh pr checks <번호> -R <저장소> --watch 로 끝날 때까지 기다린 뒤 한 번만 다시 실행 · 기다리는 동안 다른 일"),
+    ("pr-session", r"병합은 오너 승인을 직접 들은 봇·메인 세션이",
+     "병합을 다시 시도하지 말 것 · ready 까지 만들고 PR 링크·검증 결과를 코디네이터에게 보고"),
+    ("pr-merge", r"병합 조건 미충족",
+     "사유의 조건을 고친 뒤(지적 답변·충돌 해소·CI 수정) 다시 실행 · 오너가 직접이라고 적힌 대상은 오너에게 병합 요청"),
+    ("pr-ready", r"ready 조건 미충족",
+     "사유의 조건을 고친 뒤(지적 답변·충돌 해소·CI 수정) 다시 실행"),
     ("approval", r"사용자 승인 뒤에만",
      "무엇을·왜 한 줄로 결정 카드(decide)에 올려 승인받은 뒤 다시 실행"),
     ("night", r"^야간 모드",
@@ -62,20 +69,6 @@ def classify(reason: str):
 def _path(session: str) -> str:
     d = os.path.join(os.environ.get("CLAUDE_HOOKS_STATE") or os.path.expanduser("~/.claude/hooks/state"), "sessions")
     return os.path.join(d, f"{session}.denies")
-
-
-def reset(session: str, code: str) -> None:
-    """code 횟수를 지움. 승인으로 통과한 뒤 같은 세션의 다음 승인 거부가 이전 횟수로 멈추지 않게(12-10 pr_guard)"""
-    if not session or not re.fullmatch(r"[\w.-]+", session):
-        return
-    path = _path(session)
-    try:
-        with open(path, encoding="utf-8") as f:
-            rows = [ln for ln in f if ln.partition("\t")[0] != code]
-        with open(path, "w", encoding="utf-8") as f:
-            f.writelines(rows)
-    except OSError:
-        pass
 
 
 def bump(session: str, code: str) -> int:

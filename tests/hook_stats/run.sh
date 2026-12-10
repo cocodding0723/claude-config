@@ -57,5 +57,38 @@ python3 "$HS" --days 0 >/dev/null 2>&1; chk "--days 0 은 종료 2" '[ $? = 2 ]'
 mkdir -p "$SB/empty"; E=$(LRM_TRANSCRIPT_DIRS="$SB/empty" python3 "$HS" --json); chk "기록이 없으면 0건으로 성공" '[ "$(jq -c "[.denies,.rate_pct]" <<<"$E")" = "[0,0.0]" ]'
 python3 "$HS" --help | grep -q "종료 코드" && ok "--help 에 예시·종료 코드" || ko "--help"
 
+# ready·병합 지표(12-10 항목 522): 모든 세션의 ready·병합 막힘(기다리면 풀림·고치면 풀림·고칠 수 없음), 인용 없는 병합(PR 댓글 조회)
+mkdir -p "$SB/ap/s" "$SB/apgh"
+cat > "$SB/apgh/gh" <<'GH'
+#!/bin/sh
+# 가짜 gh: pr view <번호> --json comments -R <저장소>. student_maker_2#5 에만 승인 인용 댓글
+echo "$*" >> "$APGH_LOG"
+case "$*" in *"view 5 "*"-R o/student_maker_2"*) echo '{"comments":[{"body":"승인 인용: \"5번 머지해\" — 출처: 채팅"}]}' ;; *) echo '{"comments":[]}' ;; esac
+GH
+chmod +x "$SB/apgh/gh"; export APGH_LOG="$SB/apgh.log"
+bash_use() { jq -cn --arg ts $IN --arg id "$1" --arg c "$2" '{type:"assistant",timestamp:$ts,message:{content:[{type:"tool_use",id:$id,name:"Bash",input:{command:$c}}]}}'; }
+res() { jq -cn --arg ts $IN --arg id "$1" --argjson e "$2" --arg t "$3" '{type:"user",timestamp:$ts,message:{content:[{type:"tool_result",is_error:$e,tool_use_id:$id,content:$t}]}}'; }
+say() { jq -cn --arg ts $IN --arg t "$1" '{type:"user",timestamp:$ts,message:{content:$t}}'; }
+{ bash_use a1 'gh pr merge 5 -R o/student_maker_2 --merge'; res a1 true "PreToolUse:Bash hook error: o/student_maker_2#5 병합 조건 미충족: PR 정보 조회 실패"
+  say "[Orca: 작업자 알림] 병합 끝남"
+  say $'You are a dispatched worker. orca_session_id:x\n=== TASK ===\n병합까지 해'
+  bash_use a0 'gh pr merge 5 -R o/student_maker_2 --merge; gh pr view 5'; res a0 true "PreToolUse:Bash hook error: o/student_maker_2#5 병합 조건 미충족: release/1 대상 병합은 오너가 직접"
+  say "5번 머지해"
+  bash_use a2 'gh -R o/student_maker_2 pr merge 5 --merge'; res a2 true "PreToolUse:Bash hook error: o/student_maker_2#5 병합 조건 미충족: CI 진행 중: x"
+  bash_use a6 'gh pr merge 5 -R o/student_maker_2 --merge'; res a6 true "PreToolUse:Bash hook error: o/student_maker_2#5 병합 조건 미충족: 충돌 있음"
+  bash_use a8 'gh pr merge 5 -R o/student_maker_2 --merge'; res a8 true "PreToolUse:Bash hook error: Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 들은 봇·메인 세션이 한다"
+  bash_use a3 'gh -R o/student_maker_2 pr merge 5 --merge'; res a3 false "merged"
+  bash_use a4 'gh pr merge https://github.com/o/r/pull/6 --merge'; res a4 false "merged"
+  bash_use a7 'cd /x && gh pr merge 5 -R o/student_maker_2;'; res a7 false "merged"
+} > "$SB/ap/s/s.jsonl"
+A=$(PATH="$SB/apgh:$PATH" LRM_TRANSCRIPT_DIRS="$SB/ap" python3 "$HS" --days 7 --json)
+chk "ready·병합 막힘: 모든 세션 거부를 고칠 수 없음(조회 실패·오너가 직접)·고치면 풀림(충돌)·기다리면 풀림으로 나눔" '[ "$(jq -c "[.pr_blocked_stuck,.pr_blocked_fix,.pr_blocked_wait]" <<<"$A")" = "[2,1,1]" ]' "$(jq -c . <<<"$A")"
+chk "작업자 세션 병합 거부는 목표 0 묶음 밖에서 따로 셈" '[ "$(jq .merge_session_denied <<<"$A")" = 1 ]' "$(jq -c . <<<"$A")"
+chk "인용 없는 병합: PR 댓글 조회로 2건 중 1건" '[ "$(jq -c "[.merges,.unquoted_merges]" <<<"$A")" = "[2,1]" ]' "$(jq -c . <<<"$A")"
+chk "-R 이 앞에 와도 저장소 이름 속 숫자를 번호로 잡지 않음" 'grep -q "view 5 --json comments -R o/student_maker_2" "$APGH_LOG" && ! grep -q "view 2 " "$APGH_LOG"' "$(cat "$APGH_LOG")"
+chk "번호 뒤 세미콜론이 붙어도 번호를 잡음(같은 PR 은 한 번만 셈)" '! grep -q "view ? \|view 5; " "$APGH_LOG"' "$(cat "$APGH_LOG")"
+T2=$(PATH="$SB/apgh:$PATH" LRM_TRANSCRIPT_DIRS="$SB/ap" python3 "$HS" --days 7)
+chk "글 출력에 승인 지표 줄" 'grep -q "ready·병합 막힘: 고칠 수 없음 2번(목표 0) · 고치면 풀림 1번 · 기다리면 풀림 1번 · 작업자 세션 병합 거부(정상) 1번 · 인용 없는 병합: 1/2번" <<<"$T2"' "$T2"
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

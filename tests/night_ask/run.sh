@@ -24,9 +24,11 @@ mk_ask() { printf '#!/bin/bash\ncat >/dev/null\njq -cn --arg r %q %s\n' "$2" "'{
 mk_ask soft "새 브랜치 이름 'wip/x' 이 규칙에 맞지 않습니다"
 mk_ask unk "메인 직접 작업 차단 훅이 판단하지 못한 명령(foo-bar x) — 괜찮으면 승인"
 mk_ask unkmerge "메인 직접 작업 차단 훅이 판단하지 못한 명령(git merge x) — 괜찮으면 승인"
+mk_ask unkpush "메인 직접 작업 차단 훅이 판단하지 못한 명령(git push x) — 괜찮으면 승인"
 run 2 soft; chk "밤 가벼운 확인(브랜치 이름): 경고만 남기고 통과" '[ "$(dec)" = none ] && printf "%s" "$OUT" | jq -e ".hookSpecificOutput.additionalContext" >/dev/null'
 run 2 unk;  chk "밤 판단 불가 명령: 경고만 남기고 통과" '[ "$(dec)" = none ]'
-run 2 unkmerge; chk "밤 판단 불가라도 병합 명령이면 deny 유지" '[ "$(dec)" = deny ]'
+run 2 unkpush; chk "밤 판단 불가라도 push 명령이면 deny 유지" '[ "$(dec)" = deny ]'
+run 2 unkmerge; chk "병합 낱말만으로는 아침에 넘기지 않음(12-10 항목 522)" '[ "$(dec)" = none ]'
 chk "경고로 낮춘 것도 결재함 기록" '[ "$(wc -l < "$LRM_NIGHT_INBOX" | tr -d " ")" -ge 4 ]'
 run 2 deny; chk "deny 는 그대로(사유 보존)" '[ "$(dec)" = deny ] && printf "%s" "$OUT" | grep -q r-deny'
 run 2 pass; chk "통과는 출력 없음·종료 0" '[ -z "$OUT" ] && [ "$RC" = 0 ]'

@@ -1,4 +1,4 @@
-"""dev 자동 ready·병합 판정 시험. gh 는 부르지 않고 PR 정보를 직접 넘김."""
+"""ready·병합 기계 조건 판정 시험. gh 는 부르지 않고 PR 정보를 직접 넘김."""
 import os
 import sys
 import unittest
@@ -24,11 +24,42 @@ class ReadyTest(unittest.TestCase):
     def test_draft_dev_ci_ok_passes_without_ai(self):
         self.assertEqual(dm.why_not_ready(R, 1, pr(draft=True, checks=CI)), "")
 
-    def test_main_base_blocked(self):
-        self.assertIn("대상 브랜치", dm.why_not_ready(R, 1, pr(draft=True, base="main")))
+    def test_ready_any_base(self):
+        """대상 브랜치 제한은 병합에만(ready 는 검토 시작)"""
+        self.assertEqual(dm.why_not_ready(R, 1, pr(draft=True, base="release/1.0", checks=CI)), "")
 
-    def test_other_repo_blocked(self):
-        self.assertIn("대상 브랜치", dm.why_not_ready("o/r", 1, pr(draft=True)))
+    def test_ci_pending_says_watch(self):
+        why = dm.why_not_ready(R, 7, pr(draft=True, checks=[{"name": "Unity Tests", "status": "IN_PROGRESS", "conclusion": ""}]))
+        self.assertIn(dm.WAIT, why)
+        self.assertIn("gh pr checks 7", why)
+
+    def test_ci_failed_not_wait(self):
+        why = dm.why_not_ready(R, 7, pr(draft=True, checks=[{"name": "Unity Tests", "conclusion": "FAILURE"}]))
+        self.assertIn("CI 실패", why)
+        self.assertNotIn(dm.WAIT, why)
+
+    def test_table_repo_needs_ci(self):
+        self.assertIn("CI 검사 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=[])))
+
+    def test_no_ci_repo_passes(self):
+        """표 밖 저장소(CI 없음)는 있는 검사만 봄"""
+        self.assertEqual(dm.why_not_ready("o/ext", 1, pr(draft=True, checks=[])), "")
+        self.assertEqual(dm.why_not_merge("o/ext", 1, ["--merge"], pr(checks=[])), "")
+
+    def test_table_repo_needs_ai_gate(self):
+        self.assertIn("게이트 없음", dm.why_not_merge(R, 1, ["--merge"], pr(checks=CI)))
+
+    def test_unresolved_paginates(self):
+        pages = [{"data": {"repository": {"pullRequest": {"reviewThreads": {
+                    "pageInfo": {"hasNextPage": True, "endCursor": "c1"}, "nodes": [{"isResolved": False}] * 100}}}}},
+                 {"data": {"repository": {"pullRequest": {"reviewThreads": {
+                    "pageInfo": {"hasNextPage": False}, "nodes": [{"isResolved": False}, {"isResolved": True}]}}}}}]
+        with mock.patch.object(dm, "gh", side_effect=pages) as g:
+            self.assertEqual(dm.unresolved(R, 1), 101)
+        self.assertIn("c=c1", g.call_args_list[1][0][0])
+
+    def test_other_repo_any_base(self):
+        self.assertEqual(dm.why_not_ready("o/r", 1, pr(draft=True, base="main", checks=CI)), "")
 
     def test_ci_fail_blocked(self):
         self.assertIn("CI", dm.why_not_ready(R, 1, pr(draft=True, checks=[{"name": "Unity Tests", "conclusion": "FAILURE"}])))
@@ -37,7 +68,7 @@ class ReadyTest(unittest.TestCase):
         self.assertIn("스레드", dm.why_not_ready(R, 1, pr(draft=True, unresolved=2)))
 
     def test_fetch_fail_blocked(self):
-        self.assertIn("조회 실패", dm.common(R, None))
+        self.assertIn("조회 실패", dm.common(R, 1, None))
 
 
 class MergeTest(unittest.TestCase):
@@ -69,33 +100,65 @@ class MergeTest(unittest.TestCase):
         self.assertIn("draft", self.why(pr(draft=True)))
 
     def test_release_base_blocked(self):
-        self.assertIn("대상 브랜치", self.why(pr(base="release/1.0")))
+        self.assertIn("오너가 직접", self.why(pr(base="release/1.0")))
 
 
 class GuardTest(unittest.TestCase):
-    """pr_guard 연결(12-09): 조건을 채워도 ready·병합은 오너 승인 없이 거부"""
+    """pr_guard 연결(12-10 항목 522): 승인 카드 없이 기계 조건만으로 ready·병합 판정"""
     def run_cmd(self, cmd, info):
-        with mock.patch.object(dm, "fetch", return_value=info):
+        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_ROLE": "main"}), \
+             mock.patch.object(dm, "fetch", return_value=info):
             return pr_guard.check_cmd(cmd, "/tmp")
 
-    def test_merge_met_still_denied(self):
-        self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())[0], "deny")
+    def test_worker_session_merge_denied(self):
+        """봇·메인 세션 밖(작업자·코디네이터)은 조건을 채워도 병합 거부(12-10 항목 522)"""
+        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_ROLE": "worker"}), \
+             mock.patch.object(dm, "fetch", return_value=pr()):
+            res = pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge", "/tmp")
+        self.assertEqual(res, ("deny", pr_guard.SESSION_REASON))
+
+    def test_bot_session_merge_passes(self):
+        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
+             mock.patch.dict(os.environ, {"ORCA_ROLE": ""}), \
+             mock.patch.object(pr_guard.ua, "bot_session", return_value=True), \
+             mock.patch.object(dm, "fetch", return_value=pr()):
+            self.assertEqual(pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge", "/tmp")[0], "allow")
+
+    def test_merge_met_passes_with_note(self):
+        res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())
+        self.assertEqual(res[0], "allow")
+        self.assertIn("승인 인용", res[1])
 
     def test_merge_unmet_denied(self):
-        self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(unresolved=1))[0], "deny")
+        res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(unresolved=1))
+        self.assertEqual(res[0], "deny")
+        self.assertIn("스레드", res[1])
+
+    def test_merge_ai_partial_denied(self):
+        self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(checks=CI + AI[:2]))[0], "deny")
+
+    def test_merge_conflict_denied(self):
+        self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(mergeable="CONFLICTING"))[0], "deny")
+
+    def test_admin_denied(self):
+        self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge --admin", pr())[0], "deny")
 
     def test_api_merge_denied(self):
         self.assertEqual(self.run_cmd(f"gh api -X PUT repos/{R}/pulls/1/merge", pr())[0], "deny")
 
-    def test_ready_met_still_denied(self):
-        with mock.patch.object(pr_guard, "approved", return_value=False), \
-             mock.patch.object(pr_guard.auto_ready, "why_not", return_value="x"):
-            self.assertEqual(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, checks=CI))[0], "deny")
+    def test_ready_met_passes(self):
+        self.assertIsNone(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, checks=CI)))
 
-    def test_ready_unmet_falls_back(self):
-        with mock.patch.object(pr_guard, "approved", return_value=False), \
-             mock.patch.object(pr_guard.auto_ready, "why_not", return_value="x"):
-            self.assertEqual(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, unresolved=1))[0], "deny")
+    def test_ready_api_met_passes(self):
+        self.assertIsNone(self.run_cmd(f"gh api -X PATCH repos/{R}/pulls/1 -F draft=false", pr(draft=True, checks=CI)))
+
+    def test_ready_unmet_denied(self):
+        self.assertEqual(self.run_cmd(f"gh pr ready 1 -R {R}", pr(draft=True, unresolved=1))[0], "deny")
+
+    def test_fetch_fail_denied(self):
+        self.assertEqual(self.run_cmd(f"gh pr merge 1 -R {R} --merge", None)[0], "deny")
 
 
 class ScopeTest(unittest.TestCase):
@@ -123,45 +186,6 @@ class ScopeTest(unittest.TestCase):
 
     def test_not_feature_branch_skips(self):
         self.assertEqual(self.run_check(4, epic=None), "")
-
-
-class AdminTest(unittest.TestCase):
-    """--admin 병합: 이 PR 승인 기록이 있을 때 한 번만 통과, 없으면 거부"""
-    def setUp(self):
-        import tempfile
-        self.dir = tempfile.mkdtemp()
-        self.env = mock.patch.dict(os.environ, {"LRM_HUB_DIR": self.dir})
-        self.env.start()
-
-    def tearDown(self):
-        self.env.stop()
-
-    def run_cmd(self, approvals=None, card=False, num=1554):
-        store = mock.Mock()
-        store.approvals.return_value = approvals or {}
-        with mock.patch.object(pr_guard, "open_store", return_value=store), \
-             mock.patch.object(pr_guard, "decided", return_value=card), \
-             mock.patch.object(dm, "fetch", return_value=pr(unresolved=1)):
-            return pr_guard.check_cmd(f"gh pr merge {num} -R {R} --merge --admin", "/tmp")
-
-    def test_no_approval_denied(self):
-        r = self.run_cmd()
-        self.assertEqual(r[0], "deny")
-        self.assertIn("--admin", r[1])
-
-    def test_card_approval_once(self):
-        self.assertIsNone(self.run_cmd(card=True))
-        self.assertEqual(self.run_cmd(card=True)[0], "deny")  # 소모 뒤 재사용 거부
-
-    def test_other_pr_approval_denied(self):
-        import time
-        self.assertEqual(self.run_cmd({f"pr:{R}#9": {"at": int(time.time())}}, num=1554)[0], "deny")
-
-    def test_pr_approval_ttl(self):
-        import time
-        self.assertIsNone(self.run_cmd({f"pr:{R}#1554": {"at": int(time.time())}}))
-        self.assertEqual(self.run_cmd({f"pr:{R}#1554": {"at": int(time.time()) - 1}})[0], "deny")
-        self.assertEqual(self.run_cmd({f"pr:{R}#1554": {"at": int(time.time()) - 25 * 3600}}, num=1555)[0], "deny")
 
 
 if __name__ == "__main__":
