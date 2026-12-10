@@ -120,7 +120,7 @@
 8. 쉬운 말 보고: 처음 보는 사람 기준, 한 줄 한 사실, 내부 기호 금지, 결정은 배경·선택지·추천.
 9. 서브모듈·라이브·다른 사람 PR 은 건드리지 않는다.
 10. AI 흔적 금지: 커밋·PR 에 Co-Authored-By·Generated with 를 넣지 않는다.
-11. 상태 확인은 ~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>] 1회로 한다(바뀐 것만, 없으면 unchanged 한 줄). 기다릴 일만 남으면 턴을 끝낸다(반복 확인·sleep 은 poll-guard 훅이 막음).
+11. 상태 확인은 ~/.config/lrm-hubs/hub_digest.py --run <id> --terminal <핸들> --epic <카드> [--pr N --repo O/R] [--box <허브>] 1회로 한다(바뀐 것만, 없으면 unchanged 한 줄). 기다릴 일만 남으면 턴을 끝낸다(반복 확인·sleep 은 poll-guard 훅이 경고).
 
 세부 참조(한 줄씩, 필요할 때 읽는다)
 - 전체 세부 규칙·이력: ~/.claude/skills/orca-hub-create/references/rules-detail.md

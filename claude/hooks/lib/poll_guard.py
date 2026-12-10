@@ -1,7 +1,7 @@
-"""폴링 판정(12-09). 한 명령의 sleep 합계(for 반복 포함) 20초 초과·while/until sleep 루프는 거부.
-우편 확인·PR 보기는 결과가 바뀌지 않은 호출만 셈: 30분 안 같은 결과가 2번 연달아 나온 뒤 3번째를 거부.
+"""폴링 판정(12-09). 한 명령의 sleep 합계(for 반복 포함) 20초 초과·while/until sleep 루프는 경고.
+우편 확인·PR 보기는 결과가 바뀌지 않은 호출만 셈: 30분 안 같은 결과가 2번 연달아 나온 뒤 3번째에 경고.
 왜: 상태를 묻는 호출이 호출마다 누적 문맥(평균 약 20만 토큰)을 다시 읽음. 새 우편·push 뒤 바뀐 상태 확인은 막지 않음.
-CLI: poll_guard.py pre|post <상태 파일>  stdin hook JSON → pre 는 위반이면 deny JSON 한 줄, post 는 결과를 상태 파일에 기록."""
+CLI: poll_guard.py pre|post <상태 파일>  stdin hook JSON → pre 는 위반이면 경고(additionalContext) JSON 한 줄, 실행은 막지 않음, post 는 결과를 상태 파일에 기록."""
 import hashlib
 import json
 import os
@@ -10,7 +10,7 @@ import sys
 import time
 
 SLEEP_MAX = 20          # 초. 서버 기동 대기 같은 짧은 sleep 은 둠
-SAME_MAX = 2            # 같은 결과가 이만큼 연달아 나오면 다음 호출 거부
+SAME_MAX = 2            # 같은 결과가 이만큼 연달아 나오면 다음 호출에 경고
 WINDOW = 30 * 60
 NOTICE_TAIL = 40000     # 새 우편 알림을 찾을 transcript 끝 바이트
 SLEEP = re.compile(r"(?:^|[;&|(\s])sleep\s+(\d+(?:\.\d+)?)([smh]?)\b")
@@ -28,9 +28,10 @@ HINT = {
 }
 
 
-def deny(why, kind):
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                              "permissionDecisionReason": f"poll-guard: {why} {HINT[kind]}"}}, ensure_ascii=False)
+def warn(why, kind):
+    """막지 않고 안내만(12-10 오너 결정: 경고만). 명령은 그대로 실행됨"""
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                              "additionalContext": f"poll-guard 경고: {why} {HINT[kind]}"}}, ensure_ascii=False)
 
 
 def secs(text):
@@ -137,9 +138,9 @@ def pre(hook, state, now):
     total = sleep_total(cmd)
     if total > SLEEP_MAX:
         why = "반복 횟수를 모르는 for 안 sleep." if total == float("inf") else f"한 명령 안 sleep 합계 {total:g}초가 상한 {SLEEP_MAX}초를 넘음."
-        return deny(why, "sleep")
+        return warn(why, "sleep")
     if LOOP.search(cmd):
-        return deny("셸 반복 대기(while/until … sleep).", "sleep")
+        return warn("셸 반복 대기(while/until … sleep).", "sleep")
     for k in keys(cmd):
         s = state.get(k) or {}
         if s.get("same", 0) >= SAME_MAX and now - s.get("at", 0) < WINDOW:
@@ -147,7 +148,7 @@ def pre(hook, state, now):
                 continue  # 새 우편 알림·새 이벤트 뒤 확인은 정상 읽기
             kind = "mail" if k == "mail" else "pr"
             what = "우편 확인" if kind == "mail" else f"PR {k[3:]} 상태 보기"
-            return deny(f"{what}가 30분 안 같은 결과로 {s['same']}번 연달아 나옴.", kind)
+            return warn(f"{what}가 30분 안 같은 결과로 {s['same']}번 연달아 나옴.", kind)
     return None
 
 

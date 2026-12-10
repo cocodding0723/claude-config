@@ -106,7 +106,9 @@ class RepeatTest(unittest.TestCase):
 
     def test_deny_names_next_command(self):
         self.state = {"pr:5": {"finger": "f", "same": 2, "at": NOW}}
-        reason = json.loads(pg.pre(hook("gh pr view 5"), self.state, NOW))["hookSpecificOutput"]["permissionDecisionReason"]
+        out = json.loads(pg.pre(hook("gh pr view 5"), self.state, NOW))["hookSpecificOutput"]
+        self.assertNotIn("permissionDecision", out, "경고만, 차단 안 함")
+        reason = out["additionalContext"]
         self.assertIn("orca automations watch-pr", reason)
         self.assertNotIn("--bot PR ", reason)
 

@@ -1166,6 +1166,10 @@ out=$(ss compact "$SB/cws/coord-other-hub" X=1)
 echo "$out" | grep -q 'coord-other-hub' && ! echo "$out" | grep -q 'lrm-fake1' && ok "그 밖의 허브: 이름과 재독 안내만" || ko "일반 허브" "$out"
 [ -z "$(ss startup "$SB/cws/coord-feat-x-hub" X=1)" ] && [ -z "$(ss compact "$R" X=1)" ] && ok "compact 아니거나 허브 아니면 출력 없음" || ko "비대상" "출력이 있음"
 
+# ---- poll-guard: 경고만, 막지 않음(12-10) ----
+exp "poll-guard: 긴 sleep 은 경고만" poll-guard.sh 'sleep 120' "$R" warn
+exp "poll-guard: 짧은 sleep 통과" poll-guard.sh 'sleep 3' "$R"
+
 # ---- big-output ----
 bo() { jq -cn --arg o "$1" '{session_id:"bo",tool_input:{command:"cat big.log"},tool_response:{stdout:$o,stderr:""}}' | HOME="$SB/home" CLAUDE_HOOKS_STATE="$SB/bostate" bash "$H/big-output.sh"; }
 out=$(bo "$(head -c 30000 /dev/zero | tr '\0' a)")
