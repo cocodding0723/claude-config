@@ -383,7 +383,32 @@ def own_scripts(ctx, cwd):
     if not codes or len(codes) != len(ctx.scripts) or not all(n.startswith("스크립트 ") for n in codes):
         return False
     top = workspace_pr.own_space(cwd)
-    return bool(top) and all(under(p, os.path.realpath(top)) for p in ctx.scripts)
+    if not top or not all(under(p, os.path.realpath(top)) for p in ctx.scripts):
+        return False
+    return not any(names_outside(p, top) for p in ctx.scripts)
+
+
+# 공간 안 스크립트라도 본문에 글자로 적히면 거부: 승인 기록·장부·세션 기록·훅 설정. 실행 중 조립한 경로는 못 봄
+OWN_DENY = re.compile(r"lrm-hubs|user-approvals\.jsonl|delegations\.jsonl|self_merge_repos\.tsv|board-(approve|delegate)"
+                      r"|\.claude/(projects|hooks|settings[\w.-]*\.json)")
+ORCA_PATH = re.compile(r"(?:~|\$HOME|\$\{HOME\}|/Users/[^/\s'\"]+)/orca/[^\s'\"`;|&)]+")
+
+
+def names_outside(path, top):
+    """스크립트 본문에 보호 경로나 자기 공간 밖 ~/orca 경로(메인 저장소·다른 공간)가 글자로 있으면 True"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read(262144)
+    except OSError:
+        return True
+    if OWN_DENY.search(text):
+        return True
+    home, real_top = os.path.expanduser("~"), os.path.realpath(top)
+    for m in ORCA_PATH.finditer(text):
+        p = re.sub(r"^(~|\$HOME|\$\{HOME\})", home, m.group(0))
+        if not under(os.path.realpath(p), real_top):
+            return True
+    return False
 
 
 def boxed(cmd, ctx, cwd):

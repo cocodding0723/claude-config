@@ -1184,8 +1184,18 @@ exp "own-ws: stash clear 는 자기 공간도 거부" $GG 'git stash clear' "$OW
 git -C "$OW" checkout -q dev
 exp "own-ws: 공간이 공유 브랜치에 있으면 reset --hard 거부" $GG 'git reset --hard' "$OW" deny
 git -C "$OW" checkout -q feat/own
-cp "$SB/write_it.sh" "$OW/gen.sh"
+printf 'echo x > out/plan_approval_notes.txt\n' > "$OW/gen.sh"
 wexp "own-ws: 자기 공간 안 스크립트 쓰기 통과" "$(bx "bash $OW/gen.sh" "$OW")"
+cp "$SB/write_it.sh" "$OW/rec.sh"
+wexp "own-ws: 공간 안 스크립트라도 계획 기록 경로가 적혀 있으면 거부" "$(bx "bash $OW/rec.sh" "$OW")" deny
+printf 'echo x > plan_approval.txt; echo {} > ~/.claude/settings.json\n' > "$OW/cfg.sh"
+wexp "own-ws: 공간 안 스크립트라도 훅 설정 경로가 적혀 있으면 거부" "$(bx "bash $OW/cfg.sh" "$OW")" deny
+printf 'echo x > plan_approval.txt; cp a ~/.claude/hooks/git-guard.sh\n' > "$OW/hk.sh"
+wexp "own-ws: 공간 안 스크립트라도 훅 폴더 경로가 적혀 있으면 거부" "$(bx "bash $OW/hk.sh" "$OW")" deny
+printf 'echo x > plan_approval.txt; touch ~/orca/workspaces/r/other/x\n' > "$OW/ot.sh"
+wexp "own-ws: 공간 안 스크립트라도 다른 공간 경로가 적혀 있으면 거부" "$(bx "bash $OW/ot.sh" "$OW")" deny
+printf 'echo x > plan_approval.txt; touch %s/x\n' "$OWN_P" > "$OW/in.sh"
+wexp "own-ws: 자기 공간 경로만 적힌 스크립트는 통과" "$(bx "bash $OW/in.sh" "$OW")"
 wexp "own-ws: 자기 공간에서 밖 스크립트 쓰기 거부" "$(bx "bash $SB/write_it.sh" "$OW")" deny
 wexp "own-ws: 메인 저장소에서 공간 스크립트 실행 거부" "$(bx "bash $OW/gen.sh" "$OM")" deny
 wexp "own-ws: 자기 공간이라도 인라인 코드 쓰기 거부" "$(bx "python3 -c 'open(\"plan-approvals/x\",\"w\")'" "$OW")" deny
