@@ -7,7 +7,7 @@
 같은 커밋 재실행 없음: 결과 파일이 있으면 건너뜀(--force 로 다시). 결과 파일은 성공·생략 때만 생기므로 실패한 커밋은 다시 돎.
 gh pr diff 가 300파일 초과로 거절되면 바뀐 파일 목록 API 에서 코드 파일 조각만 추려 봄. 덩어리 상한을 넘으면 "범위 초과로 생략" 결과를 남김.
 모델: ADV_MODEL(기본 Fable 5.2), 실패·한도 초과 시 ADV_FALLBACK(기본 Opus 5.5). 읽기 도구만 허용.
-비용 상한: ADV_DAILY_MAX(하루 실행), ADV_MAX_CHUNKS(덩어리 수 상한, 넘으면 건너뜀). 하루 상한 초과는 그날 Slack 1회.
+비용 상한: ADV_MAX_CHUNKS(덩어리 수 상한, 넘으면 범위 초과로 생략). 하루 실행 상한 없음(오너 12-10).
 트리거(커밋당 1회, ci_watch): ready 가 될 때 또는 draft PR 의 CI 통과(ADV_DRAFT=off 로 끔) + 수동 요청(이 스크립트 직접 실행).
 C# 정리 권고: .cs 덩어리만 pretty-code SKILL.md 「적용 순서」 표를 요약 주입해 따로 판정 → 결과 파일 별도 칸(결함과 섞지 않음). ADV_PRETTY=off 로 끔.
 사용: adv_review.py --pr N --head SHA [--force] [--dry-run]   (--dry-run: 전송·상한 기록 없이 결과 파일 경로와 지적만 출력)
@@ -35,11 +35,9 @@ GH = os.environ.get("LRM_GH") or shutil.which("gh") or next((c for c in ("/opt/h
 CLAUDE = claude_env.find_claude()  # launchd 짧은 PATH 대응
 NOTIFY = os.environ.get("LRM_NOTIFY", str(DIR / "slack_notify.sh"))
 ORCA = mt.find_orca()  # launchd 짧은 PATH 대응
-STATE = DIR / "adv-review.state.json"
 LOCK = DIR / "adv-review.lock"
 OUT = DIR / "ci-review"
-DEFAULTS = {"ADV_MODEL": "claude-fable-5-2", "ADV_FALLBACK": "claude-opus-5-5", "ADV_DAILY_MAX": "30",
-            "ADV_MAX_CHUNKS": "30", "ADV_CHUNK_LINES": "1500", "ADV_TIMEOUT": "1200", "ADV_PRETTY": "on"}
+DEFAULTS = {"ADV_MODEL": "claude-fable-5-2", "ADV_FALLBACK": "claude-opus-5-5", "ADV_MAX_CHUNKS": "30", "ADV_CHUNK_LINES": "1500", "ADV_TIMEOUT": "1200", "ADV_PRETTY": "on"}
 FILE_SPLIT = re.compile(r"(?=^diff --git )", re.M)
 # 심볼릭 링크로 설치돼도 저장소 기준 경로가 되게 resolve
 PRETTY = Path(os.environ.get("LRM_PRETTY_SKILL", Path(__file__).resolve().parents[2] / "skills/pretty-code/SKILL.md"))
@@ -212,30 +210,6 @@ def ask(cfg, prompt, body):
     raise RuntimeError(err)
 
 
-def load_state():
-    try:
-        return json.loads(STATE.read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-def budget(cfg, dry):
-    """오늘 실행 가능하면 True. 넘치면 그날 1회 Slack 후 False"""
-    st, day = load_state(), time.strftime("%Y%m%d")
-    if st.get("day") != day:
-        st = {"day": day, "count": 0, "warned": False}
-    if st["count"] >= int(cfg["ADV_DAILY_MAX"]):
-        if not st["warned"] and not dry:
-            slack("warn", f"적대적 리뷰 하루 상한 도달\n\n• 무엇: 오늘 {st['count']}회 실행함\n• 왜: 비용 상한 ADV_DAILY_MAX={cfg['ADV_DAILY_MAX']}\n• 결과: 오늘 남은 PR 은 건너뜀\n\n👉 답: 늘리려면 adv-review.env 수정")
-            st["warned"] = True
-            STATE.write_text(json.dumps(st))
-        return False
-    if not dry:
-        st["count"] += 1
-        STATE.write_text(json.dumps(st))
-    return True
-
-
 def slack(kind, msg):
     subprocess.run([NOTIFY, "--kind", kind, "--tag", "adv-review", msg], capture_output=True)
 
@@ -289,13 +263,6 @@ def run(n, head, dry, force=False):
         if not dry:
             comment(n, f"정적 분석(adv_review) {head[:12]}: {note}. 묶음을 나누거나 상한을 올린 뒤 `adv_review.py --pr {n} --head {head} --force`")
             slack("warn", f"적대적 리뷰 생략 PR #{n}\n\n• 무엇: 덩어리 {len(parts)}개\n• 왜: 상한 ADV_MAX_CHUNKS={cfg['ADV_MAX_CHUNKS']}\n• 결과: 범위 초과로 생략을 PR 에 남김\n\n👉 답: 묶음을 나누거나 adv-review.env 상한을 올린 뒤 adv_review.py --pr {n} --force 수동 실행")
-        return path
-    if not budget(cfg, dry):
-        # 결과 없이 끝나면 ready 관문이 그날 막히므로 생략 결과를 남김
-        note = f"상한 초과로 생략 — 오늘 ADV_DAILY_MAX={cfg['ADV_DAILY_MAX']}회 다 씀"
-        path = write(pr, hub, head, [], "-", note=note)
-        if not dry:
-            comment(n, f"정적 분석(adv_review) {head[:12]}: {note}. 다시 보려면 `adv_review.py --pr {n} --head {head} --force`")
         return path
     ctx = f"PR 제목: {pr.get('title', '')}\nPR 본문:\n{(pr.get('body') or '')[:3000]}\n\ndiff:\n"
     raw, model = [], ""

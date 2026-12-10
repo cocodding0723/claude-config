@@ -36,12 +36,7 @@ grep -q "claude-opus-5-5" "$D/models.log" && [ "$RC" = 0 ] && ok "Fable 실패 �
 printf 'ADV_CHUNK_LINES=25\nADV_MAX_CHUNKS=1\n' > "$D/adv-review.env"; : > "$D/models.log"; : > "$D/sent.log"; adv
 [ ! -s "$D/models.log" ] && grep -q "덩어리 2개" "$D/sent.log" && grep -q "범위 초과로 생략" "$D/ci-review/PR-700-1234567890ab-adv.md" && grep -q "범위 초과로 생략" "$D/comment.log" && ok "덩어리 상한 초과 → 범위 초과로 생략을 결과·PR 에 남김" || ko "덩어리 상한"
 
-printf 'ADV_DAILY_MAX=1\n' > "$D/adv-review.env"; rm -f "$D/adv-review.state.json"; mk 1 5; : > "$D/sent.log"
-adv; : > "$D/models.log"; adv; adv
-[ ! -s "$D/models.log" ] && [ "$(grep -c '하루 상한' "$D/sent.log")" = 1 ] && ok "하루 상한: 초과 건너뜀, 알림 1회" || ko "하루 상한" "$(cat "$D/sent.log")"
-grep -q "상한 초과로 생략" "$D/ci-review/PR-700-1234567890ab-adv.md" && grep -q "상한 초과로 생략" "$D/comment.log" && ok "상한 초과 커밋도 생략 결과·PR 댓글(ready 안 막힘)" || ko "상한 생략 결과"
-
-rm -f "$D/adv-review.env" "$D/adv-review.state.json"; mkdir "$D/adv-review.lock"; adv; [ "$RC" = 3 ] && ok "동시 실행 잠금" || ko "잠금" "$RC"; rmdir "$D/adv-review.lock"
+rm -f "$D/adv-review.env"; mkdir "$D/adv-review.lock"; adv; [ "$RC" = 3 ] && ok "동시 실행 잠금" || ko "잠금" "$RC"; rmdir "$D/adv-review.lock"
 
 # C# 정리 권고(pretty-code): .cs 만 따로 1회, 결함 칸과 분리
 rm -f "$D/adv-review.lock"; printf 'diff --git a/A.cs b/A.cs\n+class A {}\ndiff --git a/X.g.cs b/X.g.cs\n+gen\ndiff --git a/f.py b/f.py\n+x\n' > "$D/diff.txt"; : > "$D/models.log"; adv
