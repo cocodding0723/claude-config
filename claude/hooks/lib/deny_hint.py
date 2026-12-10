@@ -105,7 +105,10 @@ def rewrite(reason: str, session: str):
     code, hint = classify(reason)
     if not code:
         return reason, False
-    n = bump(session, code)
+    # PR 관문 거부는 (저장소·PR·사유) 단위로 셈: 사유 원문에 저장소#번호와 사유가 들어 있음.
+    # 다른 PR·다른 사유를 "같은 거부 n회째" 로 묶어 처음 보는 거부의 원인을 가리던 문제(#1794, 12-11)
+    key = f"{code}:{' '.join(reason.split())}" if code.startswith("pr-") else code
+    n = bump(session, key)
     if n >= 2:
         return f"[{code}] 같은 거부 {n}회째 — 같은 명령을 고쳐 다시 시도하지 말 것. 대신: {hint}", n >= STOP_AFTER.get(code, 0) > 0
     return f"[{code}] {reason} — 대신: {hint}", False

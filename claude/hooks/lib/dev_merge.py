@@ -238,8 +238,18 @@ def ai_passed(info):
     m = AI_GATE.match(name_of(gates[-1]))
     if m.group(1) != m.group(2) or m.group(2) == "0":
         return False
-    parts = [c for c in roll if name_of(c).startswith("Review / ") and concl(c) != "SKIPPED"]
+    parts = [c for c in roll if is_reviewer(c)]
+    # 권한 확대(12-11 항목 571): 최신 실행이 리뷰어 없이 게이트만 성공(N/N)이면 "이전 판정 재사용" 실행으로 보고
+    # 같은 머리 커밋(statusCheckRollup 은 머리 커밋 것)의 이름별 최신 리뷰어 결과(ai_roll)로 판정(#1792·#1810).
+    # 허용 범위: 그 리뷰어가 하나 이상 있고 전부 SUCCESS 일 때만. 실패·진행 중이 하나라도 있으면 그대로 거부
+    if not parts:
+        parts = [c for c in ai_roll(info) if is_reviewer(c)]
     return bool(parts) and all(concl(c) == "SUCCESS" for c in parts)
+
+
+def is_reviewer(c):
+    """실제 리뷰어 작업. 건너뛴 작업과 행렬 값이 안 풀린 이름(Review / ${{ matrix.role }} …)은 뺌"""
+    return name_of(c).startswith("Review / ") and "${{" not in name_of(c) and concl(c) != "SKIPPED"
 
 
 def hub_dir():
