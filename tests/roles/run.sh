@@ -30,7 +30,7 @@ require(len(role) + len(common) <= 3000,
 detail = (root / "skills/orca-hub-create/references/rules-detail.md").read_text(encoding="utf-8")
 for text, phrases in (
     (common, (
-        "① 최종 결과 검수 ② PR ready·dev/main 병합·라이브·강제 push", "계획·구조안은 묻지 않고 기록으로 보낸 뒤 진행",
+        "① 변경 문서 링크로 결과 확인 ② 라이브·강제 push", "계획·구조안은 묻지 않고 기록으로 보낸 뒤 진행",
         "decisions.tsv", "구현자와 다른 모델 검수", "board-claim <카드> <이름>",
         "board-merge <카드> <작업자>", "git merge·bd close 직접 금지",
         "board-merge-check", "AI 흔적 금지", "Co-Authored-By·Generated with",
@@ -40,9 +40,9 @@ for text, phrases in (
     (feature, (
         "직접 지시(이 창에 사용자가 친 글)는 계획·검수 모델 지적·티켓 기준보다 우선",
         "board-said {{EPIC}}", "--sync", "--mark <번호>", "확인 못 함",
-        "--user-ok-typed", "--user-ok", "--shipped",
-        "--ask-review", "--review-note", "검수 카드(1=통과, 2=고칠 점 있음)는 완료 검사가 올린다",
-        "검수 통과만으로 종료하지 않는다", "board-skip {{EPIC}}", "준비(이해·계획)만",
+        "--shipped", "기능 완료 <아티팩트 링크>",
+        "검수 카드 없음", "변경 문서 링크",
+        "닫힘만으로 종료하지 않고", "board-skip {{EPIC}}", "준비(이해·계획)만",
         "board-blocked", "기존 작업자·공간", "--card {{EPIC}} --ws", "--top",
         "main_inbox.py read --since-offset --box feat-{{SLUG}}",
     )),
