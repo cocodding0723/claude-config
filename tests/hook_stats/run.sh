@@ -57,5 +57,22 @@ python3 "$HS" --days 0 >/dev/null 2>&1; chk "--days 0 은 종료 2" '[ $? = 2 ]'
 mkdir -p "$SB/empty"; E=$(LRM_TRANSCRIPT_DIRS="$SB/empty" python3 "$HS" --json); chk "기록이 없으면 0건으로 성공" '[ "$(jq -c "[.denies,.rate_pct]" <<<"$E")" = "[0,0.0]" ]'
 python3 "$HS" --help | grep -q "종료 코드" && ok "--help 에 예시·종료 코드" || ko "--help"
 
+# 승인 지표(12-10 항목 522): 사람 승인 뒤 ready·병합 거부 수, 인용 없는 병합 수
+mkdir -p "$SB/ap/s"
+bash_use() { jq -cn --arg ts $IN --arg id "$1" --arg c "$2" '{type:"assistant",timestamp:$ts,message:{content:[{type:"tool_use",id:$id,name:"Bash",input:{command:$c}}]}}'; }
+res() { jq -cn --arg ts $IN --arg id "$1" --argjson e "$2" --arg t "$3" '{type:"user",timestamp:$ts,message:{content:[{type:"tool_result",is_error:$e,tool_use_id:$id,content:$t}]}}'; }
+{ bash_use a1 'gh pr merge 5 -R o/r --merge'; res a1 true "PreToolUse:Bash hook error: 승인 전 거부"
+  jq -cn --arg ts $IN '{type:"user",timestamp:$ts,message:{content:"5번 머지해"}}'
+  bash_use a2 'gh pr merge 5 -R o/r --merge'; res a2 true "PreToolUse:Bash hook error: o/r#5 병합 조건 미충족"
+  bash_use a3 'gh pr merge 5 -R o/r --merge'; res a3 false "merged"
+  bash_use a4 'gh pr merge 6 -R o/r --merge'; res a4 false "merged"
+  bash_use a5 "gh pr comment 5 -R o/r --body '승인 인용: \"5번 머지해\" — 출처: 채팅'"; res a5 false "ok"
+} > "$SB/ap/s/s.jsonl"
+A=$(LRM_TRANSCRIPT_DIRS="$SB/ap" python3 "$HS" --days 7 --json)
+chk "승인 뒤 거부: 사람 승인 말 뒤의 거부만 셈" '[ "$(jq .denied_after_approval <<<"$A")" = 1 ]' "$(jq -c . <<<"$A")"
+chk "인용 없는 병합: 성공 병합 2건 중 댓글 없는 1건" '[ "$(jq -c "[.merges,.unquoted_merges]" <<<"$A")" = "[2,1]" ]' "$(jq -c . <<<"$A")"
+T2=$(LRM_TRANSCRIPT_DIRS="$SB/ap" python3 "$HS" --days 7)
+chk "글 출력에 승인 지표 줄" 'grep -q "승인 뒤 거부: 1번(목표 0) · 인용 없는 병합: 1/2번" <<<"$T2"' "$T2"
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

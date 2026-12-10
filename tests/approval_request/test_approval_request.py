@@ -129,44 +129,6 @@ class ApprovedTest(Base):
         self.assertFalse(areq.approved("D-RDY99", self.store, self.tmp, show=lambda i: item("승인")))
 
 
-class GuardTest(Base):
-    def test_ready_deny_mentions_request_then_passes(self):
-        import pr_guard
-        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
-             mock.patch.object(pr_guard.dev_merge, "covers", return_value=False), \
-             mock.patch.object(pr_guard.auto_ready, "why_not", return_value="화면 변경"), \
-             mock.patch.object(pr_guard, "store_module_dir", return_value=SCRIPTS):
-            res = pr_guard.check_cmd("gh pr ready 12 -R o/r", "/tmp")
-            self.assertEqual(res[0], "deny")
-            self.assertIn("Orca 항목에 올렸다", res[1])
-            with open(os.path.join(self.tmp, "orca-items.json"), "w", encoding="utf-8") as f:
-                json.dump({"approval:D-RDY12": "it-1"}, f)
-            with mock.patch.object(areq, "_show", return_value=item("승인")):
-                self.assertIsNone(pr_guard.check_cmd("gh pr ready 12 -R o/r", "/tmp"))
-
-    def test_merge_deny_requests(self):
-        import pr_guard
-        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
-             mock.patch.object(pr_guard.dev_merge, "covers", return_value=False), \
-             mock.patch.object(pr_guard, "store_module_dir", return_value=SCRIPTS), \
-             mock.patch.dict(os.environ, {"ORCA_BOT_ITEM": ""}):
-            res = pr_guard.check_cmd("gh pr merge 7 -R o/r", "/tmp")
-            self.assertEqual(res[0], "deny")
-            self.assertIn("D-MRG7", res[1])
-
-    def test_merged_pr_no_card(self):
-        import pr_guard
-        with mock.patch.object(pr_guard, "self_merge", return_value=False), \
-             mock.patch.object(pr_guard.dev_merge, "covers", return_value=False), \
-             mock.patch.object(pr_guard.auto_ready, "why_not", return_value="화면 변경"), \
-             mock.patch.object(pr_guard, "pr_state", return_value=("옛 PR", "merged")), \
-             mock.patch.object(pr_guard, "store_module_dir", return_value=SCRIPTS):
-            res = pr_guard.check_cmd("gh pr ready 1 -R o/r", "/tmp")
-            self.assertEqual(res[0], "deny")
-            self.assertIn("이미 병합", res[1])
-            self.assertFalse(os.path.exists(os.path.join(self.tmp, "hub-reports.jsonl")))
-
-
 if __name__ == "__main__":
     unittest.main()
 

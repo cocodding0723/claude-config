@@ -29,6 +29,10 @@ REASON_MAX = 40
 CODE_RE = re.compile(r"\[([a-z0-9-]+)\] ")  # deny_hint.py 의 사유 코드
 DEFAULT_DIRS = ("~/.claude/projects", "~/Library/Application Support/orca/claude-profiles")
 BIG_BYTES = 20480  # big-output.sh 와 같은 기준
+# 승인 지표(12-10 항목 522): 승인 훅을 걷은 뒤 막지 않고 셈
+PR_CMD = re.compile(r"\bgh\b.*\bpr\s+(merge|ready)\b\D*(\d+)?")
+QUOTE_CMD = re.compile(r"\bgh\b.*\bpr\s+comment\s+#?(\d+).*승인 인용")  # pr_guard.MERGE_NOTE 와 같은 머리말
+OWNER_OK = re.compile(r"병합|머지|merge|ready|레디|ㄱㄱ|진행|올려", re.I)  # 사람 말에 ready·병합 승인 낱말
 REPORT_HUB, REPORT_TASK, REPORT_KIND = "main", "없음", "info"
 HUB_REPORT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py")
 
@@ -107,6 +111,56 @@ def scan(path: str, since: float) -> tuple:
     return calls, denies, big
 
 
+def human_text(d: dict) -> str:
+    """사람이 친 말(도구 결과 제외). 없으면 ''"""
+    if d.get("type") != "user":
+        return ""
+    c = (d.get("message") or {}).get("content")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list) and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
+        return " ".join(str(b.get("text") or "") for b in c if isinstance(b, dict))
+    return ""
+
+
+def approval_scan(path: str, since: float) -> tuple:
+    """(승인 뒤 거부, 병합 수, 인용 없는 병합 수). 승인 뒤 거부 = 사람이 ready·병합 낱말을 말한 뒤 같은 세션의
+    gh pr merge·ready 가 훅에 거부된 수. 인용 없는 병합 = 성공한 gh pr merge 중 같은 세션에 '승인 인용' 댓글이 없는 PR 수"""
+    said, cmds, after_deny, merged, quoted = False, {}, 0, [], set()
+    try:
+        f = open(path, encoding="utf-8", errors="replace")
+    except OSError:
+        return 0, 0, 0
+    with f:
+        for ln in f:
+            try:
+                d = json.loads(ln)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or not recent(d.get("timestamp"), since):
+                continue
+            if OWNER_OK.search(human_text(d)):
+                said = True
+            for b in (d.get("message") or {}).get("content") or []:
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "tool_use":
+                    cmd = str((b.get("input") or {}).get("command") or "")
+                    q = QUOTE_CMD.search(cmd)
+                    if q:
+                        quoted.add(q.group(1))
+                    m = PR_CMD.search(cmd)
+                    if m:
+                        cmds[b.get("id")] = (m.group(1), m.group(2) or "?", said)
+                elif b.get("type") == "tool_result" and b.get("tool_use_id") in cmds:
+                    kind, num, ok = cmds.pop(b.get("tool_use_id"))
+                    if b.get("is_error") and DENY_RE.match(result_text(b).strip()):
+                        after_deny += ok
+                    elif not b.get("is_error") and kind == "merge":
+                        merged.append(num)
+    return after_deny, len(merged), sum(1 for n in merged if n not in quoted)
+
+
 def recent(stamp, since: float) -> bool:
     if not isinstance(stamp, str):
         return True
@@ -123,8 +177,11 @@ def collect(days: int) -> dict:
     if not dirs:
         raise OSError("세션 기록 폴더 없음 — LRM_TRANSCRIPT_DIRS 또는 ~/.claude/projects 확인")
     calls, by, sessions, big = 0, {}, 0, 0
+    after_deny = merges = unquoted = 0
     files = transcripts(dirs, since)
     for p in files:
+        a, m, u = approval_scan(p, since)
+        after_deny, merges, unquoted = after_deny + a, merges + m, unquoted + u
         c, denies, b = scan(p, since)
         calls += c
         big += b
@@ -136,7 +193,8 @@ def collect(days: int) -> dict:
     reasons = sorted(({**r, "tools": sorted(r["tools"])} for r in by.values()), key=lambda r: (-r["count"], r["reason"]))
     total = sum(r["count"] for r in reasons)
     return {"days": days, "files": len(files), "calls": calls, "denies": total, "sessions_with_deny": sessions,
-            "rate_pct": round(100 * total / calls, 2) if calls else 0.0, "big_outputs": big, "reasons": reasons}
+            "rate_pct": round(100 * total / calls, 2) if calls else 0.0, "big_outputs": big, "reasons": reasons,
+            "denied_after_approval": after_deny, "merges": merges, "unquoted_merges": unquoted}
 
 
 def text_report(res: dict, top: int) -> str:
@@ -146,6 +204,7 @@ def text_report(res: dict, top: int) -> str:
     if len(res["reasons"]) > top:
         lines.append(f"  … 사유 {len(res['reasons']) - top}개 더(--top 으로 늘림)")
     lines.append(f"20KB 넘는 도구 결과: {res['big_outputs']}번(주간 비교용, 줄이기 안내는 big-output.sh 훅)")
+    lines.append(f"승인 뒤 거부: {res['denied_after_approval']}번(목표 0) · 인용 없는 병합: {res['unquoted_merges']}/{res['merges']}번")
     lines.append("확인 창(ask)과 훅 실행 시간은 세션 기록에 없어 세지 않음")
     return "\n".join(lines)
 
@@ -155,7 +214,7 @@ def slack_text(res: dict) -> str:
     first = res["reasons"][0] if res["reasons"] else None
     most = f"{first['reason']} {first['count']}번" if first else "없음"
     return (f"훅 거부 주간 집계: 최근 {res['days']}일 도구 호출 {res['calls']}번 중 {res['denies']}번 거부({res['rate_pct']}%)\n"
-            f"- 가장 많은 사유: {most}, 20KB 넘는 도구 결과 {res['big_outputs']}번\n- 볼 것: `hook_stats.py --days {res['days']}` 의 사유별 목록에서 막은 사고가 없는 훅을 좁힘")
+            f"- 가장 많은 사유: {most}, 20KB 넘는 도구 결과 {res['big_outputs']}번, 승인 뒤 거부 {res['denied_after_approval']}번(목표 0), 인용 없는 병합 {res['unquoted_merges']}/{res['merges']}번\n- 볼 것: `hook_stats.py --days {res['days']}` 의 사유별 목록에서 막은 사고가 없는 훅을 좁힘")
 
 
 def report(res: dict, dry: bool) -> int:

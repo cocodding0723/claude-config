@@ -1,5 +1,5 @@
-"""dev 대상 PR 조건 판정(12-03 도입, 12-09 자동 ready·병합 폐지로 훅은 covers 만 씀).
-대상은 dev_merge_repos.tsv 의 (저장소, 대상 브랜치) 쌍만. 조건은 훅이 gh 로 직접 조회(모델 주장 믿지 않음).
+"""PR ready·병합 기계 조건 판정(12-03 도입, 12-10 항목 522: pr_guard 의 ready·병합 관문은 이 조건만 봄).
+모든 저장소에 적용하고, dev_merge_repos.tsv 에 있는 저장소는 대상 브랜치를 표의 것으로 제한. 조건은 훅이 gh 로 직접 조회(모델 주장 믿지 않음).
 ready: 열린 draft·대상 브랜치 일치·CI(AI 리뷰 제외) 전부 성공·CHANGES_REQUESTED 0·미해결 스레드 0·충돌 없음.
   AI 리뷰는 draft 에서 돌지 않으므로(claude-code-review.yml if: !draft) ready 조건에 넣지 않음. 병합 단계에서 확인.
 병합: 위 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공 + mergeStateStatus CLEAN + 병합 방식 --merge 만
@@ -71,8 +71,9 @@ def common(repo, info):
         return "PR 정보 조회 실패"
     if info.get("state") != "OPEN":
         return "열린 PR 아님"
-    if (repo.lower(), info.get("baseRefName")) not in rules():
-        return f"자동 병합 대상 브랜치 아님(대상: {info.get('baseRefName')})"
+    # 12-10 항목 522: 관문은 모든 저장소에 적용. 표에 있는 저장소만 대상 브랜치를 표의 것으로 제한
+    if covers(repo) and (repo.lower(), info.get("baseRefName")) not in rules():
+        return f"병합 대상 브랜치 아님(대상: {info.get('baseRefName')})"
     checks = [c for c in info.get("statusCheckRollup") or [] if not AI_PART.match(name_of(c))]
     if not checks:
         return "CI 검사 없음"
