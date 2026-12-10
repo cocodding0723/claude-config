@@ -3,7 +3,6 @@
 import os
 import sys
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "board", "lib"))
@@ -42,7 +41,6 @@ class TypedSkipTest(unittest.TestCase):
         for name, text, items, plan_ok in self.CASES:
             with self.subTest(name):
                 self.assertEqual(bf.typed_skips(text), items)
-                self.assertEqual(bf.typed_plan_ok(text), plan_ok)
 
     def test_refused_names_are_reported(self):
         self.assertEqual(bf.refused_skips("스킵 다른모델검수 녹화"), ("다른모델검수", "녹화"))
@@ -69,36 +67,23 @@ class SkipKeysTest(unittest.TestCase):
                 self.assertEqual(bf.skip_keys(words), want)
 
 
-@mock.patch.object(bf, "PLAN_GATE", (bf.LARGE,))
 class GateTest(unittest.TestCase):
-    """건너뛴 기능의 구현 착수. 승인 조회는 늘 '승인 없음'. 12-02 부터 계획 승인이 없어 큰 기능을 관문에 넣었을 때로 시험"""
+    """건너뛴 기능의 구현 착수"""
     TASK = {"id": "lrm-x.1", "issue_type": "task", "status": "open"}
 
-    def never(self, _did):
-        return False
-
-    def test_plan_skip_lets_a_normal_feature_claim_without_approval(self):
-        self.assertEqual(bf.claim_block(self.TASK, epic("size:normal", "skip:plan"), self.never), "")
-
-    def test_without_plan_skip_a_normal_feature_still_needs_approval(self):
-        self.assertIn("계획 승인이 없음", bf.claim_block(self.TASK, epic("size:large"), self.never))
-
-    def test_understand_skip_alone_does_not_skip_the_plan(self):
-        self.assertIn("계획 승인이 없음", bf.claim_block(self.TASK, epic("size:large", "skip:understand"), self.never))
-
-    def test_block_message_tells_the_urgent_way(self):
-        self.assertIn("급함", bf.claim_block(self.TASK, epic("size:large"), self.never))
+    def test_plan_skip_lets_a_normal_feature_claim(self):
+        self.assertEqual(bf.claim_block(self.TASK, epic("size:normal", "skip:plan")), "")
 
     def test_plan_skip_lets_the_stage_move_to_build_from_intake(self):
-        self.assertEqual(bf.stage_block(epic("size:normal", "stage:intake", "skip:understand", "skip:plan"), "build", self.never), "")
+        self.assertEqual(bf.stage_block(epic("size:normal", "stage:intake", "skip:understand", "skip:plan"), "build"), "")
 
     def test_skip_does_not_waive_intake_fields_or_size(self):
         no_goal = dict(epic("size:normal", "skip:plan"), description="")
-        self.assertIn("접수 칸", bf.stage_block(no_goal, "build", self.never))
-        self.assertIn("크기", bf.stage_block(epic("skip:plan"), "build", self.never))
+        self.assertIn("접수 칸", bf.stage_block(no_goal, "build"))
+        self.assertIn("크기", bf.stage_block(epic("skip:plan"), "build"))
 
     def test_review_and_ship_cannot_be_reached_by_skipping(self):
-        self.assertIn("손으로 옮기지 않음", bf.stage_block(epic("size:normal", "skip:plan"), "review", self.never))
+        self.assertIn("손으로 옮기지 않음", bf.stage_block(epic("size:normal", "skip:plan"), "review"))
 
 
 class PastTest(unittest.TestCase):

@@ -16,7 +16,6 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import approval_ledger  # noqa: E402
 import card_actions as actions  # noqa: E402
 import confirm_items as ci  # noqa: E402
 import hub_tell  # noqa: E402
@@ -28,12 +27,9 @@ REQUEST_KEYS = {"id"}
 RELATED_MAX = 2
 SNAP_MAX_AGE_S = 600  # 수집기가 이만큼 멈췄으면 목록이 낡았다고 알림
 KIND_TEXT = {ci.REVIEW: "검수 자료", ci.COMMAND: "직접 실행 명령", ci.SHEET: "시트·콘솔 작업", ci.WINDOW: "창 승인"}
-APPROVED_BASIS = "승인함·병합 대기"
-VOID_BASIS = "승인 무효(미병합 닫힘)"
-STALE_BASIS = "승인 낡음 — 새 커밋"
 SAY = "확인 완료: {title} ({kind})"
 AUDIT_NAME = "docsite-audit.jsonl"
-DOCSITE = "docsite"  # 확인·승인 기록의 source 값
+DOCSITE = "docsite"  # 확인 기록의 source 값
 
 
 class RequestError(Exception):
@@ -60,7 +56,6 @@ class Checklist:
     def __init__(self, store: ci.Store | None = None, teller: hub_tell.Teller | None = None, now=time.time) -> None:
         self.store = store or ci.Store()
         self.teller = teller or hub_tell.Teller(hub_tell.main_sender(self.store.dir))
-        self.ledger = approval_ledger.Ledger(self.store.dir)
         self.now = now
         self.audit_path = os.path.join(self.store.dir, AUDIT_NAME)
         self._facts_cache: dict = {}
@@ -100,27 +95,8 @@ class Checklist:
                 "counts": counts, "kinds": [{"kind": k, "label": label} for k, label in ci.KINDS], "notes": notes, "at": at, "scanning": not at}
 
     def public(self, item) -> dict:
-        """항목 응답. 승인했지만 아직 병합 안 된 PR 은 todo 로 두고 approved(승인 시각)·basis 만 붙임(병합되면 done 으로 넘어감)"""
-        d = item.public()
-        if item.kind != ci.MERGE:
-            return d
-        rec = self.ledger.approvals().get(item.key)
-        if not rec or rec.get("at", 0) < int(self.store.load_seen()["first"].get(item.key, 0)):
-            return d
-        info = self._facts_cache.get(item.key) or {}
-        if item.done:
-            if info.get("state") in todo_facts.CLOSED_STATES and info["state"] != "MERGED":
-                d["basis"] = VOID_BASIS  # 병합 없이 닫힘: 승인은 쓰이지 않음(다시 열려도 옛 승인은 되살리지 않음)
-        elif info.get("head") and rec.get("head", "") != info["head"]:
-            d["basis"] = STALE_BASIS  # 승인 뒤 새 커밋: 안 함으로 두고 다시 승인받음
-        else:
-            d["approved"], d["basis"] = rec["at"], APPROVED_BASIS
-        return d
-
-    def fresh_pr(self, key: str):
-        """캐시를 거치지 않는 PR 재조회 → {state, head, ...} 또는 None(조회 실패). 승인 직전 확인용"""
-        repo, num = key[len(pc.PR_PREFIX):].rsplit("#", 1)
-        return todo_facts.make_facts([key], {}, self.now(), True)._view(num, [repo])
+        """항목 응답. PR 병합 줄은 보기만 함(병합 승인은 「PR 흐름」 6단계, 12-10 문서 사이트 승인 삭제)"""
+        return item.public()
 
     def handle(self, req: dict) -> dict:
         if not isinstance(req, dict) or set(req) != REQUEST_KEYS or not isinstance(req["id"], str):

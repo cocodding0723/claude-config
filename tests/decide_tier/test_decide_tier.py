@@ -30,7 +30,7 @@ class TableTest(unittest.TestCase):
         self.assertEqual(dt.allowed("D-COLOR1", "", TABLE)[0], "block")
 
     def test_approval_ids_always_block(self):
-        for did in ("D-PR12", "D-JSTLRM612", "D-SHEETROW3", "D-VENDDEVMERGE1", "D-PLANLRM1", "D-REVWLRM1"):
+        for did in ("D-PR12", "D-JSTLRM612", "D-SHEETROW3", "D-VENDDEVMERGE1"):
             self.assertEqual(dt.allowed(did, "쉬움", TABLE)[0], "block", did)
             self.assertTrue(dt.check("auto", did, "쉬움", TABLE))
 

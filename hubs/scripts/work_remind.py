@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""남은 작업 리마인드. launchd(ai.lrm.workremind)가 30분마다 work_remind.sh 로 호출해 Slack DM 에 글 한 건을 올림.
+"""남은 작업 리마인드. Orca 자동화「운영 남은 작업 리마인드」precheck 가 work_remind.sh 로 호출해 Slack DM 에 글 한 건을 올림.
 
 글 순서: 내 차례(답을 기다리는 결정, 검수 대기 기능) → 정리만 남음(이미 통과 답을 냈거나 PR 이 병합된 기능) → 진행 중(열린 기능의 단계·카드 수) → 멈춘 것(오래 갱신 없는 진행 중 카드).
 기능 보고가 봇으로 가면(values.env FEATURE_BOT, 12-02 개발봇) 기능 epic·그 카드는 봇이 챙기므로 검수·진행·멈춤 칸에서 뺌. 이미 보낸 결정 카드는 그대로 셈.
@@ -39,7 +39,7 @@ REVIEW_LABEL, SHIP_LABEL = "stage:review", "stage:ship"
 FEATURE_HEAD, STAGE_HEAD = "feature:", "stage:"
 TITLE_TAG = re.compile(r"^\s*(?:\[[^\]]*\]\s*)+")        # 제목 머리의 [LRM-684]·[개인] 같은 표시
 CLOCK = re.compile(r"\d{1,2}:\d{2}")
-USER_OK_HEAD, SLACK_ANSWER_HEAD = "user-ok:", "Slack 결정 답:"   # board-done --user-ok 와 답 전달기(feedback_route)가 기능 카드에 남기는 코멘트 머리
+USER_OK_HEAD, SLACK_ANSWER_HEAD = "user-ok:", "Slack 결정 답:"   # 옛 완료 검사(12-10 이전)와 답 전달기(feedback_route)가 기능 카드에 남기는 코멘트 머리
 PASS_PICK = re.compile(r"=\s*선택\s*\d+\(통과")               # 검수 카드에서 통과를 고른 답
 GH_TIMEOUT_S = 20
 HUB_PATH = re.compile(r"^[ \t]*기능 코디네이터 허브:[ \t]*(\S[^\n]*?)[ \t]*$", re.MULTILINE)
@@ -70,7 +70,7 @@ def stamp(value) -> "float | None":
 
 def passed(comments: list, since: "float | None") -> bool:
     """기능 카드 코멘트 [(epoch, 글)] 에 검수 통과가 이미 적혀 있는가(완료 검사가 카드를 닫은 since 뒤의 것만).
-    코디네이터가 먼저 꺼져 통과 기록(--user-ok)이 안 남은 기능도 Slack 답 코멘트는 남음"""
+    코디네이터가 먼저 꺼져 통과 기록(user-ok 코멘트)이 안 남은 기능도 Slack 답 코멘트는 남음"""
     for at, text in comments or []:
         if since is not None and at is not None and at < since:
             continue

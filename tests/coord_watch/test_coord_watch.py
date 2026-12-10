@@ -40,7 +40,6 @@ class JudgeTest(unittest.TestCase):
         ("접수는 사용자 답 차례", epic("intake"), seen(), False, False, {}, "skip"),
         ("검수 대기는 사용자 차례", epic("review"), seen(), False, False, {}, "skip"),
         ("닫힌 기능", epic(status="closed"), seen(), False, False, {}, "skip"),
-        ("모아 검수·병합을 기다리는 작은 기능(11-25 LRM-835)", epic(labels=["flow:v1", "stage:build", "review:batched"]), seen(), False, False, {}, "skip"),
         ("세션 기록이 없으면 판단하지 않음", epic(), cw.Seen(), False, False, {}, "skip"),
         ("깨운 지 20분이 안 됐으면 둠", epic(), seen(), False, False, rec(1, ago=10), "skip"),
         ("한 번 깨운 뒤 또 멈추면 한 번 더", epic(), seen(), False, False, rec(1), "wake"),
@@ -80,7 +79,6 @@ class LastTalkTest(unittest.TestCase):
 
     def test_wake_line_is_not_a_user_instruction(self):
         self.assertFalse(cw.board_said.is_said(cw.WAKE_TEXT.format(mins=20, epic="t-e")))
-        self.assertFalse(cw.flow.typed_plan_ok(cw.WAKE_TEXT.format(mins=20, epic="t-e")))
 
 
 class CheckTest(unittest.TestCase):

@@ -143,20 +143,7 @@ PY
 reset; sg --json > "$SB/o6"
 chk "코디네이터 최근 출력이 같으면 판정 불가로 제외(목록 안 함)" 'jq_py "$SB/o6" "assert not [x for x in d[\"items\"] if x[\"kind\"]==\"dup_coord\"] and [s for s in d[\"skipped\"] if s[\"target\"].startswith(\"허브 \")]"'
 
-# ---- 7. launchd: 짧은 PATH·임시 HOME 에서 실행 -----------------------------------------------------------
-PL="$REPO/hubs/launchd/ai.lrm.sessiongc.plist"
-python3 -c "import plistlib,sys; plistlib.load(open(sys.argv[1],'rb'))" "$PL" 2>/dev/null; chk "plist: XML 파서(주석 안 '--' 금지 포함)로 읽힘" '[ $? = 0 ]'
-chk "plist: python 은 __PYTHON3__ 자리표시(설치 때 확인한 절대 경로), --apply 있음(11-13 D-CFGAPPLY 승인), 30분" 'grep -q "<string>__PYTHON3__</string>" "$PL" && ! grep -q "/usr/bin/python3" "$PL" && grep -q "<string>--apply</string>" "$PL" && grep -q "<integer>1800</integer>" "$PL" && plutil -lint "$PL" > /dev/null'
-FAKEHOME="$SB/home"; mkdir -p "$FAKEHOME/.config/lrm-hubs"
-cp "$SCRIPTS"/*.py "$FAKEHOME/.config/lrm-hubs/" 2>/dev/null
-sed -e "s#__HOME__#$FAKEHOME#g" -e "s#__PYTHON3__#$(command -v python3)#g" "$PL" > "$SB/sessiongc.plist"
-cmd=$(python3 - "$SB/sessiongc.plist" <<'PY'
-import plistlib, shlex, sys
-p = plistlib.load(open(sys.argv[1], "rb")); print(shlex.join(p["ProgramArguments"] + ["--help"])); open(sys.argv[1] + ".path", "w").write(p["EnvironmentVariables"]["PATH"])
-PY
-)
-out=$(cd / && env -i HOME="$FAKEHOME" PATH="$(cat "$SB/sessiongc.plist.path")" LRM_HUB_DIR="$SB/hub2" bash -c "$cmd" 2>&1); rc=$?
-chk "plist 인자 그대로(임시 HOME·plist PATH)에서 --help 실행: 종료 0·TypeError 없음" '[ $rc = 0 ] && grep -q "session_gc.py" <<<"$out" && ! grep -q "TypeError" <<<"$out"' "$out"
+# ---- 7. 낮은 Python 버전 안내 ---------------------------------------------------------------------------
 if [ -x /usr/bin/python3 ] && /usr/bin/python3 -c 'import sys; sys.exit(0 if sys.version_info < (3, 10) else 1)' 2>/dev/null; then
   out=$(/usr/bin/python3 "$SG" --help 2>&1); rc=$?
   chk "시스템 Python 3.9 로 실행하면 TypeError 대신 안내하고 종료 코드 2" '[ $rc = 2 ] && grep -q "3.10 이상" <<<"$out" && ! grep -q "TypeError" <<<"$out"' "$out"

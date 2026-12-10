@@ -153,14 +153,13 @@ PR 이 끝난 워크스페이스는 위 조건 2(미커밋 0)·3(휴지 일수)�
 
 ## 4. 설치
 
-`links.tsv` 에 스크립트·문서(`link`)와 plist(`copy`)가 있다. 병합 뒤 설치기를 돌리고 plist 를 올린다.
+`links.tsv` 에 스크립트·문서(`link`)가 있다. 예약은 Orca 자동화「정리 작업 공간」(c51fd438) precheck 다.
 
 ```bash
-bash install.sh                      # ~/.config/lrm-hubs/ws_gc.sh, ~/Library/LaunchAgents/ai.lrm.wsgc.plist 설치
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.lrm.wsgc.plist   # 처음 한 번(이미 올렸다면 install.sh --reload-launchd)
+bash install.sh                      # ~/.config/lrm-hubs/ws_gc.sh 설치
 ```
 
-plist 는 30분마다 `--apply --quiet` 로 돈다(10절. 설치·load 는 병합 뒤 메인이 한다). 로그는 `~/orca/archive/ws_gc.log`, launchd 가 잡은 오류 출력은 `~/orca/archive/ws_gc.launchd.log` 에 쌓인다.
+Orca 자동화가 30분마다 `--apply --quiet` 로 돌린다. 로그는 `~/orca/archive/ws_gc.log`, 자동화가 잡은 오류 출력은 `~/orca/archive/ws_gc.launchd.log` 에 쌓인다.
 
 ## 5. 쓰는 법
 
@@ -183,15 +182,15 @@ bash ~/.config/lrm-hubs/ws_gc.sh --dry-run --only LRM-284
 
 ## 6. 실삭제 전환(첫 1주 시험 뒤, 사용자 승인 필요)
 
-> 2026-11-12 이후 plist 는 처음부터 `--apply` 다(10절). 11-13 사용자 승인 D-CFGAPPLY(Slack 결정 카드 '1. 전부 적용')로 실삭제 유지를 확정했다. 아래는 시험 모드로 되돌렸다가 다시 올릴 때의 절차로 읽는다.
+> 2026-11-12 이후 예약은 처음부터 `--apply` 다(10절). 11-13 사용자 승인 D-CFGAPPLY(Slack 결정 카드 '1. 전부 적용')로 실삭제 유지를 확정했다. 아래는 시험 모드로 되돌렸다가 다시 올릴 때의 절차로 읽는다.
 
 1. 1주 동안 `ws_gc.log` 의 `CANDIDATE` 를 훑어 지우면 안 되는 곳이 없는지 본다. 있으면 그 이유를 규칙으로 고친 뒤 다시 1주.
 2. 메인이 사용자 승인을 받는다.
-3. 저장소의 `hubs/launchd/ai.lrm.wsgc.plist` 에서 `<string>--dry-run</string>` 을 `<string>--apply</string>` 로 바꾸고 커밋한다.
-4. `bash install.sh --reload-launchd` 로 다시 올린다.
+3. Orca 자동화 c51fd438 precheck 의 `--dry-run` 을 `--apply` 로 바꾼다(`orca automations edit`).
+4. `orca automations runs c51fd438` 로 다음 회차를 확인한다.
 5. 첫 실삭제는 사람이 지켜보며 한 번 돌린다: `bash ~/.config/lrm-hubs/ws_gc.sh --apply --only <한 곳>`.
 
-되돌리기(시험으로): 3번을 거꾸로 하고 4번을 다시 한다. 끄기: `launchctl bootout gui/$(id -u)/ai.lrm.wsgc`.
+되돌리기(시험으로): 3번을 거꾸로 하고 4번을 다시 한다. 끄기: `orca automations edit c51fd438 --disabled`.
 
 ## 7. 지운 뒤 복구
 

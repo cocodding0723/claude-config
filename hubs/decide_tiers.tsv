@@ -16,15 +16,9 @@ id	D-PR	block	PR 생성·병합 승인. pr_guard 가 승인 근거로 읽음
 id	D-[0-9A-Za-z]*MERGE	block	병합 관련 결정
 id	D-JST	block	Jira 상태 전환 승인. jira_guard 가 승인 근거로 읽음
 id	D-[0-9A-Za-z]*SHEET	block	시트 반영(운영 데이터)
-id	D-PLAN	block	계획 승인. 작업판 관문이 사용자 답만 인정
-id	D-REVW	block	검수 통과. 작업판 관문이 사용자 답만 인정
-id	D-UNDR	block	이해 확인. 작업판 관문이 사용자 답만 인정
-id	D-BTCH	block	모아 받기 승인. 작업판 관문이 사용자 답만 인정
 id	D-DEL	block	삭제(브랜치·데이터·파일). 되돌릴 수 없음
 id	D-PUB	block	외부 게시(사람·외부 서비스에 보냄). 되돌릴 수 없음
 id	D-B	block	작업판 카드 결정(board_slack). 답이 작업판 카드로 가야 함
-autopilot	id	D-PLAN	계획 승인. 작업판 관문(작업자 아님)이 판정
-autopilot	id	D-UNDR	이해 확인. 작업판 관문이 판정
 autopilot	reversible	쉬움	작업 내부 선택. 추천안 자동 기록
 autopilot	reversible	보통	작업 내부 선택. 추천안 자동 기록
 cowork	present	proceed	사용자가 자리에 있음. 카드를 보내고 추천안으로 먼저 진행(30분 안 다른 답 = 되돌림, 멈춤 버튼 = 답 기다림)

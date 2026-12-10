@@ -1,5 +1,5 @@
 #!/bin/bash
-# 작업판 주기 정리기 진입점. 본체는 같은 폴더의 board_sweep.py. launchd(ai.lrm.boardsweep)가 30분마다 호출.
+# 작업판 주기 정리기 진입점. 본체는 같은 폴더의 board_sweep.py. Orca 자동화「정리 작업판 정리」precheck 가 30분마다 호출.
 # 사용: board_sweep.sh [--dry-run] [--json] | --help
 # 종료 코드: 0 정상 · 2 인자·규칙 표 오류 · 3 bd 목록 실패 · 4 다른 실행이 잠금 보유
 set -eu

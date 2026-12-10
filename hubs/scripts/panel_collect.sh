@@ -1,5 +1,5 @@
 #!/bin/bash
-# 옆 패널 자동 칸 수집기 진입점. 본체는 같은 폴더의 panel_collect.py. launchd(ai.lrm.panelcollect)가 90초마다 --once 로 호출.
+# 옆 패널 자동 칸 수집기 진입점. 본체는 같은 폴더의 panel_collect.py. Orca 자동화「정리 패널 수집」precheck 가 매분 --once 로 호출.
 # 사용: panel_collect.sh --once | --print | --help   (자세한 설명은 --help)
 # 종료 코드: 0 정상(일부 원료 실패 포함), 2 인자·설정 오류
 set -eu

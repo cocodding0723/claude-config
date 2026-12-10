@@ -1,5 +1,5 @@
 #!/bin/bash
-# 작업판 DB 하루 1회 정리 진입점. launchd(ai.lrm.boardgc)가 새벽에 호출.
+# 작업판 DB 하루 1회 정리 진입점. Orca 자동화「정리 작업판 DB gc」precheck 가 새벽에 호출.
 # 이유: 내장 Dolt 저장소가 쓰기마다 찌꺼기를 남겨 9일 만에 742MB 로 커졌고, 모든 bd 명령이 느려져 잠금 대기열이 20개 넘게 쌓임(11-25).
 #       bd gc 로 280MB 로 줄었고 bd show 처리 CPU 가 약 1.7초→0.2초. 이력(커밋)은 지우지 않음 — bd history 를 지표가 씀.
 # 순서: 잠금 → .beads 복제 백업 → 백업 사본에서 카드 수 확인 → bd gc --skip-decay → 카드 수 비교 → 오래된 백업 정리.

@@ -25,7 +25,7 @@
 
 ## 상시 장치
 
-- 옆 패널: mod `lrm-board` 가 `panel-auto.json`(launchd `ai.lrm.panelcollect` 가 60초마다·작업판 변경 때 씀)을 그림. 결정·할 일 정본은 작업판(`bd`), 승인 성격은 결정 카드의 `gate:approval` 배지. 런북 `$HUB_SCRIPTS/docs/panel.md`
+- 옆 패널: mod `lrm-board` 가 `panel-auto.json`(Orca 자동화「정리 패널 수집」이 매분·작업판 변경 때 씀)을 그림. 결정·할 일 정본은 작업판(`bd`), 승인 성격은 결정 카드의 `gate:approval` 배지. 런북 `$HUB_SCRIPTS/docs/panel.md`
 - 자동 알림: `main-route`=board 면 작업판 카드 코멘트(`board_notify.py`). 메인 입력창은 사용자만
 - Slack 기능 스레드 피드백: `feedback_route.py` 가 epic 코멘트·기능 상자로 직접
 - 따라잡기: `catch-up` / 현황: `work-brief`

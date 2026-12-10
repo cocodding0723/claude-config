@@ -99,12 +99,12 @@ export const autoBanner = (
   autoError: string | undefined,
   nowMs: number,
 ): Banner => {
-  if (autoMtimeMs === 0) return { level: 'missing', text: '⚠️ 자동 수집 파일 없음 — launchd ai.lrm.panelcollect 확인' }
+  if (autoMtimeMs === 0) return { level: 'missing', text: '⚠️ 자동 수집 파일 없음 — Orca 자동화「정리 패널 수집」확인' }
   if (auto === undefined) return { level: 'broken', text: `⚠️ 자동 수집 파일을 못 읽음${autoError !== undefined ? ` (${autoError})` : ''}` }
   const stamp = autoStamp(auto, autoMtimeMs, nowMs)
   const age = fmtAgeSec(stamp, nowMs)
   if (stamp !== undefined && nowMs - stamp > AUTO_STALE_MIN * 60000) {
-    return { level: 'stale', text: `⚠️ 데이터 ${age} — 자동 수집 멈춤(launchd ai.lrm.panelcollect 확인)` }
+    return { level: 'stale', text: `⚠️ 데이터 ${age} — 자동 수집 멈춤(Orca 자동화「정리 패널 수집」확인)` }
   }
   return { level: 'ok', text: `데이터 ${age}` }
 }

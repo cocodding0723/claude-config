@@ -16,7 +16,7 @@
 | 시크릿 파일 | `~/.config/lrm-hubs/slack-bot.env`. Slack 봇 토큰. 설치기는 이 파일을 만들거나 읽지 않는다 |
 | 메인 설정 | `~/.config/lrm-hubs/main.env`. 허브 폴더·스크립트 위치·메인 터미널 핸들. 양식은 `skills/orca-main/references/main.env.example` |
 | 옆 패널 | Claude Code mod `lrm-board`. `panel-auto.json` 을 5초마다 읽어 작업판(`bd`)의 결정·승인·할 일·진행과 허브 상태를 보여 준다 |
-| 패널 수집기 | launchd 서비스 `ai.lrm.panelcollect`. 90초마다 허브 상태·결정 대기·최근 기록·쉬는 자원·PR 수를 `panel-auto.json` 에 쓰고, 옆 패널이 `panel.json` 과 함께 읽어 그린다. 자세한 것은 `hubs/docs/panel.md` |
+| 패널 수집기 | Orca 자동화「정리 패널 수집」(id 1a55a8cd, 매분 precheck). 매분 허브 상태·결정 대기·최근 기록·쉬는 자원·PR 수를 `panel-auto.json` 에 쓰고, 옆 패널이 `panel.json` 과 함께 읽어 그린다. 자세한 것은 `hubs/docs/panel.md` |
 
 설치기가 까는 것(전부 `links.tsv` 에 있다):
 
@@ -27,7 +27,7 @@
 | 허브 스크립트(restart_hub·resume_all·unity_slot 등) | `hubs/scripts` | `~/.config/lrm-hubs` | 링크 |
 | pick_host.sh | `skills/orca-hub-create/scripts` | `~/.claude/skills/orca-hub-create/scripts` | 링크 |
 | 옆 패널 mod | `hubs/mods/lrm-board` | `~/.claude/dev-mods/<mod id>/lrm-board` (Orca 세션이 읽는 위치, 11-11 실측) | 복사(`__HOME__` 치환) |
-| 패널 수집기·plist | `hubs/scripts/panel_collect.{sh,py}`, `hubs/launchd/ai.lrm.panelcollect.plist` | `~/.config/lrm-hubs`, `~/Library/LaunchAgents` | 링크, plist 는 복사(`__HOME__` 치환) |
+| 패널 수집기 | `hubs/scripts/panel_collect.{sh,py}` | `~/.config/lrm-hubs` | 링크 |
 
 ## 1. 설치 순서
 
@@ -56,7 +56,7 @@
    `main.env` 는 열어서 `HUB_ROOT` 같은 경로를 이 맥에 맞춘다. 토큰은 `main.env` 에 넣지 않는다.
 7. **패널 수집기 켜기.** 읽기·수집만 한다.
    ```sh
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.lrm.panelcollect.plist
+   orca automations show 1a55a8cd   # 「정리 패널 수집」(id 1a55a8cd, 매분 precheck) 가 켜져 있는지 확인
    ```
    PR·CI 수를 보려면 `~/.config/lrm-hubs/panel.env.example` 을 `panel.env` 로 복사해 `PANEL_GH_REPOS=owner/repo` 를 채운다(비우면 gh 를 부르지 않는다).
 8. **Orca·메인 시작.** Orca 앱을 열고(`orca open`, `orca status` 로 확인) 메인 체크아웃(기본 `~/orca/LoveRevolutionMaker`) 터미널에서 Claude Code 를 띄워 `/orca-main` 을 실행한다. 메인 터미널 핸들을 한 번 기록한다.

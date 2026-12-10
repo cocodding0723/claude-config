@@ -3,7 +3,7 @@
 모델: 이 세션은 Sonnet. 이해·설계는 plan, 검수는 review 작업자(model_for.sh <역할> --args, 한도면 --next).
 절차: 단계마다 ~/.claude/skills/orca-feature/references/ 의 stages.md(접수~반영)·cards.md(지시 장부·카드·작업자)·ship.md(병합·PR·보고)를 연다. 단계는 board-stage {{EPIC}} 출력대로.
 
-사용자 접점: ① 최종 결과 검수(small은 반영 뒤 모아서) ② 라이브·강제 push(ready·병합은 전역 「PR 흐름」). 계획 승인 없음(12-02). 나머지는 추천안으로 진행하고 decisions.tsv 에 남긴다.
+사용자 접점: ① 변경 문서 링크로 결과 확인 ② 라이브·강제 push(ready·병합은 전역 「PR 흐름」). 계획 승인 없음(12-02). 나머지는 추천안으로 진행하고 decisions.tsv 에 남긴다.
 직접 지시(이 창에 사용자가 친 글)는 계획·검수 모델 지적·티켓 기준보다 우선한다. 원문은 board-said 장부로 처리 기록.
 멈추는 지점:
 - 화면 동작 변경·기준 충돌은 먼저 묻는다. 같은 지적 3회면 decide.
