@@ -87,5 +87,32 @@ class Terminal(unittest.TestCase):
             self.assertEqual((rc, out.strip()), (1, ""))
 
 
+
+class NoDouble(unittest.TestCase):
+    """12-10 #453: relay 가 이미 보낸 답은 손 전달이 또 보내지 않음"""
+
+    def setUp(self):
+        import json
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = os.environ.get("LRM_HUB_DIR")
+        os.environ["LRM_HUB_DIR"] = self.tmp.name
+        with open(os.path.join(self.tmp.name, "item-relay.json"), "w") as f:
+            json.dump({"sent": [{"item": "453", "text": "2번으로"}]}, f)
+
+    def tearDown(self):
+        os.environ.pop("LRM_HUB_DIR") if self.old is None else os.environ.update(LRM_HUB_DIR=self.old)
+        self.tmp.cleanup()
+
+    def test_skip_then_force(self):
+        got = []
+        dl = lambda h, t: got.append(t) or ("sent", 1, [], 1)  # noqa: E731
+        rc, out, _ = run(["send", "--hub", "feat-a", "--item", "453", "--text", "2번으로"], deliver=dl)
+        self.assertEqual((rc, got), (0, []))
+        self.assertIn("이미 자동 전달됨", out)
+        rc, _, _ = run(["send", "--hub", "feat-a", "--item", "453", "--text", "2번으로", "--force"], deliver=dl)
+        self.assertEqual((rc, len(got)), (0, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

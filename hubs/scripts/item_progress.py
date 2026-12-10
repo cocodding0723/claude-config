@@ -109,16 +109,31 @@ def board_text(epic: str) -> str:
 
 def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
     """반환 {changed: [번호], same: n, skipped: [(번호, 사유)]}"""
-    res = {"changed": [], "same": 0, "skipped": []}
-    for it in item_relay.feature_items(bot, lister):
+    res = {"changed": [], "same": 0, "skipped": [], "dropped": []}
+    items = item_relay.feature_items(bot, lister)  # 열린 항목만(done·canceled 제외)
+    if not only:
+        live = {str(it["number"]) for it in items}
+        with queue() as q:
+            for key in [k for k in q if k not in live]:
+                q.pop(key)  # 닫힌 항목 줄이 남으면 flush 가 매 회차 거부당함(12-10 #455)
+                res["dropped"].append(key)
+    epics = {}  # 허브 → 기능 카드. 같은 허브의 열린 항목(요청 항목 포함) 전부에 같은 칸을 씀(12-10 #453·#465)
+    for it in items:
+        epic = item_relay.epic_of_item(it)
+        if epic and "." not in epic:
+            epics.setdefault(it["hub"], epic)
+    boards = {}
+    for it in items:
         key = str(it["number"])
         if only and key != only:
             continue
-        epic = item_relay.epic_of_item(it)
-        if not epic or "." in epic:
-            continue  # 하위 카드 항목은 진행 칸 없음(기능 항목 하나에만)
+        epic = epics.get(it["hub"])
+        if not epic:
+            continue
         try:
-            text = block((reader or board_text)(epic))
+            if epic not in boards:
+                boards[epic] = block((reader or board_text)(epic))
+            text = boards[epic]
         except Exception as err:  # noqa: BLE001 — 한 기능의 작업판 조회 실패가 다른 기능을 막지 않게
             res["skipped"].append((key, f"{type(err).__name__}: {str(err)[:120]}"))
             continue
@@ -138,6 +153,15 @@ def pending() -> list:
         return [k for k, v in q.items() if v.get("hash") and v["hash"] != v.get("written")]
 
 
+CLOSED = ("done", "canceled", "cancelled")
+CLOSED_ERR = re.compile(r"\b(done|cancel+ed|closed)\b|이미 (완료|닫|done)", re.I)
+
+
+def _drop(key: str) -> None:
+    with queue() as q:
+        q.pop(key, None)
+
+
 def flush(dry: bool = False, runner=None) -> tuple:
     """대기 칸을 항목 설명에 씀. 반환 (쓴 수, 실패 사유). runner 는 orca_item.run 과 같은 모양"""
     if runner is None:
@@ -145,16 +169,22 @@ def flush(dry: bool = False, runner=None) -> tuple:
 
         runner = orca_item.run
     done, why = 0, []
-    for key in pending():
+    for key in pending():  # 한 항목 실패는 사유만 남기고 다음 항목 계속
         with queue() as q:
             row = dict(q[key])
         try:
             item = runner(["show", key])
             item = item.get("item", item)
+            if str(item.get("status")) in CLOSED:
+                _drop(key)
+                continue
             desc = splice(str(item.get("description") or ""), row["block"])
             if not dry:
                 runner(["set", key, "--description", desc])
         except Exception as err:  # noqa: BLE001 — orca_item.ItemError 등. 다음 회차 재시도
+            if CLOSED_ERR.search(str(err)):
+                _drop(key)  # 닫힌 항목 거부는 실패 아님
+                continue
             why.append(f"#{key}: {str(err)[:120]}")
             continue
         if not dry:

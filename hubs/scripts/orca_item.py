@@ -651,8 +651,10 @@ def main(argv=None) -> int:
             import item_progress
 
             g, gwhy = item_progress.flush(runner=run) if args.stream == progress_stream() else (0, "")
-            why = " · ".join(w for w in (why, xwhy, gwhy) if w)
-            print(f"옮김 {n}건" + (f" · 기한 진행 {x}건" if x else "") + (f" · 진행 칸 {g}건" if g else "") + (f" · 실패 {why}" if why else ""))
+            why = " · ".join(w for w in (why, xwhy) if w)
+            # 진행 칸 실패는 표시만. 종료 1 이면 보고 옮기기 전체가 멈춤으로 보임(12-10 #455)
+            print(f"옮김 {n}건" + (f" · 기한 진행 {x}건" if x else "") + (f" · 진행 칸 {g}건" if g else "")
+                  + (f" · 진행 칸 실패 {gwhy}" if gwhy else "") + (f" · 실패 {why}" if why else ""))
             return 1 if why else 0
         elif args.cmd == "expire":
             n, why = expire()

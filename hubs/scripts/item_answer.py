@@ -11,6 +11,7 @@
   item_answer.py send --hub feat-mailbox --text '<원문>' …          제목 대신 허브를 직접 줌
   item_answer.py terminal --hub feat-mailbox [--output '<create_hub.sh 출력>']   전체 터미널 id 한 줄(없으면 빈 줄, 종료 1)
 예:   item_answer.py send --title '[feat-mailbox] 보상 표 — 결정 필요' --item 241 --decision D-0031 --text '2번으로'
+--item 이 있고 item_relay 가 같은 답을 이미 보냈으면 보내지 않고 종료 0(--force 로만 다시 보냄).
 종료 코드: 0 전달(또는 찾음), 1 전달 실패·불명·막힘·못 찾음, 2 인자 오류(허브를 알 수 없음 포함)
 """
 from __future__ import annotations
@@ -102,6 +103,7 @@ def main(argv=None, deliver=None, find=None, describe=None) -> int:
     s.add_argument("--decision", default="")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--force", action="store_true", help="relay 가 이미 자동 전달한 답도 다시 보냄")
     t = sub.add_parser("terminal")
     t.add_argument("--hub", required=True)
     t.add_argument("--output", default="")
@@ -114,6 +116,12 @@ def main(argv=None, deliver=None, find=None, describe=None) -> int:
     if not HUB_RE.match(f"[{hub}]") or not a.text.strip():
         print("오류: 기능 허브를 알 수 없음 — 항목 설명 참고 칸의 '허브: feat-<기능>'·제목 머리 '[feat-<기능>]' 이 없음. --hub 로 직접 지정", file=sys.stderr)
         return 2
+    if a.item and not a.force:
+        import item_relay
+
+        if item_relay.relayed(a.item, a.text):  # 옛 규칙의 손 전달과 relay 자동 전달이 겹침(12-10 #453)
+            print(f"이미 자동 전달됨: #{a.item} → {hub} (다시 보내려면 --force)")
+            return 0
     r = send(hub, a.text, a.item, a.decision, deliver, a.dry_run)
     if a.json:
         print(json.dumps(r, ensure_ascii=False))
