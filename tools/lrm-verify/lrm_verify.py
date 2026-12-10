@@ -48,8 +48,6 @@ class EnvError(Exception):
     """환경 문제. 메시지 = 원인 — 조치."""
 
 
-# ---------- 공용 ----------
-
 def sh(args, cwd=None, check=True, inp=None, env=None):
     p = subprocess.run(args, cwd=cwd, input=inp, capture_output=True, text=True, env=env)
     if check and p.returncode != 0:
@@ -146,8 +144,6 @@ def local_dir(repo):
     return d
 
 
-# ---------- asmdef ----------
-
 def asmdefs(repo):
     """{폴더: {name, refs, pure, guid}}. GUID 참조는 이름으로 풂."""
     found = {}
@@ -195,8 +191,6 @@ def reverse_deps(names, defs):
         out.add("Assembly-CSharp-Editor")
     return out
 
-
-# ---------- 도구 위치 ----------
 
 def sdk_csc():
     p = sh(["dotnet", "--list-sdks"], check=False)
@@ -749,8 +743,6 @@ def observe_plan(repo, base):
         lines.append("- 화면 변경 없음: 녹화 생략 가능(시험 결과로 갈음)")
     return "\n".join(lines)
 
-
-# ---------- 명령 ----------
 
 def finish(report, path, rc):
     report["total_seconds"] = round(sum(s.get("seconds", 0) for s in report["steps"]), 1)

@@ -82,7 +82,6 @@ review_paths() {
   done < <(grep -noE '(^|[^/A-Za-z0-9_.-])(house-style|sources|md-spec)\.md' "$new" | sed -E 's/^([0-9]+):.*(house-style|sources|md-spec)\.md$/\1:\2.md/')
 }
 
-# 원본과 치환본의 달라진 줄 번호를 출력
 changed_lines() {
   local old="$1" new="$2" lab="$3"
   awk -v lab="$lab" 'NR==FNR { a[FNR]=$0; next } { if (a[FNR] != $0) printf "CHANGE %s:%d\n", lab, FNR }' "$old" "$new"
