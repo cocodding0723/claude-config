@@ -85,14 +85,23 @@ def concl(c):
     return (c.get("conclusion") or c.get("state") or "").upper()
 
 
+RUN_ID = re.compile(r"/actions/runs/(\d+)")
+
+
+def run_key(c):
+    """실행 순서 키: (Actions 실행 ID, 완료 시각). 실행 ID 는 만든 순서라 옛 실행을 다시 돌려도 앞에 남음"""
+    m = RUN_ID.search(c.get("detailsUrl") or "")
+    return int(m.group(1)) if m else 0, c.get("completedAt") or "~"  # 빈 완료 시각(진행 중)은 가장 뒤
+
+
 def roll_of(info):
-    """같은 이름 검사는 가장 최근 실행 하나만(완료 시각 기준, 진행 중은 최신으로 봄).
-    허용 범위: draft 때 실패한 옛 실행(예: AI Review Gate)이 같은 이름의 새 실행으로 덮인 경우만 풀림. 최신 실행의 실패는 그대로 거부"""
+    """같은 이름 검사는 가장 최근 실행 하나만 봄.
+    허용 범위: draft 때 실패한 옛 실행(예: AI Review Gate, 다시 돌려도 draft 이벤트로 또 실패)이 같은 이름의 더 새 실행으로 덮인 경우만 풀림.
+    완료 시각이 아니라 실행 ID 우선인 까닭: 옛 실행 재실행은 성공 실행보다 늦게 끝남(LoveRevolutionMaker #1760). 최신 실행의 실패는 그대로 거부"""
     last = {}
     for c in info.get("statusCheckRollup") or []:
         k = name_of(c)
-        t = c.get("completedAt") or "~"  # 빈 완료 시각(진행 중)은 어떤 시각보다 뒤로 정렬
-        if k not in last or t >= (last[k].get("completedAt") or "~"):
+        if k not in last or run_key(c) >= run_key(last[k]):
             last[k] = c
     return list(last.values())
 

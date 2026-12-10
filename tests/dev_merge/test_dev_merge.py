@@ -137,8 +137,10 @@ class MergeTest(unittest.TestCase):
         self.assertIn("AI", self.why(pr(checks=CI + [{"name": "AI Review Gate (2/3)", "conclusion": "SUCCESS"}])))
 
     def test_old_draft_fail_overridden_passes(self):
-        old = {"name": "AI Review Gate (3/3)", "conclusion": "FAILURE", "completedAt": "2026-12-10T01:00:00Z"}
-        new = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "completedAt": "2026-12-10T02:00:00Z"}
+        old = {"name": "AI Review Gate (3/3)", "conclusion": "FAILURE", "completedAt": "2026-12-10T06:04:06Z",
+               "detailsUrl": "https://github.com/o/r/actions/runs/48482498326/job/1"}  # draft 실행 재실행: 늦게 끝남
+        new = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "completedAt": "2026-12-10T05:55:59Z",
+               "detailsUrl": "https://github.com/o/r/actions/runs/48483026961/job/2"}
         self.assertEqual(self.why(pr(checks=CI + AI[:3] + [old, new])), "")
 
     def test_latest_fail_still_blocked(self):
