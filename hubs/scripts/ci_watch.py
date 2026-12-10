@@ -312,6 +312,9 @@ def start_adv(pr, prev, baseline, dry, verdict=None):
     head = pr.get("headRefOid")
     if not head or prev.get(ADV_HEAD) == head or not adv_due(pr, verdict):
         return
+    lock = DIR / "adv-review.lock"
+    if not baseline and not dry and lock.exists() and time.time() - lock.stat().st_mtime < 7200:
+        return  # 다른 리뷰가 도는 중이면 띄워도 종료 코드 3 으로 건너뜀 → head 를 적지 않고 다음 주기에 다시
     if not baseline:
         if dry:
             print(f"--- adv\nPR #{pr['number']} 적대적 리뷰 시작 예정 ({head[:12]})")

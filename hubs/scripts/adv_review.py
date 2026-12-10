@@ -4,7 +4,7 @@
 흐름: gh pr diff → 파일 단위 덩어리 → 덩어리마다 1차 리뷰 → 지적 전체를 2차 검증 → 확인된 것만 남김
      → 구조 리뷰(pretty-code 「구조」 단계: MVP·DDD·SOLID) → PR-N-커밋-adv.md + PR 댓글 1개 갱신(표식 <!-- adv-review -->)
      + 메인 받은 편지함 전달 + Slack(지적 있으면 warn, 없으면 done). 결과 파일은 ready 관문(dev_merge.evidence_why)이 찾음.
-같은 커밋 재실행 없음: 결과 파일이 있거나 이미 시도한 커밋이면 건너뜀(--force 로 다시).
+같은 커밋 재실행 없음: 결과 파일이 있으면 건너뜀(--force 로 다시). 결과 파일은 성공·생략 때만 생기므로 실패한 커밋은 다시 돎.
 gh pr diff 가 300파일 초과로 거절되면 바뀐 파일 목록 API 에서 코드 파일 조각만 추려 봄. 덩어리 상한을 넘으면 "범위 초과로 생략" 결과를 남김.
 모델: ADV_MODEL(기본 Fable 5.2), 실패·한도 초과 시 ADV_FALLBACK(기본 Opus 5.5). 읽기 도구만 허용.
 비용 상한: ADV_DAILY_MAX(하루 실행), ADV_MAX_CHUNKS(덩어리 수 상한, 넘으면 건너뜀). 하루 상한 초과는 그날 Slack 1회.
@@ -268,19 +268,9 @@ def write(pr, hub, head, found, model, tidy=None, struct=None, note=""):
     return path
 
 
-def tried(n, head, mark=False):
-    """이 커밋을 이미 시도했나(ci_watch 가 같은 커밋을 되풀이해 띄워도 1회). mark 면 시도로 기록"""
-    st, key = load_state(), f"{n}:{head[:12]}"
-    done = st.get("tried", [])
-    if mark and key not in done:
-        st["tried"] = (done + [key])[-500:]
-        STATE.write_text(json.dumps(st))
-    return key in done
-
-
 def run(n, head, dry, force=False):
     cfg = config()
-    if not force and head != "unknown" and (result_path(n, head).exists() or tried(n, head)):
+    if not force and head != "unknown" and result_path(n, head).exists():
         print(f"PR #{n} {head[:12]} 이미 리뷰함 — 건너뜀(다시 하려면 --force)", file=sys.stderr)
         return None
     pr = json.loads(gh("pr", "view", str(n), "-R", REPO, "--json", "number,title,headRefName,body"))
@@ -301,9 +291,12 @@ def run(n, head, dry, force=False):
             slack("warn", f"적대적 리뷰 생략 PR #{n}\n\n• 무엇: 덩어리 {len(parts)}개\n• 왜: 상한 ADV_MAX_CHUNKS={cfg['ADV_MAX_CHUNKS']}\n• 결과: 범위 초과로 생략을 PR 에 남김\n\n👉 답: 묶음을 나누거나 adv-review.env 상한을 올린 뒤 adv_review.py --pr {n} --force 수동 실행")
         return path
     if not budget(cfg, dry):
-        return None
-    if not dry:
-        tried(n, head, mark=True)
+        # 결과 없이 끝나면 ready 관문이 그날 막히므로 생략 결과를 남김
+        note = f"상한 초과로 생략 — 오늘 ADV_DAILY_MAX={cfg['ADV_DAILY_MAX']}회 다 씀"
+        path = write(pr, hub, head, [], "-", note=note)
+        if not dry:
+            comment(n, f"정적 분석(adv_review) {head[:12]}: {note}. 다시 보려면 `adv_review.py --pr {n} --head {head} --force`")
+        return path
     ctx = f"PR 제목: {pr.get('title', '')}\nPR 본문:\n{(pr.get('body') or '')[:3000]}\n\ndiff:\n"
     raw, model = [], ""
     for part in parts:

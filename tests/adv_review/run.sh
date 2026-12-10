@@ -20,8 +20,8 @@ grep -q "적대적 리뷰 지적 1건(high 1·medium 0) PR#700 · 담당 허브 
 grep -q "POST repos/Basakansoft/LoveRevolutionMaker/issues/700/comments" "$D/comment.log" && grep -q "adv-review -->" "$D/comment.log" && ok "PR 에 결과 댓글" || ko "PR 댓글" "$(cat "$D/comment.log" 2>/dev/null)"
 : > "$D/comment.log"; adv; grep -q "PATCH repos/Basakansoft/LoveRevolutionMaker/issues/comments/99" "$D/comment.log" && ! grep -q POST "$D/comment.log" && ok "다시 돌면 같은 댓글 갱신" || ko "댓글 갱신" "$(cat "$D/comment.log")"
 : > "$D/models.log"; python3 "$S/adv_review.py" --pr 700 --head 1234567890abcdef > "$D/out" 2>&1; [ ! -s "$D/models.log" ] && grep -q "이미 리뷰함" "$D/out" && ok "같은 커밋은 다시 안 돌림(--force 없으면)" || ko "같은 커밋" "$(cat "$D/out")"
-: > "$D/models.log"; python3 "$S/adv_review.py" --pr 700 --head ffff000011112222 > "$D/out" 2>&1; rm -f "$D/ci-review/PR-700-ffff00001111-adv.md"; python3 "$S/adv_review.py" --pr 700 --head ffff000011112222 > "$D/out" 2>&1
-[ "$(grep -c . "$D/models.log")" = 2 ] && ok "결과 파일 없어도 시도한 커밋은 1회" || ko "시도 기록" "$(grep -c . "$D/models.log")"
+FAKE_FAIL_MODEL=all python3 "$S/adv_review.py" --pr 700 --head ffff000011112222 > "$D/out" 2>&1; RC=$?
+[ "$RC" = 1 ] && [ ! -e "$D/ci-review/PR-700-ffff00001111-adv.md" ] && python3 "$S/adv_review.py" --pr 700 --head ffff000011112222 > "$D/out" 2>&1 && [ -e "$D/ci-review/PR-700-ffff00001111-adv.md" ] && ok "모델 실패한 커밋은 다시 돌리면 리뷰됨(영구 막힘 없음)" || ko "실패 뒤 재실행" "$(cat "$D/out")"
 
 mkdir -p "$D/home/.local/bin" "$D/prof"; cp "$HERE/fake_claude.sh" "$D/home/.local/bin/claude"; echo "$D/prof" > "$D/selected-host"; : > "$D/models.log"; rm -f "$D/claude.config"
 PYB=$(command -v python3); env -u LRM_CLAUDE -u CLAUDE_CONFIG_DIR HOME="$D/home" PATH=/usr/bin:/bin LRM_ORCA_CLAUDE_POINTER="$D/selected-host" "$PYB" "$S/adv_review.py" --pr 700 --head 1234567890abcdef --force > "$D/out" 2>&1; RC=$?
@@ -39,6 +39,7 @@ printf 'ADV_CHUNK_LINES=25\nADV_MAX_CHUNKS=1\n' > "$D/adv-review.env"; : > "$D/m
 printf 'ADV_DAILY_MAX=1\n' > "$D/adv-review.env"; rm -f "$D/adv-review.state.json"; mk 1 5; : > "$D/sent.log"
 adv; : > "$D/models.log"; adv; adv
 [ ! -s "$D/models.log" ] && [ "$(grep -c '하루 상한' "$D/sent.log")" = 1 ] && ok "하루 상한: 초과 건너뜀, 알림 1회" || ko "하루 상한" "$(cat "$D/sent.log")"
+grep -q "상한 초과로 생략" "$D/ci-review/PR-700-1234567890ab-adv.md" && grep -q "상한 초과로 생략" "$D/comment.log" && ok "상한 초과 커밋도 생략 결과·PR 댓글(ready 안 막힘)" || ko "상한 생략 결과"
 
 rm -f "$D/adv-review.env" "$D/adv-review.state.json"; mkdir "$D/adv-review.lock"; adv; [ "$RC" = 3 ] && ok "동시 실행 잠금" || ko "잠금" "$RC"; rmdir "$D/adv-review.lock"
 
@@ -69,6 +70,7 @@ pr bbbb true; w; [ ! -s "$D/adv.log" ] && ok "draft 묶음은 실행 안 함" ||
 pr bbbb false; w; grep -q -- "--pr 702 --head bbbb" "$D/adv.log" && ok "묶음 PR 게시(ready) → 1회 실행" || ko "게시" "$(cat "$D/adv.log" 2>/dev/null)"
 pr cccc false; w; [ "$(grep -c -- '--pr 702' "$D/adv.log")" = 2 ] && ok "새 head 는 다시 1회(ready 관문이 머리 커밋 결과를 봄)" || ko "새 head" "$(cat "$D/adv.log")"
 w; [ "$(grep -c -- '--pr 702' "$D/adv.log")" = 2 ] && ok "같은 head 는 재실행 없음" || ko "같은 head 재실행"
+mkdir "$D/adv-review.lock"; pr dddd false; w; rmdir "$D/adv-review.lock"; n1=$(grep -c -- '--head dddd' "$D/adv.log"); w; [ "$n1" = 0 ] && [ "$(grep -c -- '--head dddd' "$D/adv.log")" = 1 ] && ok "잠금 중엔 head 안 적고 다음 주기에 띄움" || ko "잠금 재시도" "$n1"
 rm -f "$D/ci-watch.state.json" "$D/adv.log"; pr x1 true feat/LRM-1; w; pr x2 false feat/LRM-1; w; grep -q x2 "$D/adv.log" && ok "개별 PR 도 ready 시 1회(기본 all)" || ko "개별 PR"
 export LRM_ADV_SCOPE=bundle; rm -f "$D/ci-watch.state.json" "$D/adv.log"; pr y1 true feat/LRM-2; w; pr y2 false feat/LRM-2; w; [ ! -s "$D/adv.log" ] && ok "SCOPE=bundle: 개별 PR 제외" || ko "bundle 범위"
 pr y3 false feat/LRM-2 '[{"name":"bundle"}]'; w; grep -q y3 "$D/adv.log" && ok "SCOPE=bundle: 라벨 bundle 은 대상" || ko "라벨"; unset LRM_ADV_SCOPE

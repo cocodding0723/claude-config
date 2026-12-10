@@ -221,7 +221,7 @@ def evidence_why(repo, num, info):
     head = info.get("headRefOid") or ""
     miss = []
     if not head or not has_record(repo, adv_shas(num), head):
-        miss.append(f"정적 분석 기록 없음 — python3 ~/.config/lrm-hubs/adv_review.py --pr {num} --head {head or '<머리 커밋>'}")
+        miss.append(f"정적 분석 기록 없음 — python3 ~/.config/lrm-hubs/adv_review.py --pr {num} --head {head or '<머리 커밋>'} --force")
     if not head or not has_record(repo, verify_shas(), head):
         miss.append("로컬 검증 기록 없음 — PR 브랜치 작업 공간에서 lrm-verify gate --base origin/dev")
     return " · ".join(miss)
