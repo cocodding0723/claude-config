@@ -68,7 +68,7 @@ class ApplyTest(test_delegation.DelegationTest):
         self.assertEqual(dt.gate("block", easy, "범위", "feat-x", self.hub, needs_user=True), "block")
         hard = {**easy, "decision_id": "D-RECX2", "reversible": "어려움"}
         self.assertEqual(dt.gate("block", hard, "삭제", "feat-x", self.hub), "block")
-        for did in ("D-REVWX1", "D-RDY1", "D-PR1", "D-MRG1", "D-JSTX1", "D-XSHEET1"):
+        for did in ("D-REVWX1", "D-PR1", "D-JSTX1", "D-XSHEET1"):
             self.assertEqual(dt.gate("block", {**easy, "decision_id": did, "reversible": "쉬움"}, "t", "feat-x", self.hub), "block", did)
         self.assertEqual(dt.gate("block", {**easy, "decision_id": "D-PLANX1", "reversible": "어려움"}, "계획", "feat-x", self.hub),
                          "auto D-PLANX1 2")
@@ -86,7 +86,7 @@ class ApplyTest(test_delegation.DelegationTest):
         easy = {"decision_id": "D-RECX1", "options": {"1": "화면 녹화", "2": "GIF"}, "recommended": 2, "reversible": "보통"}
         self.grant("feat-x", "autopilot", "7d", "자율주행")
         self.assertEqual(dt.gate("block", easy, "녹화 방식", "feat-x", self.hub), "proceed")
-        self.assertEqual(dt.gate("block", {**easy, "decision_id": "D-MRG1"}, "병합", "feat-x", self.hub), "block")
+        self.assertEqual(dt.gate("block", {**easy, "decision_id": "D-PR1"}, "병합", "feat-x", self.hub), "block")
         self.assertEqual(dt.gate("block", easy, "범위", "feat-x", self.hub, needs_user=True), "block")
         self.assertEqual([r["kind"] for r in self.log()], ["proceed"])
         self.grant("--revoke", "*", "away", "복귀")  # 취소 기록만 있으면 자리에 있음

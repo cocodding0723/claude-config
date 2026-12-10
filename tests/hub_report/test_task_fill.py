@@ -68,7 +68,7 @@ class TaskFillTest(unittest.TestCase):
         self.assertIn("경고: --task 없음", err)
 
     def test_exempt_card_feature_auto_and_no_ledger_pass(self):
-        cases = [dict(hub="merge-batch"), dict(hub="feat-mail"), dict(hub="vfx", extra=["--card", "lrm-x1"]), dict(hub="vfx", extra=["--auto"])]
+        cases = [dict(hub="feat-mail"), dict(hub="vfx", extra=["--card", "lrm-x1"]), dict(hub="vfx", extra=["--auto"])]
         for c in cases:
             r = self.run_add("--text", "끝", *c.get("extra", []), hub=c["hub"], kind="done")
             self.assertEqual(r.returncode, 0, (c, r.stderr))

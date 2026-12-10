@@ -1,5 +1,4 @@
 # 작업 번호(--task) 검사 예외 허브: 사람 요청 없이 도는 자동 감시기 보고. 한 줄 = 허브<TAB>설명. 읽는 곳 hubs/scripts/request_origin.py
-merge-batch	merge_batch.py 묶음 병합 결과
 stall-watch	stall_watch.py 멈춘 세션 감시
 gh-watch	gh-watch PR·CI 감시
 ci-hub	CI 실패 알림
