@@ -61,9 +61,14 @@ def target(toks):
             k, v = toks[i].split("=", 1); env[k] = v
         i += 1
     rest = toks[i:]
-    if len(rest) < 3 or os.path.basename(rest[0]) not in ORCA and rest[0] not in ORCA or rest[1] != "bot":
+    if not rest or os.path.basename(rest[0]) not in ORCA and rest[0] not in ORCA:
         return None
-    args = rest[2:]
+    j = 1
+    while j < len(rest) and rest[j].startswith("-"):  # orca --json bot … 처럼 앞에 온 전역 옵션
+        j += 2 if rest[j] in ("--environment", "--pairing-code") else 1
+    if j >= len(rest) or rest[j] != "bot":
+        return None
+    args = rest[j + 1:]
     return (env, args) if any(tuple(args[:len(s)]) == s for s in SUBS) else None
 
 
@@ -145,8 +150,13 @@ def log_skip(reason, items):
         pass
 
 
-def judge(cmd, cwd=""):
+def judge(cmd, cwd="", depth=0):
     for toks in segments(cmd):
+        if depth < 2 and len(toks) >= 3 and os.path.basename(toks[0]) in ("bash", "sh", "zsh") and toks[1] == "-c":
+            out = judge(toks[2], cwd, depth + 1)  # bash -c "orca bot …" 안쪽도 검사
+            if out:
+                return out
+            continue
         hit = target(toks)
         if not hit:
             continue

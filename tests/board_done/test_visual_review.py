@@ -54,6 +54,10 @@ class VisualReviewTest(unittest.TestCase):
         self.assertIn("VISUAL_REVIEW 없음", vr.judge("cat n.md | orca bot reply --text-file -", d))
         self.assertIn("items 에 없는", vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text x --file /y/spine.png"))
 
+    def test_global_option_and_shell_wrapper(self):
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge(f"orca --json bot item comment 3 --text {LINK}"))
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge(f'bash -c "orca bot reply --text {LINK}"'))
+
     def test_astra_other_session_passes(self):
         self.assertEqual(vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text '시안 {LINK}'"), "")
 
