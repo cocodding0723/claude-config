@@ -45,6 +45,10 @@ class ReviewMetaTest(unittest.TestCase):
         self.assertIsNone(why)
         self.assertTrue(notes and "first_model" in notes[0])
 
+    def test_same_model_other_session_denied_for_cards(self):
+        why, _ = self.judge(dict(self.BASE, reviewer_model="claude-sonnet-5-5", reviewer_session="a", author_session="b"))
+        self.assertIn("같음", why)
+
     def test_bad_missed_warns(self):
         _, notes = self.judge(dict(self.BASE, reviewer_model="claude-fable-5-2", first_model="x", missed=-1))
         self.assertTrue(notes)

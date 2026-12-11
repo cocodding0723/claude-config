@@ -11,7 +11,7 @@ import dev_merge as dm  # noqa: E402
 import pr_guard  # noqa: E402
 
 R = "Basakansoft/LoveRevolutionMaker"
-CI = [{"name": "Unity Tests", "conclusion": "SUCCESS"}, {"name": "prepare", "conclusion": "SKIPPED"}]
+CI = [{"name": "Unity Tests", "conclusion": "SUCCESS"}, {"name": "Run Unity validation / Unity validation", "conclusion": "SUCCESS"}, {"name": "prepare", "conclusion": "SKIPPED"}]
 AI = [{"name": f"Review / {r} / 0", "conclusion": "SUCCESS"} for r in ("correctness", "security", "maintainability")] + \
      [{"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS"}]
 
@@ -37,6 +37,33 @@ def pr(draft=False, base="dev", checks=None, reviews=(), unresolved=0, mergeable
        body=DOC, comments=(), files=("A.cs",)):
     return {"body": body, "comments": [{"body": c} for c in comments], "files": [{"path": f} for f in files],"state": "OPEN", "headRefOid": head, "isDraft": draft, "baseRefName": base, "mergeable": mergeable, "mergeStateStatus": status,
             "statusCheckRollup": CI + AI if checks is None else checks, "latestReviews": list(reviews), "unresolved": unresolved}
+
+
+class BaseTest(unittest.TestCase):
+    """쌓인 PR(기준이 다른 PR 브랜치)·필수 검사 누락은 ready 거부(12-11 항목 629)"""
+
+    def test_stacked_base_denied(self):
+        why = dm.why_not_ready(R, 1, pr(draft=True, checks=CI, base="refactor/a"))
+        self.assertIn("기준 브랜치가 dev 가 아님", why)
+        self.assertIn("다시 실행", why)
+
+    def test_missing_required_check_denied(self):
+        checks = [c for c in CI if c["name"] != "Run Unity validation / Unity validation"]
+        why = dm.why_not_ready(R, 1, pr(draft=True, checks=checks))
+        self.assertIn("필수 검사 성공 결과 없음: Run Unity validation / Unity validation", why)
+
+    def test_skipped_required_check_denied(self):
+        checks = [dict(c, conclusion="SKIPPED") if c["name"].startswith("Run Unity") else c for c in CI]
+        self.assertIn("필수 검사 성공 결과 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=checks)))
+
+    def test_other_repo_any_base(self):
+        self.assertEqual(dm.base_why("me/other", pr(base="feat/x")), "")
+
+    def test_gate_ready_denies_stacked(self):
+        with mock.patch.object(dm, "fetch", return_value=pr(draft=True, checks=CI, base="refactor/a")):
+            res = pr_guard.gate_ready(R, 1)
+        self.assertEqual(res[0], "deny")
+        self.assertIn("기준 브랜치", res[1])
 
 
 class EvidenceTest(unittest.TestCase):
@@ -77,9 +104,9 @@ class ReadyTest(unittest.TestCase):
     def test_draft_dev_ci_ok_passes_without_ai(self):
         self.assertEqual(dm.why_not_ready(R, 1, pr(draft=True, checks=CI)), "")
 
-    def test_ready_any_base(self):
-        """대상 브랜치 제한은 병합에만(ready 는 검토 시작)"""
-        self.assertEqual(dm.why_not_ready(R, 1, pr(draft=True, base="release/1.0", checks=CI)), "")
+    def test_ready_needs_table_base(self):
+        """표 저장소 ready 는 표의 대상 브랜치 기준만(12-11 항목 629, 이전: 기준 무관)"""
+        self.assertIn("기준 브랜치", dm.why_not_ready(R, 1, pr(draft=True, base="release/1.0", checks=CI)))
 
     def test_ci_pending_says_watch(self):
         why = dm.why_not_ready(R, 7, pr(draft=True, checks=[{"name": "Unity Tests", "status": "IN_PROGRESS", "conclusion": ""}]))
@@ -110,6 +137,10 @@ class ReadyTest(unittest.TestCase):
         with mock.patch.object(dm, "gh", side_effect=pages) as g:
             self.assertEqual(dm.unresolved(R, 1), 101)
         self.assertIn("c=c1", g.call_args_list[1][0][0])
+
+    def test_skipped_required_check_denied(self):
+        checks = [dict(c, conclusion="SKIPPED") if c["name"].startswith("Run Unity") else c for c in CI]
+        self.assertIn("필수 검사 성공 결과 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=checks)))
 
     def test_other_repo_any_base(self):
         self.assertEqual(dm.why_not_ready("o/r", 1, pr(draft=True, base="main", checks=CI)), "")

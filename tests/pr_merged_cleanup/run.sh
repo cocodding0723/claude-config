@@ -31,6 +31,7 @@ MERGE=$(git -C "$MAIN" rev-parse dev)
 cat > "$BIN/gh" <<EOF
 #!/bin/bash
 echo "gh \$*" >> "$CALLS"
+if [[ "\$*" == *"--json comments"* ]]; then [ -n "\${QUOTE:-}" ] && echo '{"comments":[{"body":"승인 인용: 병합해 (항목 1)"}]}' || echo '{"comments":[]}'; exit 0; fi
 case "\$3" in
   7) echo '{"state":"MERGED","headRefName":"feat/x","mergeCommit":{"oid":"$MERGE"},"url":"https://x/pull/7"}' ;;
   8) echo '{"state":"OPEN","headRefName":"feat/z","mergeCommit":null,"url":"https://x/pull/8"}' ;;
@@ -59,9 +60,13 @@ cat > "$SB/fake_close.sh" <<EOF
 echo "feature_close \$*" >> "$CALLS"
 echo '{"status":"dry_run","open_cards":[],"unmerged_branches":[]}'
 EOF
+cat > "$SB/fake_report.py" <<EOF
+import sys
+open("$CALLS", "a").write("report " + " ".join(sys.argv[1:]) + "\\n")
+EOF
 chmod +x "$BIN"/* "$SB"/fake_*.sh
-run() { : > "$CALLS"; env CALLS="$CALLS" PATH="$BIN:$PATH" WS_GC_ROOT="$SB/ws" LRM_REPO_ROOT="$SB/repos" LRM_BOARD="$SB/board" LRM_WS_GC="$SB/fake_gc.sh" \
-  LRM_FEATURE_CLOSE="$SB/fake_close.sh" LRM_PR_CLEANUP_DONE="$SB/done.tsv" WS_GC_NOTIFY="$SB/none" bash "$SCRIPT" "$@" > "$SB/out" 2>&1; RC=$?; }
+run() { : > "$CALLS"; env CALLS="$CALLS" QUOTE="${QUOTE:-}" PATH="$BIN:$PATH" WS_GC_ROOT="$SB/ws" LRM_REPO_ROOT="$SB/repos" LRM_BOARD="$SB/board" LRM_WS_GC="$SB/fake_gc.sh" \
+  LRM_FEATURE_CLOSE="$SB/fake_close.sh" LRM_PR_CLEANUP_DONE="$SB/done.tsv" WS_GC_NOTIFY="$SB/none" LRM_HUB_REPORT="$SB/fake_report.py" bash "$SCRIPT" "$@" > "$SB/out" 2>&1; RC=$?; }
 
 run; chk "인자 없음: 종료 2" '[ "$RC" = 2 ]'
 run x/y#8; chk "병합 안 된 PR: 종료 4·정리 없음" '[ "$RC" = 4 ] && ! grep -q "^ws_gc\|^feature_close" "$CALLS"' "$(cat "$SB/out")"
@@ -75,6 +80,9 @@ run x/game#7 --apply --json
 chk "apply: 카드 닫기·feature_close --yes·ws_gc --apply" 'grep -q "^bd close ep.1 " "$CALLS" && ! grep -q "^bd close ep.2" "$CALLS" && grep -q "^feature_close --slug x --yes --json" "$CALLS" && grep -q "^ws_gc --path $WS/card-a .*--apply" "$CALLS"' "$(cat "$CALLS")"
 chk "apply: 순서 카드 → 허브 종료 → 작업 공간" '[ "$(grep -n "^bd close" "$CALLS" | cut -d: -f1)" -lt "$(grep -n "^feature_close" "$CALLS" | cut -d: -f1)" ] && [ "$(grep -n "^feature_close" "$CALLS" | cut -d: -f1)" -lt "$(grep -n "^ws_gc" "$CALLS" | head -1 | cut -d: -f1)" ]'
 chk "apply: 처리 기록·JSON 결과" 'grep -q "	x/game#7	done 정리 2" "$SB/done.tsv" && tail -1 "$SB/out" | jq -e ".status == \"done\" and .merge_commit == \"$MERGE\"" >/dev/null' "$(cat "$SB/out")"
+chk "apply: 승인 인용 없는 병합은 카드 항목에 알림" 'grep -q "^report add .*--kind warn --card ep .*승인 인용 없이 병합" "$CALLS"' "$(cat "$CALLS")"
+QUOTE=1 run x/game#7 --apply --force
+chk "apply: PR 댓글에 승인 인용 있으면 알림 없음" '[ "$RC" = 0 ] && ! grep -q "^report" "$CALLS" && grep -q "승인 인용 있음" "$SB/out"' "$(cat "$SB/out")"
 run x/game#7 --apply
 chk "같은 PR 두 번째 호출: 건너뜀(gh-watch·Orca bot 중복 방지)" '[ "$RC" = 0 ] && grep -q "이미 처리한 PR" "$SB/out" && ! grep -q "^ws_gc\|^feature_close\|^gh" "$CALLS"' "$(cat "$SB/out")"
 mkdir "$SB/done.tsv.x_game_7.lock"; sleep 30 & echo $! > "$SB/done.tsv.x_game_7.lock/pid"

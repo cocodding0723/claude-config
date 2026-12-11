@@ -418,6 +418,7 @@ case ",$L," in *,stage:build,*|*,stage:verify,*) ko "small: 옛 단계 남음" "
 
 # 검수 판정 json 의 위험 영역 상위 모델·1차 모델 기록(함수 단위)
 python3 -B "$REPO/tests/board_done/test_review_meta.py" >"$SB/out" 2>&1 && ok "검수 판정: 위험 영역 상위 모델·1차 모델 기록" || ko "검수 판정 함수 시험" "$(tail -5 "$SB/out")"
+python3 -B "$REPO/tests/board_done/test_visual_review.py" >"$SB/out" 2>&1 && ok "시안 전달: astra 다른 세션 판정 요구" || ko "시안 검수 훅 시험" "$(tail -5 "$SB/out")"
 
 # 자가 검증(board-verify): 같은 게이트 판정, 불합격이면 만들 명령, 통과면 verified 기록
 VERIFY="$REPO/board/bin/board-verify"

@@ -154,6 +154,12 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/visual-review-guard.sh",
+            "timeout": 10,
+            "statusMessage": "visual-review-guard 검사 중"
+          },
+          {
+            "type": "command",
             "command": "bash ~/.claude/hooks/poll-guard.sh pre",
             "timeout": 10,
             "statusMessage": "poll-guard 검사 중"
