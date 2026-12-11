@@ -86,7 +86,12 @@ def visuals(args, cmd="", cwd=""):
         elif t == "--text-file" and val:
             # 본문을 못 읽으면(stdin·heredoc·없는 파일) 명령 전체에서 링크를 찾음(heredoc 본문은 명령 안에 있음)
             try:
-                if val == "-":
+                if val == "-":  # 파이프·리다이렉트로 넘긴 파일(cat f | …, < f)은 읽어 봄
+                    for f in re.findall(r"(?:\bcat\s+|<\s*)(?!<)['\"]?([^\s|;&<>'\"]+)", cmd):
+                        try:
+                            texts.append(open(os.path.join(cwd, os.path.expanduser(f)), encoding="utf-8").read())
+                        except OSError:
+                            pass
                     raise OSError
                 texts.append(open(os.path.join(cwd, os.path.expanduser(val)), encoding="utf-8").read())
             except OSError:
@@ -107,7 +112,7 @@ def board_done():
     return mod
 
 
-def review_why(path, items=()):
+def review_why(path, items=(), cwd=""):
     """판정 json 검사. items(이번에 보내는 링크·첨부)는 모두 판정의 items 에 있어야 함(다른 시안 판정 재사용 방지). 통과면 None"""
     if not os.path.isfile(path):
         return f"판정 파일 없음({path})"
@@ -124,8 +129,9 @@ def review_why(path, items=()):
         return "reviewer_session·author_session 없음"
     if rs == as_:
         return f"작성 세션이 자체 검수함({rs})"
-    seen = {os.path.basename(str(x)) if not LINK.match(str(x)) else str(x) for x in d.get("items") or []}
-    left = [x for x in items if (x if LINK.match(x) else os.path.basename(x)) not in seen]
+    key = lambda x: x if LINK.match(x) else os.path.realpath(os.path.join(cwd, os.path.expanduser(x)))  # 첨부는 절대 경로로 대조
+    seen = {key(str(x)) for x in d.get("items") or []}
+    left = [x for x in items if key(x) not in seen]
     if left:
         return f"판정 items 에 없는 시안: {', '.join(left[:3])}"
     return None
@@ -153,7 +159,7 @@ def judge(cmd, cwd=""):
             log_skip(skip, items)
             continue
         path = env.get("VISUAL_REVIEW", "").strip()
-        why = review_why(os.path.join(cwd, os.path.expanduser(path)), items) if path else f"VISUAL_REVIEW 없음({', '.join(items[:2])})"
+        why = review_why(os.path.join(cwd, os.path.expanduser(path)), items, cwd) if path else f"VISUAL_REVIEW 없음({', '.join(items[:2])})"
         if why:
             return deny(why)
     return ""

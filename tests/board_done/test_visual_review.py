@@ -48,6 +48,12 @@ class VisualReviewTest(unittest.TestCase):
         open(os.path.join(d, "n.md"), "w").write(f"시안 {LINK}")
         self.assertIn("VISUAL_REVIEW 없음", vr.judge('orca bot reply --text "$(cat n.md)"', d))
 
+    def test_piped_body_and_same_name_other_file(self):
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, "n.md"), "w").write(f"시안 {LINK}")
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge("cat n.md | orca bot reply --text-file -", d))
+        self.assertIn("items 에 없는", vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text x --file /y/spine.png"))
+
     def test_astra_other_session_passes(self):
         self.assertEqual(vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text '시안 {LINK}'"), "")
 
