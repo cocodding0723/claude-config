@@ -13,7 +13,7 @@ import visual_review as vr  # noqa: E402
 
 LINK = "https://claude.ai/artifact/abc-1"
 OK = {"verdict": "pass", "reviewer_model": "gpt-6-astra", "author_model": "gpt-6-astra",
-      "reviewer_session": "s2", "author_session": "s1"}
+      "reviewer_session": "s2", "author_session": "s1", "items": [LINK, "/x/spine.png"]}
 
 
 def review(**kw):
@@ -28,6 +28,19 @@ class VisualReviewTest(unittest.TestCase):
 
     def test_multiline_command_checked(self):
         self.assertIn("VISUAL_REVIEW 없음", vr.judge(f"cd /x\norca bot reply --text {LINK}"))
+
+    def test_review_for_other_mockup_denied(self):
+        why = vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text https://claude.ai/artifact/other")
+        self.assertIn("items 에 없는", why)
+
+    def test_text_file_stdin_scans_command(self):
+        cmd = f"orca bot item comment 3 --text-file - <<'EOF'\n시안 {LINK}\nEOF"
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge(cmd))
+
+    def test_text_file_relative_to_cwd(self):
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, "n.md"), "w").write(f"시안 {LINK}")
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge("orca bot reply --text-file n.md", d))
 
     def test_astra_other_session_passes(self):
         self.assertEqual(vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text '시안 {LINK}'"), "")

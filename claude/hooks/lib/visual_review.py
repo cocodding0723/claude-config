@@ -26,7 +26,7 @@ IMAGE = re.compile(r"\.(png|jpe?g|gif|webp|svg|mp4|mov|html?)$", re.I)
 CAPTURE = re.compile(r"(screenshot|스크린샷|recording|녹화|capture|캡처|screen-?rec)", re.I)
 SUBS = (("item", "comment"), ("item", "set"), ("item", "link"), ("reply",))
 ORCA = {"orca", "$ORCA_CLI_COMMAND", "${ORCA_CLI_COMMAND}"}
-FIX = ("gpt-6-astra 다른 세션이 시안을 시각 검수해 판정 json {verdict, reviewer_model, reviewer_session, author_model, author_session} 을 쓰고 "
+FIX = ("gpt-6-astra 다른 세션이 시안을 시각 검수해 판정 json {verdict, reviewer_model, reviewer_session, author_model, author_session, items:[검수한 링크·파일]} 을 쓰고 "
        "명령 앞에 VISUAL_REVIEW=<json 경로> 를 붙일 것. 시안이 아니면 NOT_MOCKUP=\"<사유>\" 를 붙임")
 
 
@@ -67,7 +67,7 @@ def target(toks):
     return (env, args) if any(tuple(args[:len(s)]) == s for s in SUBS) else None
 
 
-def visuals(args):
+def visuals(args, cmd="", cwd=""):
     """전달하는 시안 후보: 아티팩트 링크(변경 문서 줄 제외)·그림 첨부(스크린샷·녹화 제외)"""
     texts, files = [], []
     for i, t in enumerate(args):
@@ -76,11 +76,14 @@ def visuals(args):
             texts.append(val)
         elif t.startswith("--text="):
             texts.append(t.split("=", 1)[1])
-        elif t == "--text-file" and val and val != "-":
+        elif t == "--text-file" and val:
+            # 본문을 못 읽으면(stdin·heredoc·없는 파일) 명령 전체에서 링크를 찾음(heredoc 본문은 명령 안에 있음)
             try:
-                texts.append(open(val, encoding="utf-8").read())
+                if val == "-":
+                    raise OSError
+                texts.append(open(os.path.join(cwd, os.path.expanduser(val)), encoding="utf-8").read())
             except OSError:
-                pass
+                texts.append(cmd)
         elif t == "--file" and val:
             files.append(val)
         elif LINK.search(t):
@@ -97,8 +100,8 @@ def board_done():
     return mod
 
 
-def review_why(path):
-    """판정 json 검사. 통과면 None"""
+def review_why(path, items=()):
+    """판정 json 검사. items(이번에 보내는 링크·첨부)는 모두 판정의 items 에 있어야 함(다른 시안 판정 재사용 방지). 통과면 None"""
     if not os.path.isfile(path):
         return f"판정 파일 없음({path})"
     bd = board_done()
@@ -114,6 +117,10 @@ def review_why(path):
         return "reviewer_session·author_session 없음"
     if rs == as_:
         return f"작성 세션이 자체 검수함({rs})"
+    seen = {os.path.basename(str(x)) if not LINK.match(str(x)) else str(x) for x in d.get("items") or []}
+    left = [x for x in items if (x if LINK.match(x) else os.path.basename(x)) not in seen]
+    if left:
+        return f"판정 items 에 없는 시안: {', '.join(left[:3])}"
     return None
 
 
@@ -125,13 +132,13 @@ def log_skip(reason, items):
         pass
 
 
-def judge(cmd):
+def judge(cmd, cwd=""):
     for toks in segments(cmd):
         hit = target(toks)
         if not hit:
             continue
         env, args = hit
-        items = visuals(args)
+        items = visuals(args, cmd, cwd)
         if not items:
             continue
         skip = env.get("NOT_MOCKUP", "").strip()
@@ -139,7 +146,7 @@ def judge(cmd):
             log_skip(skip, items)
             continue
         path = env.get("VISUAL_REVIEW", "").strip()
-        why = review_why(os.path.expanduser(path)) if path else f"VISUAL_REVIEW 없음({', '.join(items[:2])})"
+        why = review_why(os.path.join(cwd, os.path.expanduser(path)), items) if path else f"VISUAL_REVIEW 없음({', '.join(items[:2])})"
         if why:
             return deny(why)
     return ""
@@ -147,10 +154,11 @@ def judge(cmd):
 
 def main():
     try:
-        cmd = (json.load(sys.stdin).get("tool_input") or {}).get("command") or ""
+        data = json.load(sys.stdin)
+        cmd = (data.get("tool_input") or {}).get("command") or ""
     except ValueError:
         return 0
-    out = judge(cmd) if "bot" in cmd else ""
+    out = judge(cmd, data.get("cwd") or "") if "bot" in cmd else ""
     if out:
         print(out)
     return 0
