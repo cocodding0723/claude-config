@@ -66,10 +66,20 @@ def fetch(repo, num):
                        "state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,"
                        "body,comments,files,author,changedFiles"])
             info["unresolved"] = unresolved(repo, num)
+            info["ai_record"] = record_title(repo, info.get("headRefOid") or "")
             return info
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             pass
     return None
+
+
+def record_title(repo, sha):
+    """머리 커밋 AI Review Record 체크 제목(성공일 때만). 없거나 조회 실패는 ''(재사용 인정 안 함)"""
+    try:
+        runs = gh(["api", f"repos/{repo}/commits/{sha}/check-runs?check_name=AI%20Review%20Record"])["check_runs"]
+        return next((r["output"]["title"] or "" for r in runs if r.get("conclusion") == "success"), "")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return ""
 
 
 def unresolved(repo, num):
@@ -251,6 +261,11 @@ def ai_passed(info):
     # 허용 범위: 그 리뷰어가 하나 이상 있고 전부 SUCCESS 일 때만. 실패·진행 중이 하나라도 있으면 그대로 거부
     if not parts:
         parts = [c for c in ai_roll(info) if is_reviewer(c)]
+    # 권한 확대(#1754): 머리 커밋에 리뷰어가 아예 없으면(바뀐 줄이 같은 옛 커밋 판정 재사용, 리베이스·dev 내려받기)
+    # 워크플로가 남긴 AI Review Record 성공 제목 "N/N PASS · 이전 판정 재사용" 으로 판정.
+    # 허용 범위: 제목의 N/N 이 게이트 N/N 과 같고 성공 기록일 때만. 리뷰어가 하나라도 있으면 위 결과를 따름
+    if not parts:
+        return info.get("ai_record") == f"{m.group(2)}/{m.group(2)} PASS · 이전 판정 재사용"
     return bool(parts) and all(concl(c) == "SUCCESS" for c in parts)
 
 

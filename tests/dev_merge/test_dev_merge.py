@@ -126,8 +126,9 @@ class ReadyTest(unittest.TestCase):
     def test_fetch_retries_then_succeeds(self):
         """gh 일시 오류는 다시 시도해 성공하면 정보를 돌려줌"""
         with mock.patch.object(dm, "gh", side_effect=[OSError("timeout"), {"state": "OPEN"}]), \
-             mock.patch.object(dm, "unresolved", return_value=0), mock.patch.object(dm.time, "sleep") as nap:
-            self.assertEqual(dm.fetch(R, 1), {"state": "OPEN", "unresolved": 0})
+             mock.patch.object(dm, "unresolved", return_value=0), mock.patch.object(dm, "record_title", return_value=""), \
+             mock.patch.object(dm.time, "sleep") as nap:
+            self.assertEqual(dm.fetch(R, 1), {"state": "OPEN", "unresolved": 0, "ai_record": ""})
         self.assertEqual(nap.call_count, 1)
 
     def test_fetch_gives_up_after_tries(self):
@@ -241,6 +242,16 @@ class MergeTest(unittest.TestCase):
         for n in (1792, 1794, 1810):
             with open(os.path.join(HERE, "fixtures", f"rollup-{n}.json"), encoding="utf-8") as f:
                 self.assertEqual(self.why(pr(checks=json.load(f))), "", n)
+
+    def test_reused_from_other_commit_passes(self):
+        """#1754 실제 검사 목록: 머리 커밋에 리뷰어가 아예 없음. Record 제목이 재사용 N/N PASS 면 통과, 아니면 거부"""
+        import json
+        with open(os.path.join(HERE, "fixtures", "rollup-1754.json"), encoding="utf-8") as f:
+            checks = json.load(f)
+        ok = dict(pr(checks=checks), ai_record="3/3 PASS · 이전 판정 재사용")
+        self.assertEqual(self.why(ok), "")
+        for title in ("", "2/3 PASS · 이전 판정 재사용", "3/3 PASS"):
+            self.assertIn("AI 리뷰", self.why(dict(ok, ai_record=title)), title)
 
     def test_reused_verdict_with_failed_reviewer_blocked(self):
         gate = lambda r: {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "detailsUrl": f"https://x/actions/runs/{r}/job/{r}"}
