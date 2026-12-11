@@ -34,14 +34,40 @@ DOC_LINK = re.compile(r"https://claude\.ai/(?:code/)?artifact/[\w\-]+")  # 변�
 WAIT = "진행 중"  # 기다리면 풀리는 거부의 표시(deny_hint·hook_stats 가 이 낱말로 가름)
 
 
-def rules(path=RULES_FILE):
-    """{(저장소 소문자, 대상 브랜치)}. 읽기 실패는 빈 집합"""
+def rows(path=RULES_FILE):
+    """표 행(탭 구분, 검사 이름에 공백이 있어 탭만 나눔). 읽기 실패는 []"""
     try:
         with open(path, encoding="utf-8") as f:
-            rows = [l.split() for l in f if l.strip() and not l.startswith("#")]
+            out = [[c.strip() for c in l.rstrip("\n").split("\t")] for l in f if l.strip() and not l.startswith("#")]
     except OSError:
-        return set()
-    return {(r[0].lower(), r[1]) for r in rows if len(r) >= 2}
+        return []
+    return [r for r in out if len(r) >= 2]
+
+
+def rules(path=RULES_FILE):
+    """{(저장소 소문자, 대상 브랜치)}. 읽기 실패는 빈 집합"""
+    return {(r[0].lower(), r[1]) for r in rows(path)}
+
+
+def required(repo, path=RULES_FILE):
+    """{대상 브랜치: [필수 검사 이름]}. 표 밖 저장소는 {}"""
+    return {r[1]: [c for c in r[2:] if c] for r in rows(path) if r[0].lower() == (repo or "").lower()}
+
+
+def base_why(repo, info):
+    """ready 기준 브랜치·필수 검사(12-11 항목 629: 쌓인 PR 은 Unity 검사·AI 리뷰 CI 가 안 돌아 실패 없이 통과했음). 통과면 ''"""
+    req = required(repo)
+    if not req:
+        return ""
+    base = info.get("baseRefName") or ""
+    if base not in req:
+        want = ", ".join(req)
+        return f"기준 브랜치가 {want} 가 아님({base}) — 앞 PR 병합 뒤 기준이 {want} 로 바뀌면 다시 실행"
+    names = {name_of(c) for c in info.get("statusCheckRollup") or []}
+    missing = [c for c in req[base] if c not in names]
+    if missing:
+        return f"필수 검사 결과 없음: {', '.join(missing)} — 워크플로가 돌았는지 확인하고 빈 커밋 push 등으로 다시 돌린 뒤 실행"
+    return ""
 
 
 def covers(repo):
@@ -367,6 +393,9 @@ def why_not_ready(repo, num, info=None):
         return why
     if not info.get("isDraft"):
         return "draft 아님"
+    why = base_why(repo, info)
+    if why:
+        return why
     return evidence_why(repo, num, info)
 
 
@@ -381,7 +410,7 @@ def why_not_merge(repo, num, flags, info=None):
     why = common(repo, num, info)
     if why:
         return why
-    # 대상 브랜치 제한은 병합에만(ready 는 검토 시작이라 대상과 무관). 표 저장소의 dev 밖 대상(release/* 등)은 오너가 직접 병합
+    # 대상 브랜치 제한(ready 는 base_why 가 같은 표로 봄). 표 저장소의 dev 밖 대상(release/* 등)은 오너가 직접 병합
     if covers(repo) and (repo.lower(), info.get("baseRefName")) not in rules():
         return f"{info.get('baseRefName')} 대상 병합은 오너가 직접(에이전트 병합 대상 아님)"
     if info.get("isDraft"):
