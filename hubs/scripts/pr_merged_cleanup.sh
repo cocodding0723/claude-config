@@ -17,6 +17,7 @@ CFG_GC="${LRM_WS_GC:-$HERE/ws_gc.sh}"
 CFG_FEATURE_CLOSE="${LRM_FEATURE_CLOSE:-$HERE/feature_close.sh}"
 CFG_DONE="${LRM_PR_CLEANUP_DONE:-$HOME/.config/lrm-hubs/pr_merged_cleanup.tsv}"  # 처리한 PR 기록(같은 PR 1회: gh-watch·Orca bot 중복 방지)
 CFG_NOTIFY="${WS_GC_NOTIFY:-$HOME/.config/lrm-hubs/slack_notify.sh}"
+CFG_REPORT="${LRM_HUB_REPORT:-$HERE/hub_report.py}"               # 카드 항목 알림(승인 인용 없는 병합)
 CFG_HUB_PREFIX="coord-"
 
 usage() {
@@ -34,7 +35,7 @@ usage() {
   2 포함된 하위 카드 bd close(사유: PR 병합에 포함)
   3 feature_close.sh --slug <기능> --yes: 작업자 반납·하위 정리·허브 창 닫기·마무리 보고·epic 닫기·허브 마무리 목록 등록
   4 남은 작업 공간마다 ws_gc.sh --path <곳> --merged-ref <병합 커밋> --apply(허브는 마무리 목록에 올라 있어 바로 보관 뒤 삭제)
-  5 처리 기록 한 줄(<시각>\t<PR>\t<결과>) + Slack progress 한 줄
+  5 처리 기록 한 줄(<시각>\t<PR>\t<결과>) + Slack progress 한 줄 + 승인 인용 없는 병합 알림(카드 항목, 없으면 Slack)
 같은 PR 은 처리 기록이 있으면 건너뜀(--force 로 다시 실행). 동시에 두 번 불려도 한쪽만 실행(PR 별 잠금).
 사용자 확인이 필요한 단계는 없음. feature_close 의 점검 결과(남은 카드·미병합 브랜치)는 Slack 요약에 남김.
 
@@ -108,6 +109,13 @@ WS_DIR="$CFG_WS_ROOT/$NAME"; MAIN="$CFG_REPO_ROOT/$NAME"
 [ -n "$MAIN" ] && [ -d "$MAIN" ] || die "저장소 $NAME 의 체크아웃 없음($CFG_REPO_ROOT/$NAME, $WS_DIR) — LRM_REPO_ROOT·WS_GC_ROOT 확인" 3
 git -C "$MAIN" fetch -q origin 2>/dev/null || step fetch failed "git fetch origin 실패 — 기존 원격 ref 로 판정"
 git -C "$MAIN" cat-file -e "$MERGE_SHA^{commit}" 2>/dev/null || die "병합 커밋 ${MERGE_SHA:0:10} 이 로컬에 없음 — git -C $MAIN fetch origin 확인" 3
+# 1-1 승인 인용: 병합 커밋 메시지나 PR 댓글에 없으면 알림(12-11 항목 629: 훅을 거치지 않은 병합 #1723·#1687 사후 발견용)
+QUOTED=1
+if ! git -C "$MAIN" log -1 --format=%B "$MERGE_SHA" 2>/dev/null | grep -q "승인 인용"; then
+  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hook_stats; sys.exit(0 if hook_stats.quoted(sys.argv[2], sys.argv[3], "") else 1)' \
+    "$HERE" "$REPO" "$NUM" 2>/dev/null || QUOTED=0
+fi
+[ "$QUOTED" = 1 ] && step quote ok "승인 인용 있음" || step quote missing "병합 글·PR 댓글에 승인 인용 없음"
 included() { git -C "$MAIN" rev-parse -q --verify "$1^{commit}" >/dev/null 2>&1 && git -C "$MAIN" merge-base --is-ancestor "$1" "$MERGE_SHA" 2>/dev/null; }
 
 # 2 카드: PR 브랜치를 label 로 가진 기능 카드 → slug(label feature:)·하위 카드
@@ -172,6 +180,16 @@ if [ -x "$CFG_NOTIFY" ]; then
   MSG="PR #$NUM 병합 정리: 작업 공간 정리 ${N_DEL}곳·보존 ${N_KEEP}곳${SLUG:+, 기능 $SLUG 마무리}"$'\n'"• $URL"
   [ "$FAIL" = 0 ] || MSG="$MSG"$'\n'"• 일부 단계 실패 — pr_merged_cleanup.sh $REF --force 로 다시 실행"
   "$CFG_NOTIFY" --tag pr-cleanup --kind progress --from pr_merged_cleanup --state "$RESULT" "$MSG" >/dev/null 2>&1 || step notify failed "Slack 전송 실패(정리 결과는 유효)"
+fi
+if [ "$QUOTED" = 0 ]; then
+  QMSG="PR #$NUM 이 승인 인용 없이 병합됨 — 오너 승인 원문을 PR 댓글에 '승인 인용: \"<원문>\" (항목 N)' 으로 남길 것. $URL"
+  if [ -n "$EPIC" ] && python3 "$CFG_REPORT" add --hub pr-cleanup --task 없음 --kind warn --card "$EPIC" --auto --text "$QMSG" >/dev/null 2>&1; then
+    step quote reported "카드 $EPIC 항목에 알림"
+  elif [ -x "$CFG_NOTIFY" ] && "$CFG_NOTIFY" --tag pr-cleanup --kind warn --from pr_merged_cleanup "$QMSG" >/dev/null 2>&1; then
+    step quote reported "Slack 알림(카드 없음)"
+  else
+    step quote failed "승인 인용 알림 전송 실패"; FAIL=1
+  fi
 fi
 [ "$FAIL" = 0 ] && emit "$RESULT" 0
 emit "$RESULT" 1
