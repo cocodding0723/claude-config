@@ -26,6 +26,9 @@ class VisualReviewTest(unittest.TestCase):
     def test_link_without_review_denied(self):
         self.assertIn("VISUAL_REVIEW 없음", vr.judge(f"orca bot item comment 3 --text '시안 {LINK}'"))
 
+    def test_multiline_command_checked(self):
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge(f"cd /x\norca bot reply --text {LINK}"))
+
     def test_astra_other_session_passes(self):
         self.assertEqual(vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text '시안 {LINK}'"), "")
 

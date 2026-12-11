@@ -39,6 +39,7 @@ def segments(cmd):
     """명령을 ; && || | 줄바꿈으로 나눈 토큰 목록들. 해석 실패는 []"""
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|\n")
+        lex.whitespace = " \t\r"  # 줄바꿈은 공백이 아니라 구분자(여러 줄 명령의 둘째 줄 orca 를 놓치지 않게)
         lex.whitespace_split = True
         toks = list(lex)
     except ValueError:
