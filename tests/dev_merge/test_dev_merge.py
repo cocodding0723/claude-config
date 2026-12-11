@@ -223,6 +223,20 @@ class MergeTest(unittest.TestCase):
             with open(os.path.join(HERE, "fixtures", f"rollup-{n}.json"), encoding="utf-8") as f:
                 self.assertEqual(self.why(pr(checks=json.load(f))), "", n)
 
+    def test_reused_verdict_run_passes(self):
+        """#1792·#1810·#1794 실제 검사 목록: 최신 실행이 리뷰어 없이 게이트만 성공(이전 판정 재사용)이어도 통과"""
+        import json
+        for n in (1792, 1794, 1810):
+            with open(os.path.join(HERE, "fixtures", f"rollup-{n}.json"), encoding="utf-8") as f:
+                self.assertEqual(self.why(pr(checks=json.load(f))), "", n)
+
+    def test_reused_verdict_with_failed_reviewer_blocked(self):
+        gate = lambda r: {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "detailsUrl": f"https://x/actions/runs/{r}/job/{r}"}
+        revs = [dict(c, detailsUrl="https://x/actions/runs/1/job/9") for c in AI[:3]]
+        for bad in ("FAILURE", "IN_PROGRESS"):
+            revs[0] = dict(revs[0], conclusion=bad)
+            self.assertIn("AI", self.why(pr(checks=CI + revs + [gate(1), gate(2)])), bad)
+
     def test_latest_gate_failure_blocked(self):
         old = {"name": "AI Review Gate (3/3)", "conclusion": "SUCCESS", "detailsUrl": "https://x/actions/runs/1/job/1"}
         new = {"name": "AI Review Gate (3/3)", "conclusion": "FAILURE", "detailsUrl": "https://x/actions/runs/2/job/2"}

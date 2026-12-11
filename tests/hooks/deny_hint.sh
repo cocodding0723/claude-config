@@ -51,5 +51,12 @@ r=$(dhr "Ready 까지 만들고 보고한다. 병합은 오너 승인을 직접 
 r=$(dhr "o/r#5 ready 조건 미충족: 미해결 리뷰 스레드 1개. 조건"); case "$r" in "[pr-ready] "*) ok "ready 조건 미충족은 pr-ready";; *) ko "pr-ready" "$r";; esac
 r=$(dhr "o/r#5 ready 조건 미충족: 정적 분석 기록 없음 — python3 x. 조건"); case "$r" in "[pr-evidence] "*"lrm-verify gate"*) ok "기록 없음 ready 거부는 pr-evidence + 명령";; *) ko "pr-evidence" "$r";; esac
 
+# PR 관문 반복은 (저장소·PR·사유) 단위(#1794): 다른 PR·다른 사유는 첫 안내, 같은 PR·같은 사유만 2회째
+M="o/r#7 병합 조건 미충족: AI 리뷰 전부 통과 아님. 조건"
+dhr "$M" s4 >/dev/null
+r=$(dhr "o/r#8 병합 조건 미충족: AI 리뷰 전부 통과 아님. 조건" s4); case "$r" in *"회째"*) ko "다른 PR" "$r";; *) ok "다른 PR 은 반복 아님";; esac
+r=$(dhr "o/r#7 병합 조건 미충족: 충돌 있음. 조건" s4); case "$r" in *"회째"*) ko "다른 사유" "$r";; *) ok "다른 사유는 반복 아님";; esac
+r=$(dhr "$M" s4); case "$r" in "[pr-merge] 같은 거부 2회째"*) ok "같은 PR·사유는 2회째";; *) ko "같은 PR 2회째" "$r";; esac
+
 echo "----"; echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]

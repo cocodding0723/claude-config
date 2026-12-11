@@ -1,0 +1,392 @@
+[
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:28Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576058997/job/149256759682",
+  "name": "prepare",
+  "startedAt": "2026-12-10T15:06:28Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:27Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059003/job/149256858335",
+  "name": "wake",
+  "startedAt": "2026-12-10T15:06:36Z",
+  "status": "COMPLETED",
+  "workflowName": "Preview Stack Events"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:38:05Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175677/job/149325765149",
+  "name": "wake",
+  "startedAt": "2026-12-10T16:38:11Z",
+  "status": "COMPLETED",
+  "workflowName": "Preview Stack Events"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:38:58Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356522/job/149326461813",
+  "name": "wake",
+  "startedAt": "2026-12-10T16:39:06Z",
+  "status": "COMPLETED",
+  "workflowName": "Preview Stack Events"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:07:18Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059037/job/149256754106",
+  "name": "로그 규칙",
+  "startedAt": "2026-12-10T15:06:30Z",
+  "status": "COMPLETED",
+  "workflowName": "Asset Check"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:38:37Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149325686966",
+  "name": "prepare",
+  "startedAt": "2026-12-10T16:38:08Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:40:54Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356309/job/149327550636",
+  "name": "prepare",
+  "startedAt": "2026-12-10T16:40:36Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:39Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059191/job/149256754229",
+  "name": "Game Data Structure Check",
+  "startedAt": "2026-12-10T15:06:30Z",
+  "status": "COMPLETED",
+  "workflowName": "Game Data Structure Check"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:39:11Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595355830/job/149326348485",
+  "name": "Game Data Structure Check",
+  "startedAt": "2026-12-10T16:39:00Z",
+  "status": "COMPLETED",
+  "workflowName": "Game Data Structure Check"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:39Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059148/job/149256754015",
+  "name": "Route PR validation",
+  "startedAt": "2026-12-10T15:06:30Z",
+  "status": "COMPLETED",
+  "workflowName": "PR Test Pipeline"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:49Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059084/job/149256756250",
+  "name": "Principle Guard",
+  "startedAt": "2026-12-10T15:06:31Z",
+  "status": "COMPLETED",
+  "workflowName": "Principle Guard"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:39:20Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356121/job/149326348763",
+  "name": "Principle Guard",
+  "startedAt": "2026-12-10T16:39:00Z",
+  "status": "COMPLETED",
+  "workflowName": "Principle Guard"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:41Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059028/job/149256752862",
+  "name": "Workflow Lint",
+  "startedAt": "2026-12-10T15:06:30Z",
+  "status": "COMPLETED",
+  "workflowName": "Workflow Lint"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:28Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576058997/job/149256760787",
+  "name": "Review / ${{ matrix.role }} / ${{ matrix.chunk }}",
+  "startedAt": "2026-12-10T15:06:28Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:40:55Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356309/job/149327834273",
+  "name": "Review / ${{ matrix.role }} / ${{ matrix.chunk }}",
+  "startedAt": "2026-12-10T16:40:55Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:46Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059037/job/149256754617",
+  "name": "GUID 참조 무결성",
+  "startedAt": "2026-12-10T15:06:30Z",
+  "status": "COMPLETED",
+  "workflowName": "Asset Check"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:39:43Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149326090564",
+  "name": "Review / correctness / 0",
+  "startedAt": "2026-12-10T16:38:40Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:08:09Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059148/job/149256902666",
+  "name": "Run Unity validation / Unity validation",
+  "startedAt": "2026-12-10T15:06:42Z",
+  "status": "COMPLETED",
+  "workflowName": "PR Test Pipeline"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:47Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059084/job/149256755293",
+  "name": "Data→View Guard",
+  "startedAt": "2026-12-10T15:06:30Z",
+  "status": "COMPLETED",
+  "workflowName": "Principle Guard"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:39:19Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356121/job/149326349878",
+  "name": "Data→View Guard",
+  "startedAt": "2026-12-10T16:39:00Z",
+  "status": "COMPLETED",
+  "workflowName": "Principle Guard"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:39:21Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149326090651",
+  "name": "Review / security / 0",
+  "startedAt": "2026-12-10T16:38:40Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:39:29Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149326090691",
+  "name": "Review / maintainability / 0",
+  "startedAt": "2026-12-10T16:38:40Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:28Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576058997/job/149256885425",
+  "name": "needs.prepare.outputs.advisory == 'true' && 'AI Review Gate (3/3)' || 'AI Review self-check gate'",
+  "startedAt": "2026-12-10T15:06:38Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:38:37Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149326094002",
+  "name": "needs.prepare.outputs.advisory == 'true' && 'AI Review Gate (3/3)' || 'AI Review self-check gate'",
+  "startedAt": "2026-12-10T16:38:38Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:40:55Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356309/job/149327833977",
+  "name": "needs.prepare.outputs.advisory == 'true' && 'AI Review Gate (3/3)' || 'AI Review self-check gate'",
+  "startedAt": "2026-12-10T16:40:55Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:08:21Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576059148/job/149258027528",
+  "name": "Unity Tests",
+  "startedAt": "2026-12-10T15:08:12Z",
+  "status": "COMPLETED",
+  "workflowName": "PR Test Pipeline"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:28Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576058997/job/149256865957",
+  "name": "Publish reviews and merge verdict",
+  "startedAt": "2026-12-10T15:06:37Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:40:11Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149326926656",
+  "name": "Publish reviews and merge verdict",
+  "startedAt": "2026-12-10T16:39:46Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:41:18Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356309/job/149327832638",
+  "name": "Publish reviews and merge verdict",
+  "startedAt": "2026-12-10T16:40:58Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:28Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576058997/job/149256763913",
+  "name": "Close record check of a cancelled run",
+  "startedAt": "2026-12-10T15:06:28Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:40:11Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149327274050",
+  "name": "Close record check of a cancelled run",
+  "startedAt": "2026-12-10T16:40:12Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:41:18Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356309/job/149328132949",
+  "name": "Close record check of a cancelled run",
+  "startedAt": "2026-12-10T16:41:19Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:44Z",
+  "conclusion": "FAILURE",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576058997/job/149256760377",
+  "name": "AI Review Gate (3/3)",
+  "startedAt": "2026-12-10T15:06:31Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:40:32Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149327269871",
+  "name": "AI Review Gate (3/3)",
+  "startedAt": "2026-12-10T16:40:14Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:41:34Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356309/job/149328128933",
+  "name": "AI Review Gate (3/3)",
+  "startedAt": "2026-12-10T16:41:21Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T15:06:28Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48576058997/job/149256762836",
+  "name": "Re-run the PR run to update its gate",
+  "startedAt": "2026-12-10T15:06:28Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:40:11Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595175573/job/149327274186",
+  "name": "Re-run the PR run to update its gate",
+  "startedAt": "2026-12-10T16:40:12Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:41:18Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/actions/runs/48595356309/job/149328132024",
+  "name": "Re-run the PR run to update its gate",
+  "startedAt": "2026-12-10T16:41:19Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-12-10T16:41:09Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/Basakansoft/LoveRevolutionMaker/runs/149327682203",
+  "name": "AI Review Record",
+  "startedAt": "2026-12-10T16:40:43Z",
+  "status": "COMPLETED",
+  "workflowName": "Claude Code Review"
+ }
+]
