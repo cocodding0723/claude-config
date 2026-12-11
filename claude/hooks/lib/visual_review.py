@@ -21,7 +21,7 @@ HUB = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
 SKIPS = "visual-review-skips.jsonl"
 REVIEWER = "astra"  # 12-08 오너 규칙: 시안 시각 검수 모델(gpt-6-astra 계열)
 LINK = re.compile(r"https://claude\.ai/(?:code/)?artifact/[\w\-]+")
-DOC_LINE = re.compile(r"변경 문서\s*[:：]")
+DOC_LINK = re.compile(r"변경 문서\s*[:：]\s*https://claude\.ai/(?:code/)?artifact/[\w\-]+")  # 변경 문서 바로 뒤 링크 하나만 제외
 IMAGE = re.compile(r"\.(png|jpe?g|gif|webp|svg|mp4|mov|html?)$", re.I)
 CAPTURE = re.compile(r"(screenshot|스크린샷|recording|녹화|capture|캡처|screen-?rec)", re.I)
 SUBS = (("item", "comment"), ("item", "set"), ("item", "link"), ("reply",))
@@ -105,7 +105,7 @@ def visuals(args, cmd="", cwd=""):
             files.append(val)
         elif LINK.search(t):
             texts.append(t)
-    links = [m for x in texts for ln in x.splitlines() if not DOC_LINE.search(ln) for m in LINK.findall(ln)]
+    links = [m for x in texts for m in LINK.findall(DOC_LINK.sub("", x))]
     return links + [f for f in files if IMAGE.search(f) and not CAPTURE.search(f)]
 
 
@@ -118,6 +118,13 @@ def board_done():
 
 
 def review_why(path, items=(), cwd=""):
+    try:
+        return review_check(path, items, cwd)
+    except Exception as e:  # noqa: BLE001  형식이 틀린 판정은 통과가 아니라 거부(래퍼의 실행 실패 통과로 새지 않게)
+        return f"판정 파일 형식 오류({type(e).__name__}: {e})"
+
+
+def review_check(path, items=(), cwd=""):
     """판정 json 검사. items(이번에 보내는 링크·첨부)는 모두 판정의 items 에 있어야 함(다른 시안 판정 재사용 방지). 통과면 None"""
     if not os.path.isfile(path):
         return f"판정 파일 없음({path})"

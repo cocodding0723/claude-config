@@ -58,6 +58,10 @@ class VisualReviewTest(unittest.TestCase):
         self.assertIn("VISUAL_REVIEW 없음", vr.judge(f"orca --json bot item comment 3 --text {LINK}"))
         self.assertIn("VISUAL_REVIEW 없음", vr.judge(f'bash -c "orca bot reply --text {LINK}"'))
 
+    def test_bad_items_denied_and_doc_line_only_first_link(self):
+        self.assertIn("형식 오류", vr.judge(f"VISUAL_REVIEW={review(items=5)} orca bot reply --text {LINK}"))
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge(f"orca bot reply --text '변경 문서: {LINK} 시안 https://claude.ai/artifact/z'"))
+
     def test_astra_other_session_passes(self):
         self.assertEqual(vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text '시안 {LINK}'"), "")
 
