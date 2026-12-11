@@ -42,6 +42,12 @@ class VisualReviewTest(unittest.TestCase):
         open(os.path.join(d, "n.md"), "w").write(f"시안 {LINK}")
         self.assertIn("VISUAL_REVIEW 없음", vr.judge("orca bot reply --text-file n.md", d))
 
+    def test_equals_form_and_cat_substitution(self):
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge("orca bot item comment 3 --file=/a/spine.png"))
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, "n.md"), "w").write(f"시안 {LINK}")
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge('orca bot reply --text "$(cat n.md)"', d))
+
     def test_astra_other_session_passes(self):
         self.assertEqual(vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text '시안 {LINK}'"), "")
 

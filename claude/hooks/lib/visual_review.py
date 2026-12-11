@@ -70,6 +70,13 @@ def target(toks):
 def visuals(args, cmd="", cwd=""):
     """전달하는 시안 후보: 아티팩트 링크(변경 문서 줄 제외)·그림 첨부(스크린샷·녹화 제외)"""
     texts, files = [], []
+    args = [p for t in args for p in (t.split("=", 1) if re.match(r"^--[\w-]+=", t) else [t])]  # --file=x 형식도 같은 경로로
+    for t in args:  # "$(cat 파일)" 본문은 그 파일을 읽어 링크를 찾음
+        for f in re.findall(r"\$\(\s*cat\s+['\"]?([^)'\"\s]+)", t):
+            try:
+                texts.append(open(os.path.join(cwd, os.path.expanduser(f)), encoding="utf-8").read())
+            except OSError:
+                pass
     for i, t in enumerate(args):
         val = args[i + 1] if i + 1 < len(args) else ""
         if t in ("--text", "--note", "--reason", "--url", "--link"):
