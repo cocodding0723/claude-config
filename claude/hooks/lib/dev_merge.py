@@ -63,10 +63,11 @@ def base_why(repo, info):
     if base not in req:
         want = ", ".join(req)
         return f"기준 브랜치가 {want} 가 아님({base}) — 앞 PR 병합 뒤 기준이 {want} 로 바뀌면 다시 실행"
-    names = {name_of(c) for c in info.get("statusCheckRollup") or []}
+    # 실제로 돈 검사만 셈: 조건으로 건너뛴(SKIPPED) 필수 검사는 없음과 같음
+    names = {name_of(c) for c in info.get("statusCheckRollup") or [] if concl(c) == "SUCCESS"}
     missing = [c for c in req[base] if c not in names]
     if missing:
-        return f"필수 검사 결과 없음: {', '.join(missing)} — 워크플로가 돌았는지 확인하고 빈 커밋 push 등으로 다시 돌린 뒤 실행"
+        return f"필수 검사 성공 결과 없음: {', '.join(missing)} — 워크플로가 돌았는지 확인하고 빈 커밋 push 등으로 다시 돌린 뒤 실행"
     return ""
 
 

@@ -50,7 +50,11 @@ class BaseTest(unittest.TestCase):
     def test_missing_required_check_denied(self):
         checks = [c for c in CI if c["name"] != "Run Unity validation / Unity validation"]
         why = dm.why_not_ready(R, 1, pr(draft=True, checks=checks))
-        self.assertIn("필수 검사 결과 없음: Run Unity validation / Unity validation", why)
+        self.assertIn("필수 검사 성공 결과 없음: Run Unity validation / Unity validation", why)
+
+    def test_skipped_required_check_denied(self):
+        checks = [dict(c, conclusion="SKIPPED") if c["name"].startswith("Run Unity") else c for c in CI]
+        self.assertIn("필수 검사 성공 결과 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=checks)))
 
     def test_other_repo_any_base(self):
         self.assertEqual(dm.base_why("me/other", pr(base="feat/x")), "")
@@ -133,6 +137,10 @@ class ReadyTest(unittest.TestCase):
         with mock.patch.object(dm, "gh", side_effect=pages) as g:
             self.assertEqual(dm.unresolved(R, 1), 101)
         self.assertIn("c=c1", g.call_args_list[1][0][0])
+
+    def test_skipped_required_check_denied(self):
+        checks = [dict(c, conclusion="SKIPPED") if c["name"].startswith("Run Unity") else c for c in CI]
+        self.assertIn("필수 검사 성공 결과 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=checks)))
 
     def test_other_repo_any_base(self):
         self.assertEqual(dm.why_not_ready("o/r", 1, pr(draft=True, base="main", checks=CI)), "")
