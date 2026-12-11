@@ -106,7 +106,7 @@ def review_why(path, items=()):
         return f"판정 파일 없음({path})"
     bd = board_done()
     bd.GATE.update(risk=[], notes=[])
-    why = bd.check_review(path)
+    why = bd.check_review(path, same_model=True)
     if why:
         return why
     d = json.loads(open(path, encoding="utf-8").read())
