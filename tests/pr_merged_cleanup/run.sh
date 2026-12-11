@@ -31,7 +31,7 @@ MERGE=$(git -C "$MAIN" rev-parse dev)
 cat > "$BIN/gh" <<EOF
 #!/bin/bash
 echo "gh \$*" >> "$CALLS"
-if [ "\$5" = comments ]; then [ -n "\${QUOTE:-}" ] && echo '{"comments":[{"body":"승인 인용: 병합해 (항목 1)"}]}' || echo '{"comments":[]}'; exit 0; fi
+if [[ "\$*" == *"--json comments"* ]]; then [ -n "\${QUOTE:-}" ] && echo '{"comments":[{"body":"승인 인용: 병합해 (항목 1)"}]}' || echo '{"comments":[]}'; exit 0; fi
 case "\$3" in
   7) echo '{"state":"MERGED","headRefName":"feat/x","mergeCommit":{"oid":"$MERGE"},"url":"https://x/pull/7"}' ;;
   8) echo '{"state":"OPEN","headRefName":"feat/z","mergeCommit":null,"url":"https://x/pull/8"}' ;;
