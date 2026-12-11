@@ -110,12 +110,15 @@ WS_DIR="$CFG_WS_ROOT/$NAME"; MAIN="$CFG_REPO_ROOT/$NAME"
 git -C "$MAIN" fetch -q origin 2>/dev/null || step fetch failed "git fetch origin 실패 — 기존 원격 ref 로 판정"
 git -C "$MAIN" cat-file -e "$MERGE_SHA^{commit}" 2>/dev/null || die "병합 커밋 ${MERGE_SHA:0:10} 이 로컬에 없음 — git -C $MAIN fetch origin 확인" 3
 # 1-1 승인 인용: 병합 커밋 메시지나 PR 댓글에 없으면 알림(12-11 항목 629: 훅을 거치지 않은 병합 #1723·#1687 사후 발견용)
-QUOTED=1
+QUOTED=1  # 1 있음·0 없음·2 조회 실패(알림 안 보냄: 거짓 경보 방지)
 if ! git -C "$MAIN" log -1 --format=%B "$MERGE_SHA" 2>/dev/null | grep -q "승인 인용"; then
   python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hook_stats; sys.exit(0 if hook_stats.quoted(sys.argv[2], sys.argv[3], "") else 1)' \
     "$HERE" "$REPO" "$NUM" 2>/dev/null || QUOTED=0
+  # quoted() 는 조회 실패도 False 라, 없음으로 나왔을 때 댓글 조회가 되는지 따로 확인
+  [ "$QUOTED" = 1 ] || gh pr view "$NUM" -R "$REPO" --json comments >/dev/null 2>&1 || QUOTED=2
 fi
-[ "$QUOTED" = 1 ] && step quote ok "승인 인용 있음" || step quote missing "병합 글·PR 댓글에 승인 인용 없음"
+case "$QUOTED" in 1) step quote ok "승인 인용 있음" ;; 0) step quote missing "병합 글·PR 댓글에 승인 인용 없음" ;;
+  *) step quote unknown "PR 댓글 조회 실패 — 승인 인용 판정 못 함(알림 없음)" ;; esac
 included() { git -C "$MAIN" rev-parse -q --verify "$1^{commit}" >/dev/null 2>&1 && git -C "$MAIN" merge-base --is-ancestor "$1" "$MERGE_SHA" 2>/dev/null; }
 
 # 2 카드: PR 브랜치를 label 로 가진 기능 카드 → slug(label feature:)·하위 카드
