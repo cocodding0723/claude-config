@@ -15,6 +15,7 @@ claude/hooks/plan-approval-write-guard.sh	.claude/hooks/plan-approval-write-guar
 claude/hooks/main-send-guard.sh	.claude/hooks/main-send-guard.sh	link
 claude/hooks/item-wait-guard.sh	.claude/hooks/item-wait-guard.sh	link
 claude/hooks/item-ask-guard.sh	.claude/hooks/item-ask-guard.sh	link
+claude/hooks/visual-review-guard.sh	.claude/hooks/visual-review-guard.sh	link
 claude/hooks/poll-guard.sh	.claude/hooks/poll-guard.sh	link
 claude/hooks/unity-guard.sh	.claude/hooks/unity-guard.sh	link
 claude/hooks/notify.sh	.claude/hooks/notify.sh	link

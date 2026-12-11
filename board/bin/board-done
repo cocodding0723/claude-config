@@ -374,7 +374,9 @@ def check_review(path):
     rev, auth = (str(d.get(k) or "").strip().lower() for k in ("reviewer_model", "author_model"))
     if not rev or not auth:
         return f"{path} 에 reviewer_model·author_model 없음"
-    if rev == auth:
+    sess = [str(d.get(k) or "").strip() for k in ("reviewer_session", "author_session")]
+    # 같은 모델은 세션이 다를 때만 허용(12-11 항목 629: 시안은 astra 가 만들고 astra 다른 세션이 검수)
+    if rev == auth and not (all(sess) and sess[0] != sess[1]):
         return f"{path} 검수 모델이 구현 모델과 같음({rev})"
     if str(d.get("verdict", "")).lower() != "pass":
         return f"{path} 판정 {d.get('verdict')!r}(pass 아님): {str(d.get('reasons', ''))[:160]}"

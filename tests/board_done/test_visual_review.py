@@ -1,0 +1,53 @@
+"""시안 전달 검수 판정 훅(visual_review): astra 다른 세션 판정만 통과, NOT_MOCKUP 사유는 기록"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "claude", "hooks", "lib"))
+HUB = tempfile.mkdtemp()
+os.environ["LRM_HUB_DIR"] = HUB
+import visual_review as vr  # noqa: E402
+
+LINK = "https://claude.ai/artifact/abc-1"
+OK = {"verdict": "pass", "reviewer_model": "gpt-6-astra", "author_model": "gpt-6-astra",
+      "reviewer_session": "s2", "author_session": "s1"}
+
+
+def review(**kw):
+    f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+    json.dump(dict(OK, **kw), f); f.close()
+    return f.name
+
+
+class VisualReviewTest(unittest.TestCase):
+    def test_link_without_review_denied(self):
+        self.assertIn("VISUAL_REVIEW 없음", vr.judge(f"orca bot item comment 3 --text '시안 {LINK}'"))
+
+    def test_astra_other_session_passes(self):
+        self.assertEqual(vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text '시안 {LINK}'"), "")
+
+    def test_self_review_denied(self):
+        self.assertIn("deny", vr.judge(f"VISUAL_REVIEW={review(reviewer_session='s1', author_model='claude-opus')} orca bot reply --text {LINK}"))
+
+    def test_non_astra_denied(self):
+        why = vr.judge(f"VISUAL_REVIEW={review(reviewer_model='claude-sol')} orca bot reply --text {LINK}")
+        self.assertIn("astra", why)
+
+    def test_image_attachment_checked_capture_skipped(self):
+        self.assertIn("VISUAL_REVIEW", vr.judge("orca bot item comment 3 --text x --file /a/spine.png"))
+        self.assertEqual(vr.judge("orca bot item comment 3 --text x --file /a/screenshot-1.png"), "")
+
+    def test_change_doc_and_other_commands_pass(self):
+        self.assertEqual(vr.judge(f"orca bot item comment 3 --text '변경 문서: {LINK}'"), "")
+        self.assertEqual(vr.judge(f"echo {LINK}"), "")
+
+    def test_not_mockup_logged(self):
+        self.assertEqual(vr.judge(f"NOT_MOCKUP='점검 문서' orca bot reply --text {LINK}"), "")
+        self.assertIn("점검 문서", open(os.path.join(HUB, vr.SKIPS), encoding="utf-8").read())
+
+
+if __name__ == "__main__":
+    unittest.main()
