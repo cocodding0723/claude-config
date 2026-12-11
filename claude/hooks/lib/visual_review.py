@@ -43,7 +43,7 @@ def segments(cmd):
         lex.whitespace_split = True
         toks = list(lex)
     except ValueError:
-        return []
+        return None
     out, cur = [], []
     for t in toks:
         if t and set(t) <= set(";&|\n"):
@@ -92,7 +92,7 @@ def visuals(args, cmd="", cwd=""):
             # 본문을 못 읽으면(stdin·heredoc·없는 파일) 명령 전체에서 링크를 찾음(heredoc 본문은 명령 안에 있음)
             try:
                 if val == "-":  # 파이프·리다이렉트로 넘긴 파일(cat f | …, < f)은 읽어 봄
-                    for f in re.findall(r"(?:\bcat\s+|<\s*)(?!<)['\"]?([^\s|;&<>'\"]+)", cmd):
+                    for f in re.findall(r"(?:\bcat\s+|(?<!<)<(?!<)\s*)['\"]?([^\s|;&<>'\"]+)", cmd):
                         try:
                             texts.append(open(os.path.join(cwd, os.path.expanduser(f)), encoding="utf-8").read())
                         except OSError:
@@ -158,7 +158,12 @@ def log_skip(reason, items):
 
 
 def judge(cmd, cwd="", depth=0):
-    for toks in segments(cmd):
+    segs = segments(cmd)
+    if segs is None:  # 따옴표가 안 맞아 해석 실패: orca bot 과 아티팩트 링크가 함께 있으면 통과시키지 않음
+        if re.search(r"\bbot\s+(item|reply)\b", cmd) and LINK.search(cmd) and "NOT_MOCKUP=" not in cmd:
+            return deny("명령을 해석하지 못함(따옴표 확인) — 본문을 --text-file 로 넘기거나 판정을 붙일 것")
+        return ""
+    for toks in segs:
         if depth < 2 and len(toks) >= 3 and os.path.basename(toks[0]) in ("bash", "sh", "zsh") and toks[1] == "-c":
             out = judge(toks[2], cwd, depth + 1)  # bash -c "orca bot …" 안쪽도 검사
             if out:

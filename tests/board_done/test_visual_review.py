@@ -62,6 +62,9 @@ class VisualReviewTest(unittest.TestCase):
         self.assertIn("형식 오류", vr.judge(f"VISUAL_REVIEW={review(items=5)} orca bot reply --text {LINK}"))
         self.assertIn("VISUAL_REVIEW 없음", vr.judge(f"orca bot reply --text '변경 문서: {LINK} 시안 https://claude.ai/artifact/z'"))
 
+    def test_unparsable_command_denied(self):
+        self.assertIn("해석하지 못함", vr.judge(f"orca bot reply --text-file - <<'EOF'\nit's {LINK}\nEOF"))
+
     def test_astra_other_session_passes(self):
         self.assertEqual(vr.judge(f"VISUAL_REVIEW={review()} orca bot reply --text '시안 {LINK}'"), "")
 
