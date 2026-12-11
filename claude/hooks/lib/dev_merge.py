@@ -6,16 +6,19 @@ ready: 열린 draft·CI(AI 리뷰 제외) 전부 성공(표 밖 저장소는 검
 병합: 위 + 표 저장소는 대상 브랜치 일치 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공(게이트 없는 표 밖 저장소는 생략)
   + mergeStateStatus CLEAN + 병합 방식 --merge 만 + 변경 문서 링크(본문·댓글, 문서만 바뀐 PR 은 예외)
   + 기능 통합 브랜치면 board-merge-check --epic 범위 통과(역할 글로만 있던 "dev 반영 전 범위 검사"를 강제, 12-03).
-조회 실패는 허용 아님. 기다리면 풀리는 거부(검사 진행 중)는 사유에 WAIT 낱말을 넣음."""
+조회 실패는 허용 아님(gh 일시 오류는 몇 번 다시 시도, 그래도 실패면 pr_guard 가 확인 창으로 돌림). 기다리면 풀리는 거부(검사 진행 중)는 사유에 WAIT 낱말을 넣음."""
 import json
 import os
 import re
 import subprocess
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 RULES_FILE = os.path.join(HERE, "dev_merge_repos.tsv")
 GENERATED_FILE = os.path.join(HERE, "generated_paths.tsv")  # 저장소별 시트 동기화 생성물 경로
 GH_TIMEOUT = 20
+FETCH_TRIES, FETCH_GAP = 3, 2  # gh 일시 오류(네트워크·레이트 리밋) 재시도 횟수·간격(초)
+FETCH_FAIL = "PR 정보 조회 실패"
 OK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 PENDING = {"", "PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED"}  # 결론 전(statusCheckRollup 의 빈 conclusion 포함)
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ERROR", "STARTUP_FAILURE", "ACTION_REQUIRED"}
@@ -54,15 +57,19 @@ def gh(args):
 
 
 def fetch(repo, num):
-    """PR 상태 + 미해결 스레드 수. 실패는 None"""
-    try:
-        info = gh(["pr", "view", str(num), "-R", repo, "--json",
-                   "state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,"
-                   "body,comments,files,author,changedFiles"])
-        info["unresolved"] = unresolved(repo, num)
-        return info
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        return None
+    """PR 상태 + 미해결 스레드 수. FETCH_TRIES 번 다 실패하면 None"""
+    for i in range(FETCH_TRIES):
+        if i:
+            time.sleep(FETCH_GAP)
+        try:
+            info = gh(["pr", "view", str(num), "-R", repo, "--json",
+                       "state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,latestReviews,"
+                       "body,comments,files,author,changedFiles"])
+            info["unresolved"] = unresolved(repo, num)
+            return info
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            pass
+    return None
 
 
 def unresolved(repo, num):
@@ -126,7 +133,7 @@ def ai_roll(info):
 def common(repo, num, info):
     """ready·병합 공통 조건. 통과면 ''"""
     if not info:
-        return "PR 정보 조회 실패"
+        return FETCH_FAIL
     if info.get("state") != "OPEN":
         return "열린 PR 아님"
     checks = [c for c in info.get("statusCheckRollup") or [] if not AI_PART.match(name_of(c))]

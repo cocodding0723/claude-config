@@ -30,6 +30,7 @@ KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 CREATE_REASON = "새 PR 은 draft 로만(사용자 11-13 D-PRDRAFT). --draft 를 붙여 다시 실행"
 READY_REASON = "{pr} ready 조건 미충족: {why}. 조건을 채운 뒤 다시 실행"
+UNKNOWN_REASON = "{pr} 조건 판정 불가: PR 정보 조회 실패(gh 3번 시도) — gh 인증·네트워크 확인 뒤 사람이 조건을 보고 판단"
 MERGE_REASON = "{pr} 병합 조건 미충족: {why}. 조건(전체 검사 성공·AI 리뷰 N/N·충돌 없음·미해결 지적 0·변경 문서 링크, --merge)을 채운 뒤 다시 실행"
 API_MERGE_REASON = "API·GraphQL 병합은 조건 검사를 거치지 않음 — gh pr merge <번호> -R <저장소> --merge 로 실행"
 # 오너 12-10 항목 522: 병합은 오너 승인을 직접 들은 봇·메인 세션만. 작업자·코디네이터·허브 세션은 거부
@@ -269,6 +270,9 @@ def gate_ready(r, n):
     if self_merge(r):
         return None
     why = dev_merge.why_not_ready(r, n)
+    # 허용 범위 완화(거부→확인 창): gh 조회가 재시도 뒤에도 실패한 판정 불가만. 사람이 확인 창에서 정하고, 조건 미충족은 그대로 거부
+    if why == dev_merge.FETCH_FAIL:
+        return "ask", UNKNOWN_REASON.format(pr=f"{r}#{n}")
     return ("deny", READY_REASON.format(why=why, pr=f"{r}#{n}")) if why else None
 
 
@@ -448,6 +452,9 @@ def check_merge(arg, repo, flags, body=""):
     if why:
         return "deny", why
     why = dev_merge.why_not_merge(repo, num, flags)
+    # 허용 범위 완화(거부→확인 창): gh 조회가 재시도 뒤에도 실패한 판정 불가만. 사람이 확인 창에서 정하고, 조건 미충족은 그대로 거부
+    if why == dev_merge.FETCH_FAIL:
+        return "ask", UNKNOWN_REASON.format(pr=f"{repo}#{num}")
     if why:
         return "deny", MERGE_REASON.format(why=why, pr=f"{repo}#{num}")
     return "allow", MERGE_NOTE.format(repo=repo, num=num)
