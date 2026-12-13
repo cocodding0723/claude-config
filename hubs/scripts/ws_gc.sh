@@ -30,6 +30,8 @@ CFG_OUTPUT_DIRS_RE='^(docs/out|evidence|TestResults|Recordings)/|/TestResults/' 
 CFG_OUTPUT_ROOT_RE='^[^/]+\.(html|md|png|jpe?g|gif|mp4|txt|log)$'       # 작업 공간 루트의 결과물 파일(확장자 대소문자 무시)
 # 게임 소스 폴더 아래는 허용 목록과 겹쳐도 항상 보존(새 에셋·코드일 수 있음)
 CFG_SOURCE_DIR_RE='^(Assets|Packages|ProjectSettings)/'
+# 소스 폴더 예외: 테이블 코드 생성기가 만드는 gitignore .meta(원본 .g.cs 도 생성물). gitignore 파일이고 이 경로일 때만 캐시, 같은 폴더의 .g.cs·미추적·추적 수정은 보존
+CFG_GENERATED_META_RE='^Assets/Game/Data/Table/Generated/[^/]+\.g\.cs\.meta$'
 # 다시 만들어지는 gitignore 캐시 후보(폴더는 끝에 /). 폴더 이름만으로 캐시라고 단정하지 않음: 아래 CFG_CACHE_GENERATED_RE 밖 파일이 안에 있으면 보존
 # Flutter 생성물(android/.gradle·android/app/build·android/app/.cxx(CMake)·build·ios/Flutter/ephemeral·ios/Pods 와 매번 다시 쓰는 설정 4종)·Unity BurstCache 는 폴더째 접어 펼치지 않음(속도)
 CFG_CACHE_RE='^(Library|Temp|obj|Logs|UserSettings|\.vs|\.idea|node_modules)/$|(^|/)(\.dart_tool|node_modules|__pycache__)/$|^[^/]+\.(csproj|sln)$|^\.flutter-plugins(-dependencies)?$|^\.claude/settings\.local\.json$|^\.DS_Store$|^Library/BurstCache/$|^(android/\.gradle|android/app/build|android/app/\.cxx|android/build|build|ios/Flutter/ephemeral|ios/Pods|ios/\.symlinks|macos/Flutter/ephemeral|(windows|linux)/flutter/ephemeral)/$|^android/local\.properties$|^ios/Flutter/(Generated\.xcconfig|flutter_export_environment\.sh|Flutter\.podspec)$'
@@ -293,12 +295,14 @@ CLASSIFY_AWK='
     next }
   { q = $0; if (q == "") next
     if (substr(q, 1, 1) == "!") print "I\t" substr(q, 2)
+    # 생성 .meta 예외는 소스 폴더 보존보다 먼저 봄(이 경로 파일만)
+    else if (q ~ ENVIRON["MZ"]) print "C\t" q
     else if (q ~ ENVIRON["SZ"]) print "I\t" q
     else if (q ~ ENVIRON["CZ"] || q ~ ENVIRON["CGZ"]) print "C\t" q  # 상위 폴더째 풀린 경로가 생성 목록 안이면 캐시
     else print (allowed(q) ? "G" : "I") "\t" q }'
 # gitignore 파일 목록. git 이 통째로 묶어 보여 주는 폴더(docs/ 처럼 안에 결과물만 든 경우 포함)는 허용·캐시·소스 판정이 서지 않으면 파일 단위로 풀어서 봄
 ignored_entries() {
-  local p="$1" e
+  local p="$1" e fs
   git -C "$p" ls-files -o -i --exclude-standard --directory -z 2>/dev/null | tr '\0' '\n' | while IFS= read -r e; do
     case "$e" in
       */) if [[ "$e" =~ $CZ ]]; then
@@ -306,7 +310,11 @@ ignored_entries() {
             # 일부만 생성 목록인 폴더(Library·.idea·obj)는 목록 밖 파일을 "!경로" 로 내보내 미확인 처리(이름만 믿지 않음)
             [[ "$e" =~ $CGZ ]] || (cd "$p" && find "${e%/}" \( -type f -o -type l \) -print 2>/dev/null) | GZ="$CFG_CACHE_GENERATED_RE" awk '$0 ~ ENVIRON["GZ"] { next } { print "!" $0 }'
             printf '%s\n' "$e"
-          elif [[ "$e" =~ $DZ ]] || [[ "$e" =~ $SZ ]]; then printf '%s\n' "$e"
+          elif [[ "$e" =~ $DZ ]]; then printf '%s\n' "$e"
+          elif [[ "$e" =~ $SZ ]]; then
+            # 소스 폴더째 항목은 그대로 보존. 안이 전부 생성 .meta(CFG_GENERATED_META_RE)일 때만 파일로 풀어 캐시 판정에 넘김
+            fs=$(git -C "$p" ls-files -o -i --exclude-standard -- "$e" 2>/dev/null)
+            if [ -n "$fs" ] && ! printf '%s\n' "$fs" | grep -qvE "$MZ"; then printf '%s\n' "$fs"; else printf '%s\n' "$e"; fi
           else git -C "$p" ls-files -o -i --exclude-standard -z -- "$e" 2>/dev/null | tr '\0' '\n'; fi ;;
       *) printf '%s\n' "$e" ;;
     esac
@@ -372,7 +380,7 @@ classify_changes() {
   local p="$1" k path why
   : > "$TMP/noise.txt"; : > "$TMP/licenses.txt"; : > "$TMP/outputs.txt"; : > "$TMP/keep.txt"
   N_REAL=0 N_NOISE=0 N_LIC=0 N_OUT=0 N_TRACKED=0 N_UNVERIFIED=0 MAIN_FOR="" SUITE_FOR=""
-  export NZ="$CFG_NOISE_RE" LZ="$CFG_LICENSE_RE" GZ="$CFG_REGEN_RE" CGZ="$CFG_CACHE_GENERATED_RE|$CFG_LRM_BUILD_RE" DZ="$CFG_OUTPUT_DIRS_RE" RZ="$CFG_OUTPUT_ROOT_RE" SZ="$CFG_SOURCE_DIR_RE" CZ="$CFG_CACHE_RE"
+  export NZ="$CFG_NOISE_RE" LZ="$CFG_LICENSE_RE" GZ="$CFG_REGEN_RE" CGZ="$CFG_CACHE_GENERATED_RE|$CFG_LRM_BUILD_RE" DZ="$CFG_OUTPUT_DIRS_RE" RZ="$CFG_OUTPUT_ROOT_RE" SZ="$CFG_SOURCE_DIR_RE" MZ="$CFG_GENERATED_META_RE" CZ="$CFG_CACHE_RE"
   if [ -f "$p/ProjectSettings/ProjectVersion.txt" ]; then CGZ="$CGZ|$CFG_UNITY_CACHE_RE"; CZ="$CZ|$CFG_UNITY_CACHE_RE"; fi
   if ! { git -C "$p" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=all 2>/dev/null | tr '\0' '\n' | awk -v MODE_=tracked "$CLASSIFY_AWK" \
       && ignored_entries "$p" | awk -v MODE_=ignored "$CLASSIFY_AWK"; } > "$TMP/chg.tsv"; then

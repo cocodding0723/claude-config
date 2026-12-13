@@ -254,7 +254,7 @@ addtracked() { # 이름 경로 내용: 추적 파일을 옛 커밋으로 만들�
   mkdir -p "$W/$1/$(dirname "$2")"; printf '%s\n' "$3" > "$W/$1/$2"; git -C "$W/$1" add -- "$2"; oldc "$1" "add $2"; git -C "$W/$1" push -q origin "feat/$1" 2>/dev/null
 }
 mk coord-q-hub feat/qhub; pr feat/qhub '[{"number":60,"state":"MERGED"}]'
-NEW="out_only out_arcfail out_json out_subdir code_untracked tracked_png assets_png ignored_code ignored_deep tracked_noise assets_tr root_cs spaces corrupt old_pr_new_commit merged_gone live_nw"
+NEW="out_only out_arcfail out_json out_subdir code_untracked tracked_png assets_png ignored_code ignored_deep tracked_noise assets_tr root_cs spaces corrupt old_pr_new_commit merged_gone live_nw gm_only gm_cs gm_mix gm_untr"
 for n in $NEW; do mk "$n" "feat/$n"; pr "feat/$n" '[{"number":61,"state":"MERGED"}]'; done
 for n in out_only out_arcfail; do
   mkdir -p "$W/$n/evidence"; echo md > "$W/$n/summary.md"; echo png > "$W/$n/a.png"; echo log > "$W/$n/run.log"; echo r > "$W/$n/evidence/r.png"
@@ -274,6 +274,13 @@ mkdir -p "$W/assets_tr/Assets/TestResults"; echo c > "$W/assets_tr/Assets/TestRe
 echo c > "$W/root_cs/Foo.CS"
 # 공백·따옴표 경로
 mkdir -p "$W/spaces/evidence/my reports"; echo md > "$W/spaces/evidence/my reports/a'b.md"
+# [GM] 테이블 생성 .meta(gitignore). gm_untr 는 무시 규칙 없이 미추적
+GMD=Assets/Game/Data/Table/Generated
+for n in gm_only gm_cs gm_mix gm_untr; do
+  mkdir -p "$W/$n/$GMD"; echo 'guid: 0' > "$W/$n/$GMD/ARow.g.cs.meta"
+  [ "$n" = gm_untr ] || printf '%s/*.g.cs*\n' "$GMD" >> "$W/$n/.git/info/exclude"
+done
+echo 'class A{}' > "$W/gm_cs/$GMD/ARow.g.cs"; echo edit >> "$W/gm_mix/README.md"
 # [3] 보관 손상(크기 불변): 미추적 파일 + gitignore 폴더(docs/out)
 echo md > "$W/corrupt/r.md"
 # [6] PR 병합 뒤 push 안 한 커밋 / 원격 브랜치가 지워졌지만 HEAD 가 병합된 PR 의 마지막 커밋
@@ -295,6 +302,12 @@ gc --only tracked_png --apply; chk "추적 파일 수정 + 결과물: 보존" '[
 gc --only assets_png --apply; chk "Assets 아래 미추적 png(새 에셋 가능): 보존" 'untouched assets_png && has "SKIP dirty repoA/assets_png"'
 gc --only out_json --apply; chk "루트 json 은 허용 목록 밖 → 보존" 'untouched out_json && has "미확인 미추적 result.json"'
 gc --only out_subdir --apply; chk "결과물 폴더 밖 하위 폴더의 md → 보존" 'untouched out_subdir && has "미확인 미추적 reports/s.md"'
+
+# [GM] 생성 .meta 만 있는 곳만 후보
+JS=$(jsonrun --only gm_only); chk "[GM] 생성 .meta(gitignore)만: 후보" 'echo "$JS" | jq -e ".items[0].verdict == \"candidate\" and (.keep_code | length) == 0" >/dev/null' "$JS"
+JS=$(jsonrun --only gm_cs); chk "[GM] 같은 폴더 .g.cs 섞임: 보존" 'echo "$JS" | jq -e ".candidates == 0 and any(.keep_code[0].files[]; test(\"ARow.g.cs$\"))" >/dev/null' "$JS"
+JS=$(jsonrun --only gm_mix); chk "[GM] 추적 수정 섞임: 보존" 'echo "$JS" | jq -e ".candidates == 0 and (.keep_code[0].files[0] | test(\"README.md\"))" >/dev/null' "$JS"
+JS=$(jsonrun --only gm_untr); chk "[GM] 무시 아닌 미추적 생성 .meta: 보존" 'echo "$JS" | jq -e ".candidates == 0 and (.keep_code | length) == 1" >/dev/null' "$JS"
 
 # [1] gitignore 된 코드 파일
 gc --only ignored_code --apply; chk "[1] gitignore 코드(secret/Foo.cs): 보존·삭제 시도 없음" 'untouched ignored_code && [ -e "$W/ignored_code/secret/Foo.cs" ] && has "미확인 무시파일 secret/Foo.cs" && [ "$RC" = 0 ]'
