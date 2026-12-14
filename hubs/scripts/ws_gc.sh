@@ -30,8 +30,9 @@ CFG_OUTPUT_DIRS_RE='^(docs/out|evidence|TestResults|Recordings)/|/TestResults/' 
 CFG_OUTPUT_ROOT_RE='^[^/]+\.(html|md|png|jpe?g|gif|mp4|txt|log)$'       # 작업 공간 루트의 결과물 파일(확장자 대소문자 무시)
 # 게임 소스 폴더 아래는 허용 목록과 겹쳐도 항상 보존(새 에셋·코드일 수 있음)
 CFG_SOURCE_DIR_RE='^(Assets|Packages|ProjectSettings)/'
-# 소스 폴더 예외: 테이블 코드 생성기가 만드는 gitignore .meta(원본 .g.cs 도 생성물). gitignore 파일이고 이 경로일 때만 캐시, 같은 폴더의 .g.cs·미추적·추적 수정은 보존
-CFG_GENERATED_META_RE='^Assets/Game/Data/Table/Generated/[^/]+\.g\.cs\.meta$'
+# 소스 폴더 예외: 테이블 코드 생성기가 만드는 gitignore .meta(원본 .g.cs 도 생성물)·Google 버전 핸들러 설정(GvhProjectSettings.xml, 리졸버가 다시 씀).
+# gitignore 파일이고 이 경로일 때만 캐시, 같은 폴더의 .g.cs·미추적·추적 수정은 보존
+CFG_GENERATED_META_RE='^Assets/Game/Data/Table/Generated/[^/]+\.g\.cs\.meta$|^ProjectSettings/GvhProjectSettings\.xml$'
 # 다시 만들어지는 gitignore 캐시 후보(폴더는 끝에 /). 폴더 이름만으로 캐시라고 단정하지 않음: 아래 CFG_CACHE_GENERATED_RE 밖 파일이 안에 있으면 보존
 # Flutter 생성물(android/.gradle·android/app/build·android/app/.cxx(CMake)·build·ios/Flutter/ephemeral·ios/Pods 와 매번 다시 쓰는 설정 4종)·Unity BurstCache 는 폴더째 접어 펼치지 않음(속도)
 CFG_CACHE_RE='^(Library|Temp|obj|Logs|UserSettings|\.vs|\.idea|node_modules)/$|(^|/)(\.dart_tool|node_modules|__pycache__)/$|^[^/]+\.(csproj|sln)$|^\.flutter-plugins(-dependencies)?$|^\.claude/settings\.local\.json$|^\.DS_Store$|^Library/BurstCache/$|^(android/\.gradle|android/app/build|android/app/\.cxx|android/build|build|ios/Flutter/ephemeral|ios/Pods|ios/\.symlinks|macos/Flutter/ephemeral|(windows|linux)/flutter/ephemeral)/$|^android/local\.properties$|^ios/Flutter/(Generated\.xcconfig|flutter_export_environment\.sh|Flutter\.podspec)$'
@@ -40,7 +41,8 @@ CFG_CACHE_RE='^(Library|Temp|obj|Logs|UserSettings|\.vs|\.idea|node_modules)/$|(
 CFG_CACHE_GENERATED_RE='^(Library/(PackageManager|PackageCache|Artifacts|Bee|ScriptAssemblies|ShaderCache|StateCache|BuildCache|PlayerDataCache|APIUpdater|Search|SourceAssetDB|BuildProfiles|BurstCache)/|android/\.gradle/|android/app/build/|android/app/\.cxx/|android/build/|build/|ios/Flutter/ephemeral/|macos/Flutter/ephemeral/|(windows|linux)/flutter/ephemeral/|ios/Pods/|ios/\.symlinks/|android/local\.properties$|ios/Flutter/(Generated\.xcconfig|flutter_export_environment\.sh|Flutter\.podspec)$|(.*/)?node_modules/|(.*/)?__pycache__/|(.*/)?\.dart_tool/|Temp/|Logs/|\.vs/|obj/(Debug|Release)/)|^Library/([^/.]+|[^/]+\.(asset|json|meta|txt|log))$|^obj/(project\.assets\.json|[^/]+\.nuget\.[^/]+)$'
 # Unity 프로젝트(ProjectSettings/ProjectVersion.txt 있음)에서만: 에디터·IDE 가 다시 만드는 gitignore 폴더·솔루션 파일은 폴더째 캐시(보관 없이 삭제).
 # 12-02 실측: hotreload 솔루션 csproj 73개·.vscode·UserSettings 가 "미확인"으로 세져 병합된 곳 27곳이 dirty 로 남음. Assets 아래 gitignore 설정 파일(인증 설정 등)은 여기 없으므로 계속 보관
-CFG_UNITY_CACHE_RE='^(Library|Temp|Logs|UserSettings|obj|\.vscode|\.claude)/|^[^/]+\.(csproj|sln|slnx)$'
+# 12-14: .utmp(Unity 임시 폴더)만 남은 병합된 곳이 dirty 로 남아 추가. gitignore 일 때만 해당(미추적·추적 수정은 보존)
+CFG_UNITY_CACHE_RE='^(Library|Temp|Logs|UserSettings|obj|\.vscode|\.claude|\.utmp)/|^[^/]+\.(csproj|sln|slnx)$'
 # lrm-verify 작업 폴더(.lrm-local). 빌드 폴더(build/·<이름>-build/)의 산출물은 보관 없이 버림. 목록 밖 파일(손으로 쓴 소스)·verify/ 녹화는 보존
 CFG_LRM_BUILD_RE='^\.lrm-local/([^/]+-)?build/((bin|obj)/|[^/]+\.(csproj|trx)$)|^\.lrm-local/suite\.index$'
 # 꺼낸 시험 사본(.lrm-local/suite/)은 내용이 아래 로컬 전용 브랜치 이력에 있을 때만 작업물이 아님(브랜치는 작업 공간을 지워도 남음). 이름은 tools/lrm-verify 의 suite_branch

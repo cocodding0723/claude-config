@@ -673,6 +673,16 @@ FAKE_RM_CHECK_DIRTY=1 gc --only uc_auth --apply
 D=$(ls -d "$ARC"/uc_auth-* 2>/dev/null | head -1)
 chk "[UC] 병합된 곳: Assets 아래 gitignore 설정은 보관, Unity 생성물은 보관 안 함" '[ ! -e "$W/uc_auth" ] && [ -f "$D/files/Assets/Editor/Auth/GoogleEditorAuthSettings.asset" ] && [ ! -e "$D/files/Library" ] && [ ! -e "$D/files/.vscode" ] && [ ! -e "$D/files/UserSettings" ] && [ ! -e "$D/files/Game.csproj" ]' "$(pdlog uc_auth) $(ls -A "$D/files" 2>/dev/null | tr '\n' ' ')"
 
+# [GV] Unity 의 GvhProjectSettings.xml·.utmp/(gitignore)만 남은 곳은 후보, 추적 수정 섞이면 보존(12-14)
+for n in gv_only gv_mix; do
+  mk $n feat/$n; unity_junk $n; mkdir -p "$W/$n/.utmp"; echo t > "$W/$n/.utmp/a.tmp"; echo x > "$W/$n/ProjectSettings/GvhProjectSettings.xml"
+  printf '.utmp/\nProjectSettings/GvhProjectSettings.xml\n' >> "$W/$n/.git/info/exclude"
+done
+echo edit >> "$W/gv_mix/ProjectSettings/ProjectVersion.txt"
+regen_live
+JS=$(jsonrun --only gv_only); chk "[GV] Gvh 설정·.utmp(gitignore)만: 후보" 'echo "$JS" | jq -e ".items[0].verdict == \"candidate\" and (.keep_code | length) == 0" >/dev/null' "$JS"
+JS=$(jsonrun --only gv_mix); chk "[GV] 추적 수정 섞임: 보존" 'echo "$JS" | jq -e ".candidates == 0 and (.keep_code[0].files[0] | test(\"ProjectVersion.txt\"))" >/dev/null' "$JS"
+
 # ---- AM. PR 없는 카드 브랜치: 통합 브랜치를 거쳐 dev 에 들어감(조상 판정, 12-02) ----
 export WS_GC_MERGED_REFS="origin/am-dev"
 mkpd am_card feat/am_card 40; dirty_all am_card
