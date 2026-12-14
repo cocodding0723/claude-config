@@ -35,7 +35,6 @@ GH = os.environ.get("LRM_GH") or shutil.which("gh") or next((c for c in ("/opt/h
 CLAUDE = claude_env.find_claude()  # launchd 짧은 PATH 대응
 NOTIFY = os.environ.get("LRM_NOTIFY", str(DIR / "slack_notify.sh"))
 ORCA = mt.find_orca()  # launchd 짧은 PATH 대응
-LOCK = DIR / "adv-review.lock"
 OUT = DIR / "ci-review"
 DEFAULTS = {"ADV_MODEL": "claude-fable-5-2", "ADV_FALLBACK": "claude-opus-5-5", "ADV_MAX_CHUNKS": "30", "ADV_CHUNK_LINES": "1500", "ADV_TIMEOUT": "1200", "ADV_PRETTY": "on"}
 FILE_SPLIT = re.compile(r"(?=^diff --git )", re.M)
@@ -307,6 +306,11 @@ def run(n, head, dry, force=False):
     return path
 
 
+def lock_of(pr):
+    """PR 별 잠금. 다른 PR 은 동시 실행, 같은 PR 중복만 막음"""
+    return DIR / f"adv-review-{pr}.lock"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pr", type=int, required=True)
@@ -315,11 +319,12 @@ def main():
     ap.add_argument("--force", action="store_true", help="같은 커밋도 다시 리뷰")
     a = ap.parse_args()
     DIR.mkdir(parents=True, exist_ok=True)
+    lock = lock_of(a.pr)
     try:
-        os.mkdir(LOCK)  # 동시 1개. 남은 잠금은 2시간 뒤 무시
+        os.mkdir(lock)  # PR 당 1개. 남은 잠금은 2시간 뒤 무시
     except FileExistsError:
-        if time.time() - LOCK.stat().st_mtime < 7200:
-            print("다른 적대적 리뷰 실행 중 — 건너뜀", file=sys.stderr)
+        if time.time() - lock.stat().st_mtime < 7200:
+            print(f"PR #{a.pr} 적대적 리뷰 실행 중 — 건너뜀", file=sys.stderr)
             return 3
     try:
         run(a.pr, a.head or "unknown", a.dry_run, a.force)
@@ -330,7 +335,7 @@ def main():
         return 1
     finally:
         try:
-            LOCK.rmdir()
+            lock.rmdir()
         except OSError:
             pass
     return 0
