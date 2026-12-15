@@ -5,7 +5,7 @@ pre  <입력.json>   발급 직전 입력 검사. 오류 있으면 종료 1, 경
 post <결과.json>   발급 직후 다시 읽은 티켓들의 점검 표 출력. 칸이 비면 종료 1
 
 입력(pre): {"type","summary","parent":{"key","reason"} 또는 "new_epic":{"description","children":[]},
-  "assignee","due","due_reason","status","evidence":{"branch","commits":[],"pr","merged","comment","workspace"}}
+  "assignee","due","due_reason","status","labels":[],"evidence":{"branch","commits":[],"pr","merged","comment","workspace"}}
 결과(post): [{"key","type","parent","status","due","assignee","evidence","description","children":[상태 문자열 또는 {"status"}]}]  에픽 상태는 하위로 판정
 """
 import json
@@ -27,6 +27,8 @@ STAGE_STATUS = {
     "merged": {"확인 대기", "완료"},
 }
 HUMAN_ONLY = "완료"
+# 작업 순위 맨 앞 라벨(hubs/scripts/work_rank.py OVERRIDE_LABEL). 봇이 붙이면 자기 순위를 자기가 정하게 됨
+OVERRIDE_LABEL = "우선"
 DOING_EVIDENCE = ("branch", "commits", "pr", "comment", "workspace")
 # 병합 전에 나오면 안 되는 상태. 불일치가 아니라 오류로 다룸
 MERGE_ONLY = {"확인 대기", "완료"}
@@ -77,6 +79,8 @@ def check_pre(d):
             errs.append("새 에픽 하위 목록 없음")
     elif d.get("type") != EPIC:
         errs.append("상위 없음: parent 또는 new_epic 필수")
+    if OVERRIDE_LABEL in (d.get("labels") or []):
+        errs.append(f"'{OVERRIDE_LABEL}' 라벨은 사람만 붙임(작업 순위 맨 앞 지정) — labels 에서 뺌")
     if not (d.get("assignee") or "").strip():
         errs.append(f"담당자 {ASSIGNEE_HINT} 없음")
     if not DATE_RE.match(d.get("due") or ""):

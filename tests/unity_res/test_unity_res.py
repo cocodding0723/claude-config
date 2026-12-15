@@ -100,6 +100,18 @@ class AllowTest(unittest.TestCase):
 
 
 class QueueTest(unittest.TestCase):
+    def setUp(self):
+        # 실제 Jira·캐시를 읽지 않게 순위 모름으로 고정
+        p = mock.patch.object(ur, "work_rank", return_value=0)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_jira_rank_tier(self):
+        self.assertEqual(ur.resolve_tier("x", {}, ctx="fix/LRM-1", ranker=lambda t: 1), "user")
+        self.assertEqual(ur.resolve_tier("x", {}, ctx="feat/LRM-2", ranker=lambda t: 2), "sprint")
+        self.assertEqual(ur.resolve_tier("x", {}, ctx="refactor/LRM-3", ranker=lambda t: 4), "maint")
+        self.assertEqual(ur.resolve_tier("x", {"LRM_SLOT_TIER": "nightly"}, ctx="fix/LRM-1", ranker=lambda t: 1), "nightly")
+
     def _q(self, d, f, tier, since):
         with open(os.path.join(d, f), "w") as fh:
             fh.write(f"1 job-{f}\n{tier} {since}\n")
@@ -164,6 +176,15 @@ class QueueTest(unittest.TestCase):
                 self.assertEqual(ur.resolve_tier("qa:x", {}), "maint")
                 self.assertEqual(ur.resolve_tier("qa:x", {"LRM_SLOT_PRIORITY": "1"}), "user")
                 self.assertEqual(ur.resolve_tier("ui:render", {"LRM_SLOT_TIER": "nightly", "LRM_SLOT_PRIORITY": "1"}), "nightly")
+
+
+class BranchFallbackTest(unittest.TestCase):
+    def test_branch_type_does_not_hide_sprint(self):
+        import work_rank as wr
+        with mock.patch.object(wr, "cached", return_value={"ranks": {}}):
+            env = {"LRM_SPRINT_DATE": "20261215"}
+            self.assertEqual(ur.resolve_tier("x", env, ctx="/ws sprint-20261215/feat-LRM-7-a"), "sprint")
+            self.assertEqual(ur.resolve_tier("x", {"LRM_SPRINT_DATE": "1"}, ctx="/ws/docs refactor/a"), "maint")
 
 
 class BusyTest(unittest.TestCase):

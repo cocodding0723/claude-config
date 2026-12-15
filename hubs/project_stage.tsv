@@ -1,0 +1,3 @@
+# 프로젝트별 단계. work_rank.py 가 읽음. dev = 라이브 전 기능 개발, live = 출시 뒤(hotfix 브랜치가 1순위)
+#project	stage
+lrm	dev

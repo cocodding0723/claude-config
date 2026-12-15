@@ -13,6 +13,8 @@ export LRM_UNITY_SLOT_DIR="$SB/slots" LRM_LOADAVG_CMD='echo 1' LRM_UNITY_SLOT_SH
 # 실제 작업 공간 서브모듈 검사(수십 초)를 하지 않게
 export LRM_UNITY_PROJECT_GLOBS="$SB/no-projects"
 unset LRM_UNITY_SLOTS LRM_SPRINT_DATE; export LRM_SPRINT_FILE="$SB/no-sprint"
+# 실제 Jira·순위 캐시를 읽지 않게 빈 캐시(시도 시각을 먼 미래로)
+echo '{"ranks": {}, "tried": 1e12}' > "$SB/rank.json"; export LRM_WORK_RANK_CACHE="$SB/rank.json"
 # 실제 Unity 개인 설정을 건드리지 않음. true 는 항상 "값 있음"
 export LRM_DEFAULTS=true
 export BOARD_DIR="$SB/board"; mkdir -p "$BOARD_DIR/bin"; ln -s "$HERE/../../board/bin/board-incident" "$BOARD_DIR/bin/board-incident"

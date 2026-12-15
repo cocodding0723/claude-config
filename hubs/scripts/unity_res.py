@@ -8,7 +8,7 @@
   unity_res.py path               기록 파일 경로
   unity_res.py allow <사용 중 수>  지금 허용할 Unity 자리 수(1~6). LRM_UNITY_SLOTS 가 있으면 그 값
   unity_res.py why <사용 중 수>    허용 수와 근거 한 줄(탭 구분)
-  unity_res.py tier <작업이름>     대기 등급(user·sprint·focus·maint·nightly). LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1 > 현재 스프린트 > 프로젝트 원본 > maint
+  unity_res.py tier <작업이름>     대기 등급(user·sprint·focus·maint·nightly). LRM_SLOT_TIER > LRM_SLOT_PRIORITY=1 > Jira 순위(work_rank) > 현재 스프린트 > 프로젝트 원본 > maint
   unity_res.py pick <대기 폴더>    다음 차례 대기표 파일 이름(등급 점수 + 대기 시간 가산)
   unity_res.py busy <자리 폴더>    실제로 쓰는 자리 수(트리에 Unity 가 떠 있거나 받은 지 유예 시간 안) + 슬롯 밖 Unity 수
   unity_res.py outside <자리 폴더> [--record]  슬롯 밖 Unity '<pid>\t<프로젝트 폴더>' 줄. --record 는 처음 본 pid 를 사건(unity_outside)으로 기록
@@ -366,15 +366,34 @@ def work_context(cwd=None):
     return f"{cwd} {branch}"
 
 
-def resolve_tier(name, env=os.environ, ctx=None):
-    """명시 등급 > 우선 요청 > 현재 스프린트 작업 > 프로젝트 원본 > maint. 명시 nightly·maint(memprobe 등)는 스프린트보다 앞서 적용"""
+# work_rank 순위 → 등급. 1(빌드·테스터 막힘)은 사용자 요청과 같은 자리
+RANK_TIERS = {1: "user", 2: "sprint", 3: "focus", 4: "maint"}
+
+
+def work_rank(text):
+    """Jira 순위 1~4, 모르면 0. 모듈·캐시 문제는 0 으로 보고 기존 판정으로"""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+        import work_rank as wr
+        # 캐시만 읽음. Jira 갱신은 feature_queue(10분 주기)가 맡아 대기 루프를 막지 않음
+        return wr.rank(text, data=wr.load(), fallback=False)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def resolve_tier(name, env=os.environ, ctx=None, ranker=None):
+    """명시 등급 > 우선 요청 > Jira 키 순위 > 현재 스프린트 작업 > 프로젝트 원본 > maint. 브랜치 유형 보조 판정은 쓰지 않음(스프린트·프로젝트 표를 가림)"""
     t = env.get("LRM_SLOT_TIER", "")
     if t in TIERS:
         return t
     if env.get("LRM_SLOT_PRIORITY") == "1":
         return "user"
+    text = f"{name} {work_context() if ctx is None else ctx}"
+    r = (ranker or work_rank)(text)
+    if r in RANK_TIERS:
+        return RANK_TIERS[r]
     sprint = current_sprint(env)
-    if sprint and f"sprint-{sprint}" in f"{name} {work_context() if ctx is None else ctx}":
+    if sprint and f"sprint-{sprint}" in text:
         return "sprint"
     return project_tier(name)
 
