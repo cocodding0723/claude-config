@@ -78,7 +78,14 @@ release() {
   S=""
 }
 stop() {
-  [ -n "$CHILD" ] && kill -TERM "$CHILD" 2>/dev/null && wait "$CHILD" 2>/dev/null
+  # TERM 뒤 LRM_UNITY_STOP_WAIT(30)초 안에 안 끝나면 KILL. 무한 대기로 슬롯을 쥐지 않게
+  if [ -n "$CHILD" ] && kill -TERM "$CHILD" 2>/dev/null; then
+    ( sleep "${LRM_UNITY_STOP_WAIT:-30}"; kill -KILL "$CHILD" 2>/dev/null ) >/dev/null 2>&1 &
+    local timer=$!
+    wait "$CHILD" 2>/dev/null
+    # 먼저 끝나면 타이머 회수. 남으면 출력 파이프를 쥐고 재사용된 PID 를 KILL 할 수 있음
+    pkill -P "$timer" 2>/dev/null; kill "$timer" 2>/dev/null
+  fi
   exit 130
 }
 # Accelerator 캐시 인자 결정. 결과는 ACCEL_ARGS 배열. Library 가 없는 첫 임포트는 업로드 완료까지 기다려야 캐시가 참(없으면 업로드 6.9MB·적중 0, 12-06)
