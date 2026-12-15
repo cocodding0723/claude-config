@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""작업 순위(1~4) 조회. 원본은 Jira 우선순위·현재 스프린트 하나. unity_res·feature_queue 가 읽음.
+
+순위(개발 단계, 12-15 오너 승인)
+  1 빌드·테스터를 막는 문제: Jira Highest·High 버그
+  2 현재 스프린트 소속 티켓
+  3 개발 도구·CI, 스프린트 밖 기능·버그
+  4 따로 떨어진 리팩터링·문서
+작업 이름(브랜치·작업 공간 경로)의 LRM 키로 찾고, 키가 없거나 캐시에 없으면 브랜치 유형으로 보조 판정. 그것도 없으면 0(모름).
+
+사용:
+  work_rank.py rank <작업 이름>   순위 한 줄(0 = 모름)
+  work_rank.py refresh            Jira 를 다시 읽어 캐시 갱신. 실패면 종료 1, 캐시는 그대로
+환경: LRM_WORK_RANK_CACHE(캐시 파일, 기본 ~/.config/lrm-hubs/work-rank.json)
+      LRM_JIRA_CONF·LRM_JIRA_ENV(Jira 주소·인증 파일. board_sweep 과 같은 파일)
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+CACHE = os.environ.get("LRM_WORK_RANK_CACHE") or os.path.expanduser("~/.config/lrm-hubs/work-rank.json")
+JIRA_CONF = os.environ.get("LRM_JIRA_CONF") or "~/.config/lrm-hubs/qa-bot.json"
+JIRA_ENV = os.environ.get("LRM_JIRA_ENV") or "~/.config/lrm-hubs/slack-bot.env"
+# 내 담당 + 미배정 미완료. 작업판 우선순위는 대부분 기본값이라 쓰지 않음(12-15 점검)
+JQL = "project = LRM AND statusCategory != Done AND (assignee = currentUser() OR assignee is EMPTY)"
+SPRINT_FIELD = "customfield_10020"  # Jira Cloud 기본 스프린트 필드
+FIELDS = f"priority,issuetype,{SPRINT_FIELD}"
+TTL_S = 1800  # 캐시 수명. 마지막 시도 기준이라 Jira 가 죽어도 30분에 한 번만 다시 부름
+LIMIT = 100
+URGENT = {"Highest", "High"}
+BUG_TYPES = {"Bug", "버그"}
+KEY_RE = re.compile(r"\bLRM-\d+\b", re.I)
+# 키 없을 때 보조. 브랜치 접두어 → 순위
+BRANCH_RANK = {"fix": 3, "feat": 3, "feature": 3, "chore": 3, "ci": 3, "refactor": 4, "docs": 4}
+BRANCH_RE = re.compile(r"(?:^|[\s/])(" + "|".join(BRANCH_RANK) + r")[/-]")
+
+
+def issue_rank(issue):
+    f = issue.get("fields") or {}
+    prio = (f.get("priority") or {}).get("name", "")
+    kind = (f.get("issuetype") or {}).get("name", "")
+    if prio in URGENT and kind in BUG_TYPES:
+        return 1
+    if any((s or {}).get("state") == "active" for s in f.get(SPRINT_FIELD) or []):
+        return 2
+    return 3
+
+
+def sprint_start(issues):
+    """현재 스프린트 시작일 YYYYMMDD. 없으면 빈 문자열"""
+    for i in issues:
+        for s in (i.get("fields") or {}).get(SPRINT_FIELD) or []:
+            d = (s or {}).get("startDate") or ""
+            if (s or {}).get("state") == "active" and re.match(r"\d{4}-\d{2}-\d{2}", d):
+                return d[:10].replace("-", "")
+    return ""
+
+
+def jira_client():
+    """board_sweep.jira_client 와 같은 파일·규칙. 설정·인증 없으면 None"""
+    sys.path.insert(0, HERE)
+    import qa_jira
+    try:
+        with open(os.path.expanduser(JIRA_CONF), encoding="utf-8") as f:
+            conf = json.load(f).get("jira") or {}
+        env = {}
+        with open(os.path.expanduser(JIRA_ENV), encoding="utf-8") as f:
+            for line in f:
+                key, _, value = line.strip().partition("=")
+                key = key.removeprefix("export ").strip()
+                if key.startswith("JIRA_"):
+                    env[key] = value.strip().strip('"').strip("'")
+    except (OSError, ValueError, AttributeError):
+        return None
+    client = qa_jira.Jira(conf, env.get("JIRA_EMAIL", ""), env.get("JIRA_TOKEN", ""))
+    return client if client.ready else None
+
+
+def load(path=None):
+    try:
+        with open(path or CACHE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) and isinstance(data.get("ranks"), dict) else {"ranks": {}}
+    except (OSError, ValueError):
+        return {"ranks": {}}
+
+
+def save(data, path=None):
+    path = path or CACHE
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".work-rank.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def refresh(client=None, path=None, now=None):
+    """Jira → 캐시. 성공 True. 실패해도 시도 시각은 남겨 TTL 동안 다시 부르지 않음(대기 루프가 5초마다 부름)"""
+    data = load(path)
+    data["tried"] = now or time.time()
+    ok = False
+    try:
+        client = client or jira_client()
+        if client:
+            issues = client.search(JQL, FIELDS, limit=LIMIT)
+            data.update(ranks={i["key"].upper(): issue_rank(i) for i in issues if i.get("key")},
+                        sprint=sprint_start(issues), fetched=data["tried"])
+            ok = True
+    except Exception:  # noqa: BLE001 — 네트워크·인증 오류 모두 마지막 값 유지
+        ok = False
+    try:
+        save(data, path)
+    except OSError:
+        pass
+    return ok
+
+
+def cached(path=None, now=None):
+    data = load(path)
+    if (now or time.time()) - float(data.get("tried") or 0) >= TTL_S:
+        refresh(path=path, now=now)
+        data = load(path)
+    return data
+
+
+def branch_rank(name):
+    m = BRANCH_RE.search(name)
+    return BRANCH_RANK[m.group(1)] if m else 0
+
+
+def rank(name, data=None):
+    """작업 이름 → 순위 1~4, 모르면 0. 키가 여럿이면 가장 높은 순위"""
+    data = cached() if data is None else data
+    found = [data["ranks"][k.upper()] for k in KEY_RE.findall(name) if k.upper() in data["ranks"]]
+    return min(found) if found else branch_rank(name)
+
+
+def main(argv):
+    if argv[:1] == ["rank"] and len(argv) == 2:
+        print(rank(argv[1]))
+        return 0
+    if argv == ["refresh"]:
+        return 0 if refresh() else 1
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

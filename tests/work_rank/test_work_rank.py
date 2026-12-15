@@ -1,0 +1,65 @@
+"""work_rank.py 시험. 가짜 Jira 와 임시 캐시만 씀"""
+import os
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "hubs", "scripts"))
+import work_rank as wr  # noqa: E402
+
+ACTIVE = [{"state": "active", "startDate": "2026-12-15T01:00:00.000Z"}]
+
+
+def issue(key, prio="Medium", kind="Task", sprint=None):
+    return {"key": key, "fields": {"priority": {"name": prio}, "issuetype": {"name": kind}, wr.SPRINT_FIELD: sprint}}
+
+
+class FakeJira:
+    def __init__(self, issues=None, fail=False):
+        self.issues, self.fail, self.calls = issues or [], fail, 0
+
+    def search(self, jql, fields, expand="", limit=100):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("down")
+        return self.issues
+
+
+class RankTest(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.d.name, "c.json")
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def test_issue_rank(self):
+        self.assertEqual(wr.issue_rank(issue("LRM-1", "High", "Bug")), 1)
+        self.assertEqual(wr.issue_rank(issue("LRM-2", sprint=ACTIVE)), 2)
+        self.assertEqual(wr.issue_rank(issue("LRM-3", "High", "Task")), 3)
+
+    def test_refresh_and_rank_by_key(self):
+        jira = FakeJira([issue("LRM-1", "High", "Bug"), issue("LRM-2", sprint=ACTIVE)])
+        self.assertTrue(wr.refresh(jira, self.path, now=100))
+        data = wr.load(self.path)
+        self.assertEqual(data["sprint"], "20261215")
+        self.assertEqual(wr.rank("/ws/sprint-20261215/fix-lrm-1-boot", data), 1)
+        self.assertEqual(wr.rank("refactor/LRM-2-x", data), 2)
+
+    def test_jira_down_keeps_last(self):
+        wr.refresh(FakeJira([issue("LRM-2", sprint=ACTIVE)]), self.path, now=100)
+        self.assertFalse(wr.refresh(FakeJira(fail=True), self.path, now=200))
+        data = wr.load(self.path)
+        self.assertEqual(data["ranks"], {"LRM-2": 2})
+        self.assertEqual(data["tried"], 200)
+
+    def test_branch_fallback(self):
+        data = {"ranks": {}}
+        self.assertEqual(wr.rank("/ws/x refactor/LRM-9-old", data), 4)
+        self.assertEqual(wr.rank("/ws/x chore/ci-cache", data), 3)
+        self.assertEqual(wr.rank("memprobe", data), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
