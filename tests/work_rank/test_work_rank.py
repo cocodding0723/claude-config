@@ -12,8 +12,8 @@ import work_rank as wr  # noqa: E402
 ACTIVE = [{"state": "active", "startDate": "2026-12-15T01:00:00.000Z"}]
 
 
-def issue(key, prio="Medium", kind="Task", sprint=None):
-    return {"key": key, "fields": {"priority": {"name": prio}, "issuetype": {"name": kind}, wr.SPRINT_FIELD: sprint}}
+def issue(key, labels=(), kind="Task", sprint=None):
+    return {"key": key, "fields": {"labels": list(labels), "issuetype": {"name": kind}, wr.SPRINT_FIELD: sprint}}
 
 
 class FakeJira:
@@ -36,14 +36,17 @@ class RankTest(unittest.TestCase):
         self.d.cleanup()
 
     def test_issue_rank(self):
-        self.assertEqual(wr.issue_rank(issue("LRM-1", "High", "Bug")), 1)
+        self.assertEqual(wr.issue_rank(issue("LRM-1", ["우선"])), 1)
+        self.assertEqual(wr.issue_rank(issue("LRM-1", kind="Bug"), dev_broken=True), 1)
+        self.assertEqual(wr.issue_rank(issue("LRM-1", kind="Bug")), 3)
         self.assertEqual(wr.issue_rank(issue("LRM-2", sprint=ACTIVE)), 2)
-        self.assertEqual(wr.issue_rank(issue("LRM-3", "High", "Task")), 3)
+        # 우선순위 칸은 보지 않음
+        self.assertEqual(wr.issue_rank({"key": "LRM-3", "fields": {"priority": {"name": "Highest"}}}), 3)
 
     def test_refresh_and_rank_by_key(self):
-        jira = FakeJira([issue("LRM-1", "High", "Bug"), issue("LRM-2", sprint=ACTIVE)])
+        jira = FakeJira([issue("LRM-1", ["우선"]), issue("LRM-2", sprint=ACTIVE)])
         sp = os.path.join(self.d.name, "sprint-start")
-        self.assertTrue(wr.refresh(jira, self.path, now=100, sprint_path=sp))
+        self.assertTrue(wr.refresh(jira, self.path, now=100, sprint_path=sp, broken=False))
         data = wr.load(self.path)
         self.assertEqual(data["sprint"], "20261215")
         with open(sp) as f:
@@ -64,7 +67,7 @@ class RankTest(unittest.TestCase):
         self.assertEqual(wr.sprint_start([issue("LRM-1", sprint=sp)]), "20261215")
 
     def test_jira_down_keeps_last(self):
-        wr.refresh(FakeJira([issue("LRM-2", sprint=ACTIVE)]), self.path, now=100, sprint_path=os.path.join(self.d.name, "s"))
+        wr.refresh(FakeJira([issue("LRM-2", sprint=ACTIVE)]), self.path, now=100, sprint_path=os.path.join(self.d.name, "s"), broken=False)
         self.assertFalse(wr.refresh(FakeJira(fail=True), self.path, now=200))
         data = wr.load(self.path)
         self.assertEqual(data["ranks"], {"LRM-2": 2})
@@ -78,6 +81,20 @@ class RankTest(unittest.TestCase):
         with unittest.mock.patch.object(wr, "refresh") as r:
             self.assertEqual(wr.cached(self.path, now=1e9), {"ranks": {}})
             r.assert_not_called()
+
+    def test_dev_broken_fix_branch_first(self):
+        data = {"ranks": {"LRM-4": 2}, "dev_broken": True}
+        self.assertEqual(wr.rank("fix/compile-error", data, fallback=False), 1)
+        self.assertEqual(wr.rank("feat/LRM-4-x", data), 2)
+        self.assertEqual(wr.rank("fix/compile-error", {"ranks": {}}), 3)
+
+    def test_dev_broken_signal(self):
+        class R:
+            def __init__(self, out):
+                self.stdout = out
+        self.assertTrue(wr.dev_broken(lambda *a, **k: R('[{"conclusion":"failure"}]')))
+        self.assertFalse(wr.dev_broken(lambda *a, **k: R('[{"conclusion":"success"}]')))
+        self.assertFalse(wr.dev_broken(lambda *a, **k: R("not json")))
 
     def test_branch_fallback(self):
         data = {"ranks": {}}
@@ -98,6 +115,15 @@ class RankTest(unittest.TestCase):
         self.assertEqual(wr.stage("lrm", p), "live")
         self.assertEqual(wr.stage("other", p), "dev")
         self.assertEqual(wr.stage("lrm"), "dev")  # 저장소 표
+
+
+class OverrideGuardTest(unittest.TestCase):
+    def test_bot_cannot_issue_override_label(self):
+        import qa_jira
+        self.assertEqual(qa_jira.OVERRIDE_LABEL, wr.OVERRIDE_LABEL)
+        j = qa_jira.Jira({"base": "x", "project": "LRM", "issue_type": "작업"}, "a", "b", opener=lambda *a, **k: 1 / 0)
+        with self.assertRaises(qa_jira.JiraError):
+            j.create("t", "d", "Medium", labels=[wr.OVERRIDE_LABEL])
 
 
 if __name__ == "__main__":

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""작업 순위(1~4) 조회. 원본은 Jira 우선순위·현재 스프린트 하나. unity_res·feature_queue 가 읽음.
+"""작업 순위(1~4) 조회. unity_res·feature_queue 가 읽음.
 
+Jira 우선순위 칸은 봇이 발급 때 직접 매기므로 쓰지 않음(자기 순위를 자기가 정하는 순환, 12-15 오너 지적).
 순위(개발 단계, 12-15 오너 승인)
-  1 빌드·테스터를 막는 문제: Jira Highest·High 버그
-  2 현재 스프린트 소속 티켓
-  3 개발 도구·CI, 스프린트 밖 기능·버그
-  4 따로 떨어진 리팩터링·문서
+  1 빌드·테스터를 막는 문제: dev 최신 CI 실패(기계 신호) 중의 fix 브랜치·버그 티켓, 또는 사람이 붙인 `우선` 라벨
+  2 현재 스프린트 소속 티켓(스프린트는 사람이 시작)
+  3 개발 도구·CI(chore·ci), 그 밖
+  4 따로 떨어진 리팩터링·문서(refactor·docs)
 라이브 단계(hubs/project_stage.tsv)면 hotfix 브랜치가 맨 위. 작업 이름(브랜치·작업 공간 경로)의 LRM 키로 찾고, 키가 없거나 캐시에 없으면 브랜치 유형으로 보조 판정. 그것도 없으면 0(모름).
 
 사용:
@@ -19,6 +20,7 @@ import fcntl
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -30,13 +32,17 @@ SPRINT_FILE = os.environ.get("LRM_SPRINT_FILE") or os.path.expanduser("~/.config
 CACHE = os.environ.get("LRM_WORK_RANK_CACHE") or os.path.expanduser("~/.config/lrm-hubs/work-rank.json")
 JIRA_CONF = os.environ.get("LRM_JIRA_CONF") or "~/.config/lrm-hubs/qa-bot.json"
 JIRA_ENV = os.environ.get("LRM_JIRA_ENV") or "~/.config/lrm-hubs/slack-bot.env"
-# 내 담당 + 미배정 미완료. 작업판 우선순위는 대부분 기본값이라 쓰지 않음(12-15 점검)
-JQL = "project = LRM AND statusCategory != Done AND (assignee = currentUser() OR assignee is EMPTY) ORDER BY priority DESC, updated DESC"
+# 내 담당 + 미배정 미완료
+JQL = "project = LRM AND statusCategory != Done AND (assignee = currentUser() OR assignee is EMPTY) ORDER BY updated DESC"
 SPRINT_FIELD = "customfield_10020"  # Jira Cloud 기본 스프린트 필드
-FIELDS = f"priority,issuetype,{SPRINT_FIELD}"
+FIELDS = f"labels,issuetype,{SPRINT_FIELD}"
 TTL_S = 1800  # 캐시 수명. 마지막 시도 기준이라 Jira 가 죽어도 30분에 한 번만 다시 부름
 LIMIT = 100
-URGENT = {"Highest", "High"}
+# 사용자 전용 맨 앞 라벨. 봇 발급 경로(qa_jira.create·jira-issue issue_check)가 이 라벨을 거부함
+OVERRIDE_LABEL = "우선"
+# dev 막힘 신호: 게임 저장소 dev 최신 CI 실행 결론
+GAME_REPO = os.environ.get("LRM_GAME_REPO", "Basakansoft/LoveRevolutionMaker")
+GH = os.environ.get("LRM_GH", "gh")
 BUG_TYPES = {"Bug", "버그"}
 STAGE_TSV = os.environ.get("LRM_PROJECT_STAGE") or os.path.join(HERE, "..", "project_stage.tsv")
 PROJECT = "lrm"  # 키 패턴이 LRM 하나라 단계도 이 프로젝트 줄만 봄
@@ -44,14 +50,14 @@ HOTFIX_RE = re.compile(r"(?:^|[\s/])hotfix[/-]")
 KEY_RE = re.compile(r"(?<![A-Za-z0-9])LRM-\d+(?!\d)", re.I)  # 밑줄은 경계로 봄(feat_LRM-1_x)
 # 키 없을 때 보조. 브랜치 접두어 → 순위
 BRANCH_RANK = {"fix": 3, "feat": 3, "feature": 3, "chore": 3, "ci": 3, "refactor": 4, "docs": 4}
+FIX_RE = re.compile(r"(?:^|[\s/])fix[/-]")
 BRANCH_RE = re.compile(r"(?:^|[\s/])(" + "|".join(BRANCH_RANK) + r")[/-]")
 
 
-def issue_rank(issue):
+def issue_rank(issue, dev_broken=False):
     f = issue.get("fields") or {}
-    prio = (f.get("priority") or {}).get("name", "")
     kind = (f.get("issuetype") or {}).get("name", "")
-    if prio in URGENT and kind in BUG_TYPES:
+    if OVERRIDE_LABEL in (f.get("labels") or []) or (dev_broken and kind in BUG_TYPES):
         return 1
     if any((s or {}).get("state") == "active" for s in f.get(SPRINT_FIELD) or []):
         return 2
@@ -127,7 +133,17 @@ def write_sprint(day, path=None):
     return True
 
 
-def refresh(client=None, path=None, now=None, sprint_path=None):
+def dev_broken(run=subprocess.run):
+    """dev 최신 CI 실행이 실패면 True. 조회 실패는 False(막힘으로 보지 않음)"""
+    try:
+        out = run([GH, "run", "list", "-R", GAME_REPO, "--branch", "dev", "--limit", "1", "--json", "conclusion"],
+                  capture_output=True, text=True, timeout=30).stdout
+        return any(r.get("conclusion") == "failure" for r in json.loads(out or "[]"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def refresh(client=None, path=None, now=None, sprint_path=None, broken=None):
     """Jira → 캐시. 성공 True. 실패해도 시도 시각은 남겨 TTL 동안 다시 부르지 않음(대기 루프가 5초마다 부름)"""
     data = load(path)
     data["tried"] = now or time.time()
@@ -136,9 +152,10 @@ def refresh(client=None, path=None, now=None, sprint_path=None):
         client = client or jira_client()
         if client:
             issues = client.search(JQL, FIELDS, limit=LIMIT)
-            data.update(ranks={i["key"].upper(): issue_rank(i) for i in issues if i.get("key")},
+            br = dev_broken() if broken is None else broken
+            data.update(ranks={i["key"].upper(): issue_rank(i, br) for i in issues if i.get("key")}, dev_broken=br,
                         sprint=sprint_start(issues), fetched=data["tried"],
-                        truncated=len(issues) >= LIMIT)  # 한 쪽만 읽음. 우선순위순이라 잘려도 낮은 것부터 빠짐
+                        truncated=len(issues) >= LIMIT)  # 한 쪽만 읽음. 최근 갱신순
             if data["sprint"]:
                 write_sprint(data["sprint"], sprint_path)
             ok = True
@@ -194,6 +211,8 @@ def rank(name, data=None, stage_of=stage, fallback=True):
     data = cached() if data is None else data
     found = [data["ranks"][k.upper()] for k in KEY_RE.findall(name) if k.upper() in data["ranks"]]
     b = branch_rank(name)
+    if data.get("dev_broken") and FIX_RE.search(name):
+        return 1
     if found:
         # 스프린트 밖 리팩터링·문서 티켓은 따로 떨어진 일(4)
         return 4 if min(found) == 3 and b == 4 else min(found)
