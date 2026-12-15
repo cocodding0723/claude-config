@@ -375,7 +375,8 @@ def work_rank(text):
     try:
         sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
         import work_rank as wr
-        return wr.rank(text, fallback=False)
+        # 캐시만 읽음. Jira 갱신은 feature_queue(10분 주기)가 맡아 대기 루프를 막지 않음
+        return wr.rank(text, data=wr.load(), fallback=False)
     except Exception:  # noqa: BLE001
         return 0
 
