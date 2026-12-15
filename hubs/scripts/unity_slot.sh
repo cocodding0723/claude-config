@@ -86,6 +86,7 @@ case "${1:-}" in
           if mkdir "$ROOT/slot-$i" 2>/dev/null; then
             echo "$owner" > "$ROOT/slot-$i/pid"
             echo "$name" > "$ROOT/slot-$i/name"
+            echo "$tier" > "$ROOT/slot-$i/tier"
             date '+%F %T' > "$ROOT/slot-$i/since"
             rm -f -- "$ticket"
             clean_backups
@@ -94,7 +95,8 @@ case "${1:-}" in
           fi
         done
       fi
-      sleep 5
+      # 반납 즉시 다음 작업이 받게 짧게. 12-15 5초 → 1초
+      sleep "${LRM_SLOT_POLL:-1}"
     done ;;
   release)
     # 종료 직후에도 정리. SIGTERM 종료(rc 143)도 백업을 남김(12-15 gramma 실측), Hub 로 여는 다음 실행 전에 지워야 창이 안 뜸
