@@ -116,9 +116,13 @@ def write_sprint(day, path=None):
                 return False
     except OSError:
         pass
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    # feature_open.sh·unity_res 가 빈 파일을 읽지 않게 바꿔치기로 씀
+    d = os.path.dirname(os.path.abspath(path))
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".sprint-start.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(day + "\n")
+    os.replace(tmp, path)
     return True
 
 
