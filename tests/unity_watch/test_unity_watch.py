@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hubs", "scripts", "unity_watch.py")
@@ -93,6 +94,72 @@ class UnityWatchTest(unittest.TestCase):
         open(self.p("ps"), "w").close()
         self.run_()
         self.assertEqual(json.load(open(self.p("unity-watch.json"))), {})
+
+
+class ReclaimTest(unittest.TestCase):
+    """슬롯을 쥔 에디터: 유휴면 두 회차째 끔, 활동 중·user 등급은 그대로"""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.p = lambda n: os.path.join(self.d.name, n)  # noqa: E731
+        with open(self.p("notify.py"), "w") as f:
+            f.write(NOTIFY)
+        self.ed = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(self.ed.kill)
+        self.proj = self.p("ws")
+        os.makedirs(os.path.join(self.proj, "Logs"))
+        with open(os.path.join(self.proj, "Logs", "Editor.log"), "w") as f:
+            f.write("x")
+        os.makedirs(self.p("slots/slot-5"))
+        cmd = f"{U} -projectPath {self.proj}"
+        for n, v in (("pid", "1"), ("child", str(self.ed.pid)), ("name", "pr1756:playmode")):
+            with open(self.p(f"slots/slot-5/{n}"), "w") as f:
+                f.write(v)
+        with open(self.p("table"), "w") as f:
+            f.write(f"{self.ed.pid} 1 {cmd}\n")
+        with open(self.p("ps"), "w") as f:
+            f.write(f"{self.ed.pid} 1000 {cmd}\n")
+        self.env = {**os.environ, "LRM_HUB_DIR": self.d.name, "LRM_NOTIFY": self.p("notify.py"),
+                    "LRM_PS_RSS": self.p("ps"), "LRM_PS_TABLE": self.p("table"), "LRM_PS_CPU": self.p("cpu"),
+                    "LRM_UNITY_PROBE": "/usr/bin/true", "LRM_UNITY_SLOT_DIR": self.p("slots"),
+                    "LRM_UNITY_IDLE_S": "0", "LRM_UNITY_RECLAIM_GRACE_S": "3"}
+
+    def cpu(self, v):
+        with open(self.p("cpu"), "w") as f:
+            f.write(f"{self.ed.pid} {v}\n")
+
+    def twice(self):
+        for _ in range(2):
+            subprocess.run([sys.executable, SCRIPT], env=self.env, capture_output=True, text=True)
+            time.sleep(1.1)
+
+    def sent(self):
+        try:
+            return open(self.p("notify.py.log")).read().splitlines()
+        except OSError:
+            return []
+
+    def test_idle_reclaimed(self):
+        self.cpu(0.3)
+        self.twice()
+        self.assertIsNotNone(self.ed.wait(timeout=5))
+        self.assertIn("유휴 Unity 회수", self.sent()[0])
+        self.assertIn("slot-5", self.sent()[0])
+
+    def test_busy_kept(self):
+        self.cpu(80)
+        self.twice()
+        self.assertIsNone(self.ed.poll())
+        self.assertEqual(self.sent(), [])
+
+    def test_user_tier_kept(self):
+        with open(self.p("slots/slot-5/tier"), "w") as f:
+            f.write("user")
+        self.cpu(0.3)
+        self.twice()
+        self.assertIsNone(self.ed.poll())
+        self.assertEqual(self.sent(), [])
 
 
 if __name__ == "__main__":

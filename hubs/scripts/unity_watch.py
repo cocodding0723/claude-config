@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unity 에디터 메모리·무응답 감시. 기준을 넘으면 작업판 알림(board_notify) 1회, 회복되면 회복 1회. 종료는 하지 않음(승인 뒤 사람이 kill).
+"""Unity 에디터 메모리·무응답 감시. 기준을 넘으면 작업판 알림(board_notify) 1회, 회복되면 회복 1회. 메모리·무응답은 종료하지 않음(승인 뒤 사람이 kill). 슬롯을 쥔 유휴 에디터(user 등급 제외)만 끔(12-15).
 
 12-09: 슬롯 밖 에디터 하나가 시험이 멈춘 채 녹화를 이어 42GB 까지 커지고 응답이 없었지만 아무도 몰라 스왑 150GB·자리 1로 묶임.
 rss:  에디터 1개(임포트 작업자 제외, 자식 포함 안 함) RSS 가 RSS_MAX_GB 초과.
@@ -15,8 +15,10 @@ hang: 'unity command --project-path <프로젝트> editor status' 가 PROBE_TIME
 설치: hubs/docs/unity-watch.md
 """
 import argparse
+import glob
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -30,6 +32,11 @@ import unity_res  # noqa: E402
 RSS_MAX_GB = float(os.environ.get("LRM_UNITY_RSS_MAX_GB") or 16)
 HANG_S = int(os.environ.get("LRM_UNITY_HANG_S") or 600)
 PROBE_TIMEOUT_S = 20
+# 유휴 회수: CPU 가 IDLE_CPU% 미만이고 Logs/ 갱신이 IDLE_S 넘게 없는 상태를 연속 두 회차 보면 TERM, GRACE_S 뒤에도 살아 있으면 KILL. user 등급은 회수 안 함
+IDLE_S = int(os.environ.get("LRM_UNITY_IDLE_S") or 600)
+IDLE_CPU = 2.0
+GRACE_S = int(os.environ.get("LRM_UNITY_RECLAIM_GRACE_S") or 30)
+KEEP_TIERS = ("user",)
 STATE = "unity-watch.json"
 TIMEOUT_RC = 124
 
@@ -84,6 +91,78 @@ def responds(project):
     return True if r.returncode == 0 else None
 
 
+def slot_root():
+    return os.environ.get("LRM_UNITY_SLOT_DIR") or "/tmp/lrm-unity-slots"
+
+
+def cpu_table():
+    fixed = os.environ.get("LRM_PS_CPU")
+    if fixed:
+        with open(fixed, encoding="utf-8") as f:
+            out = f.read()
+    else:
+        out = subprocess.run(["/bin/ps", "-A", "-o", "pid=,%cpu="], capture_output=True, text=True).stdout
+    cpu = {}
+    for ln in out.split("\n"):
+        f = ln.split()
+        if len(f) == 2 and f[0].isdigit():
+            cpu[int(f[0])] = float(f[1])
+    return cpu
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def log_age(proj, now):
+    times = [os.path.getmtime(p) for p in glob.glob(os.path.join(proj, "Logs", "*")) if os.path.isfile(p)]
+    return now - max(times) if times else None
+
+
+def stop(pid):
+    try:
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(GRACE_S):
+            time.sleep(1)
+            os.kill(pid, 0)
+        os.kill(pid, signal.SIGKILL)
+        return "KILL"
+    except ProcessLookupError:
+        return "TERM"
+
+
+def reclaim(data, now, dry):
+    """슬롯을 쥔 유휴 에디터를 끔. 에디터가 끝나면 unity-run 이 슬롯을 반납해 대기 작업이 받음"""
+    table, cpu, seen = unity_res.ps_table(), cpu_table(), {}
+    for path in unity_res._slot_dirs(slot_root()):
+        tier, name = read(os.path.join(path, "tier")) or "maint", read(os.path.join(path, "name"))
+        if tier in KEEP_TIERS:
+            continue
+        cmds = {p: c for p, _, c in table}
+        for pid in sorted(unity_res.descendants(unity_res._slot_pids(path), table)):
+            if not unity_res.is_editor(cmds.get(pid, "")):
+                continue
+            proj = unity_res.project_of(cmds[pid])
+            age = log_age(proj, now) if proj != "?" else None
+            idle = cpu.get(pid, 100.0) < IDLE_CPU and age is not None and age >= IDLE_S
+            key = f"idle:{pid}"
+            if not idle:
+                continue
+            seen[key] = data.get(key, now)
+            if seen[key] >= now:
+                continue
+            how = "dry-run" if dry else stop(pid)
+            seen.pop(key)
+            line = f"♻️ 유휴 Unity 회수({how}) — {os.path.basename(path)} · {name} · {tier} · pid {pid} · {proj} · 로그 {int(age // 60)}분 무변화"
+            print(line)
+            notify("unity-reclaim", line, dry)
+    return seen
+
+
 def notify(kind, text, dry):
     if dry:
         print(f"[dry-run] {kind}: {text}")
@@ -125,7 +204,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     now = time.time()
     data = load()
-    new, bad = {}, False
+    new, bad = reclaim(data, now, a.dry_run), False
     for pid, rss_mb, proj in editors():
         st = dict(data.get(str(pid), {}))
         bad |= check(pid, rss_mb, proj, st, now, a.dry_run)
