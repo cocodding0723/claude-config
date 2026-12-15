@@ -97,7 +97,8 @@ case "${1:-}" in
       sleep 5
     done ;;
   release)
-    n="${2:?슬롯 번호 필요}"; rm -rf -- "${ROOT:?}/slot-$n"; echo "slot-$n 해제" ;;
+    # 종료 직후에도 정리. SIGTERM 종료(rc 143)도 백업을 남김(12-15 gramma 실측), Hub 로 여는 다음 실행 전에 지워야 창이 안 뜸
+    n="${2:?슬롯 번호 필요}"; rm -rf -- "${ROOT:?}/slot-$n"; clean_backups; echo "slot-$n 해제" ;;
   status)
     reap
     used=$(active)
