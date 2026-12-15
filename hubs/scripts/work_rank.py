@@ -15,6 +15,7 @@
       LRM_PROJECT_STAGE(단계 표) LRM_JIRA_CONF·LRM_JIRA_ENV(Jira 주소·인증 파일. board_sweep 과 같은 파일)
 """
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -152,10 +153,23 @@ def refresh(client=None, path=None, now=None, sprint_path=None):
 
 def cached(path=None, now=None):
     data = load(path)
-    if (now or time.time()) - float(data.get("tried") or 0) >= TTL_S:
+    if (now or time.time()) - float(data.get("tried") or 0) < TTL_S:
+        return data
+    # 한 프로세스만 갱신. 잠금을 못 만들거나(캐시 폴더 쓰기 불가) 남이 쥐고 있으면 지금 값 그대로
+    try:
+        fd = os.open((path or CACHE) + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        return data
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return data
+    try:
         refresh(path=path, now=now)
-        data = load(path)
-    return data
+        return load(path)
+    finally:
+        os.close(fd)
 
 
 def branch_rank(name):

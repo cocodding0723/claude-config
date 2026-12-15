@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "hubs", "scripts"))
@@ -66,6 +67,15 @@ class RankTest(unittest.TestCase):
         data = wr.load(self.path)
         self.assertEqual(data["ranks"], {"LRM-2": 2})
         self.assertEqual(data["tried"], 200)
+
+    def test_cached_skips_when_locked(self):
+        import fcntl
+        fd = os.open(self.path + ".lock", os.O_CREAT | os.O_RDWR)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.addCleanup(os.close, fd)
+        with unittest.mock.patch.object(wr, "refresh") as r:
+            self.assertEqual(wr.cached(self.path, now=1e9), {"ranks": {}})
+            r.assert_not_called()
 
     def test_branch_fallback(self):
         data = {"ranks": {}}
