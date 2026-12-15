@@ -175,7 +175,11 @@ def rank(name, data=None, stage_of=stage, fallback=True):
         return 1
     data = cached() if data is None else data
     found = [data["ranks"][k.upper()] for k in KEY_RE.findall(name) if k.upper() in data["ranks"]]
-    return min(found) if found else (branch_rank(name) if fallback else 0)
+    b = branch_rank(name)
+    if found:
+        # 스프린트 밖 리팩터링·문서 티켓은 따로 떨어진 일(4)
+        return 4 if min(found) == 3 and b == 4 else min(found)
+    return b if fallback else 0
 
 
 def main(argv):

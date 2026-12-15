@@ -49,6 +49,7 @@ class RankTest(unittest.TestCase):
             self.assertEqual(f.read().strip(), "20261215")
         self.assertEqual(wr.rank("/ws/sprint-20261215/fix-lrm-1-boot", data), 1)
         self.assertEqual(wr.rank("refactor/LRM-2-x", data), 2)
+        self.assertEqual(wr.rank("refactor/LRM-9-x", {"ranks": {"LRM-9": 3}}), 4)
 
     def test_sprint_start_local_date(self):
         os.environ["TZ"] = "Asia/Seoul"
