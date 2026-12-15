@@ -2,6 +2,7 @@
 """기능 착수 대기열: 선행 PR 이 dev 에 병합된 대기표 줄을 feature_open.sh 로 열고 Slack 봇으로 알림. launchd(ai.lrm.featurequeue) 10분 주기.
 
 대기표(hubs/feature_queue.tsv, 탭 구분 id·after·open_args·note)의 after 조건을 전부 충족한 줄만 엶.
+충족한 줄은 Jira 순위(work_rank) 순서로 열고, 동시 진행(연 줄 중 티켓 미완료) 10개·4순위 3개 상한을 넘으면 다음 회차로 미룸.
   ticket:<키>  base 가 dev 인 병합 PR 중 제목·브랜치에 키가 단어 경계로 있는 것이 하나 이상
   pr:<번호>    그 PR 이 병합됨, base 가 dev
 연 줄은 상태 파일의 opened 에 id 로 기록하고 다시 열지 않음(대기표는 고치지 않음). 알림 실패는 다음 회차에 알림만 다시 보냄.
@@ -52,6 +53,10 @@ WARN_HINTS = {
     "bad_state": ("상태 파일을 읽을 수 없어 모든 줄 착수 중단", "상태 파일 내용 확인 뒤 고치거나 다른 이름으로 옮김(옮기면 연 줄 기록도 사라짐)"),
     "state_failed": ("상태 파일 쓰기 실패로 이 회차 착수 중단", "상태 폴더 쓰기 권한·디스크 여유 확인"),
 }
+# 순위(work_rank) 기반 착수 순서. 연 줄 중 티켓이 아직 미완료(순위 캐시에 있음)인 것을 동시 진행으로 셈
+FEATURE_MAX = 10  # 기능 코디네이터 동시 상한
+SIDE_RANK, SIDE_MAX = 4, 3  # 따로 떨어진 리팩터링·문서는 동시 3개까지(12-15 오너 승인)
+UNKNOWN_RANK = 5  # 순위 모름은 맨 뒤
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 COND_RE = re.compile(r"^(ticket|pr):(\S+)$")
 
@@ -261,6 +266,22 @@ def warn(rid, result, detail):
     return send_slack("warn", rid if rid != "-" else "queue", text, "--state", result)
 
 
+def rank_data():
+    """work_rank 캐시. 모듈·Jira 문제면 빈 값(전부 순위 모름 → 표 순서)"""
+    try:
+        sys.path.insert(0, HERE)
+        import work_rank
+        return work_rank.cached()
+    except Exception:  # noqa: BLE001
+        return {"ranks": {}}
+
+
+def row_rank(row, data):
+    import work_rank
+    args = row["args"]
+    return work_rank.rank(f"{opt(args, '--ticket')} {opt(args, '--type')}/{row['id']}", data)
+
+
 def run_round(dry_run):
     """한 회차. 반환은 종료 코드"""
     tbl, sp = table_path(), state_path()
@@ -306,6 +327,7 @@ def run_round(dry_run):
             return EXIT_FAIL
         opened = state["opened"]
         checker = Checker()
+        ready = []
         quiet = []  # 할 일 없는 완료 줄: 줄마다 쓰면 하루 144회 × 줄 수만큼 쌓임
         for row in rows:
             rid = row["id"]
@@ -330,6 +352,20 @@ def run_round(dry_run):
             if missing:
                 log(rid, "waiting", "미충족 " + ",".join(missing))
                 continue
+            ready.append(row)
+        # 조건이 맞은 줄은 Jira 순위 순서로, 동시 상한 안에서만 엶
+        ranks = rank_data()
+        live = [r for r in rows if r["id"] in opened and opt(r["args"], "--ticket").upper() in ranks["ranks"]]
+        n_live = len(live)
+        n_side = sum(1 for r in live if row_rank(r, ranks) == SIDE_RANK)
+        for row in sorted(ready, key=lambda r: row_rank(r, ranks) or UNKNOWN_RANK):
+            rid, rk = row["id"], row_rank(row, ranks)
+            if n_live >= FEATURE_MAX:
+                log(rid, "waiting", f"동시 상한 {FEATURE_MAX} — 순위 {rk}, 다음 회차")
+                continue
+            if rk == SIDE_RANK and n_side >= SIDE_MAX:
+                log(rid, "waiting", f"4순위 동시 상한 {SIDE_MAX} — 다음 회차")
+                continue
             if dry_run:
                 log(rid, "would_open", "조건 충족 — dry-run 이라 열지 않음")
                 continue
@@ -338,6 +374,8 @@ def run_round(dry_run):
                 log(rid, "open_failed", f"다음 회차 재시도 {why}")
                 rc = EXIT_FAIL
                 continue
+            n_live += 1
+            n_side += rk == SIDE_RANK
             opened[rid] = {"at": stamp(), "notified": False}
             if not persist(rid):  # 알림 전에 기록: 알림 실패로 두 번 여는 일 방지
                 return EXIT_FAIL

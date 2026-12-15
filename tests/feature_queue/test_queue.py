@@ -28,8 +28,14 @@ class QueueTest(unittest.TestCase):
             f.write(TABLE)
         self.env = dict(os.environ, FAKE_DIR=self.d, LRM_GH=os.path.join(HERE, "fake_gh.sh"),
                         LRM_FEATURE_OPEN=os.path.join(HERE, "fake_open.sh"), LRM_NOTIFY=os.path.join(HERE, "fake_notify.sh"),
-                        LRM_FEATURE_QUEUE_TSV=self.p("queue.tsv"), LRM_FEATURE_QUEUE_STATE=self.p("state", "fq.json"))
+                        LRM_FEATURE_QUEUE_TSV=self.p("queue.tsv"), LRM_FEATURE_QUEUE_STATE=self.p("state", "fq.json"), LRM_WORK_RANK_CACHE=self.p("rank.json"))
+        self.ranks({})
         self.merged([])
+
+    def ranks(self, ranks):
+        # 시도 시각을 먼 미래로 둬 실제 Jira 를 부르지 않음
+        with open(self.p("rank.json"), "w") as f:
+            json.dump({"ranks": ranks, "tried": 1e12}, f)
 
     def p(self, *parts):
         return os.path.join(self.d, *parts)
@@ -83,6 +89,28 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.calls("open"), [])
         self.assertEqual(self.calls("notify"), [])
         self.assertEqual(self.state(), {})
+
+    def write_table(self, rows):
+        with open(self.p("queue.tsv"), "w", encoding="utf-8") as f:
+            f.write("".join(f"{r}\tticket:LRM-1040\t--project lrm --ticket {t} --type {k} --slug {r}\tm\n" for r, t, k in rows))
+
+    def test_opens_in_rank_order(self):
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.write_table([("low", "LRM-3", "refactor"), ("bug", "LRM-1", "fix"), ("spr", "LRM-2", "feat")])
+        self.ranks({"LRM-1": 1, "LRM-2": 2, "LRM-3": 4})
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual([c.split("--slug ")[1] for c in self.calls("open")], ["bug", "spr", "low"])
+
+    def test_side_rank_cap(self):
+        self.merged([pr(10, "[LRM-1040] 분류표")])
+        self.write_table([(f"r{i}", f"LRM-{i}", "refactor") for i in range(1, 5)])
+        self.ranks({f"LRM-{i}": 4 for i in range(1, 5)})
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(len(self.calls("open")), 3)
+        self.assertIn("4순위 동시 상한", self.line("r4"))
+        self.ranks({f"LRM-{i}": 4 for i in range(2, 5)})  # LRM-1 완료
+        self.run_once()
+        self.assertEqual(len(self.calls("open")), 4)
 
     def test_met_opens_once_and_notifies_once(self):
         self.merged([pr(10, "[LRM-1040] 분류표")])
