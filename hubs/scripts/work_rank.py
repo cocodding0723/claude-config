@@ -14,6 +14,7 @@
 환경: LRM_WORK_RANK_CACHE(캐시 파일, 기본 ~/.config/lrm-hubs/work-rank.json) LRM_SPRINT_FILE(스프린트 시작일 파일)
       LRM_PROJECT_STAGE(단계 표) LRM_JIRA_CONF·LRM_JIRA_ENV(Jira 주소·인증 파일. board_sweep 과 같은 파일)
 """
+import datetime
 import json
 import os
 import re
@@ -29,7 +30,7 @@ CACHE = os.environ.get("LRM_WORK_RANK_CACHE") or os.path.expanduser("~/.config/l
 JIRA_CONF = os.environ.get("LRM_JIRA_CONF") or "~/.config/lrm-hubs/qa-bot.json"
 JIRA_ENV = os.environ.get("LRM_JIRA_ENV") or "~/.config/lrm-hubs/slack-bot.env"
 # 내 담당 + 미배정 미완료. 작업판 우선순위는 대부분 기본값이라 쓰지 않음(12-15 점검)
-JQL = "project = LRM AND statusCategory != Done AND (assignee = currentUser() OR assignee is EMPTY)"
+JQL = "project = LRM AND statusCategory != Done AND (assignee = currentUser() OR assignee is EMPTY) ORDER BY priority DESC, updated DESC"
 SPRINT_FIELD = "customfield_10020"  # Jira Cloud 기본 스프린트 필드
 FIELDS = f"priority,issuetype,{SPRINT_FIELD}"
 TTL_S = 1800  # 캐시 수명. 마지막 시도 기준이라 Jira 가 죽어도 30분에 한 번만 다시 부름
@@ -62,7 +63,9 @@ def sprint_start(issues):
         for s in (i.get("fields") or {}).get(SPRINT_FIELD) or []:
             d = (s or {}).get("startDate") or ""
             if (s or {}).get("state") == "active" and re.match(r"\d{4}-\d{2}-\d{2}", d):
-                return d[:10].replace("-", "")
+                # UTC 시각이라 현지 날짜로 바꿈(한국 09:00 전 시작이면 전날로 잘림)
+                day = datetime.datetime.fromisoformat(d.replace("Z", "+00:00"))
+                return (day.astimezone() if day.tzinfo else day).strftime("%Y%m%d")
     return ""
 
 
@@ -129,7 +132,8 @@ def refresh(client=None, path=None, now=None, sprint_path=None):
         if client:
             issues = client.search(JQL, FIELDS, limit=LIMIT)
             data.update(ranks={i["key"].upper(): issue_rank(i) for i in issues if i.get("key")},
-                        sprint=sprint_start(issues), fetched=data["tried"])
+                        sprint=sprint_start(issues), fetched=data["tried"],
+                        truncated=len(issues) >= LIMIT)  # 한 쪽만 읽음. 우선순위순이라 잘려도 낮은 것부터 빠짐
             if data["sprint"]:
                 write_sprint(data["sprint"], sprint_path)
             ok = True

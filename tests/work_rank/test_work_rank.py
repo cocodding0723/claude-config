@@ -50,6 +50,15 @@ class RankTest(unittest.TestCase):
         self.assertEqual(wr.rank("/ws/sprint-20261215/fix-lrm-1-boot", data), 1)
         self.assertEqual(wr.rank("refactor/LRM-2-x", data), 2)
 
+    def test_sprint_start_local_date(self):
+        os.environ["TZ"] = "Asia/Seoul"
+        import time
+        time.tzset()
+        self.addCleanup(time.tzset)
+        self.addCleanup(os.environ.pop, "TZ")
+        sp = [{"state": "active", "startDate": "2026-12-14T23:00:00.000Z"}]
+        self.assertEqual(wr.sprint_start([issue("LRM-1", sprint=sp)]), "20261215")
+
     def test_jira_down_keeps_last(self):
         wr.refresh(FakeJira([issue("LRM-2", sprint=ACTIVE)]), self.path, now=100, sprint_path=os.path.join(self.d.name, "s"))
         self.assertFalse(wr.refresh(FakeJira(fail=True), self.path, now=200))
