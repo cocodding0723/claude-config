@@ -29,6 +29,10 @@ def _open(req, timeout):
     return urllib.request.urlopen(req, timeout=timeout, context=_tls_context())
 
 
+# 작업 순위 맨 앞 라벨(work_rank.OVERRIDE_LABEL). 봇이 붙이면 자기 순위를 자기가 정하게 됨
+OVERRIDE_LABEL = "우선"
+
+
 class JiraError(Exception):
     pass
 
@@ -68,6 +72,8 @@ class Jira:
             fields["assignee"] = {"accountId": c["assignee"]}
         if c.get("parent"):
             fields["parent"] = {"key": c["parent"]}
+        if OVERRIDE_LABEL in (labels or []):
+            raise JiraError(f"'{OVERRIDE_LABEL}' 라벨은 사람만 붙임(작업 순위 맨 앞 지정) — 라벨에서 빼고 다시 발급")
         if labels:
             fields["labels"] = list(labels)
         out = self._call("/rest/api/2/issue", json.dumps({"fields": fields}).encode(), "application/json")

@@ -89,4 +89,7 @@ done
 w nb "$BASE,\"status\":\"진행 중\",\"parent\":{\"key\":\"LRM-10\",\"reason\":\"r\"},\"evidence\":{\"workspace\":\"fix-LRM-5\"}"
 out=$(run pre "$W/nb.json"); echo "$out" | grep -q '통과' && ok "pre: 작업 공간 근거 + 진행 중 통과" || ko "pre 작업 공간" "$out"
 
+# ④ 사람 전용 '우선' 라벨은 봇 발급에서 거부
+w lb "$BASE,\"parent\":{\"key\":\"LRM-10\",\"reason\":\"r\"},\"labels\":[\"우선\"]"
+out=$(run pre "$W/lb.json"); [ $? = 1 ] && echo "$out" | grep -q '사람만' && ok "pre: 우선 라벨 거부" || ko "우선 라벨" "$out"
 printf '\n%d 통과, %d 실패\n' "$PASS" "$FAIL"; [ "$FAIL" = 0 ]
