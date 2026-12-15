@@ -41,7 +41,7 @@ BUG_TYPES = {"Bug", "버그"}
 STAGE_TSV = os.environ.get("LRM_PROJECT_STAGE") or os.path.join(HERE, "..", "project_stage.tsv")
 PROJECT = "lrm"  # 키 패턴이 LRM 하나라 단계도 이 프로젝트 줄만 봄
 HOTFIX_RE = re.compile(r"(?:^|[\s/])hotfix[/-]")
-KEY_RE = re.compile(r"\bLRM-\d+\b", re.I)
+KEY_RE = re.compile(r"(?<![A-Za-z0-9])LRM-\d+(?!\d)", re.I)  # 밑줄은 경계로 봄(feat_LRM-1_x)
 # 키 없을 때 보조. 브랜치 접두어 → 순위
 BRANCH_RANK = {"fix": 3, "feat": 3, "feature": 3, "chore": 3, "ci": 3, "refactor": 4, "docs": 4}
 BRANCH_RE = re.compile(r"(?:^|[\s/])(" + "|".join(BRANCH_RANK) + r")[/-]")
