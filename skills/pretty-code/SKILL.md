@@ -26,6 +26,13 @@ description: 연애혁명 키우기 C# 코드를 "검수자가 빨리 읽고 믿
 - 읽기 전용 노출은 생성자에서 한 번 만들어 보관한다. 바뀜만 받을 땐 `BindChanges`, 같은 값도 알려야 하면 번호(`ChangeCount`).
 - 화면 진행자는 `DisposableBag` 으로 구독을 갖고 닫힐 때 해제한다. 재사용 화면은 열 때마다 새 묶음.
 
+### UI 프리팹 (12-15, 정본: [UI 리소스 관리 가이드](https://basakansoft.atlassian.net/wiki/spaces/COMMON/pages/51675209/UI)·게임 저장소 CLAUDE.md)
+
+- 종류: Slot·Button·Tooltip·Label·Overlay·Dialog·View·Element·Hud·BottomSheet(Fx 는 결정 대기). 파일 `(기능명)(종류)_(추가설명).prefab`, 오브젝트 `(종류)_(기능명)_(추가설명)`, `GameObject`·`Image (1)` 같은 기본 이름 금지.
+- 폴더: `UI_Prefab/<기능>/`, 공용 원본 `UI_Prefab/Common`, 아틀라스 `UI_Prefab/Atlas`.
+- 재사용: Common 원본은 복제·평시 수정 없이 Prefab Variant 로(팝업 = CommonDialog Variant, 버튼 = 기존 버튼 프리팹).
+- 점검: 실행 중 `AddComponent` 금지 — 필요한 컴포넌트는 프리팹·Variant 에 미리 붙이고 `[SerializeField]` 로 받는다.
+
 ### 리팩토링 진행 기준
 
 - **검증 가능한 단위로 쪼갠다.** 바꾸기 하나 → 컴파일·관련 테스트 → 다음 바꾸기. 묶어서 한 번에 확인하지 않는다.
