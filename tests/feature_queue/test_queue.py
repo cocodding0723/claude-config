@@ -35,7 +35,7 @@ class QueueTest(unittest.TestCase):
     def ranks(self, ranks):
         # 시도 시각을 먼 미래로 둬 실제 Jira 를 부르지 않음
         with open(self.p("rank.json"), "w") as f:
-            json.dump({"ranks": ranks, "tried": 1e12}, f)
+            json.dump({"ranks": ranks, "tried": 1e12, "fetched": 1}, f)
 
     def p(self, *parts):
         return os.path.join(self.d, *parts)
@@ -102,13 +102,16 @@ class QueueTest(unittest.TestCase):
         self.assertEqual([c.split("--slug ")[1] for c in self.calls("open")], ["bug", "spr", "low"])
 
     def test_side_rank_cap(self):
+        # 실제 캐시에는 4순위가 없음: 4순위는 브랜치 유형(refactor)으로 정해지고, 미완료 키는 3으로 캐시에 있음
         self.merged([pr(10, "[LRM-1040] 분류표")])
-        self.write_table([(f"r{i}", f"LRM-{i}", "refactor") for i in range(1, 5)])
-        self.ranks({f"LRM-{i}": 4 for i in range(1, 5)})
+        self.write_table([(f"r{i}", f"LRM-{i}", "refactor") for i in range(1, 6)])
         self.assertEqual(self.run_once(), 0)
         self.assertEqual(len(self.calls("open")), 3)
         self.assertIn("4순위 동시 상한", self.line("r4"))
-        self.ranks({f"LRM-{i}": 4 for i in range(2, 5)})  # LRM-1 완료
+        self.ranks({f"LRM-{i}": 3 for i in range(1, 6)})  # 열린 3개 모두 미완료
+        self.run_once()
+        self.assertEqual(len(self.calls("open")), 3)
+        self.ranks({f"LRM-{i}": 3 for i in range(2, 6)})  # LRM-1 완료
         self.run_once()
         self.assertEqual(len(self.calls("open")), 4)
 
