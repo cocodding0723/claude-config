@@ -375,13 +375,13 @@ def work_rank(text):
     try:
         sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
         import work_rank as wr
-        return wr.rank(text)
+        return wr.rank(text, fallback=False)
     except Exception:  # noqa: BLE001
         return 0
 
 
 def resolve_tier(name, env=os.environ, ctx=None, ranker=None):
-    """명시 등급 > 우선 요청 > Jira 순위 > 현재 스프린트 작업 > 프로젝트 원본 > maint. 명시 nightly·maint(memprobe 등)는 순위보다 앞서 적용"""
+    """명시 등급 > 우선 요청 > Jira 키 순위 > 현재 스프린트 작업 > 프로젝트 원본 > maint. 브랜치 유형 보조 판정은 쓰지 않음(스프린트·프로젝트 표를 가림)"""
     t = env.get("LRM_SLOT_TIER", "")
     if t in TIERS:
         return t

@@ -178,6 +178,15 @@ class QueueTest(unittest.TestCase):
                 self.assertEqual(ur.resolve_tier("ui:render", {"LRM_SLOT_TIER": "nightly", "LRM_SLOT_PRIORITY": "1"}), "nightly")
 
 
+class BranchFallbackTest(unittest.TestCase):
+    def test_branch_type_does_not_hide_sprint(self):
+        import work_rank as wr
+        with mock.patch.object(wr, "cached", return_value={"ranks": {}}):
+            env = {"LRM_SPRINT_DATE": "20261215"}
+            self.assertEqual(ur.resolve_tier("x", env, ctx="/ws sprint-20261215/feat-LRM-7-a"), "sprint")
+            self.assertEqual(ur.resolve_tier("x", {"LRM_SPRINT_DATE": "1"}, ctx="/ws/docs refactor/a"), "maint")
+
+
 class BusyTest(unittest.TestCase):
     """12-07: Unity 0개인데 래퍼만 살아 있는 자리 4개가 '사용 중'으로 세어져 녹화가 막힘"""
 

@@ -62,6 +62,7 @@ class RankTest(unittest.TestCase):
         self.assertEqual(wr.rank("/ws/x refactor/LRM-9-old", data), 4)
         self.assertEqual(wr.rank("/ws/x chore/ci-cache", data), 3)
         self.assertEqual(wr.rank("memprobe", data), 0)
+        self.assertEqual(wr.rank("/ws/x refactor/LRM-9-old", data, fallback=False), 0)
 
     def test_live_hotfix_first(self):
         data = {"ranks": {"LRM-5": 3}}

@@ -165,13 +165,13 @@ def stage(project=PROJECT, path=None):
     return next((r[1] for r in rows if len(r) > 1 and r[0] == project), "dev")
 
 
-def rank(name, data=None, stage_of=stage):
-    """작업 이름 → 순위 1~4, 모르면 0. 키가 여럿이면 가장 높은 순위. 라이브 단계 hotfix 는 무조건 1"""
+def rank(name, data=None, stage_of=stage, fallback=True):
+    """작업 이름 → 순위 1~4, 모르면 0. 키가 여럿이면 가장 높은 순위. 라이브 단계 hotfix 는 무조건 1. fallback=False 면 브랜치 보조 판정 안 함"""
     if HOTFIX_RE.search(name) and stage_of() == "live":
         return 1
     data = cached() if data is None else data
     found = [data["ranks"][k.upper()] for k in KEY_RE.findall(name) if k.upper() in data["ranks"]]
-    return min(found) if found else branch_rank(name)
+    return min(found) if found else (branch_rank(name) if fallback else 0)
 
 
 def main(argv):
