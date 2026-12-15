@@ -63,6 +63,19 @@ class RankTest(unittest.TestCase):
         self.assertEqual(wr.rank("/ws/x chore/ci-cache", data), 3)
         self.assertEqual(wr.rank("memprobe", data), 0)
 
+    def test_live_hotfix_first(self):
+        data = {"ranks": {"LRM-5": 3}}
+        self.assertEqual(wr.rank("hotfix/LRM-5-crash", data, stage_of=lambda: "live"), 1)
+        self.assertEqual(wr.rank("hotfix/LRM-5-crash", data, stage_of=lambda: "dev"), 3)
+
+    def test_stage_table(self):
+        p = os.path.join(self.d.name, "s.tsv")
+        with open(p, "w") as f:
+            f.write("#project\tstage\nlrm\tlive\n")
+        self.assertEqual(wr.stage("lrm", p), "live")
+        self.assertEqual(wr.stage("other", p), "dev")
+        self.assertEqual(wr.stage("lrm"), "dev")  # 저장소 표
+
 
 if __name__ == "__main__":
     unittest.main()

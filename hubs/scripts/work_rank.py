@@ -6,13 +6,13 @@
   2 현재 스프린트 소속 티켓
   3 개발 도구·CI, 스프린트 밖 기능·버그
   4 따로 떨어진 리팩터링·문서
-작업 이름(브랜치·작업 공간 경로)의 LRM 키로 찾고, 키가 없거나 캐시에 없으면 브랜치 유형으로 보조 판정. 그것도 없으면 0(모름).
+라이브 단계(hubs/project_stage.tsv)면 hotfix 브랜치가 맨 위. 작업 이름(브랜치·작업 공간 경로)의 LRM 키로 찾고, 키가 없거나 캐시에 없으면 브랜치 유형으로 보조 판정. 그것도 없으면 0(모름).
 
 사용:
   work_rank.py rank <작업 이름>   순위 한 줄(0 = 모름)
   work_rank.py refresh            Jira 를 다시 읽어 캐시·스프린트 시작일 파일 갱신. 실패면 종료 1, 캐시는 그대로
 환경: LRM_WORK_RANK_CACHE(캐시 파일, 기본 ~/.config/lrm-hubs/work-rank.json) LRM_SPRINT_FILE(스프린트 시작일 파일)
-      LRM_JIRA_CONF·LRM_JIRA_ENV(Jira 주소·인증 파일. board_sweep 과 같은 파일)
+      LRM_PROJECT_STAGE(단계 표) LRM_JIRA_CONF·LRM_JIRA_ENV(Jira 주소·인증 파일. board_sweep 과 같은 파일)
 """
 import json
 import os
@@ -36,6 +36,9 @@ TTL_S = 1800  # 캐시 수명. 마지막 시도 기준이라 Jira 가 죽어도 
 LIMIT = 100
 URGENT = {"Highest", "High"}
 BUG_TYPES = {"Bug", "버그"}
+STAGE_TSV = os.environ.get("LRM_PROJECT_STAGE") or os.path.join(HERE, "..", "project_stage.tsv")
+PROJECT = "lrm"  # 키 패턴이 LRM 하나라 단계도 이 프로젝트 줄만 봄
+HOTFIX_RE = re.compile(r"(?:^|[\s/])hotfix[/-]")
 KEY_RE = re.compile(r"\bLRM-\d+\b", re.I)
 # 키 없을 때 보조. 브랜치 접두어 → 순위
 BRANCH_RANK = {"fix": 3, "feat": 3, "feature": 3, "chore": 3, "ci": 3, "refactor": 4, "docs": 4}
@@ -152,8 +155,20 @@ def branch_rank(name):
     return BRANCH_RANK[m.group(1)] if m else 0
 
 
-def rank(name, data=None):
-    """작업 이름 → 순위 1~4, 모르면 0. 키가 여럿이면 가장 높은 순위"""
+def stage(project=PROJECT, path=None):
+    """dev | live. 표에 없으면 dev"""
+    try:
+        with open(path or STAGE_TSV, encoding="utf-8") as f:
+            rows = [ln.rstrip("\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
+    except OSError:
+        return "dev"
+    return next((r[1] for r in rows if len(r) > 1 and r[0] == project), "dev")
+
+
+def rank(name, data=None, stage_of=stage):
+    """작업 이름 → 순위 1~4, 모르면 0. 키가 여럿이면 가장 높은 순위. 라이브 단계 hotfix 는 무조건 1"""
+    if HOTFIX_RE.search(name) and stage_of() == "live":
+        return 1
     data = cached() if data is None else data
     found = [data["ranks"][k.upper()] for k in KEY_RE.findall(name) if k.upper() in data["ranks"]]
     return min(found) if found else branch_rank(name)
