@@ -10,8 +10,8 @@
 
 사용:
   work_rank.py rank <작업 이름>   순위 한 줄(0 = 모름)
-  work_rank.py refresh            Jira 를 다시 읽어 캐시 갱신. 실패면 종료 1, 캐시는 그대로
-환경: LRM_WORK_RANK_CACHE(캐시 파일, 기본 ~/.config/lrm-hubs/work-rank.json)
+  work_rank.py refresh            Jira 를 다시 읽어 캐시·스프린트 시작일 파일 갱신. 실패면 종료 1, 캐시는 그대로
+환경: LRM_WORK_RANK_CACHE(캐시 파일, 기본 ~/.config/lrm-hubs/work-rank.json) LRM_SPRINT_FILE(스프린트 시작일 파일)
       LRM_JIRA_CONF·LRM_JIRA_ENV(Jira 주소·인증 파일. board_sweep 과 같은 파일)
 """
 import json
@@ -23,6 +23,8 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 
+# 스프린트 시작일 파일. feature_open.sh·unity_res 가 읽음. Jira 현재 스프린트로 덮어 손으로 고치지 않게 함
+SPRINT_FILE = os.environ.get("LRM_SPRINT_FILE") or os.path.expanduser("~/.config/lrm-hubs/sprint-start")
 CACHE = os.environ.get("LRM_WORK_RANK_CACHE") or os.path.expanduser("~/.config/lrm-hubs/work-rank.json")
 JIRA_CONF = os.environ.get("LRM_JIRA_CONF") or "~/.config/lrm-hubs/qa-bot.json"
 JIRA_ENV = os.environ.get("LRM_JIRA_ENV") or "~/.config/lrm-hubs/slack-bot.env"
@@ -99,7 +101,22 @@ def save(data, path=None):
     os.replace(tmp, path)
 
 
-def refresh(client=None, path=None, now=None):
+def write_sprint(day, path=None):
+    """시작일이 바뀌었을 때만 파일을 씀"""
+    path = path or SPRINT_FILE
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read().strip() == day:
+                return False
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(day + "\n")
+    return True
+
+
+def refresh(client=None, path=None, now=None, sprint_path=None):
     """Jira → 캐시. 성공 True. 실패해도 시도 시각은 남겨 TTL 동안 다시 부르지 않음(대기 루프가 5초마다 부름)"""
     data = load(path)
     data["tried"] = now or time.time()
@@ -110,6 +127,8 @@ def refresh(client=None, path=None, now=None):
             issues = client.search(JQL, FIELDS, limit=LIMIT)
             data.update(ranks={i["key"].upper(): issue_rank(i) for i in issues if i.get("key")},
                         sprint=sprint_start(issues), fetched=data["tried"])
+            if data["sprint"]:
+                write_sprint(data["sprint"], sprint_path)
             ok = True
     except Exception:  # noqa: BLE001 — 네트워크·인증 오류 모두 마지막 값 유지
         ok = False

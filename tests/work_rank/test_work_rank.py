@@ -41,14 +41,17 @@ class RankTest(unittest.TestCase):
 
     def test_refresh_and_rank_by_key(self):
         jira = FakeJira([issue("LRM-1", "High", "Bug"), issue("LRM-2", sprint=ACTIVE)])
-        self.assertTrue(wr.refresh(jira, self.path, now=100))
+        sp = os.path.join(self.d.name, "sprint-start")
+        self.assertTrue(wr.refresh(jira, self.path, now=100, sprint_path=sp))
         data = wr.load(self.path)
         self.assertEqual(data["sprint"], "20261215")
+        with open(sp) as f:
+            self.assertEqual(f.read().strip(), "20261215")
         self.assertEqual(wr.rank("/ws/sprint-20261215/fix-lrm-1-boot", data), 1)
         self.assertEqual(wr.rank("refactor/LRM-2-x", data), 2)
 
     def test_jira_down_keeps_last(self):
-        wr.refresh(FakeJira([issue("LRM-2", sprint=ACTIVE)]), self.path, now=100)
+        wr.refresh(FakeJira([issue("LRM-2", sprint=ACTIVE)]), self.path, now=100, sprint_path=os.path.join(self.d.name, "s"))
         self.assertFalse(wr.refresh(FakeJira(fail=True), self.path, now=200))
         data = wr.load(self.path)
         self.assertEqual(data["ranks"], {"LRM-2": 2})
