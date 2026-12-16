@@ -10,7 +10,13 @@ CODES = [
     (re.compile(r"\bP[0-3]\b"), "우선순위 기호(P0~P3)"),
     (re.compile(r"\bD-[A-Z][A-Z0-9]{2,}\b"), "결정 번호(D-…)"),
     (re.compile(r"\b[0-9a-f]{40}\b"), "40자 커밋 해시"),
+    (re.compile(r"\S*\.\.\.?HEAD\b|\b(?:origin|upstream)/[\w./-]+\.\.\.?\S+"), "커밋 범위"),
+    (re.compile(r"/Users/\S+|/private/\S+|/tmp/\S+|(?<![\w/])~/\S+|\.scratch\b"), "로컬 경로"),
+    (re.compile(r"orca_session_id\S*|\bsession[_ ]?id\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "세션 ID"),
 ]
+HASH = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,12}\b")
+BLANK = re.compile(r"진행 중|미정|\bTBD\b|\bTODO\b|(?:^|[—:]\s*)\?\s*$", re.M)
+BLOCK_END = re.compile(r"</(?:paragraph|listItem|cell)>")
 ABBR = re.compile(r"\b[A-Z]{2,6}\b")
 COMMON = {"PR", "UI", "AI", "CI", "QA", "API", "URL", "PUML", "PNG", "GIF", "MP4", "OK", "FAIL", "PASS", "ID", "PC", "iOS", "AOS", "DEV"}
 ABBR_MAX = 6
@@ -27,7 +33,7 @@ def body_without_refs(text, heads):
             cut.append((start, stop))
     for s, e in sorted(cut, reverse=True):
         keep = keep[:s] + keep[e:]
-    return TAG.sub(" ", keep)
+    return TAG.sub(" ", BLOCK_END.sub("\n", keep))
 
 
 def fails(text, heads, summary):
@@ -38,6 +44,12 @@ def fails(text, heads, summary):
         m = rx.search(body)
         if m:
             out.append(f"쉬운 말: 본문에 {name} '{m.group(0)}' — 풀어 쓰거나 맨 아래 참고 절로 옮긴다")
+    hashes = sorted(set(HASH.findall(body)))
+    if len(hashes) >= 2:
+        out.append(f"쉬운 말: 본문에 커밋 해시 나열({', '.join(hashes[:3])}…) — 무엇이 바뀌었는지 말로, 해시는 참고 절로")
+    m = BLANK.search(body)
+    if m:
+        out.append(f"빈 칸: '{m.group(0).strip()}' — 결과를 채우거나 '없음 — 이유'로. 끝나지 않은 일은 미확인·위험 절에 확인 방법과 함께")
     abbr = sorted({a for a in ABBR.findall(body) if a not in COMMON})
     if len(abbr) > ABBR_MAX:
         out.append(f"쉬운 말: 영어 약어 {len(abbr)}종({', '.join(abbr[:8])}…) — {ABBR_MAX}종 이하로, 처음 나올 때 풀어 쓴다")

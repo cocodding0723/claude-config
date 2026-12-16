@@ -59,6 +59,7 @@ SHOT_RE = re.compile(r"<(?:image|img)\b[^>]*>|!\[[^\]]*\]\(blob/[^)]*\)|<embed\b
 VIDEO_RE = re.compile(r"\[([^\]]*)\]\([^)\s]+\.(?:mp4|mov|webm|gif)\)|<[^>]*=['\"][^'\"]+\.(?:mp4|mov|webm|gif)['\"][^>]*>([^<]{0,80})", re.I)
 BEFORE_RE = re.compile(r"이전|전\b|전[·/ ]|before", re.I)
 AFTER_RE = re.compile(r"이후|[·/ ]후|^후|after", re.I)
+RECORDING_RE = re.compile(r"녹화(?![ \t]*없음)")
 NO_SCREEN_RE = re.compile(r"화면 변경 없음:[ \t]*(\S.{4,})")
 
 
@@ -150,6 +151,8 @@ def check(spec, kind, text):
         fails.append("PUML 이 코드 블록 글자로 들어 있음 — puml_widget.py 도식.puml --title … --caption … 출력으로 그림 위젯을 넣고 코드 블록은 지운다")
     if kind == "change":
         fails += screen_fails(text)
+    if kind in PLAIN_KINDS and RECORDING_RE.search(flat(text)) and not VIDEO_RE.search(text):
+        fails.append("녹화를 말하지만 영상이 없음 — 녹화 파일(mp4·mov·webm·gif)을 올려 링크하거나 '녹화 없음 — 이유'로")
     if got < need and not NO_DIAGRAM_RE.search(flat(text)):
         fails.append(f"PUML 도식 {got}개 — {k['name']}은 {need}개 이상. puml_widget.py 도식.puml --title … --caption … 출력을 batch 로 넣거나, "
                      "정말 필요 없으면 본문에 '도식 생략: 사유' 한 줄")

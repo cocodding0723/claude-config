@@ -122,5 +122,16 @@ chg "" | run check --kind change --doc https://claude.ai/artifact/4TaJYhqvaEyt45
 grep -q "검사 실패" <<<"$(why 4TaJYhqvaEyt45fiic2fUT)" && ok "--doc 로 실패 기록" || ko "실패 기록" "$(why 4TaJYhqvaEyt45fiic2fUT)"
 grep -q "기록 없음" <<<"$(why zzzzzzzzzzzz)" && ok "기록 없는 문서는 사유" || ko "기록 없음" ""
 
+# 오너 점검(12-16 항목 792): 커밋 범위·해시 나열·로컬 경로·세션 ID·빈 칸·영상 없는 녹화
+for bad in "origin/dev..HEAD 범위" "a1b2c3d e4f5a6b 커밋" "/Users/me/x.md 파일" "~/.scratch/a 파일" "orca_session_id:e7ba 세션" "스모크 — 진행 중" "결과 미정" $'결과\n\n?'; do
+  out=$(rep 없음 "$bad" "" | run check --kind report -); rc=$?
+  [ $rc = 1 ] && grep -Eq "쉬운 말|빈 칸" <<<"$out" && ok "본문 거부: ${bad:0:14}" || ko "본문 거부 ${bad:0:14}" "$out"
+done
+rep 없음 "결정할 것: A 로 할까?" "" | run check --kind report - >/dev/null && ok "문장 속 물음표는 통과" || ko "문장 물음표" "실패함"
+out=$(rep 없음 "에디터 녹화로 확인" "" | run check --kind report -); rc=$?
+[ $rc = 1 ] && grep -q "영상이 없음" <<<"$out" && ok "영상 없는 녹화 언급 실패" || ko "녹화 언급" "$out"
+rep 없음 "[에디터 녹화](https://x.test/a.mp4)" "" | run check --kind report - >/dev/null && ok "녹화 영상 링크 있으면 통과" || ko "녹화 링크" "실패함"
+rep 없음 "녹화 없음 — 화면 변경 없음" "" | run check --kind report - >/dev/null && ok "녹화 없음 사유는 통과" || ko "녹화 없음" "실패함"
+
 printf '\n통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
