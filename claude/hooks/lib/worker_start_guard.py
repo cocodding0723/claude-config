@@ -35,40 +35,59 @@ def orca(args):
         return None
 
 
-SEPS = re.compile(r"\s*(?:;|&&|\|\||\||\n)\s*")
+SEPS = {";", "&&", "||", "|", "&", "\n"}
+LEAD = {"bash", "sh", "zsh", "env", "exec", "nohup", "command", "time"}
+
+
+def split_cmds(cmd):
+    lex = shlex.shlex(cmd.replace("\\\n", " "), posix=True, punctuation_chars=";&|")
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    parts, cur = [], []
+    for t in lex:
+        if t in SEPS or set(t) <= set(";&|\n"):
+            parts.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    parts.append(cur)
+    return [p for p in parts if p]
+
+
+def head(toks):
+    i = 0
+    while i < len(toks) and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[i]) or toks[i] in LEAD):
+        i += 1
+    return i
 
 
 def parse_one(toks):
-    for i, t in enumerate(toks):
-        start = None
-        if t == "orchestration" and i + 1 < len(toks) and toks[i + 1] == "worker-start":
-            start = i + 2
-        elif t.endswith("worker_start.sh"):
-            start = toks.index("--", i) + 1 if "--" in toks[i:] else len(toks)
-        if start is None:
-            continue
-        opts, j = {}, start
-        while j < len(toks):
-            if toks[j].startswith("--") and j + 1 < len(toks) and not toks[j + 1].startswith("--"):
-                opts[toks[j][2:]] = toks[j + 1]
-                j += 2
-            else:
-                j += 1
-        opts["_pre"] = " ".join(toks[:i])
-        return opts
-    return None
+    i = head(toks)
+    if i >= len(toks) or "--help" in toks:
+        return None
+    t = toks[i]
+    if t.endswith("orca") and toks[i + 1:i + 3] == ["orchestration", "worker-start"]:
+        start = i + 3
+    elif t.endswith("worker_start.sh") and "--" in toks[i:]:
+        start = toks.index("--", i) + 1
+    else:
+        return None
+    opts, j = {}, start
+    while j < len(toks):
+        if toks[j].startswith("--") and j + 1 < len(toks) and not toks[j + 1].startswith("--"):
+            opts[toks[j][2:]] = toks[j + 1]
+            j += 2
+        else:
+            j += 1
+    opts["_pre"] = " ".join(toks[:i])
+    return opts
 
 
 def parse(cmd):
-    out = []
-    for part in SEPS.split(cmd):
-        try:
-            o = parse_one(shlex.split(part))
-        except ValueError:
-            continue
-        if o is not None:
-            out.append(o)
-    return out
+    try:
+        return [o for o in map(parse_one, split_cmds(cmd)) if o is not None]
+    except ValueError:
+        return []
 
 
 def caller(cwd, trees):
@@ -99,19 +118,33 @@ def live_paths(workers):
     return {(w.get("workspace") or "").split("::")[-1] for w in workers or [] if w.get("liveness") in LIVE}
 
 
-def target(sel, trees):
+def repo_name(sel, trees):
+    if not sel:
+        return ""
+    kind, _, val = sel.partition(":")
+    if not val:
+        return sel
+    if kind == "path":
+        return os.path.basename(val.rstrip("/"))
+    if kind == "id":
+        return next((w.get("repo", "") for w in trees or [] if w.get("repoId") == val), val)
+    return val
+
+
+def target(sel, trees, repo):
     if not sel or ":" not in sel:
         return {}
     kind, val = sel.split(":", 1)
     for w in trees or []:
         if kind == "path" and w.get("path") == val:
             return w
-        if kind == "branch" and (w.get("branch") or "").removeprefix("refs/heads/") == val:
+        if kind == "branch" and (w.get("branch") or "").removeprefix("refs/heads/") == val \
+                and (not repo or w.get("repo") == repo):
             return w
     return {}
 
 
-def check(o, cwd, hour, workers, trees):
+def check(o, cwd, hour, workers, trees, links_of):
     spec = o.get("spec", "") + " " + o.get("task-title", "")
     sel = o.get("worktree", "")
     night = hour in NIGHT_HOURS or any(w in spec for w in NIGHT_WORDS)
@@ -120,22 +153,26 @@ def check(o, cwd, hour, workers, trees):
     msgs = []
     item = o.get("item") or (re.search(r"항목\s*(\d+)", spec) or [None, None])[1]
     if item:
-        show = orca(["bot", "item", "show", str(item)]) or {}
-        links = (show.get("item") or {}).get("links") or []
+        links = links_of(item)
         ids = {w.get("dispatchId") for w in workers}
         busy = [lk for lk in links if lk.get("kind") == "dispatch" and (lk.get("latest") in ids or lk.get("ref") in ids)]
         if busy:
             msgs.append(f"항목 {item} 에 살아 있는 작업자({busy[0].get('latest') or busy[0].get('ref')})가 있음 — 새로 띄우지 말고 그 작업자에게 send 로 지시")
-    tw = target(sel, trees)
+    me = caller(cwd, trees)
+    want = repo_name(o.get("repo"), trees) or me.get("repo", "")
+    tw = target(sel, trees, want)
     if tw.get("path") in live:
         msgs.append(f"작업 공간 {tw['path']} 에 살아 있는 작업자가 있음 — 같은 브랜치에 둘째 작업자 금지")
     if sel != "current" and not any(w in spec for w in READ_ONLY):
-        me = caller(cwd, trees)
         bot = me.get("bot")
-        repo = tw.get("repo") or (o.get("repo") or "").split(":")[-1] or me.get("repo", "")
+        repo = tw.get("repo") or want
         if bot in NO_CODE_BOTS and repo in OWNER_OF:
             msgs.append(f"{bot} 은 코드를 고치지 않는 봇 — {repo} 수정 작업은 {OWNER_OF[repo]} 에게 넘김")
     return msgs, night or override
+
+
+def item_links(n):
+    return ((orca(["bot", "item", "show", str(n)]) or {}).get("item") or {}).get("links") or []
 
 
 def judge(cmd, cwd, hour):
@@ -146,7 +183,7 @@ def judge(cmd, cwd, hour):
     trees = (orca(["worktree", "ps", "--since", "1d"]) or {}).get("worktrees")
     msgs, soft = [], True
     for o in cmds:
-        m, s = check(o, cwd, hour, workers, trees)
+        m, s = check(o, cwd, hour, workers, trees, item_links)
         if m:
             msgs += m
             soft = soft and s

@@ -7,7 +7,7 @@ SB=$(mktemp -d); trap 'rm -rf "$SB"' EXIT
 cat > "$SB/fx.json" <<'J'
 {"orchestration worker-list --terminal-state active --limit 100":{"workers":[{"dispatchId":"ctx_live","liveness":"live","workspace":"r::/w/drum"},{"dispatchId":"ctx_old","liveness":"exited","workspace":"r::/w/old"}]},
  "orchestration worker-list --terminal-state retained --limit 100":{"workers":[]},
- "worktree ps --since 1d":{"worktrees":[{"path":"/w/bots/dev","bot":"개발짱짱짱","repo":"Bots"},{"path":"/w/drum","branch":"refs/heads/fix/a","repo":"LoveRevolutionMaker","bot":"개발짱짱짱"},{"path":"/w/design","bot":"설계구조짱짱짱","repo":"LoveRevolutionMaker"},{"path":"/w/game2","repo":"LoveRevolutionMaker"},{"path":"/w/cc","repo":"claude-config"}]},
+ "worktree ps --since 1d":{"worktrees":[{"path":"/w/bots/dev","bot":"개발짱짱짱","repo":"Bots"},{"path":"/w/drum","branch":"refs/heads/fix/a","repo":"LoveRevolutionMaker","bot":"개발짱짱짱"},{"path":"/w/design","bot":"설계구조짱짱짱","repo":"LoveRevolutionMaker"},{"path":"/w/game2","repo":"LoveRevolutionMaker"},{"path":"/w/cc","repo":"claude-config","repoId":"cc1"},{"path":"/w/ccfix","branch":"refs/heads/fix/a","repo":"claude-config"}]},
  "bot item show 771":{"item":{"links":[{"kind":"dispatch","ref":"ctx_a","latest":"ctx_live"}]}},
  "bot item show 5":{"item":{"links":[{"kind":"dispatch","ref":"ctx_old","latest":"ctx_old"}]}}}
 J
@@ -29,4 +29,13 @@ exp "worker_start.sh 경유도 거부" "hubs/scripts/worker_start.sh --role buil
 exp "한 명령 둘째 worker-start 도 검사" "$W --item 771 --worktree current --spec a; $W --item 5 --worktree current --spec b" /w/design deny
 exp "path: 대상 저장소로 담당 판단(Bots cwd → 게임 작업 공간)" "$W --worktree path:/w/game2 --spec 고침" /w/bots/dev deny
 exp "path: 대상이 claude-config 면 통과" "$W --worktree path:/w/cc --spec 고침" /w/drum pass
+exp "여러 줄·구분자 든 명세도 검사" "$W --item 771 --worktree current --spec \"1. 수정; a | b
+2. 시험\"" /w/design deny
+exp "줄 이음 명령도 검사" "$W \\
+ --item 771 --worktree current --spec x" /w/design deny
+exp "--repo path: 선택자 해석" "$W --repo path:/p/LoveRevolutionMaker --worktree new-child --spec 고침" /w/bots/dev deny
+exp "--repo id: 선택자 해석(claude-config 통과)" "$W --repo id:cc1 --worktree new-child --spec 고침" /w/bots/dev pass
+exp "같은 이름 브랜치는 저장소로 가름(claude-config 쪽은 작업자 없음)" "$W --repo name:claude-config --worktree branch:fix/a --spec 읽기 전용" /w/design pass
+exp "스크립트 읽기는 통과" "cat ~/.config/lrm-hubs/worker_start.sh" /w/drum pass
+exp "--help 는 통과" "orca orchestration worker-start --help" /w/drum pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
