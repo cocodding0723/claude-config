@@ -117,7 +117,7 @@ class Conv:
             a["fill"], a["fillOpacity"] = TONE[ft], "0.12"
         else:
             a["fill"] = "none"
-        if stroke and stroke != "none" or kind == "box":
+        if stroke and stroke != "none":
             t = sk if sk in TONE else (ft if ft in TONE else None)
             a["stroke"] = TONE.get(t) or EDGE
             a["strokeWidth"] = fmt((2 if t else 1.25) / self.s)
@@ -131,6 +131,10 @@ class Conv:
 
     def shape(self, el):
         tag = el.tag.replace(SVG, "")
+        st = style(el)
+        clear = num(el.get("fill-opacity") or st.get("fill-opacity"), 1) == 0
+        if clear and (st.get("stroke") or el.get("stroke") or "none") == "none":
+            return ""
         if tag == "rect":
             g = {k: el.get(k) for k in ("x", "y", "width", "height", "rx") if el.get(k)}
             return f"<rect{self.attrs(g)}{self.attrs(self.paint(el, 'box'))}/>"
