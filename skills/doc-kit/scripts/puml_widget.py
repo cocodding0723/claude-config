@@ -194,7 +194,7 @@ class Conv:
 
 def render(puml):
     r = subprocess.run(["plantuml", "-tsvg", "-pipe", "-charset", "UTF-8"], input=open(puml, "rb").read(),
-                       capture_output=True, timeout=120)
+                       capture_output=True, timeout=120, cwd=os.path.dirname(os.path.abspath(puml)))
     if r.returncode != 0 or b"<svg" not in r.stdout:
         sys.exit(f"plantuml 실패: {r.stderr.decode(errors='replace').strip()[:300]} — .puml 문법 확인")
     return r.stdout.decode("utf-8")
