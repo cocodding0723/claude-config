@@ -152,10 +152,8 @@ def live_status(strict: bool = False) -> dict:
                 continue
             try:
                 os.kill(pid, 0)
-            except ProcessLookupError:
-                continue
-            except PermissionError:
-                pass  # 다른 사용자 프로세스지만 살아 있음
+            except OSError:
+                continue  # 없는 pid, 또는 다른 사용자가 재사용한 pid(세션은 모두 같은 사용자)
             out[sid] = s.get("status")
     if strict and (not files or broken):
         raise RuntimeError(f"세션 등록부 못 읽음(파일 {files}개 중 깨짐 {broken}개)")

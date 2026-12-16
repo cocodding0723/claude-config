@@ -59,6 +59,8 @@ class AbandonedTest(unittest.TestCase):
                     cw.live_status(strict=True)
                 os.unlink(os.path.join(d, "sessions", "b.json"))
                 self.assertEqual(cw.live_status(strict=True), {"s1": "idle"})
+                with mock.patch.object(cw.os, "kill", side_effect=PermissionError):
+                    self.assertEqual(cw.live_status(strict=True), {}, "다른 사용자가 재사용한 pid 는 죽은 세션")
 
     def test_working_session_is_not_abandoned(self):
         self.assertEqual(self.run_with([epic(id="a")], [seen(1500, working=True)]), [])
