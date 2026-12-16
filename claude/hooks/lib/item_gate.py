@@ -40,8 +40,8 @@ def why(cmd, events_of):
         texts = [v for f, vs in flags.items() if f in TEXT_FLAGS for v in vs]
         paths = [p for t in texts for p in owner_gate.local_paths(t)]
         if paths:
-            return (f"항목 글에 로컬 경로({paths[0]})가 있음 — 오너 휴대폰에서 열리지 않음. 그림·녹화는 --file 로 붙이거나 "
-                    "Slack 에 올린 주소, 문서는 claude.ai 링크로 바꿔 다시 실행")
+            return (f"항목 글에 로컬 경로({paths[0]})가 있음 — 오너 휴대폰에서 열리지 않음. 그림·녹화·HTML 은 --file 로 붙이고, "
+                    "문서는 claude.ai 문서 링크로 바꿔 다시 실행")
         asking = sub == "set" and num and ("--ask" in flags or "needs-you" in flags.get("--status", []))
         if not asking:
             continue

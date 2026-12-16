@@ -45,7 +45,10 @@ class AskTest(unittest.TestCase):
 
     def test_local_path_denied(self):
         for cmd in ("orca bot item comment 5 --text '녹화 /Users/a/b.mp4'", "orca bot item set 5 --comment '그림 ~/x.png'"):
-            self.assertIn("로컬 경로", self.run_why(cmd, [ev("bot", DOC, 1)]))
+            why = self.run_why(cmd, [ev("bot", DOC, 1)])
+            self.assertIn("로컬 경로", why)
+            self.assertIn("claude.ai 문서 링크", why)
+            self.assertNotIn("Slack", why)
 
     def test_file_attach_and_other_commands_pass(self):
         """야간 병목 금지: 질문 아닌 상태 변경·--file 첨부·다른 명령은 통과"""
