@@ -11,6 +11,8 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECK = os.environ.get("DOC_KIT_CHECK") or os.path.normpath(os.path.join(HERE, "..", "..", "..", "skills", "doc-kit", "scripts", "check.py"))
 FAILED = "❌ 검사 실패"
+CHANGE = os.environ.get("DOC_KIT_CHANGE") or os.path.join(os.path.dirname(CHECK), "change_doc.py")
+CHANGE_MARK = "claude:viewport-fit-sides"
 CLI_VARS = {"$ORCA_CLI_COMMAND", "${ORCA_CLI_COMMAND}"}
 
 
@@ -66,6 +68,16 @@ def meta(text, name):
     return None
 
 
+def change_verdict(path):
+    """change_doc.py 산출물(변경 문서·설계 양식)은 change_doc.py check 로"""
+    try:
+        r = subprocess.run([sys.executable, "-I", CHANGE, "check", path], capture_output=True, text=True, timeout=20)
+        probs = json.loads(r.stdout).get("problems", []) if r.returncode == 1 else []
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return []
+    return [f"{p.get('problem')} — {p.get('fix')}" for p in probs][:6]
+
+
 def verdict(path, cwd):
     """(실패 사유 줄들) — 빈 목록이면 통과"""
     try:
@@ -75,6 +87,8 @@ def verdict(path, cwd):
         return []
     if len(meta(text, "doc-kit-not-doc") or "") >= 5:
         return []
+    if meta(text, CHANGE_MARK):
+        return change_verdict(path)
     try:
         args = [sys.executable, "-I", CHECK] + (["--report"] if meta(text, "doc-kit-kind") == "보고서" else [])
         for opt, name in (("--audience", "doc-kit-audience"), ("--project", "doc-kit-project")):
