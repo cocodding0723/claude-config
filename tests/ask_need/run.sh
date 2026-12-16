@@ -32,4 +32,7 @@ exp "빈 인자는 구분자 아님" "$B --ask '어떻게 할까요?' --context 
 exp "지울까요는 통과" "$B --ask '옛 브랜치를 지울까요?'" pass
 exp "지워도는 통과" "$B --ask '옛 브랜치를 지워도 될까요?'" pass
 exp "보낼까요는 통과" "$B --ask '결과를 기획팀에 보낼까요?'" pass
+exp "제거는 통과" "$B --ask '옛 테이블을 제거할까요?'" pass
+exp "덮어쓰기는 통과" "$B --ask '설정을 덮어쓸까요?'" pass
+exp "나머지는 병합 아님" "$B --ask '나머지는 A 방식으로 할까요?'" warn
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
