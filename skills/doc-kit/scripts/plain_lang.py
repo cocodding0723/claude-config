@@ -15,7 +15,8 @@ CODES = [
     (re.compile(r"orca_session_id\S*|\bsession[_ ]?id\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "세션 ID"),
 ]
 HASH = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,12}\b")
-BLANK = re.compile(r"(?:^|[—:]\s*)(?:\?|진행 중|미정|TBD|TODO)(?=\s*(?:$|[,.(]))", re.M)
+BLANK = re.compile(r"(?:^[ \t]*|[—:]\s*)(?:\?|진행 중|미정|TBD|TODO)(?=\s*(?:$|[,.(]))", re.M)
+URL = re.compile(r"\]\([^)\s]*\)|https?://\S+")
 BLOCK_END = re.compile(r"</(?:paragraph|listItem|cell)>")
 ABBR = re.compile(r"\b[A-Z]{2,6}\b")
 COMMON = {"PR", "UI", "AI", "CI", "QA", "API", "URL", "PUML", "PNG", "GIF", "MP4", "OK", "FAIL", "PASS", "ID", "PC", "iOS", "AOS", "DEV"}
@@ -33,7 +34,7 @@ def body_without_refs(text, heads):
             cut.append((start, stop))
     for s, e in sorted(cut, reverse=True):
         keep = keep[:s] + keep[e:]
-    return TAG.sub(" ", BLOCK_END.sub("\n", keep))
+    return URL.sub(" ", TAG.sub(" ", BLOCK_END.sub("\n", keep)))
 
 
 def fails(text, heads, summary):
