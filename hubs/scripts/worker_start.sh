@@ -39,7 +39,7 @@ ARGV=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --spec) [ $# -ge 2 ] || die "--spec 뒤에 값 필요"
-      SPEC_HEAD=$(printf '%s' "$2" | head -1 | cut -c1-40)
+      SPEC_HEAD=${2%%$'\n'*}; SPEC_HEAD=${SPEC_HEAD:0:40}
       case "$2" in *"[문서 게시]"*) ARGV+=("$1" "$2") ;; *) ARGV+=("$1" "$2"$'\n\n'"$NOTE") ;; esac; shift 2 ;;
     *) ARGV+=("$1"); shift ;;
   esac
@@ -48,5 +48,5 @@ set -- "${ARGV[@]}"
 CMD=("$ORCA" orchestration worker-start "$@" --model "$MODEL" --effort "$EFFORT")
 if [ "$DRY" = 1 ]; then printf '%q ' "${CMD[@]}"; echo; exit 0; fi
 KIND=build; [ "$DIFF" = easy ] && KIND=fix
-python3 "$HERE/work_deadline.py" set --name "작업자 ${SPEC_HEAD:-$ROLE}" --kind "$KIND" ${DEADLINE:+--min "$DEADLINE"} >&2 || echo "경고: 시한 기록 실패 — 작업자는 그대로 띄움" >&2
+python3 "$HERE/work_deadline.py" set --name "worker:$(date +%s)-$$" --show "작업자 ${SPEC_HEAD:-$ROLE}" --kind "$KIND" ${DEADLINE:+--min "$DEADLINE"} >&2 || echo "경고: 시한 기록 실패 — 작업자는 그대로 띄움" >&2
 exec "${CMD[@]}"

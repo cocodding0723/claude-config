@@ -277,36 +277,70 @@ def sprint_rows(data=None, path: str = "") -> list:
     return [sd.Row("red", "스프린트 시작일 파일", f"파일 {local or '없음'} · Jira 현재 {jira} — work_rank.py refresh", key="sprint", tags=["순위 판정 어긋남"])]
 
 
-def overdue_rows(now: float, hubs: "dict | None" = None, alert=None) -> list:
-    """시한 넘긴 작업 → 빨강. 처음 넘긴 회차에 알림 1건(봇 항목 경고, 닫지 않음)"""
+def overdue_rows(now: float, open_hubs=None) -> list:
+    """시한 넘긴 작업 → 빨강 줄만. 닫힌 feat- 허브(열린 코디네이터 목록에 없음)는 뺌. 알림은 deadline_alerts 가 따로"""
     import work_deadline as wd
 
     out = []
     for r in wd.overdue(now):
-        what = wd.over_text(r, now)
-        out.append(sd.Row("red", r["name"], what, key=r["name"], tags=["시한 넘김"]))
-        if wd.mark_alerted(r["name"], now):
-            (alert or deadline_alert)(r["name"], what, (hubs or {}).get(r["name"], ""))
+        if open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs:
+            continue
+        out.append(sd.Row("red", r.get("show") or r["name"], wd.over_text(r), key="work:" + r["name"], tags=["시한 넘김"]))
     return out
 
 
-def deadline_alert(name: str, what: str, board: str) -> None:
-    """hub_report 경고 한 줄(봇 항목으로 옮겨짐). 현황판 진행 칸이 있으면 단계·남은 일을 붙임"""
+def deadline_alerts(now: float, hubs: "dict | None" = None, open_hubs=None, send=None) -> int:
+    """처음 넘긴 시한마다 알림 1건. 전송 성공 뒤에만 alerted 기록(실패하면 다음 회차 재시도)"""
+    import work_deadline as wd
+
+    sent = 0
+    for r in wd.overdue(now):
+        if r.get("alerted") or (open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs):
+            continue
+        if (send or deadline_alert)(r.get("show") or r["name"], wd.over_text(r), (hubs or {}).get(r["name"], "")) and wd.mark_alerted(r["name"], now):
+            sent += 1
+    return sent
+
+
+ALERT_MAX = 380  # hub_report warn 상한(3줄·400자)
+
+
+def deadline_alert(name: str, what: str, board: str, run=None) -> bool:
+    """hub_report 경고 3줄(봇 항목으로 옮겨짐). 종료 코드 0 이면 True"""
     import subprocess
 
-    lines = [f"작업 시한 넘김: {name}", f"- 무엇: {what}"]
-    lines += [ln for ln in board.splitlines() if ln.startswith(("- 지금 단계:", "- 남은 카드:", "- 최근 기록:", "- 막힌 이유:"))]
-    lines.append("- 조치: 이어갈지·시한을 늘릴지(work_deadline.py set --min N)·닫을지 정함. 자동으로 닫지 않음")
+    stage = next((ln[2:] for ln in board.splitlines() if ln.startswith("- 지금 단계:")), "")
+    lines = [f"작업 시한 넘김: {name} — {what}"[:120], (stage or "단계 기록 없음")[:120],
+             "조치: 이어가기·시한 늘리기(work_deadline.py set --min N)·닫기 중 정함"]
+    text = "\n".join(lines)[:ALERT_MAX]
     report = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py")
     hub = name if name.startswith("feat-") else "main"
-    subprocess.run([sys.executable, report, "add", "--hub", hub, "--task", "없음", "--kind", "warn", "--text", "\n".join(lines)],
-                   capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    try:
+        p = (run or subprocess.run)([sys.executable, report, "add", "--hub", hub, "--task", "없음", "--kind", "warn", "--text", text],
+                                    capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return p.returncode == 0
 
 
 def status_sources(hubs: dict, now: float) -> list:
     """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
     return [("진행 스냅샷", snapshot_rows), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now)),
-            ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now, hubs)), ("스프린트", sprint_rows)]
+            ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: deadline_rows(now, hubs)), ("스프린트", sprint_rows)]
+
+
+def deadline_rows(now: float, hubs: dict) -> list:
+    """닫힌 허브·오래된 작업자 시한을 정리하고 줄을 만든 뒤 알림"""
+    import work_deadline as wd
+
+    try:
+        open_hubs = {c["hub"] for c in coord_list(now)}
+    except Exception:  # noqa: BLE001 — 코디네이터 목록을 못 읽으면 닫힘 판정 없이 표시만
+        open_hubs = None
+    wd.prune(now, open_hubs)
+    rows = overdue_rows(now, open_hubs)
+    deadline_alerts(now, hubs, open_hubs)
+    return rows
 
 
 def coord_rows(now: float) -> list:

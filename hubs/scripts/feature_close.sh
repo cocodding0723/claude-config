@@ -165,6 +165,8 @@ if [ -n "$EPIC" ] && [ "$EPIC_STATUS" != closed ]; then
   run thread "기능 스레드 마무리 보고 예약${RESULT:+ (결과 문서 $(basename "$RESULT"))}" python3 "$CFG_HUB_REPORT" "${CLOSE_ARGS[@]}" || :
 fi
 
+run deadline "작업 시한 지움: feat-$SLUG" python3 "$HERE/work_deadline.py" clear --name "feat-$SLUG" || :
+
 # 5 epic 닫기
 if [ -z "$EPIC" ]; then step epic skipped "epic 없음(label $LABEL)"
 elif [ "$EPIC_STATUS" = closed ]; then step epic skipped "이미 닫힘: $EPIC"

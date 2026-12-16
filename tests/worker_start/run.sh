@@ -22,8 +22,8 @@ grep -q -- "--model claude-opus-5-5 --effort medium" "$SB/args" && ok "검수: �
 grep -q "\[문서 게시\] .*Claude Docs" "$SB/args" && ok "spec 에 문서 게시 안내 붙음" || ko "게시 안내" "$(cat "$SB/args")"
 run --role build -- --spec "이미 [문서 게시] 있음" --agent claude 2>/dev/null
 [ "$(grep -c "문서 게시" "$SB/args")" = 1 ] && ok "안내 중복 없음" || ko "중복" "$(cat "$SB/args")"
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d["work:작업자 s"]; assert (r["kind"], r["min"]) == ("fix", 15), r' "$SB/hub/orca-deadlines.json" 2>/dev/null \
-  && ok "easy 작업자 시한 = 작은 수정 15분" || ko "시한" "$(cat "$SB/hub/orca-deadlines.json" 2>&1)"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=[v for k, v in d.items() if k.startswith("work:worker:") and v.get("show") == "작업자 s"]; assert len(r) == 2 and ("fix", 15) in [(v["kind"], v["min"]) for v in r], d' "$SB/hub/orca-deadlines.json" 2>/dev/null \
+  && ok "easy 작업자 시한 = 작은 수정 15분, 같은 spec 첫 줄도 줄 따로" || ko "시한" "$(cat "$SB/hub/orca-deadlines.json" 2>&1)"
 run --role build --deadline 30 -- --spec "긴 일" 2>/dev/null
 grep -q '"min": 30' "$SB/hub/orca-deadlines.json" && ok "--deadline 분 기록" || ko "--deadline" "$(cat "$SB/hub/orca-deadlines.json")"
 run --role build --deadline x -- --spec s >/dev/null 2>&1; [ $? = 2 ] && ok "--deadline 형식 오류 거부" || ko "--deadline 형식" "종료 코드"
