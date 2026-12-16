@@ -48,6 +48,7 @@ class Row:
     link: str = ""
     key: str = ""  # 같은 대상(허브·PR)을 한 줄로 합칠 때 씀
     tags: list = field(default_factory=list)
+    of: str = ""  # 소속 대상(허브). 그 대상의 빨강 줄이 있으면 이 줄은 뺌
 
 
 def merge(rows: list) -> list:
@@ -55,6 +56,8 @@ def merge(rows: list) -> list:
     order = {k: i for i, k in enumerate(KEYS)}
     out, seen = [], {}
     for r in sorted(rows, key=lambda r: order.get(r.section, len(KEYS))):
+        if r.of and r.section != "decide" and getattr(seen.get(r.of), "section", "") == "red":
+            continue
         if r.key and r.key in seen:
             first = seen[r.key]
             if r.section == "red" and first.section == "red":

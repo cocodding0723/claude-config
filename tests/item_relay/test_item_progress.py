@@ -67,6 +67,35 @@ class Progress(Base):
         self.assertEqual(ip.flush(runner=runner), (0, ""))
         self.assertEqual(ip.pending(), [])
 
+    def test_failed_board_keeps_last_block_with_note(self):
+        ip.collect("봇", lister=self.fake.list, reader=lambda e: BOARD)
+        seen = {}
+        real = ip.refresh_status
+        ip.refresh_status = lambda hubs, **k: seen.update(hubs=hubs, notes=k.get("extra_notes")) or {}
+        self.addCleanup(setattr, ip, "refresh_status", real)
+
+        def boom(e):
+            raise TimeoutError("bd")
+
+        res = ip.collect("봇", lister=self.fake.list, reader=boom)
+        self.assertEqual(len(res["skipped"]), 1)
+        self.assertEqual(len(seen["hubs"]), 1, "직전 칸 유지")
+        self.assertIn("작업판 못 읽음", seen["notes"][0])
+
+    def test_item_list_failure_still_refreshes_status(self):
+        seen = {}
+        real = ip.refresh_status
+        ip.refresh_status = lambda hubs, **k: seen.update(hubs=hubs, notes=k.get("extra_notes")) or {}
+        self.addCleanup(setattr, ip, "refresh_status", real)
+
+        def down(*a, **k):
+            raise RuntimeError("orca 꺼짐")
+
+        with self.assertRaises(RuntimeError):
+            ip.collect("봇", lister=down)
+        self.assertEqual(seen["hubs"], {})
+        self.assertIn("봇 항목 못 읽음", seen["notes"][0])
+
     def test_flush_skips_closed_status_from_show(self):
         ip.collect("봇", lister=self.fake.list, reader=lambda e: BOARD)
         calls = []

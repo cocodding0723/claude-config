@@ -121,7 +121,12 @@ def board_text(epic: str) -> str:
 def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
     """반환 {changed: [번호], same: n, skipped: [(번호, 사유)]}"""
     res = {"changed": [], "same": 0, "skipped": [], "dropped": []}
-    items = item_relay.feature_items(bot, lister)  # 열린 항목만(done·canceled 제외)
+    try:
+        items = item_relay.feature_items(bot, lister)  # 열린 항목만(done·canceled 제외)
+    except Exception as err:
+        if not only and reader is None:  # 항목을 못 읽어도 다른 원료(스냅샷·코디네이터·시한)로 문서를 만듦
+            refresh_status({}, extra_notes=(f"봇 항목 못 읽음: {type(err).__name__} {str(err)[:80]}",))
+        raise
     if not only:
         live = {str(it["number"]) for it in items}
         with queue() as q:
@@ -148,6 +153,10 @@ def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
             hubs[it["hub"]] = text
         except Exception as err:  # noqa: BLE001 — 한 기능의 작업판 조회 실패가 다른 기능을 막지 않게
             res["skipped"].append((key, f"{type(err).__name__}: {str(err)[:120]}"))
+            with queue() as q:
+                last = (q.get(key) or {}).get("block")
+            if last:
+                hubs.setdefault(it["hub"], last)  # 직전 칸을 유지해 막힘·결정 줄이 메모 없이 빠지지 않게
             continue
         digest = hashlib.sha1(text.encode()).hexdigest()[:12]
         with queue() as q:
@@ -159,7 +168,9 @@ def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
         res["changed"].append(key)
     if not only:
         injected = None if reader is None else [("기능 현황판", lambda: board_rows(hubs))]  # 시험 주입 때 gh·스냅샷을 부르지 않음
-        res["status"] = refresh_status(hubs, sources=injected)
+        failed = sorted({h for k, _ in res["skipped"] for it in items if str(it["number"]) == k for h in [it["hub"]]})
+        notes = (f"작업판 못 읽음(직전 값): {', '.join(failed)[:120]}",) if failed else ()
+        res["status"] = refresh_status(hubs, sources=injected, extra_notes=notes)
     return res
 
 
@@ -185,7 +196,8 @@ def snapshot_rows(path: str = "", notes: "list | None" = None, now: "float | Non
             continue
         section = "decide" if group == "결정" else bucket
         key = it.get("key") or f"{group}:{it.get('title') or ''}"
-        rows.append(sd.Row(section, it.get("title") or key, link=it.get("link") or "", key=key))
+        of = group if key.startswith("hub:") else ""  # 허브 줄은 같은 허브의 빨강 줄이 있으면 빠짐
+        rows.append(sd.Row(section, it.get("title") or key, link=it.get("link") or "", key=key, of=of))
     return rows
 
 
@@ -421,12 +433,12 @@ def coord_rows(now: float) -> list:
     return abandoned_rows(now, lambda _: coords) + rank_rows(coords)
 
 
-def refresh_status(hubs: dict, now: "float | None" = None, sources=None) -> dict:
+def refresh_status(hubs: dict, now: "float | None" = None, sources=None, extra_notes=()) -> dict:
     """현황 문서를 다시 만들고 바뀌었으면 기록. 원료 하나가 실패해도 나머지로 만들고 실패는 맨 위 메모"""
     import time
 
     now = time.time() if now is None else now
-    rows, notes = [], []
+    rows, notes = [], list(extra_notes)
     if sources is None:
         try:
             deadline_upkeep(now, hubs)

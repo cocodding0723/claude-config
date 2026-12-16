@@ -79,13 +79,15 @@ class Status(Base):
         items = [{"key": "ledger:F1", "bucket": "doing", "title": "장부", "group": "장부"},
                  {"key": "d:1", "bucket": "wait", "title": "결정 하나", "group": "결정"},
                  {"key": "d:2", "bucket": "wait", "title": "결정 둘", "group": "결정"},
-                 {"key": "hub:a", "bucket": "doing", "title": "허브 a", "group": "허브"},
-                 {"key": "hub:b", "bucket": "doing", "title": "허브 b", "group": "허브"},
+                 {"key": "hub:feat-a:t:1f2e", "bucket": "doing", "title": "허브 a 일 1", "group": "feat-a"},
+                 {"key": "hub:feat-a:b:9c0d", "bucket": "doing", "title": "허브 a 일 2", "group": "feat-a"},
                  {"key": "pr:o/r#1", "bucket": "block", "title": "PR #1", "group": "PR", "link": "u"}]
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"items": items}, f)
         rows = ip.snapshot_rows(path)
-        self.assertEqual([(r.section, r.key) for r in rows], [("decide", "d:1"), ("decide", "d:2"), ("doing", "hub:a"), ("doing", "hub:b"), ("block", "pr:o/r#1")])
+        merged = sd.merge(rows + [sd.Row("red", "feat-a", "시한", key="feat-a")])
+        self.assertNotIn("hub:feat-a:t:1f2e", [r.key for r in merged], "허브 빨강 줄이 있으면 같은 허브 진행 줄은 뺌")
+        self.assertEqual([(r.section, r.key) for r in rows], [("decide", "d:1"), ("decide", "d:2"), ("doing", "hub:feat-a:t:1f2e"), ("doing", "hub:feat-a:b:9c0d"), ("block", "pr:o/r#1")])
 
     def test_snapshot_notes_and_age_go_to_notes(self):
         path = os.path.join(os.environ["LRM_HUB_DIR"], "snap.json")
