@@ -116,6 +116,9 @@ class Conv:
             t = sk if sk in TONE else (ft if ft in TONE else None)
             a["stroke"] = TONE.get(t) or EDGE
             a["strokeWidth"] = fmt((2 if t else 1.25) / self.s)
+            dash = st.get("stroke-dasharray") or el.get("stroke-dasharray")
+            if dash:
+                a["strokeDasharray"] = dash.replace(",", " ")
         return a
 
     def attrs(self, d):
