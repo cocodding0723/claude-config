@@ -69,7 +69,7 @@ def diagrams(text):
 
 
 def flat(text):
-    return TAG_RE.sub("", re.sub(r"</(paragraph|listItem|cell)>", "\n", text))
+    return TAG_RE.sub("", re.sub(r"</(paragraph|listItem|cell|p|li|td|th|div|h[1-6])>", "\n", text))
 
 
 def shots(text):

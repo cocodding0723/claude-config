@@ -153,6 +153,9 @@ grep -q "화면 캡처" <<<"$(printf '<p>무엇: a</p>' | cc change)" && ok "HTM
 [ -z "$(printf '<img src="a.png" alt="이전 화면"><img src="b.png" alt="이후 화면">' | cc change)" ] && ok "HTML 이전·이후 img 통과" || ko "HTML img" "$(printf '<img alt="이전 화면"><img alt="이후 화면">' | cc change)"
 [ -z "$(printf '<video src="r.mp4" controls></video><p>전·후 녹화</p>' | cc change)" ] && ok "HTML video 뒤 '전·후' 설명 통과" || ko "video 설명" "$(printf '<video src="r.mp4" controls></video><p>전·후 녹화</p>' | cc change)"
 [ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><code>public string SessionId</code>' | cc change)" ] && ok "코드 이름 SessionId 는 세션 번호 아님" || ko "SessionId" ""
+grep -q "화면 캡처" <<<"$(printf '<p>화면 변경 없음:</p><p>버튼 위치를 옮겼다</p>' | cc change)" && ok "HTML 사유 없는 화면 변경 없음 실패" || ko "HTML 사유" ""
+[ -z "$(printf '<p>무엇: a</p><p>/Users/me/a.md</p>' | cc "")" ] && ok "기록·구조안 HTML 은 쉬운 말 검사 밖" || ko "종류 밖" ""
+[ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><h2>참고</h2><ul><li>/Users/me/a.md</li><li>a1b2c3d e4f5a6b</li></ul>' | cc change)" ] && ok "HTML 참고 절 안 경로·해시 허용" || ko "HTML 참고 절" "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><h2>참고</h2><ul><li>/Users/me/a.md</li></ul>' | cc change)"
 grep -q "로컬 경로" <<<"$(printf '<p>화면 변경 없음: 상수만 바뀜</p><p>/Users/me/a.md</p>' | cc change)" && ok "HTML 본문 로컬 경로 실패" || ko "HTML 경로" ""
 [ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><details><summary>참고</summary>/Users/me/a.md</details>' | cc change)" ] && ok "HTML 참고(details) 안 경로는 허용" || ko "HTML details" ""
 

@@ -439,7 +439,7 @@ def design(out, title, since):
         with open(since) as fp:
             sincehtml = f'  <section class="since"><h2>지난번 이후 바뀐 것</h2>{fp.read()}</section>'
     page = fill(tpl("design.html"), CSS=tpl("style.css"), TITLE=E(title), SEARCH=E(f"{title}. 구현 전 설계·구조 확인 한 장."),
-                H1=E(title), META=f"<span>{DESIGN_MARK}</span>", SINCE=sincehtml)
+                H1=E(title), META=f'<span data-design="1">{DESIGN_MARK}</span>', SINCE=sincehtml)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as fp:
         fp.write(page)
@@ -447,6 +447,7 @@ def design(out, title, since):
 
 
 DESIGN_MARK = "설계·구조 확인"  # design() 머리 표식. 구현 전 설계 문서는 화면 캡처 검사 밖
+DESIGN_TAG = 'data-design="1"'
 
 # 녹화가 있어야 하는 변경: 프리팹·씬·셰이더·UI
 VIDEO_EXT = (".prefab", ".unity", ".shader", ".shadergraph", ".uxml", ".uss")
@@ -475,9 +476,9 @@ def check(paths, part=False):
             problems.append({"file": p, "problem": "내용 없는 칸: " + re.sub("<[^>]+>", "", sec)[:30].strip(), "fix": "내용 또는 \"없음 — 이유\""})
     texts = {p: open(p).read() for p in files}
     for p, t in texts.items():
-        problems += [{"file": p, "problem": f, "fix": "고친 뒤 change_doc.py check 다시 실행"} for f in content_check.fails(t)]
+        problems += [{"file": p, "problem": f, "fix": "고친 뒤 change_doc.py check 다시 실행"} for f in content_check.fails(t, "" if DESIGN_TAG in t else "change", screens=False)]
     joined = "\n".join(texts.values())
-    if files and not part and DESIGN_MARK not in joined and not any(c in joined for c in ('class="todo"', "class='todo'")):
+    if files and not part and DESIGN_TAG not in joined and not any(c in joined for c in ('class="todo"', "class='todo'")):
         problems += [{"file": files[0], "problem": f, "fix": "캡처를 아티팩트 이미지 자산으로 올려 <img alt=\"이전 …\">·<img alt=\"이후 …\"> 로 넣는다"}
                      for f in docs_skeleton.screen_fails(joined) + content_check.recording_fails(joined)]
     needs = [p for p, s in texts.items() if "data-needs-video" in s]
