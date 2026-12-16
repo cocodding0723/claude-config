@@ -46,6 +46,14 @@ HEAD_RE = re.compile(
     r"^\s*#{2,3}\s+(.+?)\s*$|<paragraph[^>]*\sheading='[23]'[^>]*>(.*?)</paragraph>", re.M | re.S)
 PENDING_RE = re.compile(r"<pending\b|type=['\"]pending|<\?claude block")
 TAG_RE = re.compile(r"<[^>]+>")
+EMBED_RE = re.compile(r"<embed\b[^>]*\bcaption=(['\"])(.*?)\1", re.S)
+PUML_MARK = "· PUML"
+NO_DIAGRAM_RE = re.compile(r"도식 생략:\s*(\S.{4,})")
+
+
+def diagrams(text):
+    """PUML 표식(caption 끝 '· PUML')이 있는 embed 수. mermaid·손 SVG·로컬 경로 안내는 세지 않음"""
+    return sum(1 for m in EMBED_RE.finditer(text) if m.group(2).strip().endswith(PUML_MARK))
 
 
 def headings(text):
@@ -85,6 +93,10 @@ def check(spec, kind, text):
             fails.append(f"절 없음: '{s['head']}' — {s['intent']}")
     if PENDING_RE.search(text):
         fails.append("pending 블록이 남음 — 절마다 replace 로 채운다")
+    need, got = k.get("diagrams", 0), diagrams(text)
+    if got < need and not NO_DIAGRAM_RE.search(TAG_RE.sub("", text)):
+        fails.append(f"PUML 도식 {got}개 — {k['name']}은 {need}개 이상. puml_widget.py 도식.puml --title … --caption … 출력을 batch 로 넣거나, "
+                     "정말 필요 없으면 본문에 '도식 생략: 사유' 한 줄")
     lines = summary_lines(text, heads)
     if lines is not None and len(lines) < 3:
         fails.append(f"3줄 요약이 {len(lines)}줄 — 무엇·왜·할 일 3줄로")
