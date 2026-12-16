@@ -15,7 +15,7 @@ CODES = [
     (re.compile(r"orca_session_id\S*|\bsession[_ ]?id\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "세션 ID"),
 ]
 HASH = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,12}\b")
-BLANK = re.compile(r"진행 중|미정|\bTBD\b|\bTODO\b|(?:^|[—:]\s*)\?\s*$", re.M)
+BLANK = re.compile(r"(?:^|[—:]\s*)(?:\?|진행 중|미정|TBD|TODO)(?=\s*(?:$|[,.(]))", re.M)
 BLOCK_END = re.compile(r"</(?:paragraph|listItem|cell)>")
 ABBR = re.compile(r"\b[A-Z]{2,6}\b")
 COMMON = {"PR", "UI", "AI", "CI", "QA", "API", "URL", "PUML", "PNG", "GIF", "MP4", "OK", "FAIL", "PASS", "ID", "PC", "iOS", "AOS", "DEV"}
