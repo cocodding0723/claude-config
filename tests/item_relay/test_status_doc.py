@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "hubs", "scripts"))
@@ -69,6 +70,33 @@ class Status(Base):
     def test_abandoned_coordinator_goes_red(self):
         rows = ip.abandoned_rows(0, finder=lambda now: [{"hub": "feat-a", "why": "30시간째 멈춤"}])
         self.assertEqual((rows[0].section, rows[0].tags, rows[0].what), ("red", ["유기"], "30시간째 멈춤"))
+
+
+class Rank(unittest.TestCase):
+    RANKS = {"a": 4, "b": 4, "c": 4, "d": 4, "e": 2, "f": 3}
+
+    def ranker(self, name):
+        return self.RANKS[name.split()[0]]
+
+    def test_side_rank_over_cap_goes_red(self):
+        coords = [{"hub": h, "why": ""} for h in "abcd"]
+        rows = ip.rank_rows(coords, self.ranker, (4, 3))
+        self.assertEqual([r.name for r in rows], list("abcd"))
+        self.assertIn("4순위 동시 4개(상한 3)", rows[0].what)
+        self.assertEqual(ip.rank_rows(coords[:3], self.ranker, (4, 3)), [])
+
+    def test_high_rank_left_while_lower_runs(self):
+        rows = ip.rank_rows([{"hub": "e", "why": "살아 있는 세션 없음"}, {"hub": "f", "why": ""}], self.ranker, (4, 3))
+        self.assertEqual([(r.name, r.tags) for r in rows], [("e", ["순위 역전"])])
+        self.assertEqual(ip.rank_rows([{"hub": "e", "why": "x"}], self.ranker, (4, 3)), [], "낮은 순위가 안 돌면 역전 아님")
+
+    def test_sprint_file_mismatch(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("20261203\n")
+        self.addCleanup(os.unlink, f.name)
+        self.assertEqual(ip.sprint_rows({"sprint": "20261203"}, f.name), [])
+        self.assertIn("Jira 현재 20261217", ip.sprint_rows({"sprint": "20261217"}, f.name)[0].what)
+        self.assertEqual(ip.sprint_rows({}, f.name), [], "Jira 값을 모르면 판정 안 함")
 
 
 if __name__ == "__main__":

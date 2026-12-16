@@ -212,8 +212,8 @@ def busy_hubs(now: float) -> "set | None":
     return out
 
 
-def abandoned(now: "float | None" = None, limits: "Limits | None" = None) -> list:
-    """진행 단계인데 손 놓인 기능 코디네이터 [{epic, hub, mins, why}]. 하루 넘게 쉼 또는 살아 있는 세션 없음. 읽기 전용"""
+def coordinators(now: "float | None" = None, limits: "Limits | None" = None) -> list:
+    """진행 단계 기능 코디네이터 [{epic, hub, work, mins, why}]. work = 순위 판정용 이름(제목·브랜치 label). why 가 있으면 유기. 읽기 전용"""
     now = time.time() if now is None else now
     limits = limits or Limits.from_env()
     status, out = live_status(), []
@@ -223,17 +223,22 @@ def abandoned(now: "float | None" = None, limits: "Limits | None" = None) -> lis
             continue
         ws = os.path.expanduser(flow.coordinator_ws(e))
         seen = seen_of(ws, status) if ws and os.path.isdir(ws) else Seen()
-        if seen.working:
-            continue
         mins = int((now - seen.last) // 60) if seen.last else 0
-        if not seen.last:
+        why = ""
+        if seen.working:
+            pass
+        elif not seen.last:
             why = "살아 있는 세션 없음"
         elif mins > limits.max_age_min:
             why = f"{mins // 60}시간째 멈춤"
-        else:
-            continue
-        out.append({"epic": e["id"], "hub": flow.feature_hub(e), "mins": mins, "why": why})
+        work = " ".join([e.get("title") or ""] + [lb for lb in labels if lb.startswith("branch:")])
+        out.append({"epic": e["id"], "hub": flow.feature_hub(e), "work": work, "mins": mins, "why": why})
     return out
+
+
+def abandoned(now: "float | None" = None, limits: "Limits | None" = None) -> list:
+    """하루 넘게 쉼 또는 살아 있는 세션 없음"""
+    return [r for r in coordinators(now, limits) if r["why"]]
 
 
 # ── 실행 ──

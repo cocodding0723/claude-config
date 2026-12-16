@@ -221,13 +221,52 @@ def merged_today(now: float, run=None) -> list:
     return [sd.Row("done", r["name"], link=r["link"], key=r["key"]) for r in rows]
 
 
+def coord_list(now: float) -> list:
+    import coord_watch  # 3.10 전용 모듈. 실패는 원료 메모로
+
+    return coord_watch.coordinators(now)
+
+
 def abandoned_rows(now: float, finder=None) -> list:
     """손 놓인 코디네이터 → 빨강. coord_watch 는 깨우지 않고 판정만(유기)"""
-    if finder is None:
-        import coord_watch  # 3.10 전용 모듈을 가져옴. 실패는 원료 메모로
+    return [sd.Row("red", r["hub"], r["why"], key=r["hub"], tags=["유기"]) for r in (finder or coord_list)(now) if r.get("why")]
 
-        finder = coord_watch.abandoned
-    return [sd.Row("red", r["hub"], r["why"], key=r["hub"], tags=["유기"]) for r in finder(now)]
+
+def rank_rows(coords: list, ranker=None, side=None) -> list:
+    """work_rank 로 매긴 순위 역전 → 빨강. 4순위 동시 상한 초과, 또는 1·2순위가 손 놓인 동안 낮은 순위가 진행"""
+    if ranker is None or side is None:
+        import feature_queue
+        import work_rank
+
+        ranker, side = ranker or work_rank.rank, side or (feature_queue.SIDE_RANK, feature_queue.SIDE_MAX)
+    side_rank, side_max = side
+    ranked = [(c, ranker(f"{c['hub']} {c.get('work', '')}")) for c in coords]
+    active = [(c, r) for c, r in ranked if not c.get("why")]
+    rows = []
+    sides = [c for c, r in active if r == side_rank]
+    if len(sides) > side_max:
+        rows += [sd.Row("red", c["hub"], f"{side_rank}순위 동시 {len(sides)}개(상한 {side_max})", key=c["hub"], tags=["순위 역전"]) for c in sides]
+    low = sum(1 for _, r in active if r > 2)
+    for c, r in ranked:
+        if c.get("why") and 1 <= r <= 2 and low:
+            rows.append(sd.Row("red", c["hub"], f"{r}순위인데 손 놓임, 낮은 순위 {low}개 진행", key=c["hub"], tags=["순위 역전"]))
+    return rows
+
+
+def sprint_rows(data=None, path: str = "") -> list:
+    """스프린트 시작일 파일이 Jira 현재 스프린트(work_rank 캐시)와 다르면 빨강. 2순위 판정이 틀어짐"""
+    import work_rank
+
+    data = work_rank.load() if data is None else data
+    jira = data.get("sprint") or ""
+    try:
+        with open(path or work_rank.SPRINT_FILE, encoding="utf-8") as f:
+            local = f.read().strip()
+    except OSError:
+        local = ""
+    if not jira or jira == local:
+        return []
+    return [sd.Row("red", "스프린트 시작일 파일", f"파일 {local or '없음'} · Jira 현재 {jira} — work_rank.py refresh", key="sprint", tags=["순위 판정 어긋남"])]
 
 
 def overdue_rows(now: float, hubs: "dict | None" = None, alert=None) -> list:
@@ -259,7 +298,12 @@ def deadline_alert(name: str, what: str, board: str) -> None:
 def status_sources(hubs: dict, now: float) -> list:
     """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
     return [("진행 스냅샷", snapshot_rows), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now)),
-            ("유기 코디네이터", lambda: abandoned_rows(now)), ("작업 시한", lambda: overdue_rows(now, hubs))]
+            ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now, hubs)), ("스프린트", sprint_rows)]
+
+
+def coord_rows(now: float) -> list:
+    coords = coord_list(now)
+    return abandoned_rows(now, lambda _: coords) + rank_rows(coords)
 
 
 def refresh_status(hubs: dict, now: "float | None" = None, sources=None) -> dict:
