@@ -128,6 +128,22 @@ def restage(stages: dict, now: float) -> list:
     return moved
 
 
+def hold(waiting: set, now: float) -> list:
+    """오너 답 대기 중인 기능 시한은 표시만 하고, 대기가 풀린 회차에 새로 시작(기다린 시간은 시한에서 뺌)"""
+    resumed = []
+    with table() as t:
+        for r in t.values():
+            if r.get("kind") != "coord":
+                continue
+            if r.get("name") in waiting:
+                r["wait"] = True
+            elif r.pop("wait", False):
+                r.update(start=now, due=now + r["min"] * 60)
+                r.pop("alerted", None)
+                resumed.append(r["name"])
+    return resumed
+
+
 def prune(now: float, open_hubs=None, live_workers=None) -> list:
     """닫힌 feat- 허브 시한, 끝난 작업자(live_workers 에 dispatch 가 없음) 시한을 지움.
     작업자 목록을 못 읽은 회차(None)는 마감 + STALE_H 시간 지난 작업자만 지움"""

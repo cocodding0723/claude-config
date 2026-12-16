@@ -453,6 +453,7 @@ def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=
     open_hubs = None if stages is None else set(stages)
     if stages:
         wd.restage(stages, now)
+    wd.hold({h for h in (hubs or {}) if owner_wait({"name": h}, hubs)}, now)
     live = safe(workers_of or live_dispatches)
     gone = wd.prune(now, open_hubs, live)
     return {"gone": gone, "sent": deadline_alerts(now, hubs, open_hubs, send, live)}
