@@ -461,7 +461,7 @@ def check(paths, part=False):
     problems = []
     for p in files:
         s = re.sub(r"<!--.*?-->", "", open(p).read(), flags=re.S)
-        n = len(re.findall(r'class="[^"]*\btodo\b', s))
+        n = len(re.findall(r"class=['\"][^'\"]*\btodo\b", s))
         if n:
             problems.append({"file": p, "problem": f"작성 칸 {n}개가 남음", "fix": "해설을 쓰거나 \"없음 — 이유\" 로 바꾼다"})
         # 아티팩트는 본 페이지만 뼈대로 감쌈. 상세 장(files 로 올림)은 doctype 이 있어야 표준 모드로 그려짐

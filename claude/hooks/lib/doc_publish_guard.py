@@ -121,14 +121,16 @@ def mcp_targets(d):
 
 
 def single_page(bundle):
-    """올리는 개요에 상세 장 링크가 없으면 한 장 문서 — 재게시라도 묶음 검사를 그대로"""
+    """개요가 링크한 상세 장이 이번 묶음에 모두 있으면(한 장 문서 포함) 재게시라도 묶음 검사를 그대로"""
+    names = {os.path.basename(str(s)) for s, _ in bundle}
     for shown, path in bundle:
         if os.path.basename(str(shown)) == "index.html":
             try:
                 with open(path, encoding="utf-8", errors="replace") as f:
-                    return not re.search(r"href=['\"](?![a-z][\w+.-]*:|//)[^'\"#]+\.html", f.read())
+                    links = re.findall(r"href=['\"](?![a-z][\w+.-]*:|//)([^'\"#]+\.html)", f.read())
             except OSError:
                 return False
+            return all(os.path.basename(l) in names for l in links)
     return False
 
 
