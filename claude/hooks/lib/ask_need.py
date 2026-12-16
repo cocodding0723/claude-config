@@ -16,20 +16,32 @@ NEED = {  # 오너 결정이 필요한 종류 → 걸리는 말
 }
 
 
-SEP = re.compile(r"&&|\|\||;|\n")
+def commands(cmd):
+    lex = shlex.shlex(cmd.replace("\\\n", " "), posix=True, punctuation_chars=";&|")
+    lex.whitespace_split = True
+    parts, cur = [], []
+    for t in lex:
+        if set(t) <= set(";&|"):
+            parts.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    return parts + [cur]
 
 
 def asks(cmd):
     out = []
-    for part in SEP.split(cmd):
-        try:
-            toks = shlex.split(part)
-        except ValueError:
-            continue
+    try:
+        parts = commands(cmd)
+    except ValueError:
+        return out
+    for toks in parts:
         if "item" not in toks or "--ask" not in toks:
             continue
         n = next((toks[i + 1] for i, t in enumerate(toks[:-1]) if t == "set"), "?")
         text = " ".join(toks[i + 1] for i, t in enumerate(toks[:-1]) if t in ("--ask", "--option", "--context"))
+        if "$" in text or "`" in text:
+            continue
         out.append((n, text))
     return out
 

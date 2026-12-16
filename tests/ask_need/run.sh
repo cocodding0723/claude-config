@@ -20,4 +20,9 @@ exp "리베이스 질문은 통과" "$B --ask '작업 브랜치를 dev 위로 �
 exp "admin 속 dm 은 외부 전달 아님" "$B --ask 'admin 캐시 키를 A 방식으로 할까요?'" warn
 exp "검색 속 색은 취향 아님" "$B --ask '검색 인덱스를 A 방식으로 할까요?'" warn
 exp "한 명령 여러 질문은 따로 판정" "orca bot item set 1 --ask '캐시 키를 A 방식으로?' && orca bot item set 2 --ask 'PR 병합할까요?'" warn
+exp "줄 이음 명령도 판정" "$B --ask '캐시 키를 A 로 할까요?' \\
+ --option A" warn
+exp "질문 안 구분자·줄바꿈도 판정" "$B --ask '캐시 키 방식; A 로
+할까요?'" warn
+exp "변수 질문은 판정 안 함" "Q='PR 병합?'; $B --ask \"\$Q\"" pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
