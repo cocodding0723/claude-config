@@ -4,7 +4,7 @@
 
 ## 구조
 
-- 산출물은 Claude Docs 비공개 문서다. `scripts/docs_skeleton.py new --kind report --title <제목>` 출력을 `batch` 에 넘겨 골격을 만들고, 채운 뒤 read 결과를 `docs_skeleton.py check --kind report` 로 통과시킨다. Artifact 도구가 있는 세션만 HTML(`templates/doc.html` 의 `<style>`)로 쓴다.
+- 산출물은 HTML 아티팩트다(`templates/doc.html` 의 `<style>`, `check.py --report` 통과 뒤 `publish_files`). 아티팩트 도구가 없는 세션만 Claude Docs 비공개 문서로: `scripts/docs_skeleton.py new --kind report --title <제목>` 출력을 `batch` 에 넘겨 골격을 만들고, 채운 뒤 read 결과를 `docs_skeleton.py check --kind report` 로 통과시킨다.
 - 맨 위 순서: 쉬운 말 3줄 요약(무엇을 했나 / 왜 / 사용자가 할 일) → 🙋 결정 카드 → 일람표 → 상세(접힘). 결정이 없으면 "결정 없음".
 - **읽기 구조는 두 층이다.** 1층(결론·표·추천 조합)만 읽어도 결정할 수 있어야 한다. 나머지는 독자가 원할 때 여는 더보기다. 전부 본문에 눌러담으면 실패한 보고서다.
   - 더보기 수단: ① 표의 앵커로 상세 문단 이동 ② 트랙별 별도 문서로 위임하고 `→ 상세:` 링크 ③ 결정을 바꾸지 않는 정보는 부록(TMI)으로 내리거나 삭제.
