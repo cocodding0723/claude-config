@@ -358,9 +358,10 @@ def stats(f):
 
 def meta(f, label):
     t = f["target"]
-    what = f'PR #{t["pr"]}' if t["pr"] else (t["range"] or "커밋")
-    return (f'<span>{E(what)}</span><span>기준 <code>{E(t["base"])}</code> → <code>{E(t["head"])}</code></span>'
-            f'<span>사실 추출 {f["timing"]["전체"]}초</span><span>{E(label)}</span>')
+    what = f'PR #{t["pr"]}' if t["pr"] else "커밋 범위"
+    ref = f'{E(t["range"] or "")} 기준 <code>{E(t["base"])}</code> → <code>{E(t["head"])}</code>'
+    return (f'<span>{E(what)}</span><span>사실 추출 {f["timing"]["전체"]}초</span><span>{E(label)}</span>'
+            f'<details><summary>참고</summary>{ref}</details>')
 
 
 def plan(f):
