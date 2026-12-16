@@ -29,4 +29,7 @@ exp "줄바꿈으로 나눈 두 명령은 따로 판정" "orca bot item set 1 --
 orca bot item set 2 --ask 'PR 병합할까요?'" warn
 exp "단어 중간 #는 주석 아님" "$B --ask '어떻게 할까요?' --comment https://x/pull/1#c2 --option '지금 병합'" pass
 exp "빈 인자는 구분자 아님" "$B --ask '어떻게 할까요?' --context '' --option '지금 병합'" pass
+exp "지울까요는 통과" "$B --ask '옛 브랜치를 지울까요?'" pass
+exp "지워도는 통과" "$B --ask '옛 브랜치를 지워도 될까요?'" pass
+exp "보낼까요는 통과" "$B --ask '결과를 기획팀에 보낼까요?'" pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
