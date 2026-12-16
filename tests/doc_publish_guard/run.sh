@@ -7,6 +7,9 @@ printf '<html><head><title>x</title></head><body><p>손으로 만든 요약</p><
 cp "$FIX/sample-ok.html" "$T/ok.html"
 printf '<html><head><meta name="doc-kit-not-doc" content="PR 리뷰 퀴즈 게임"></head><body>quiz</body></html>' > "$T/quiz.html"
 printf '<html><head><meta name="doc-kit-not-doc" content=""></head><body>x</body></html>' > "$T/noreason.html"
+sed -e 's/data-check="ba"/data-x="ba"/' -e '1s/^/<meta name="doc-kit-kind" content="보고서">/' "$FIX/sample-ok.html" > "$T/report.html"
+mkdir -p "$T/sub" && cp "$T/bad.html" "$T/sub/only.html"
+printf '#!/bin/sh\necho "검사기 내부 오류" >&2; exit 1\n' > "$T/crash.py"
 pass=0; fail=0
 run() { jq -cn --arg c "$1" --arg d "$T" '{tool_input:{command:$c},cwd:$d}' | bash "$HOOK"; }
 expect() { # 이름 명령 deny|allow
@@ -15,7 +18,7 @@ expect() { # 이름 명령 deny|allow
 }
 expect "item comment --file 손 HTML 거부" "orca bot item comment 774 --text 보고 --file bad.html" deny
 expect "bot reply --file= 손 HTML 거부" "orca bot reply --text x --file=$T/bad.html" deny
-expect "artifacts share 손 HTML 거부" "cd /tmp && orca artifacts share ./bad.html --json" deny
+expect "artifacts share 손 HTML 거부" "cd $T && orca artifacts share ./bad.html --json" deny
 expect "artifacts update 손 HTML 거부" "orca artifacts update bad.html" deny
 expect "doc-kit 통과 문서는 허용" "orca artifacts share ok.html" allow
 expect "doc-kit-not-doc 사유 있으면 허용" "orca bot reply --text x --file quiz.html" allow
@@ -23,5 +26,10 @@ expect "doc-kit-not-doc 사유 없으면 거부" "orca bot reply --text x --file
 expect "그림·md 는 검사 안 함" "orca bot item comment 1 --text x --file a.png --file b.md" allow
 expect "게시 아님(cat)은 무시" "cat bad.html" allow
 expect "없는 파일은 통과(오류는 orca 몫)" "orca artifacts share nope.html" allow
+expect "보고서 표식 문서는 --report 로 검사해 허용" "orca artifacts share report.html" allow
+expect "여러 줄 명령의 둘째 게시도 검사" "orca status
+orca artifacts share bad.html" deny
+expect "cd 뒤 상대 경로를 cd 기준으로 검사" "cd sub && orca artifacts share only.html" deny
+out=$(DOC_KIT_CHECK="$T/crash.py" run "orca artifacts share bad.html"); case "$out" in *'"deny"'*) fail=$((fail + 1)); echo "FAIL  검사기 오류 — $out";; *) pass=$((pass + 1)); echo "PASS  검사기 자체 오류는 통과";; esac
 out=$(run "orca artifacts share bad.html"); case "$out" in *"doc-kit-not-doc"*"data-check=summary"*) pass=$((pass + 1)); echo "PASS  거부 사유에 실패 항목·예외 방법";; *) fail=$((fail + 1)); echo "FAIL  사유 — $out";; esac
 echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]
