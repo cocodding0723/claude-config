@@ -126,6 +126,10 @@ class Deadline(unittest.TestCase):
             dl["42"] = {"did": "D-1", "default": 1, "label": "가", "due": NOW - 1}
         self.assertEqual([k for k, _ in orca_item.due(NOW)], ["42"])
 
+    def test_show_drops_broken_bytes(self):
+        broken = "작업자 " + "가".encode()[:2].decode("utf-8", "surrogateescape")
+        self.assertEqual(wd.set_deadline("worker:ctx_1", "fix", now=NOW, show=broken)["show"], "작업자 ")
+
     def test_cli_rejects_negative_minutes(self):
         self.assertEqual(wd.main(["set", "--name", "a", "--kind", "fix", "--min", "-1"]), 2)
 

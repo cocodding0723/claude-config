@@ -217,6 +217,8 @@ def board_rows(hubs: dict) -> list:
 
 def merged_today(now: float, run=None, notes: "list | None" = None) -> list:
     """오늘 병합된 내 PR(오늘 끝남). gh 조회는 MERGED_TTL_S 동안 캐시"""
+    import subprocess
+
     local = datetime.fromtimestamp(now).astimezone()
     day = local.strftime("%Y-%m-%d")
     since = local.strftime("%Y-%m-%dT00:00:00%z")
@@ -238,7 +240,7 @@ def merged_today(now: float, run=None, notes: "list | None" = None) -> list:
         pass
     try:
         rows = _merged_query(since, run)
-    except (OSError, RuntimeError, ValueError) as err:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as err:
         if old is None:
             raise
         if notes is not None:
@@ -250,13 +252,13 @@ def merged_today(now: float, run=None, notes: "list | None" = None) -> list:
     return done(rows)
 
 
-def _gh() -> str:
-    try:
-        import progress_collect
+GH_CANDIDATES = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")  # launchd 최소 PATH 대비(progress_collect 는 3.10 전용이라 import 안 함)
 
-        return progress_collect.gh_bin()
-    except ImportError:
-        return os.environ.get("LRM_DIGEST_GH") or "gh"
+
+def _gh() -> str:
+    import shutil
+
+    return os.environ.get("LRM_DIGEST_GH") or shutil.which("gh") or next((c for c in GH_CANDIDATES if os.path.exists(c)), "gh")
 
 
 def _merged_query(since: str, run=None) -> list:

@@ -112,6 +112,12 @@ class Status(Base):
         notes = []
         rows = ip.merged_today(now + ip.MERGED_TTL_S + 1, run=lambda c, **k: Bad(), notes=notes)
         self.assertEqual(([r.key for r in rows], len(notes)), (["pr:o/r#1"], 1))
+        import subprocess
+
+        def slow(c, **k):
+            raise subprocess.TimeoutExpired(c, 30)
+
+        self.assertEqual(len(ip.merged_today(now + ip.MERGED_TTL_S + 2, run=slow, notes=[])), 1, "시간 초과도 이전 값")
 
     def test_live_dispatches_follows_page_cursor_and_refuses_partial(self):
         pages = [{"workers": [{"dispatchId": "ctx_a", "dispatchStatus": "running"}], "page": {"nextCursor": "c2"}},

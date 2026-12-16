@@ -28,6 +28,7 @@ DEFAULT_MIN = {"fix": 15, "build": 60, "coord": 60}
 WORKER = "worker:"  # 작업자 시한 이름 머리. 뒤는 dispatch id
 WORKER_FRESH_S = 90  # 작업자 목록은 실시간 조회. 기록과 조회 사이 틈만
 FRESH_S = 15 * 60  # 작업판 캐시 최대 나이(10분)보다 넉넉히
+SHOW_MAX = 50  # 표시 이름 글자 수
 STALE_H = 6  # 작업자 시한 정리: 완료 신호가 없어 마감 뒤 이 시간이 지나면 지움
 KIND_LABEL = {"fix": "작은 수정", "build": "구현", "coord": "코디네이터 단계"}
 
@@ -64,7 +65,7 @@ def set_deadline(name: str, kind: str, minutes: "int | None" = None, label: str 
     mins = int(minutes or DEFAULT_MIN[kind])
     row = {"name": name, "kind": kind, "min": mins, "start": now, "due": now + mins * 60, "label": label or KIND_LABEL[kind]}
     if show:
-        row["show"] = show
+        row["show"] = show.encode("utf-8", "ignore").decode("utf-8")[:SHOW_MAX]
     with table() as t:
         if keep and PREFIX + name in t:
             return dict(t[PREFIX + name])
