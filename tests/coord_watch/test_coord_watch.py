@@ -30,9 +30,10 @@ def rec(wakes=0, ago=30, **kw):
 
 
 class AbandonedTest(unittest.TestCase):
-    def run_with(self, epics, seens):
+    def run_with(self, epics, seens, asked=None, busy=None):
         ws = tempfile.mkdtemp(prefix="cc-coordwatch-ws-")
         with mock.patch.object(cw, "open_epics", return_value=epics), mock.patch.object(cw, "live_status", return_value={}), \
+                mock.patch.object(cw, "last_decisions", return_value=asked or {}), mock.patch.object(cw, "busy_hubs", return_value=busy or set()), \
                 mock.patch.object(cw.flow, "coordinator_ws", return_value=ws), mock.patch.object(cw.flow, "feature_hub", side_effect=lambda e: e["id"]), \
                 mock.patch.object(cw, "seen_of", side_effect=seens):
             return cw.abandoned(NOW, L)
@@ -44,6 +45,11 @@ class AbandonedTest(unittest.TestCase):
         self.assertEqual([(r["hub"], r["why"]) for r in rows], [("a", time.strftime("%m-%d %H:%M부터 멈춤", time.localtime(NOW - 1500 * 60))), ("b", "살아 있는 세션 없음")])
         self.assertEqual(cw.judge(epic(), seen(1500), False, False, {}, L, NOW), ("skip", cw.ABANDONED))
 
+    def test_owner_wait_or_busy_workers_not_abandoned(self):
+        self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], asked={"a": NOW - 1500 * 60 + 10}), [], "결정 보고 뒤 오너 답 대기")
+        self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], busy={"a"}), [], "작업자가 일하는 중")
+        self.assertEqual(len(self.run_with([epic(id="a")], [seen(1500)], asked={"a": NOW - 3000 * 60})), 1, "옛 결정은 대기 아님")
+
     def test_new_session_without_transcript_is_alive(self):
         with tempfile.TemporaryDirectory() as ws:
             def fake_live(strict=False, cwds=None):
@@ -52,6 +58,7 @@ class AbandonedTest(unittest.TestCase):
                 return {"s9": "idle"}
 
             with mock.patch.object(cw, "open_epics", return_value=[epic(id="a")]), mock.patch.object(cw, "live_status", fake_live), \
+                    mock.patch.object(cw, "last_decisions", return_value={}), mock.patch.object(cw, "busy_hubs", return_value=set()), \
                     mock.patch.object(cw.flow, "coordinator_ws", return_value=ws), mock.patch.object(cw, "seen_of", return_value=cw.Seen()):
                 self.assertEqual(cw.abandoned(NOW, L), [], "기록 파일 전 새 세션은 유기 아님")
 
