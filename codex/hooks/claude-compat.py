@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -116,7 +117,7 @@ def resolve(cmd):
             continue
         src = HOOKS_SRC / p[len("~/.claude/hooks/"):]
         if src.exists():
-            cmd = cmd.replace(p, str(src))
+            cmd = cmd.replace(p, shlex.quote(str(src)))
         else:
             gone.append(p)
     return cmd, gone
