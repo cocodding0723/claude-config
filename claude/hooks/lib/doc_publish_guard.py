@@ -13,11 +13,12 @@ CHECK = os.environ.get("DOC_KIT_CHECK") or os.path.normpath(os.path.join(HERE, "
 NOT_DOC = re.compile(r"<meta\s[^>]*name=[\"']doc-kit-not-doc[\"'][^>]*content=[\"']([^\"']{5,})[\"']", re.I)
 KIND = re.compile(r"<meta\s[^>]*name=[\"']doc-kit-kind[\"'][^>]*content=[\"']보고서[\"']", re.I)
 FAILED = "❌ 검사 실패"
+CLI_VARS = {"$ORCA_CLI_COMMAND", "${ORCA_CLI_COMMAND}"}
 
 
 def segments(cmd):
     try:
-        lex = shlex.shlex(cmd.replace("\\\n", " "), posix=True, punctuation_chars=";&|\n")
+        lex = shlex.shlex(cmd.replace("\\\n", " ").replace("$(", " ("), posix=True, punctuation_chars=";&|\n()`")
         lex.commenters = ""
         lex.whitespace_split = True
         lex.whitespace = " \t\r"
@@ -26,7 +27,7 @@ def segments(cmd):
         return []
     out, cur = [], []
     for t in toks:
-        if t and set(t) <= set(";&|\n"):
+        if t and set(t) <= set(";&|\n()`"):
             out.append(cur)
             cur = []
         else:
@@ -36,9 +37,10 @@ def segments(cmd):
 
 def files(seg):
     """게시 명령이면 올리는 파일 목록, 아니면 []"""
-    if "orca" not in seg:
+    at = next((i for i, t in enumerate(seg) if os.path.basename(t) == "orca" or t in CLI_VARS), None)
+    if at is None:
         return []
-    a = seg[seg.index("orca") + 1:]
+    a = seg[at + 1:]
     words = [t for t in a if not t.startswith("-")]
     art = words[:2] in (["artifacts", "share"], ["artifacts", "update"])
     bot = words[:3] == ["bot", "item", "comment"] or words[:2] == ["bot", "reply"]
@@ -84,7 +86,7 @@ def main():
     except ValueError:
         return
     cmd = (d.get("tool_input") or {}).get("command") or ""
-    if "orca" not in cmd or ".htm" not in cmd:
+    if "orca" not in cmd.lower() or ".htm" not in cmd:
         return
     cwd = d.get("cwd") or os.getcwd()
     bad = []

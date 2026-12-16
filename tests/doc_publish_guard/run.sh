@@ -34,6 +34,10 @@ orca artifacts share bad.html" deny
 expect "구분자 뒤 줄바꿈 뒤 게시도 검사" "orca status &&
 orca artifacts share bad.html" deny
 expect "# 뒤 게시도 검사" "orca bot item comment 1 --text 항목#774 --file bad.html" deny
+expect "\$( ) 안 게시도 검사" "url=\$(orca artifacts share bad.html)" deny
+expect "괄호 안 게시도 검사" "(orca artifacts share bad.html)" deny
+expect "절대 경로 orca 도 검사" "/usr/local/bin/orca artifacts share bad.html" deny
+expect "ORCA_CLI_COMMAND 게시도 검사" "\"\$ORCA_CLI_COMMAND\" artifacts share bad.html" deny
 expect "cd 뒤 상대 경로를 cd 기준으로 검사" "cd sub && orca artifacts share only.html" deny
 out=$(DOC_KIT_CHECK="$T/crash.py" run "orca artifacts share bad.html"); case "$out" in *'"deny"'*) fail=$((fail + 1)); echo "FAIL  검사기 오류 — $out";; *) pass=$((pass + 1)); echo "PASS  검사기 자체 오류는 통과";; esac
 out=$(run "orca artifacts share bad.html"); case "$out" in *"doc-kit-not-doc"*"data-check=summary"*) pass=$((pass + 1)); echo "PASS  거부 사유에 실패 항목·예외 방법";; *) fail=$((fail + 1)); echo "FAIL  사유 — $out";; esac
