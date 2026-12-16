@@ -67,10 +67,12 @@ mcp "publish_version 문서 아님 표식 허용" "$(jq -cn '{tool_name:"mcp__cl
 { cat "$T/design-ok.html"; printf '<pre>@startuml\nA -> B\n@enduml</pre>'; } > "$T/design-puml.html"
 mcp "publish_files PUML 코드 블록 거부" "$(jq -cn --arg p "$T/design-puml.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$p}]}}')" deny
 M='<meta name="claude:viewport-fit-sides" content="1">'
-printf '%s<div data-needs-video><p>개요</p></div>' "$M" > "$T/index.html"
+printf '%s<div data-needs-video><p>개요</p><a href="proof.html">증거</a></div>' "$M" > "$T/index.html"
 printf '<!DOCTYPE html>%s<p>증거</p><img src="a.png" alt="이전 화면"><img src="b.png" alt="이후 화면"><video src="r.mp4"></video>' "$M" > "$T/proof.html"
 mcp "publish_files 변경 문서 묶음은 함께 검사(녹화·캡처가 상세 장에만 있어도 통과)" "$(jq -cn --arg a "$T/index.html" --arg b "$T/proof.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$a},{as:"proof.html",path:$b}]}}')" allow
 mcp "publish_files 묶음에 캡처 없으면 거부" "$(jq -cn --arg a "$T/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$a}]}}')" deny
 mcp "재게시 patch 로 개요만 올리면 묶음 검사 건너뜀" "$(jq -cn --arg a "$T/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{slug:"s1",base_version:"v1",files:[{as:"index.html",path:$a}]}}')" allow
 mcp "재게시 replace 면 묶음 검사" "$(jq -cn --arg a "$T/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{slug:"s1",base_version:"v1",mode:"replace",files:[{as:"index.html",path:$a}]}}')" deny
+mkdir -p "$T/one"; printf '%s<div data-needs-video><p>한 장</p></div>' "$M" > "$T/one/index.html"
+mcp "한 장 문서는 재게시라도 묶음 검사" "$(jq -cn --arg a "$T/one/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{slug:"s1",base_version:"v1",files:[{as:"index.html",path:$a}]}}')" deny
 echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]

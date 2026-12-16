@@ -6,7 +6,7 @@ import docs_skeleton
 import plain_lang
 
 LANG_RE = re.compile(r"class=['\"][^'\"]*language-(?:plantuml|puml)\b", re.I)
-FACT_UNKNOWN_RE = re.compile(r"<code\b[^>]*>\?[^<]*</code>")  # extract_facts 가 못 찾은 이름('?', '?(없는 …)')은 사실 칸
+FACT_UNKNOWN_RE = re.compile(r"<code\b[^>]*>\?[^<]*</code>|<code\b[^>]*class=['\"](?:language-[\w-]+|[cmvfn])['\"][^>]*>.*?</code>", re.S)  # extract_facts 가 채운 사실 칸(코드 이름·못 찾은 '?')
 REF_SECTION_RE = re.compile(r"<h([23])\b[^>]*>\s*(?:" + "|".join(map(re.escape, plain_lang.REF_HEADS)) + r").*?(?=<h[23]\b|\Z)", re.S)
 SKIP_RE = re.compile(r"<(script|style|pre|details)\b.*?</\1>", re.S | re.I)
 

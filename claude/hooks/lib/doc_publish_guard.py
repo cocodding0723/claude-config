@@ -113,11 +113,23 @@ def mcp_targets(d):
     if name.endswith("__publish_version") and isinstance(ti.get("content"), str):
         import tempfile
         cwd = d.get("cwd") or os.getcwd()
-        fd, tmp = tempfile.mkstemp(suffix=".html", prefix=".doc-check-", dir=cwd if os.access(cwd, os.W_OK) else None)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        tmp = os.path.join(tempfile.mkdtemp(prefix=".doc-check-", dir=cwd if os.access(cwd, os.W_OK) else None), "index.html")
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(ti["content"])
         return [("index.html", tmp)]
     return []
+
+
+def single_page(bundle):
+    """올리는 개요에 상세 장 링크가 없으면 한 장 문서 — 재게시라도 묶음 검사를 그대로"""
+    for shown, path in bundle:
+        if os.path.basename(str(shown)) == "index.html":
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    return not re.search(r"href=['\"][^'\"#]+\.html", f.read())
+            except OSError:
+                return False
+    return False
 
 
 def is_change(path):
@@ -150,13 +162,14 @@ def main():
         bundle = [t for t in targets if is_change(t[1])]
         bad = [(shown, why) for shown, path in targets if (shown, path) not in bundle for why in [verdict(path, cwd)] if why]
         ti = d.get("tool_input") or {}
-        part = bool(ti.get("slug")) and ti.get("mode") != "replace"
+        part = bool(ti.get("slug")) and ti.get("mode") != "replace" and not single_page(bundle)
         why = change_verdict([p for _, p in bundle], part) if bundle else []
         if why:
             bad.append((", ".join(s for s, _ in bundle), why))
         if str(d.get("tool_name")).endswith("__publish_version"):
+            import shutil
             for _, path in targets:
-                os.remove(path)
+                shutil.rmtree(os.path.dirname(path), ignore_errors=True)
         if bad:
             deny(bad)
         return
