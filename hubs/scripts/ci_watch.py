@@ -299,12 +299,17 @@ def is_bundle(pr):
     return bool(ADV_BRANCH.search(pr.get("headRefName", ""))) or any(l.get("name") == ADV_LABEL for l in pr.get("labels") or [])
 
 
+def reviewed(num):
+    return any((DIR / "ci-review").glob(f"PR-{num}-*-adv.md"))
+
+
 def adv_due(pr, verdict):
-    """적대적 리뷰를 띄울 때인가. ① ready 로 처음 보임(ADV_SCOPE=bundle 이면 묶음 PR 만)
-    ② draft PR 의 CI 가 통과(묶음 포함, ready 관문이 정적 분석 결과를 요구해 ready 전에 돌아야 함). 코디네이터 밖 작업자 PR 도 ready 전에 리뷰되게(오너 12-04). ADV_DRAFT=off 로 끔"""
+    """적대적 리뷰를 띄울 때인가. 기본은 Ready 직전 1회(ready 관문이 결과를 요구해 작업자가 그때 돌림, 12-16 토큰).
+    ① ready PR 인데 이 PR 결과가 하나도 없음(관문 밖에서 ready 됨, ADV_SCOPE=bundle 이면 묶음 PR 만). ready 뒤 push 는 다시 안 돎
+    ② ADV_DRAFT=on 이면 draft PR 의 CI 통과 커밋마다(12-16 전 기본값)"""
     if not pr.get("isDraft"):
-        return adv_scope() != "bundle" or is_bundle(pr)
-    return verdict == "pass" and adv_conf("ADV_DRAFT", "on") != "off"
+        return (adv_scope() != "bundle" or is_bundle(pr)) and not reviewed(pr["number"])
+    return verdict == "pass" and adv_conf("ADV_DRAFT", "off") == "on"
 
 
 def start_adv(pr, prev, baseline, dry, verdict=None):
