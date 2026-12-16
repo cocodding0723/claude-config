@@ -38,4 +38,15 @@ exp "--repo id: 선택자 해석(claude-config 통과)" "$W --repo id:cc1 --work
 exp "같은 이름 브랜치는 저장소로 가름(claude-config 쪽은 작업자 없음)" "$W --repo name:claude-config --worktree branch:fix/a --spec 읽기 전용" /w/design pass
 exp "스크립트 읽기는 통과" "cat ~/.config/lrm-hubs/worker_start.sh" /w/drum pass
 exp "--help 는 통과" "orca orchestration worker-start --help" /w/drum pass
+exp "앞줄 명령 뒤 줄의 worker-start 검사" "cd /x
+$W --item 771 --worktree current --spec x" /w/design deny
+exp "뒷줄 명령이 current 값에 붙지 않음" "$W --repo name:LoveRevolutionMaker --worktree current
+echo done" /w/bots/dev pass
+exp "명령 치환 안도 검사" "out=\$($W --item 771 --worktree current --spec x)" /w/design deny
+exp "timeout 앞말도 검사" "timeout 60 $W --item 771 --worktree current --spec x" /w/design deny
+exp "주석 다음 줄도 검사" "cd /x # 이동
+$W --item 771 --worktree current --spec x" /w/design deny
+exp "단어 중간 #는 주석 아님" "$W --task-title fix#12 --item 771 --worktree current" /w/design deny
+exp "--repo 없이 다른 저장소 branch: 도 검사" "$W --worktree branch:fix/a --spec 고침" /w/bots/dev deny
+exp "따옴표 안 #는 주석 아님" "$W --spec \"#3 수정\" --item 771 --worktree current" /w/design deny
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]

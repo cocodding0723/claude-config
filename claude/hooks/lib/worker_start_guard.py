@@ -35,42 +35,40 @@ def orca(args):
         return None
 
 
-SEPS = {";", "&&", "||", "|", "&", "\n"}
-LEAD = {"bash", "sh", "zsh", "env", "exec", "nohup", "command", "time"}
+PUNCT = ";&|\n()`"
 
 
 def split_cmds(cmd):
-    lex = shlex.shlex(cmd.replace("\\\n", " "), posix=True, punctuation_chars=";&|")
+    lex = shlex.shlex(cmd.replace("\\\n", " "), posix=False, punctuation_chars=PUNCT)
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
-    parts, cur = [], []
+    lex.commenters = ""
+    parts, cur, skip = [], [], False
     for t in lex:
-        if t in SEPS or set(t) <= set(";&|\n"):
+        if set(t) <= set(PUNCT):
+            skip = skip and "\n" not in t
             parts.append(cur)
             cur = []
+        elif skip or t.startswith("#"):
+            skip = True
         else:
-            cur.append(t)
+            cur.append(t[1:-1] if len(t) > 1 and t[0] == t[-1] and t[0] in "\"'" else t)
     parts.append(cur)
     return [p for p in parts if p]
 
 
-def head(toks):
-    i = 0
-    while i < len(toks) and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[i]) or toks[i] in LEAD):
-        i += 1
-    return i
-
-
 def parse_one(toks):
-    i = head(toks)
-    if i >= len(toks) or "--help" in toks:
+    if "--help" in toks:
         return None
-    t = toks[i]
-    if t.endswith("orca") and toks[i + 1:i + 3] == ["orchestration", "worker-start"]:
-        start = i + 3
-    elif t.endswith("worker_start.sh") and "--" in toks[i:]:
-        start = toks.index("--", i) + 1
-    else:
+    start = None
+    for i, t in enumerate(toks):
+        if t == "worker-start" and i > 0 and toks[i - 1] == "orchestration":
+            start = i + 1
+            break
+        if t.endswith("worker_start.sh") and "--" in toks[i:]:
+            start = toks.index("--", i) + 1
+            break
+    if start is None:
         return None
     opts, j = {}, start
     while j < len(toks):
@@ -79,7 +77,7 @@ def parse_one(toks):
             j += 2
         else:
             j += 1
-    opts["_pre"] = " ".join(toks[:i])
+    opts["_pre"] = " ".join(toks[:start])
     return opts
 
 
@@ -131,17 +129,16 @@ def repo_name(sel, trees):
     return val
 
 
-def target(sel, trees, repo):
+def targets(sel, trees, repo):
     if not sel or ":" not in sel:
-        return {}
+        return []
     kind, val = sel.split(":", 1)
-    for w in trees or []:
-        if kind == "path" and w.get("path") == val:
-            return w
-        if kind == "branch" and (w.get("branch") or "").removeprefix("refs/heads/") == val \
-                and (not repo or w.get("repo") == repo):
-            return w
-    return {}
+    if kind == "path":
+        return [w for w in trees or [] if w.get("path") == val]
+    if kind == "branch":
+        return [w for w in trees or [] if (w.get("branch") or "").removeprefix("refs/heads/") == val
+                and (not repo or w.get("repo") == repo)]
+    return []
 
 
 def check(o, cwd, hour, workers, trees, links_of):
@@ -159,10 +156,13 @@ def check(o, cwd, hour, workers, trees, links_of):
         if busy:
             msgs.append(f"항목 {item} 에 살아 있는 작업자({busy[0].get('latest') or busy[0].get('ref')})가 있음 — 새로 띄우지 말고 그 작업자에게 send 로 지시")
     me = caller(cwd, trees)
-    want = repo_name(o.get("repo"), trees) or me.get("repo", "")
-    tw = target(sel, trees, want)
-    if tw.get("path") in live:
-        msgs.append(f"작업 공간 {tw['path']} 에 살아 있는 작업자가 있음 — 같은 브랜치에 둘째 작업자 금지")
+    given = repo_name(o.get("repo"), trees)
+    want = given or me.get("repo", "")
+    tws = targets(sel, trees, given)
+    busy_ws = [w["path"] for w in tws if w.get("path") in live]
+    if busy_ws:
+        msgs.append(f"작업 공간 {busy_ws[0]} 에 살아 있는 작업자가 있음 — 같은 브랜치에 둘째 작업자 금지")
+    tw = next((w for w in tws if w.get("repo") in OWNER_OF), tws[0] if tws else {})
     if sel != "current" and not any(w in spec for w in READ_ONLY):
         bot = me.get("bot")
         repo = tw.get("repo") or want
