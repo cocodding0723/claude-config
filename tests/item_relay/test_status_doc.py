@@ -103,16 +103,25 @@ class Rank(unittest.TestCase):
         return self.RANKS[name.split()[0]]
 
     def test_side_rank_over_cap_goes_red(self):
-        coords = [{"hub": h, "why": ""} for h in "abcd"]
+        coords = [{"hub": h, "work": h, "why": ""} for h in "abcd"]
         rows = ip.rank_rows(coords, self.ranker, (4, 3))
         self.assertEqual([r.name for r in rows], list("abcd"))
         self.assertIn("4순위 동시 4개(상한 3)", rows[0].what)
         self.assertEqual(ip.rank_rows(coords[:3], self.ranker, (4, 3)), [])
 
     def test_high_rank_left_while_lower_runs(self):
-        rows = ip.rank_rows([{"hub": "e", "why": "살아 있는 세션 없음"}, {"hub": "f", "why": ""}], self.ranker, (4, 3))
+        rows = ip.rank_rows([{"hub": "e", "work": "e", "why": "살아 있는 세션 없음"}, {"hub": "f", "work": "f", "why": ""}], self.ranker, (4, 3))
         self.assertEqual([(r.name, r.tags) for r in rows], [("e", ["순위 역전"])])
-        self.assertEqual(ip.rank_rows([{"hub": "e", "why": "x"}], self.ranker, (4, 3)), [], "낮은 순위가 안 돌면 역전 아님")
+        self.assertEqual(ip.rank_rows([{"hub": "e", "work": "e", "why": "x"}], self.ranker, (4, 3)), [], "낮은 순위가 안 돌면 역전 아님")
+
+    def test_real_rank_sees_side_work_not_hub_name(self):
+        import work_rank
+
+        data = {"ranks": {}}
+        ranker = lambda n: work_rank.rank(n, data, stage_of=lambda: "dev")  # noqa: E731
+        coords = [{"hub": f"feat-{i}", "work": f"문서 {i} branch:docs/x{i}", "why": ""} for i in range(4)]
+        self.assertEqual(ip.rank_name(coords[0]["work"]), "문서 0 docs/x0")
+        self.assertEqual(len(ip.rank_rows(coords, ranker, (4, 3))), 4, "feat- 허브 이름 때문에 3순위로 잘못 보지 않음")
 
     def test_sprint_file_mismatch(self):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:

@@ -235,6 +235,11 @@ def abandoned_rows(now: float, finder=None) -> list:
     return [sd.Row("red", r["hub"], r["why"], key=r["hub"], tags=["유기"]) for r in (finder or coord_list)(now) if r.get("why")]
 
 
+def rank_name(work: str) -> str:
+    """순위 판정용 이름: 'branch:' 머리를 뗀 브랜치 + 제목. 허브 이름(feat-…)은 넣지 않음"""
+    return " ".join(w[len("branch:"):] if w.startswith("branch:") else w for w in work.split())
+
+
 def rank_rows(coords: list, ranker=None, side=None) -> list:
     """work_rank 로 매긴 순위 역전 → 빨강. 4순위 동시 상한 초과, 또는 1·2순위가 손 놓인 동안 낮은 순위가 진행"""
     if ranker is None or side is None:
@@ -243,7 +248,7 @@ def rank_rows(coords: list, ranker=None, side=None) -> list:
 
         ranker, side = ranker or work_rank.rank, side or (feature_queue.SIDE_RANK, feature_queue.SIDE_MAX)
     side_rank, side_max = side
-    ranked = [(c, ranker(f"{c['hub']} {c.get('work', '')}")) for c in coords]
+    ranked = [(c, ranker(rank_name(c.get("work", "")))) for c in coords]
     active = [(c, r) for c, r in ranked if not c.get("why")]
     rows = []
     sides = [c for c, r in active if r == side_rank]
