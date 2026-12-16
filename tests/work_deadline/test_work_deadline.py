@@ -65,8 +65,11 @@ class Deadline(unittest.TestCase):
         sent = []
         up = lambda t, asked: ip.deadline_upkeep(t, go, st, lambda: set(), lambda *a: sent.append(1) or True, lambda: asked)  # noqa: E731
         up(NOW + 600, {"feat-a": NOW + 300})
-        up(NOW + 2 * 3600, {"feat-a": NOW + 300})
-        self.assertEqual((sent, ip.overdue_rows(NOW + 2 * 3600, {"feat-a"}, go)), ([], []), "결정 보고 뒤 대기 중")
+        up(NOW + 3000, {"feat-a": NOW + 300})
+        self.assertEqual((sent, ip.overdue_rows(NOW + 3000, {"feat-a"}, go)), ([], []), "결정 보고 뒤 대기 중")
+        up(NOW + 300 + 3700, {"feat-a": NOW + 300})
+        up(NOW + 300 + 3700 + 3601, {"feat-a": NOW + 300})
+        self.assertEqual(sent, [1], "대기 인정 1시간 뒤엔 새로 시작한 시한으로 다시 감시")
 
     def test_worker_alert_waits_for_worker_list(self):
         wd.set_deadline("worker:ctx_1", "fix", 5, now=NOW)

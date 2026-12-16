@@ -439,7 +439,7 @@ def live_dispatches(fetch=None, pages: int = 10) -> set:
     raise RuntimeError(f"worker-list 조회 불완전(쪽 상한 {pages})")
 
 
-ASK_WAIT_S = 3 * 86400  # 결정 보고 뒤 대기로 보는 상한(답 여부는 여기서 못 봄, coord_watch.WAIT_MAX_S 와 같음)
+ASK_WAIT_S = 3600  # 결정 보고 뒤 대기로 보는 시간. 답 여부를 여기서 못 봐 coord_watch.waiting_hubs 와 같은 1시간
 
 
 def _asked() -> dict:
