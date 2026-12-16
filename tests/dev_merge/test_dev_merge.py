@@ -133,6 +133,15 @@ class EvidenceTest(unittest.TestCase):
         with mock.patch.object(dm, "gh", return_value=["docs/a.md", "A.cs"]):
             self.assertIn("기록 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=CI, head="c" * 40)))
 
+    def test_merge_static_once_per_pr_local_per_head(self):
+        """정적 분석은 Ready 직전 1회: 병합 때 머리 커밋 결과가 없어도 이 PR 결과가 있으면 통과, 로컬 검증은 머리 기준"""
+        b = "d" * 40
+        open(os.path.join(HUB, "local-verify", f"{b[:12]}.json"), "w").close()
+        with mock.patch.object(dm, "code_changed", return_value=True):
+            self.assertEqual(dm.evidence_why(R, 1, {"headRefOid": b}, merge=True), "")
+            self.assertIn("정적 분석", dm.evidence_why(R, 9, {"headRefOid": b}, merge=True))
+            self.assertIn("정적 분석", dm.evidence_why(R, 1, {"headRefOid": b}))
+
     def test_other_repo_needs_no_record(self):
         self.assertEqual(dm.why_not_ready("o/ext", 5, pr(draft=True, checks=[])), "")
 

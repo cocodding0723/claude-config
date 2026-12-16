@@ -8,7 +8,7 @@
 gh pr diff 가 300파일 초과로 거절되면 바뀐 파일 목록 API 에서 코드 파일 조각만 추려 봄. 덩어리 상한을 넘으면 "범위 초과로 생략" 결과를 남김.
 모델: ADV_MODEL(기본 Fable 5.2), 실패·한도 초과 시 ADV_FALLBACK(기본 Opus 5.5). 읽기 도구만 허용.
 비용 상한: ADV_MAX_CHUNKS(덩어리 수 상한, 넘으면 범위 초과로 생략). 하루 실행 상한 없음(오너 12-10).
-트리거(커밋당 1회, ci_watch): ready 가 될 때 또는 draft PR 의 CI 통과(ADV_DRAFT=off 로 끔) + 수동 요청(이 스크립트 직접 실행).
+트리거: Ready 직전 1회(ready 관문 거부 글의 명령을 작업자가 실행) + ci_watch 는 결과 없는 ready PR 만, ADV_DRAFT=on 이면 draft CI 통과 커밋마다(12-16 기본 끔).
 C# 정리 권고: .cs 덩어리만 pretty-code SKILL.md 「적용 순서」 표를 요약 주입해 따로 판정 → 결과 파일 별도 칸(결함과 섞지 않음). ADV_PRETTY=off 로 끔.
 사용: adv_review.py --pr N --head SHA [--force] [--dry-run]   (--dry-run: 전송·상한 기록 없이 결과 파일 경로와 지적만 출력)
 설정: ~/.config/lrm-hubs/adv-review.env (KEY=값 줄)
