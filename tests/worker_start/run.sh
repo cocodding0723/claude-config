@@ -30,6 +30,9 @@ printf '#!/bin/sh\nexit 3\n' > "$SB/orca-fail"; chmod +x "$SB/orca-fail"
 N0=$(grep -c '"name"' "$SB/hub/orca-deadlines.json")
 LRM_HUB_DIR="$SB/hub" LRM_ORCA="$SB/orca-fail" LRM_MODELS="$SB/m.tsv" LRM_MODEL_DIFFICULTY="$SB/d.tsv" bash "$WS" --role build -- --spec f >/dev/null 2>&1; RC=$?
 [ "$RC" = 3 ] && [ "$(grep -c '"name"' "$SB/hub/orca-deadlines.json")" = "$N0" ] && ok "worker-start 실패면 종료 코드 그대로·시한 안 남김" || ko "실패 시한" "rc=$RC"
+printf '#!/bin/sh\necho started\n' > "$SB/orca-noid"; chmod +x "$SB/orca-noid"
+LRM_HUB_DIR="$SB/hub" LRM_ORCA="$SB/orca-noid" LRM_MODELS="$SB/m.tsv" LRM_MODEL_DIFFICULTY="$SB/d.tsv" bash "$WS" --role build -- --spec n >/dev/null 2>"$SB/err"; RC=$?
+[ "$RC" = 0 ] && grep -q "dispatch id 를 못 찾아" "$SB/err" && ok "id 없는 출력도 기동 성공(종료 0)·경고" || ko "id 없음" "rc=$RC $(cat "$SB/err")"
 run --role build --deadline x -- --spec s >/dev/null 2>&1; [ $? = 2 ] && ok "--deadline 형식 오류 거부" || ko "--deadline 형식" "종료 코드"
 out=$(run --dry-run --role build --difficulty easy -- --spec "a b" 2>/dev/null)
 [[ "$out" == *"worker-start --spec "*"--model claude-haiku-5-5 --effort low"* ]] && ok "--dry-run 은 명령만 출력" || ko "dry-run" "$out"

@@ -262,9 +262,10 @@ if [ "$DRY" = 0 ] && [ -n "$EPIC" ]; then
     --text "기능 시작: \`${NAME//\`/}\` (${TICKET:+$TICKET, }통합 브랜치 \`$BRANCH\`)" >/dev/null 2>&1 || echo "⚠️ 기능 스레드 시작 예약 실패 — hub_report.py add --hub $HUB_SLUG --card $EPIC 로 직접 기록" >&2
 fi
 
-DEADLINE_LINE=""
+DEADLINE_LINE="" KEEP=--keep
+[ -z "$DEADLINE" ] || KEEP=""
 if [ "$DRY" = 0 ]; then
-  DEADLINE_LINE=$(python3 "$HERE/work_deadline.py" set --name "$HUB_SLUG" --kind coord ${DEADLINE:+--min "$DEADLINE"} ${DEADLINE:---keep} 2>&1) || echo "⚠️ 시한 기록 실패: $DEADLINE_LINE" >&2
+  DEADLINE_LINE=$(python3 "$HERE/work_deadline.py" set --name "$HUB_SLUG" --kind coord ${DEADLINE:+--min "$DEADLINE"} $KEEP 2>&1) || echo "⚠️ 시한 기록 실패: $DEADLINE_LINE" >&2
 fi
 
 # Accelerator 기동 확인(경고만, 실패로 치지 않음). 켜져 있으면 unity-run 배치 임포트가 캐시를 씀

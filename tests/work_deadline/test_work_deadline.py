@@ -71,14 +71,23 @@ class Deadline(unittest.TestCase):
     def test_ended_worker_pruned_by_dispatch(self):
         wd.set_deadline("worker:ctx_live", "fix", now=NOW)
         wd.set_deadline("worker:ctx_done", "fix", now=NOW)
-        self.assertEqual(wd.prune(NOW + 60, None, {"ctx_live"}), ["worker:ctx_done"])
-        self.assertEqual(wd.prune(NOW + 60, None, None), [], "목록을 못 읽으면 마감 전 작업자는 둠")
+        self.assertEqual(wd.prune(NOW + 60, None, set()), [], "조회 뒤 막 생긴 줄은 목록에 없어도 둠")
+        self.assertEqual(wd.prune(NOW + 1800, None, {"ctx_live"}), ["worker:ctx_done"])
+        self.assertEqual(wd.prune(NOW + 1800, None, None), [], "목록을 못 읽으면 마감 전 작업자는 둠")
+
+    def test_restage_restarts_coord_deadline(self):
+        wd.set_deadline("feat-a", "coord", 60, now=NOW)
+        self.assertEqual(wd.restage({"feat-a": "stage:understand"}, NOW + 600), [])
+        wd.mark_alerted("feat-a", NOW + 3700)
+        self.assertEqual(wd.restage({"feat-a": "stage:build"}, NOW + 3800), ["feat-a"])
+        r = wd.rows()[0]
+        self.assertEqual((r["start"], r["stage"], "alerted" in r), (NOW + 3800, "stage:build", False))
 
     def test_upkeep_keeps_intake_hub_and_alerts_after_prune(self):
         wd.set_deadline("feat-intake", "coord", 10, now=NOW)
         wd.set_deadline("worker:ctx_done", "fix", now=NOW)
         sent = []
-        res = ip.deadline_upkeep(NOW + 3600, {}, lambda now: {"feat-intake"}, lambda: set(), lambda *a: sent.append(a[0]) or True)
+        res = ip.deadline_upkeep(NOW + 3600, {}, lambda now: {"feat-intake": "stage:intake"}, lambda: set(), lambda *a: sent.append(a[0]) or True)
         self.assertEqual((res["gone"], sent), (["worker:ctx_done"], ["feat-intake"]), "끝난 작업자는 알림 전에 지움")
 
     def test_hub_row_key_merges_with_other_hub_rows(self):

@@ -330,11 +330,13 @@ def status_sources(hubs: dict, now: float) -> list:
             ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now)), ("스프린트", sprint_rows)]
 
 
-def open_feature_hubs(now: float) -> set:
-    """단계와 무관하게 닫히지 않은 기능 카드의 허브(접수·검수 단계 포함)"""
+def open_feature_hubs(now: float) -> dict:
+    """단계와 무관하게 닫히지 않은 기능 카드의 허브(접수·검수 단계 포함) → 지금 단계 label"""
     import coord_watch
 
-    return {coord_watch.flow.feature_hub(e) for e in coord_watch.open_epics(coord_watch.Limits.from_env(), now, False) if e.get("status") != "closed"}
+    epics = coord_watch.open_epics(coord_watch.Limits.from_env(), now, False)
+    return {coord_watch.flow.feature_hub(e): next((lb for lb in e.get("labels") or [] if lb.startswith("stage:")), "")
+            for e in epics if e.get("status") != "closed"}
 
 
 def live_dispatches() -> set:
@@ -357,7 +359,10 @@ def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=
         except Exception:  # noqa: BLE001 — 못 읽으면 정리 판정 없이 진행
             return None
 
-    open_hubs = safe(lambda: (hubs_of or open_feature_hubs)(now))
+    stages = safe(lambda: (hubs_of or open_feature_hubs)(now))
+    open_hubs = None if stages is None else set(stages)
+    if stages:
+        wd.restage(stages, now)
     gone = wd.prune(now, open_hubs, safe(workers_of or live_dispatches))
     return {"gone": gone, "sent": deadline_alerts(now, hubs, open_hubs, send)}
 

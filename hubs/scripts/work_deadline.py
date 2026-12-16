@@ -26,6 +26,7 @@ FILE = "orca-deadlines.json"
 PREFIX = "work:"
 DEFAULT_MIN = {"fix": 15, "build": 60, "coord": 60}
 WORKER = "worker:"  # 작업자 시한 이름 머리. 뒤는 dispatch id
+FRESH_S = 15 * 60  # 작업판 캐시 최대 나이(10분)보다 넉넉히
 STALE_H = 6  # 작업자 시한 정리: 완료 신호가 없어 마감 뒤 이 시간이 지나면 지움
 KIND_LABEL = {"fix": "작은 수정", "build": "구현", "coord": "코디네이터 단계"}
 
@@ -100,6 +101,22 @@ def over_text(r: dict) -> str:
     return f"{r['label']} 시한 {r['min']}분 넘김(마감 {time.strftime('%H:%M', time.localtime(r['due']))})"
 
 
+def restage(stages: dict, now: float) -> list:
+    """코디네이터 시한을 단계마다 새로 시작. stages = {허브: 지금 단계}. 처음 보는 줄은 단계만 적음"""
+    moved = []
+    with table() as t:
+        for r in t.values():
+            hub = r.get("name", "")
+            if r.get("kind") != "coord" or hub not in stages:
+                continue
+            if r.get("stage") and r["stage"] != stages[hub]:
+                r.update(start=now, due=now + r["min"] * 60)
+                r.pop("alerted", None)
+                moved.append(hub)
+            r["stage"] = stages[hub]
+    return moved
+
+
 def prune(now: float, open_hubs=None, live_workers=None) -> list:
     """닫힌 feat- 허브 시한, 끝난 작업자(live_workers 에 dispatch 가 없음) 시한을 지움.
     작업자 목록을 못 읽은 회차(None)는 마감 + STALE_H 시간 지난 작업자만 지움"""
@@ -113,7 +130,8 @@ def prune(now: float, open_hubs=None, live_workers=None) -> list:
             worker = name.startswith(WORKER)
             ended = worker and live_workers is not None and name[len(WORKER):] not in live_workers
             stale = not name.startswith("feat-") and r.get("due", now) + STALE_H * 3600 <= now
-            closed = closed or ended
+            fresh = r.get("start", 0) > now - FRESH_S  # 목록 조회(캐시 포함) 뒤 새로 생긴 줄은 그 목록에 없을 수 있음
+            closed = (closed or ended) and not fresh
             if closed or stale:
                 gone.append(t.pop(k)["name"])
     return gone
