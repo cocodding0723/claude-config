@@ -70,8 +70,12 @@ def set_deadline(name: str, kind: str, minutes: "int | None" = None, label: str 
     if show:
         row["show"] = show.encode("utf-8", "ignore").decode("utf-8")[:SHOW_MAX]
     with table() as t:
-        if keep and PREFIX + name in t:
-            return dict(t[PREFIX + name])
+        old = t.get(PREFIX + name) or {}
+        if keep and old:
+            return dict(old)
+        for k in ("hub", "show", "stage"):  # 늘리기(--min 만 다시 set)가 소속·표시 이름을 지우지 않게
+            if old.get(k) and k not in row:
+                row[k] = old[k]
         t[PREFIX + name] = row
     return row
 

@@ -71,14 +71,15 @@ class Deadline(unittest.TestCase):
         class Ok:
             returncode, stderr = 0, ""
 
-        r = {"name": "worker:ctx_9", "kind": "fix", "hub": "feat-shop", "show": "작업자 docs/plan.html 상점 / 우편함"}
+        r = wd.set_deadline("worker:ctx_9", "fix", now=NOW, hub="feat-shop", show="작업자 docs/plan.html 상점 / 우편함")
         ip.deadline_alert(r, "구현 시한 60분 넘김(마감 10:00)", "- 지금 단계: 3 구현 hubs/x.py", run=lambda c, **k: calls.append(c) or Ok())
         body = calls[0][calls[0].index("--text") + 1]
         self.assertEqual(calls[0][calls[0].index("--hub") + 1], "feat-shop", "작업자 알림은 띄운 허브 흐름으로")
         hub_report.make_report("feat-shop", "없음", "warn", body, [])
         cmd = body.splitlines()[-1].split("`")[1].split()
         self.assertEqual(wd.main(cmd[1:-1] + ["5"]), 0, "알림의 늘리기 명령이 그대로 실행됨")
-        self.assertEqual([x["min"] for x in wd.rows() if x["name"] == "worker:ctx_9"], [5])
+        self.assertEqual([(x["min"], x.get("hub"), x.get("show")) for x in wd.rows() if x["name"] == "worker:ctx_9"],
+                         [(5, "feat-shop", "작업자 docs/plan.html 상점 / 우편함")], "늘려도 소속·표시 이름 유지")
 
     def test_prune_closed_hub_and_stale_worker(self):
         wd.set_deadline("feat-open", "coord", 10, now=NOW)
