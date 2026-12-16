@@ -2,6 +2,7 @@
 """pr_smoke 진입점 시험: off 무동작, night 단계 연결(가짜 gh·기기·Jira), 실행 실패에도 판정은 돎, precheck 빠진 항목 보고."""
 import os
 import unittest
+from unittest import mock
 
 import helpers
 import pr_smoke
@@ -59,16 +60,33 @@ class Night(unittest.TestCase):
 
 
 class Precheck(unittest.TestCase):
-    def test_devices_checked_when_tool_present(self):
-        root = helpers.hub(self)
+    BOTH = {"R3CX40MTWQT", "R5CR30EPYZF"}
 
+    def check(self, offline):
+        root = helpers.hub(self)
+        with open(os.path.join(root, core.MODE_FILE), "w") as f:
+            f.write("dry\n")
         tool = FakeTool()
-        tool.offline = {"R5CR30EPYZF"}
-        res = pr_smoke.precheck(root, run=ok_run, tool=tool)
-        state = {c["name"]: c["ok"] for c in res["checks"]}
-        self.assertTrue(state["기기 도구"])
+        tool.offline = offline
+        with mock.patch.object(pr_smoke.shutil, "which", lambda name: "/bin/" + name):
+            res = pr_smoke.precheck(root, run=ok_run, tool=tool)
+        return res, {c["name"]: c["ok"] for c in res["checks"]}
+
+    def test_two_devices(self):
+        _, state = self.check(set())
+        self.assertTrue(state["기기 S24"] and state["기기 A42"] and state["연결 기기 2/2"])
+
+    def test_one_device_passes_and_names_the_other(self):
+        res, state = self.check({"R5CR30EPYZF"})
         self.assertTrue(state["기기 S24"])
         self.assertFalse(state["기기 A42"])
+        self.assertTrue(state["연결 기기 1/2"])
+        self.assertTrue(res["ok"])
+
+    def test_no_device_fails(self):
+        res, state = self.check(self.BOTH)
+        self.assertFalse(state["연결 기기 0/2"])
+        self.assertFalse(res["ok"])
 
 
 class Budget(unittest.TestCase):

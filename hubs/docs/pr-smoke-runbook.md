@@ -1,6 +1,6 @@
 # 야간 실기기 PR 스모크 런북
 
-그날 `dev` 에 병합된 오너 PR 을 밤사이 실제 휴대폰 2대(S24·A42)에서 띄워 보고, 녹화·로그로 통과·실패를 판정한다. 실패하면 재현 영상을 붙인 Jira 버그를 LRM-1133(야간 실기기 PR 스모크 에픽) 하위로 발급하고 수정 큐에 넣는다. 07:00 에 PR별 판정과 영상 페이지(claude.ai Artifact) 링크를 3줄로 보고한다.
+그날 `dev` 에 병합된 오너 PR 을 밤사이 실제 휴대폰(S24·A42 중 연결된 것)에서 띄워 보고, 녹화·로그로 통과·실패를 판정한다. 실패하면 재현 영상을 붙인 Jira 버그를 LRM-1133(야간 실기기 PR 스모크 에픽) 하위로 발급하고 수정 큐에 넣는다. 07:00 에 PR별 판정과 영상 페이지(claude.ai Artifact) 링크를 3줄로 보고한다.
 
 - 기준: claude-config `cocodding0723/feat-nightly-device-pr`, 2026-12-09
 - 결정 근거: 오너 결정 12-09(23:00~07:00, 실기기 2대, 그날 병합된 오너 PR 중심, 실패 시 draft PR 까지 자동 수정, ready·병합은 오너)
@@ -8,7 +8,7 @@
 
 ## 쉬운 말 요약
 
-- **무엇**: 밤 11시에 그날 병합된 내 PR 마다 휴대폰 두 대에서 앱을 띄워 녹화하고, 튕김·멈춤·오류 로그가 있으면 실패로 판정한다.
+- **무엇**: 밤 11시에 그날 병합된 내 PR 마다 연결된 휴대폰(두 대, 한 대만 연결되면 그 한 대)에서 앱을 띄워 녹화하고, 튕김·멈춤·오류 로그가 있으면 실패로 판정한다.
 - **왜**: 테스트 코드가 못 보는 실기기 문제를 아침 전에 찾고, 실패 건은 티켓과 수정 작업으로 바로 잇는다.
 - **할 일**: 23:00·07:00 자동화 등록(아래 «자동화 등록»), 모드 파일 켜기, 수정 자동 착수(`qa-fix.mode`) 켤지 결정.
 
@@ -28,7 +28,7 @@ participant "qa_fix.py" as Q
 participant "pr_smoke_report" as P
 N -> C : night(그날 병합 오너 PR)
 C -> R : scenarios.json
-R -> D : 잠금·설치·녹화·logcat (기기 2대 병렬)
+R -> D : 잠금·설치·녹화·logcat (연결 기기 병렬)
 R -> J : runs/<pr>-<기기>/
 J -> F : verdicts.json
 F -> F : Jira 발급(LRM-1133 하위, 영상 첨부)
@@ -61,7 +61,7 @@ M -> P : send --url → hub_report 3줄
 
 ### 2 실행
 
-기기마다 한 스레드로 돈다.
+기기마다 한 스레드로 돈다. PR 은 나눠 맡지 않고 기기마다 모두 돌린다. 끊긴 기기는 잠금 뒤 설치에서(저장 주소 재연결 1회 시도 후) 실패해 PR 을 돌리기 전에 빠지고, 다른 기기는 모든 PR 을 그대로 돌린다.
 
 1. `device_test.py lock acquire --owner pr-smoke:<날짜> --wait 1800`
 2. `device_test.py install --apk <apk>` 1회. 서명 충돌이나 버전 하향(먼저 깔린 빌드의 versionCode 가 더 큼)이면 `wipe` 기기만 `.dev` 앱을 데이터째 지우고 다시 설치한다. 12-09 오너 허락으로 S24·A42 둘 다 `wipe` 다(A42 에는 디버그 키로 서명한 로컬 빌드가 깔려 있었다). `keep` 기기는 지우지 않고 그 기기를 실패로 남긴다.
@@ -120,7 +120,9 @@ python3 ~/.config/lrm-hubs/pr_smoke_report.py send --day <전날> --url <Artifac
 
 ### precheck 항목
 
-정책 표 · 모드 · gh 인증 · 기기 도구(`device_test.py`) · 기기 2대 연결(포트 5038) · CI 개발 APK 산출물 있음 · ffmpeg · Pillow python(선택) · Jira 설정(on) · `qa-fix.mode` 상태(참고).
+정책 표 · 모드 · gh 인증 · 기기 도구(`device_test.py`) · 등록 기기 1대 이상 연결(포트 5038) · CI 개발 APK 산출물 있음 · ffmpeg · Pillow python(선택) · Jira 설정(on) · `qa-fix.mode` 상태(참고).
+
+기기는 등록(`pr-smoke.tsv` 의 `device`)한 것 중 한 대만 연결돼도 통과한다(오너 결정 2026-12-16, 작업판 항목 481). 끊긴 기기는 `optional` 항목으로 출력에 남는다. 0대면 실패한다.
 
 자동화는 precheck 을 120초에 끊는다. 그래서 precheck 은 APK(약 225MB)를 받지 않고 `device_test.py fetch --check` 로 산출물이 있는지만 본다. 받기는 night 이 하고, 받기에 실패하면 실행 단계 실패로 남는다. 바깥 호출 제한은 `precheck_gh_timeout`·`precheck_device_timeout`·`precheck_apk_timeout`(합 100초)이다.
 
