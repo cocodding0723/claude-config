@@ -88,6 +88,11 @@ mkdir -p "$SB/ws/wrap/Temp/__Backupscenes"
 n=$(LRM_UNITY_BACKUP_GLOBS="$SB/ws/*/Temp/__Backupscenes" bash "$US" acquire t:wr 2>/dev/null | tail -1); bash "$US" release "$n" >/dev/null
 kill "$wr" 2>/dev/null
 [ ! -d "$SB/ws/wrap/Temp/__Backupscenes" ] && ok "래퍼만 떠 있는 프로젝트의 장면 백업은 정리" || ko "래퍼 오인"
+SP="$SB/my dir/Unity.app/Contents/MacOS/Unity"; mkdir -p "$SB/ws/sp/Temp/__Backupscenes"
+( exec -a "$SP" perl -e 'sleep 30' -- -projectPath "$SB/ws/sp" ) & spp=$!; sleep 1
+n=$(LRM_UNITY_BACKUP_GLOBS="$SB/ws/*/Temp/__Backupscenes" bash "$US" acquire t:sp 2>/dev/null | tail -1); bash "$US" release "$n" >/dev/null
+kill "$spp" 2>/dev/null
+[ -d "$SB/ws/sp/Temp/__Backupscenes" ] && ok "공백 든 설치 경로의 떠 있는 에디터 백업은 둠" || ko "공백 경로"
 
 # 빈 서브모듈: 슬롯을 받을 때 에디터 없는 Unity 프로젝트의 서브모듈을 받음
 G="$SB/git"; mkdir -p "$G"
