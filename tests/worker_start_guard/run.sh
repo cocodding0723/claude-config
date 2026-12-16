@@ -16,7 +16,7 @@ exp() { local got; got=$(run "$2" "$3" "${5:-12}"); [ "$got" = "$4" ] && { PASS=
 W='orca orchestration worker-start --agent claude'
 exp "다른 명령 통과" 'ls -la' /w/bots/dev pass
 exp "살아 있는 작업자가 있는 항목 거부" "$W --item 771 --worktree current --spec x" /w/design deny
-exp "명세 속 항목 번호도 거부" "$W --worktree current --spec '항목 771 후속'" /w/design deny
+exp "명세 첫머리 항목 번호도 거부" "$W --worktree current --spec '항목 771 후속'" /w/design deny
 exp "끝난 작업자만 있는 항목 통과" "$W --item 5 --worktree current --spec x" /w/design pass
 exp "살아 있는 작업자의 브랜치 거부" "$W --worktree branch:fix/a --spec x" /w/design deny
 exp "코드 안 고치는 봇의 게임 저장소 새 작업 공간 거부" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec 고침" /w/bots/dev deny
@@ -55,4 +55,16 @@ exp "명세의 야간 글자만으로는 안 풀림" "$W --item 771 --worktree c
 exp "[야간 자율] 표시는 경고만" "$W --item 771 --worktree current --spec '[야간 자율] 수정'" /w/design warn
 exp "읽기 전용 글자만으로는 담당 검사 안 풀림" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec '필드를 읽기 전용 프로퍼티로'" /w/bots/dev deny
 exp "변수 대상은 거부" "P=/w/drum; $W --worktree path:\$P --spec 고침" /w/design deny
+exp "따옴표 안 치환은 경고" "out=\"\$($W --item 771 --worktree current --spec x)\"" /w/design warn
+exp "히어독 본문 홀수 따옴표가 뒤 명령을 삼키지 않음" "cat > s.md <<'EOF'
+don't
+EOF
+$W --item 771 --worktree current --spec x" /w/design deny
+exp "히어독 본문 예시는 기동 아님(경고만)" "cat > s.md <<'EOF'
+$W --item 771
+EOF" /w/design warn
+exp "변수 항목은 거부" "N=771; $W --item \$N --worktree current --spec x" /w/design deny
+exp "끝 슬래시 path: 도 중복 검사" "$W --worktree path:/w/drum/ --spec '[읽기 전용]'" /w/design deny
+exp "명세 첫머리 항목만 대상" "$W --worktree current --spec '항목 5 수정, 항목 771 참고'" /w/design pass
+exp "--repo path: 는 작업 공간 저장소로" "$W --repo path:/w/game2 --worktree new-child --spec 고침" /w/bots/dev deny
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]

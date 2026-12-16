@@ -107,9 +107,13 @@ def parse_one(toks):
     return opts
 
 
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
+RAW = re.compile(r"orchestration\s+worker-start|worker_start\.sh\b.*\s--\s", re.S)
+
+
 def parse(cmd):
     try:
-        return [o for o in map(parse_one, split_cmds(cmd)) if o is not None]
+        return [o for o in map(parse_one, split_cmds(HEREDOC.sub("<<HEREDOC", cmd))) if o is not None]
     except ValueError:
         return []
 
@@ -149,7 +153,9 @@ def repo_name(sel, trees):
     if not val:
         return sel
     if kind == "path":
-        return os.path.basename(val.rstrip("/"))
+        val = os.path.normpath(val)
+        return next((w.get("repo", "") for w in trees or [] if os.path.normpath(w.get("path", "")) == val),
+                    os.path.basename(val))
     if kind == "id":
         return next((w.get("repo", "") for w in trees or [] if w.get("repoId") == val), val)
     return val
@@ -160,7 +166,8 @@ def targets(sel, trees, repo):
         return []
     kind, val = sel.split(":", 1)
     if kind == "path":
-        return [w for w in trees or [] if w.get("path") == val]
+        val = os.path.normpath(val)
+        return [w for w in trees or [] if os.path.normpath(w.get("path", "")) == val] or [{"path": val}]
     if kind == "branch":
         return [w for w in trees or [] if (w.get("branch") or "").removeprefix("refs/heads/") == val
                 and (not repo or w.get("repo") == repo)]
@@ -174,7 +181,7 @@ def check(o, cwd, hour, workers, trees, links_of):
     override = "HANDOFF_OK=" in o["_pre"]
     live = live_paths(workers)
     msgs = []
-    item = o.get("item") or (re.search(r"항목\s*(\d+)", spec) or [None, None])[1]
+    item = o.get("item") or (re.match(r"\s*항목\s*(\d+)", spec) or [None, None])[1]
     if item:
         links = links_of(item)
         ids = {w.get("dispatchId") for w in workers}
@@ -185,7 +192,7 @@ def check(o, cwd, hour, workers, trees, links_of):
     given = repo_name(o.get("repo"), trees)
     want = given or me.get("repo", "")
     tws = targets(sel, trees, given)
-    if "$" in sel or "$" in (o.get("repo") or ""):
+    if any("$" in (o.get(k) or "") for k in ("worktree", "repo", "item")):
         msgs.append(f"대상 {sel} 에 변수가 있어 검사 못 함 — 풀린 경로로 다시")
     busy_ws = [w["path"] for w in tws if w.get("path") in live]
     if busy_ws:
@@ -206,6 +213,9 @@ def item_links(n):
 def judge(cmd, cwd, hour):
     cmds = parse(cmd)
     if not cmds:
+        if RAW.search(cmd) and "--help" not in cmd:
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
+                    "worker-start-guard: 명령 모양(따옴표 안 치환 등) 때문에 중복·담당 검사를 못 함 — 직접 확인"}}
         return None
     workers = live_workers()
     trees = (orca(["worktree", "ps", "--since", "1d"]) or {}).get("worktrees")
