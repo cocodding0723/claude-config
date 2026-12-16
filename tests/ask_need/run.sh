@@ -43,4 +43,7 @@ exp "싱글톤은 취향 아님" "$B --ask '싱글톤을 A 방식으로 걷을�
 exp "주소 속 낱말은 안 봄" "$B --comment 'https://x.slack.com/archives/C1' --ask '캐시 키를 A 방식으로?'" warn
 exp "합칠까요는 통과" "$B --ask 'PR #12 를 dev 에 합칠까요?'" pass
 exp "운영 반영은 통과" "$B --ask '운영 서버에 반영할까요?'" pass
+exp "--title 맥락도 봄" "$B --title 'PR #12 병합' --ask '진행할까요?' --option '진행'" pass
+exp "업로드는 통과" "$B --ask '빌드를 스토어에 업로드할까요?'" pass
+exp "푸시는 통과" "$B --ask 'main 에 푸시할까요?'" pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]

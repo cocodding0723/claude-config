@@ -8,8 +8,8 @@ import shlex
 import sys
 
 NEED = {  # 오너 결정이 필요한 종류 → 걸리는 말
-    "병합": r"병합|(?<!나)머지|합칠|합치|반영|운영 서버|라이브|merge|배포|출시|릴리스|release",
-    "외부 전달": r"보내|보낼|보냅|전송|발송|올리|올릴|올려|제출|심사|Slack|슬랙|공지|게시|공유|메일|(?<![A-Za-z])DM(?![A-Za-z])|팀원|외부|고객|님께",
+    "병합": r"병합|(?<!나)머지|합칠|합치|반영|운영 서버|라이브|merge|배포|출시|릴리스|release|푸시|push",
+    "외부 전달": r"보내|보낼|보냅|전송|발송|올리|올릴|올려|업로드|upload|제출|심사|Slack|슬랙|공지|게시|공유|메일|(?<![A-Za-z])DM(?![A-Za-z])|팀원|외부|고객|님께",
     "비용": r"비용|결제|구독|구매|요금|유료|계정|한도|크레딧|가격",
     "되돌리기 어려움": r"삭제|제거|덮어쓰|덮어쓸|덮어써|덮어씌|해지|환불|비우|비울|비워|drop|delete|지우|지울|지워|지웁|없앨|없애|폐기|되돌릴 수 없|되돌리기 어려|영구|강제|초기화|마이그레이션|데이터 이전|리베이스|rebase|이력|force|권한|시크릿",
     "취향": r"시안|디자인|색상|색깔|배색|모양|느낌|취향|톤앤|어조|말투|문구|이름|표정|연출|어느 쪽이 좋",
@@ -41,7 +41,7 @@ def asks(cmd):
         if "item" not in toks or "--ask" not in toks:
             continue
         n = next((toks[i + 3] for i in range(len(toks) - 3) if toks[i:i + 3] == ["bot", "item", "set"]), "?")
-        text = " ".join(toks[i + 1] for i, t in enumerate(toks[:-1]) if t in ("--ask", "--option", "--context", "--comment", "--note"))
+        text = " ".join(toks[i + 1] for i, t in enumerate(toks[:-1]) if t in ("--ask", "--option", "--context", "--comment", "--note", "--title", "--description", "--reason", "--text", "--done-means"))
         text = re.sub(r"https?://\S+", " ", text)
         if "$" in text or "`" in text:
             continue
