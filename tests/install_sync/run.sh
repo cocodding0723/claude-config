@@ -36,6 +36,17 @@ g -C "$T/co" switch -q main
 echo d >> "$T/up/f"; g -C "$T/up" commit -qam d; g -C "$T/up" push -q origin main
 run pull; grep -q "갱신 실패: .* — .*git pull --ff-only" "$T/state/logs/install-sync.log" && ok "ff 불가면 실패 원인 한 줄" || ko "실패 기록" "$(cat "$T/state/logs/install-sync.log")"
 
+# 재적용 충돌·동시 실행
+g clone -q "$T/origin.git" "$T/c2"; g -C "$T/c2" remote set-url origin "$T/Org/claude-config"
+echo d >> "$T/up/f"; g -C "$T/up" commit -qam d; g -C "$T/up" push -q origin main
+echo mine >> "$T/c2/f"
+run2() { CLAUDE_CONFIG_CHECKOUT="$T/c2" CLAUDE_HOOKS_STATE="$T/s2" bash "$S" "$@"; }
+mkdir -p "$T/s2"; mkdir "$T/s2/install-sync.lock"; run2 pull
+grep -q "갱신 건너뜀: 다른 갱신" "$T/s2/logs/install-sync.log" && ok "잠금 중이면 건너뜀" || ko "잠금" "$(cat "$T/s2/logs/install-sync.log")"
+rmdir "$T/s2/install-sync.lock"; : > "$T/s2/logs/install-sync.log"; run2 pull
+grep -q "재적용 충돌: f" "$T/s2/logs/install-sync.log" && ok "autostash 재적용 충돌은 충돌로 기록" || ko "충돌 기록" "$(cat "$T/s2/logs/install-sync.log")"
+[ ! -d "$T/s2/install-sync.lock" ] && ok "끝나면 잠금 해제" || ko "잠금 해제" ""
+
 # merge-cleanup 이 병합 뒤 install_sync 를 저장소와 함께 부름
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho MERGED\n' > "$T/bin/gh"; printf '#!/bin/sh\necho "SYNC $*" >> "%s/calls"\n' "$T" > "$T/sync"; chmod +x "$T/bin/gh" "$T/sync"
 printf '%s' '{"tool_input":{"command":"gh pr merge 9 --merge -R O/claude-config"},"cwd":"/tmp"}' | PATH="$T/bin:$PATH" STATE_DIR="$T/state" LRM_PR_CLEANUP=/nonexistent LRM_INSTALL_SYNC="$T/sync" bash "$ROOT/claude/hooks/merge-cleanup.sh"
