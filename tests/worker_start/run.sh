@@ -33,8 +33,8 @@ LRM_HUB_DIR="$SB/hub" LRM_ORCA="$SB/orca-fail" LRM_MODELS="$SB/m.tsv" LRM_MODEL_
 printf '#!/bin/sh\necho started\n' > "$SB/orca-noid"; chmod +x "$SB/orca-noid"
 LRM_HUB_DIR="$SB/hub" LRM_ORCA="$SB/orca-noid" LRM_MODELS="$SB/m.tsv" LRM_MODEL_DIFFICULTY="$SB/d.tsv" bash "$WS" --role build -- --spec n >/dev/null 2>"$SB/err"; RC=$?
 [ "$RC" = 0 ] && grep -q "dispatch id 를 못 찾아" "$SB/err" && ok "id 없는 출력도 기동 성공(종료 0)·경고" || ko "id 없음" "rc=$RC $(cat "$SB/err")"
-LC_ALL=C LANG= run --role build -- --spec "가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하" >/dev/null 2>&1
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); s=[v["show"] for v in d.values() if v.get("show", "").startswith("작업자 가나")]; assert s and len(s[0]) <= 50, s' "$SB/hub/orca-deadlines.json" 2>/dev/null \
+LC_ALL=C LANG= run --role build -- --spec "$(printf '가나다라마바사아자차카타파하%.0s' 1 2 3 4 5)" >/dev/null 2>&1
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); want=("작업자 " + "가나다라마바사아자차카타파하" * 5)[:50]; assert [v for v in d.values() if v.get("show") == want], d' "$SB/hub/orca-deadlines.json" 2>/dev/null \
   && ok "C 로캘 긴 한글 spec 도 글자 단위로 잘라 기록" || ko "C 로캘" "$(tail -c 300 "$SB/hub/orca-deadlines.json")"
 run --role build --deadline x -- --spec s >/dev/null 2>&1; [ $? = 2 ] && ok "--deadline 형식 오류 거부" || ko "--deadline 형식" "종료 코드"
 out=$(run --dry-run --role build --difficulty easy -- --spec "a b" 2>/dev/null)

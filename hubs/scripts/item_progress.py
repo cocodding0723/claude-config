@@ -389,7 +389,9 @@ def open_feature_hubs(now: float) -> dict:
     """단계와 무관하게 닫히지 않은 기능 카드의 허브(접수·검수 단계 포함) → 지금 단계 label"""
     import coord_watch
 
-    epics = coord_watch.open_epics(coord_watch.Limits.from_env(), now, False)
+    # open_epics 는 조회 실패 때 캐시를 표시 없이 돌려줌. 옛 단계로 시한이 다시 시작되지 않게 실시간 조회만 씀(실패는 예외 → 정리·단계 판정 건너뜀)
+    epics = [c for c in coord_watch.board_cards.bd_json("list", "-t", "epic", "--limit", "0") or []
+             if isinstance(c, dict) and coord_watch.flow.FLOW_LABEL in (c.get("labels") or [])]
     return {coord_watch.flow.feature_hub(e): next((lb for lb in e.get("labels") or [] if lb.startswith("stage:")), "")
             for e in epics if e.get("status") != "closed"}
 
