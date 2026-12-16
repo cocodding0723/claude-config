@@ -424,4 +424,20 @@ for n in 801 802 803; do printf '[{"name":"Run Unity validation / Unity validati
 run; [ "$(sent)" = 1 ] && grep -q "CI 통과 3건" "$D/sent.log" && grep -q "pass-801@aaa,802@bbb,803@ccc" "$D/sent.log" && ok "통과 3건 → 한 글, 키는 PR·head" || ko "통과 묶음" "$(sent)"
 run; [ "$(sent)" = 1 ] && ok "같은 head 통과 재전송 없음" || ko "통과 묶음 중복" "$(sent)"
 
+# ---- draft PR 의 Gate 실패는 CI 실패 아님(저장소 Gate 가 draft 에서 일부러 실패) ----
+rm -f "$D/ci-watch.state.json" "$D/sent.log" "$MJ"; rm -rf "$D/ci-review" "$D/artifact"
+printf 'x\t2026-11-11T05:00:01.1Z not ok 3 - eye\n' > "$D/log.txt"
+g() { printf '[{"name":"Run Unity validation / Unity validation","workflow":"PR Test Pipeline","bucket":"%s","link":"https://x/actions/runs/11/job/22"},{"name":"AI Review Gate (3/3)","workflow":"Claude Code Review","bucket":"%s","link":"https://x/actions/runs/12/job/23"}]' "$2" "$3" > "$D/checks-$1.json"; }
+echo '[{"number":901,"title":"a","headRefName":"b","headRefOid":"9010000000000000","isDraft":true},{"number":902,"title":"b","headRefName":"b","headRefOid":"9020000000000000","isDraft":true},{"number":903,"title":"c","headRefName":"b","headRefOid":"9030000000000000","isDraft":false}]' > "$D/prs.json"
+g 901 pending pending; g 902 pending pending; g 903 pending pending; run
+g 901 pass fail; g 902 fail fail; g 903 pass fail; run
+! ls "$D"/ci-review/PR-901-* >/dev/null 2>&1 && ! grep -q "PR #901 CI 실패" "$D/sent.log" && ok "draft Gate 실패만 → 실패 아님(fail.md 없음)" || ko "draft Gate 단독" "$(cat "$D/sent.log")"
+[ -f "$D/ci-review/PR-902-902000000000-fail.md" ] && grep -q "Unity validation" "$D/ci-review/PR-902-902000000000-fail.md" && ! grep -q "AI Review Gate" "$D/ci-review/PR-902-902000000000-fail.md" && ok "draft Gate + 다른 실패 → 다른 검사만" || ko "draft 섞임" "$(cat "$D"/ci-review/PR-902-*)"
+[ -f "$D/ci-review/PR-903-903000000000-fail.md" ] && grep -q "AI Review Gate" "$D/ci-review/PR-903-903000000000-fail.md" && ok "Ready PR 의 Gate 실패 → 실패" || ko "Ready Gate" "$(ls "$D/ci-review")"
+rm -f "$D/ci-watch.state.json" "$D/sent.log" "$MJ"; rm -rf "$D/ci-review"
+printf 'x\t2026-11-11T05:00:01.1Z ##[error]draft PR 입니다. Ready for review 로 바꾸면 AI 리뷰를 시작합니다.\n' > "$D/log.txt"
+echo '[{"number":904,"title":"d","headRefName":"b","headRefOid":"9040000000000000","isDraft":false}]' > "$D/prs.json"
+g 904 pending pending; run; g 904 pass fail; run
+! ls "$D"/ci-review/PR-904-* >/dev/null 2>&1 && ok "로그가 draft 안내인 Gate 실패 → 실패 아님" || ko "draft 로그" "$(ls "$D/ci-review")"
+
 echo "통과 $PASS / 실패 $FAIL"; [ "$FAIL" = 0 ]

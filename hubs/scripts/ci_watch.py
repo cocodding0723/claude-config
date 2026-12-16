@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 import ci_review as review
+import draft_gate
 import main_terminal as mt
 
 DIR = Path(os.environ.get("LRM_HUB_DIR", Path.home() / ".config/lrm-hubs"))
@@ -364,6 +365,8 @@ def main():
         fails = []
         for c in mine:
             k = key(c)
+            if c["bucket"] == "fail" and draft_gate.is_draft_gate(c["name"], pr.get("isDraft")):
+                c = dict(c, bucket="skipping")
             if c["bucket"] == "fail" and c.get("workflow") in cancelled and SUMMARY_JOB.search(c["name"]):
                 prev[k] = "cancel"
                 continue
@@ -372,7 +375,7 @@ def main():
             if c["bucket"] in DONE:
                 prev[k] = c["bucket"]
         # 통과 판정: 감시 검사가 있고 전부 끝났으며 실패·취소 없음. 건너뜀(skipping)은 통과로 봄
-        passed = bool(mine) and all(c["bucket"] in ("pass", "skipping") for c in mine)
+        passed = bool(mine) and all(c["bucket"] in ("pass", "skipping") or draft_gate.is_draft_gate(c["name"], pr.get("isDraft")) for c in mine)
         verdict = "fail" if fails else "pass" if passed and prev.get(VERDICT) != "pass" else None
         if verdict:
             prev[VERDICT] = verdict
@@ -391,6 +394,9 @@ def main():
                         c["cause"], c["reviewer_error"] = REVIEWER_ERROR, True
                         continue
                 c["cause"], c["msg"] = cause(c["link"], c.get("name", ""))
+            fails = [c for c in fails if not draft_gate.is_draft_gate(c["key"], text=c.get("msg", "") + c.get("cause", ""))]
+            if not fails:
+                continue
             kind, msg = message(pr, fails)
         else:
             state.get(CAUSES, {}).pop(n, None)  # 통과하면 공통 원인 후보에서 뺌
