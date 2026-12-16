@@ -96,11 +96,11 @@ def overdue(now: "float | None" = None) -> list:
     return [r for r in rows() if r.get("due", now + 1) <= now]
 
 
-def mark_alerted(name: str, now: float) -> bool:
-    """처음 알릴 때만 True. 같은 시한은 한 번만 알림"""
+def mark_alerted(name: str, now: float, due: "float | None" = None) -> bool:
+    """처음 알릴 때만 True. 같은 시한은 한 번만 알림. due 를 주면 그 시한일 때만(전송 중 늘린 새 시한은 그대로 둠)"""
     with table() as t:
         row = t.get(PREFIX + name)
-        if not row or row.get("alerted"):
+        if not row or row.get("alerted") or (due is not None and row.get("due") != due):
             return False
         row["alerted"] = now
         return True

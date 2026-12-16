@@ -343,16 +343,18 @@ def overdue_rows(now: float, open_hubs=None) -> list:
     return out
 
 
-def deadline_alerts(now: float, hubs: "dict | None" = None, open_hubs=None, send=None) -> int:
+def deadline_alerts(now: float, hubs: "dict | None" = None, open_hubs=None, send=None, live=None) -> int:
     """처음 넘긴 시한마다 알림 1건. 전송 성공 뒤에만 alerted 기록(실패하면 다음 회차 재시도).
-    열린 기능 목록을 못 읽은 회차(open_hubs None)는 feat- 시한 알림을 미룸(단계 전환·닫힘을 확인 못 함)"""
+    열린 기능 목록을 못 읽은 회차(open_hubs None)는 feat- 시한, 작업자 목록을 못 읽은 회차(live None)는 작업자 시한 알림을 미룸"""
     import work_deadline as wd
 
     sent = 0
     for r in wd.overdue(now):
         if r.get("alerted") or (r["name"].startswith("feat-") and (open_hubs is None or r["name"] not in open_hubs)):
             continue
-        if (send or deadline_alert)(r, wd.over_text(r), (hubs or {}).get(r.get("hub") or r["name"], "")) and wd.mark_alerted(r["name"], now):
+        if r["name"].startswith(wd.WORKER) and (live is None or r["name"][len(wd.WORKER):] not in live):
+            continue
+        if (send or deadline_alert)(r, wd.over_text(r), (hubs or {}).get(r.get("hub") or r["name"], "")) and wd.mark_alerted(r["name"], now, r["due"]):
             sent += 1
     return sent
 
@@ -435,8 +437,9 @@ def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=
     open_hubs = None if stages is None else set(stages)
     if stages:
         wd.restage(stages, now)
-    gone = wd.prune(now, open_hubs, safe(workers_of or live_dispatches))
-    return {"gone": gone, "sent": deadline_alerts(now, hubs, open_hubs, send)}
+    live = safe(workers_of or live_dispatches)
+    gone = wd.prune(now, open_hubs, live)
+    return {"gone": gone, "sent": deadline_alerts(now, hubs, open_hubs, send, live)}
 
 
 def coord_rows(now: float) -> list:

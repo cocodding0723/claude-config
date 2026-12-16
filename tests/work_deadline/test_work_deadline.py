@@ -44,6 +44,23 @@ class Deadline(unittest.TestCase):
         self.assertEqual(ip.deadline_alerts(NOW + 20 * 60, {}, {"feat-a"}, lambda *a: False), 0)
         self.assertEqual(ip.deadline_alerts(NOW + 21 * 60, {}, {"feat-a"}, lambda *a: True), 1, "실패하면 다음 회차 재시도")
 
+    def test_worker_alert_waits_for_worker_list(self):
+        wd.set_deadline("worker:ctx_1", "fix", 5, now=NOW)
+        ok = lambda *a: True  # noqa: E731
+        self.assertEqual(ip.deadline_alerts(NOW + 600, {}, set(), ok, None), 0, "목록을 못 읽으면 미룸")
+        self.assertEqual(ip.deadline_alerts(NOW + 600, {}, set(), ok, set()), 0, "끝난 작업자는 알리지 않음")
+        self.assertEqual(ip.deadline_alerts(NOW + 600, {}, set(), ok, {"ctx_1"}), 1)
+
+    def test_extend_during_send_is_not_marked(self):
+        wd.set_deadline("feat-a", "coord", 10, now=NOW)
+
+        def send(r, *a):
+            wd.set_deadline("feat-a", "coord", 30, now=NOW + 1200)
+            return True
+
+        self.assertEqual(ip.deadline_alerts(NOW + 1200, {}, {"feat-a"}, send), 0)
+        self.assertNotIn("alerted", wd.rows()[0], "늘린 새 시한은 다시 넘기면 알림")
+
     def test_alert_text_fits_warn_limit(self):
         calls = []
 
