@@ -6,7 +6,15 @@ import docs_skeleton
 import plain_lang
 
 LANG_RE = re.compile(r"class=['\"][^'\"]*language-(?:plantuml|puml)\b", re.I)
+FACT_UNKNOWN_RE = re.compile(r"<code\b[^>]*>\?[^<]*</code>")  # extract_facts 가 못 찾은 이름('?', '?(없는 …)')은 사실 칸
 SKIP_RE = re.compile(r"<(script|style|pre|details)\b.*?</\1>", re.S | re.I)
+
+
+def recording_fails(html):
+    flat = docs_skeleton.flat(SKIP_RE.sub(" ", html))
+    if docs_skeleton.RECORDING_RE.search(flat) and not docs_skeleton.VIDEO_RE.search(html):
+        return ["녹화를 말하지만 영상이 없음 — 녹화를 아티팩트 자산으로 올려 <video> 로 넣거나 '녹화 없음 — 이유'로"]
+    return []
 
 
 def fails(html, kind=""):
@@ -15,8 +23,7 @@ def fails(html, kind=""):
         out.append("PUML 이 코드 블록 글자로 들어 있음 — plantuml -tsvg 로 그린 SVG 를 넣는다")
     if kind == "change":
         out += docs_skeleton.screen_fails(html)
-    flat = docs_skeleton.flat(SKIP_RE.sub(" ", html))
-    if kind in docs_skeleton.PLAIN_KINDS and docs_skeleton.RECORDING_RE.search(flat) and not docs_skeleton.VIDEO_RE.search(html):
-        out.append("녹화를 말하지만 영상이 없음 — 녹화를 아티팩트 자산으로 올려 <video> 로 넣거나 '녹화 없음 — 이유'로")
-    body = plain_lang.URL.sub(" ", plain_lang.TAG.sub(" ", plain_lang.BLOCK_END.sub("\n", re.sub(r"</(p|li|td|th|h[1-6]|div)>", "\n", SKIP_RE.sub(" ", html)))))
+    if kind in docs_skeleton.PLAIN_KINDS:
+        out += recording_fails(html)
+    body = plain_lang.URL.sub(" ", plain_lang.TAG.sub(" ", plain_lang.BLOCK_END.sub("\n", re.sub(r"</(p|li|td|th|h[1-6]|div)>", "\n", SKIP_RE.sub(" ", FACT_UNKNOWN_RE.sub(" ", html))))))
     return out + plain_lang.body_fails(body)

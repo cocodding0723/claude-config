@@ -69,9 +69,10 @@ def meta(text, name):
 
 
 def change_verdict(path):
-    """change_doc.py 산출물(변경 문서·설계 양식)은 change_doc.py check 로"""
+    """change_doc.py 산출물(변경 문서·설계 양식)은 change_doc.py check 로. path 는 파일 하나 또는 한 묶음(개요+상세 장) 목록"""
+    paths = path if isinstance(path, list) else [path]
     try:
-        r = subprocess.run([sys.executable, "-I", CHANGE, "check", path], capture_output=True, text=True, timeout=20)
+        r = subprocess.run([sys.executable, "-I", CHANGE, "check"] + paths, capture_output=True, text=True, timeout=20)
         probs = json.loads(r.stdout).get("problems", []) if r.returncode == 1 else []
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return []
@@ -111,11 +112,21 @@ def mcp_targets(d):
                 if isinstance(f, dict) and str(f.get("as") or f.get("path") or "").lower().endswith((".html", ".htm")) and f.get("path")]
     if name.endswith("__publish_version") and isinstance(ti.get("content"), str):
         import tempfile
-        fd, tmp = tempfile.mkstemp(suffix=".html")
+        cwd = d.get("cwd") or os.getcwd()
+        fd, tmp = tempfile.mkstemp(suffix=".html", prefix=".doc-check-", dir=cwd if os.access(cwd, os.W_OK) else None)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(ti["content"])
         return [("index.html", tmp)]
     return []
+
+
+def is_change(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return False
+    return bool(meta(text, CHANGE_MARK)) and len(meta(text, "doc-kit-not-doc") or "") < 5
 
 
 def deny(bad):
@@ -136,7 +147,11 @@ def main():
     if "claude-artifacts__" in str(d.get("tool_name") or ""):
         cwd = d.get("cwd") or os.getcwd()
         targets = mcp_targets(d)
-        bad = [(shown, why) for shown, path in targets for why in [verdict(path, cwd)] if why]
+        bundle = [t for t in targets if is_change(t[1])]
+        bad = [(shown, why) for shown, path in targets if (shown, path) not in bundle for why in [verdict(path, cwd)] if why]
+        why = change_verdict([p for _, p in bundle]) if bundle else []
+        if why:
+            bad.append((", ".join(s for s, _ in bundle), why))
         if str(d.get("tool_name")).endswith("__publish_version"):
             for _, path in targets:
                 os.remove(path)

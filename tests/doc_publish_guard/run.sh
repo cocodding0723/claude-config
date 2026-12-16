@@ -66,4 +66,9 @@ mcp "publish_version 손 HTML 거부" "$(jq -cn '{tool_name:"mcp__claude-artifac
 mcp "publish_version 문서 아님 표식 허용" "$(jq -cn '{tool_name:"mcp__claude-artifacts__publish_version",tool_input:{content:"<!DOCTYPE html><head><meta name=\"doc-kit-not-doc\" content=\"퀴즈 게임 화면\"></head>"}}')" allow
 { cat "$T/design-ok.html"; printf '<pre>@startuml\nA -> B\n@enduml</pre>'; } > "$T/design-puml.html"
 mcp "publish_files PUML 코드 블록 거부" "$(jq -cn --arg p "$T/design-puml.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$p}]}}')" deny
+M='<meta name="claude:viewport-fit-sides" content="1">'
+printf '%s<div data-needs-video><p>개요</p></div>' "$M" > "$T/index.html"
+printf '<!DOCTYPE html>%s<p>증거</p><img src="a.png" alt="이전 화면"><img src="b.png" alt="이후 화면"><video src="r.mp4"></video>' "$M" > "$T/proof.html"
+mcp "publish_files 변경 문서 묶음은 함께 검사(녹화·캡처가 상세 장에만 있어도 통과)" "$(jq -cn --arg a "$T/index.html" --arg b "$T/proof.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$a},{as:"proof.html",path:$b}]}}')" allow
+mcp "publish_files 묶음에 캡처 없으면 거부" "$(jq -cn --arg a "$T/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$a}]}}')" deny
 echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]

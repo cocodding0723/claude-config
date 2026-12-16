@@ -328,7 +328,7 @@ def prefab_one(p, tree_limit, link=None):
         out.append(none("값이 바뀐 기존 컴포넌트가 없다"))
     sa = p["scripts"]["added"]
     if sa:
-        rows = "".join(f'<tr><td class="k"><code class="c">{E(s["script"].replace("식별자:", ""))}</code></td><td data-l="노드"><code class="n">{E(s["node"] or "?")}</code></td></tr>' for s in sa)
+        rows = "".join(f'<tr><td class="k"><code class="c">{E(s["script"].replace("식별자:", ""))}</code></td><td data-l="노드"><code class="n">{E(s["node"] or "이름 미확인")}</code></td></tr>' for s in sa)
         out.append('<h4>이번에 붙인 스크립트</h4><div class="wrap" tabindex="0"><table class="cards"><thead><tr><th>스크립트</th><th>노드</th></tr></thead><tbody>' + rows + "</tbody></table></div>")
     if p["scripts"]["removed"]:
         out.append(f'<p><small>떨어진 스크립트 {len(p["scripts"]["removed"])}개(노드 fileID 기준): '
@@ -475,11 +475,11 @@ def check(paths):
             problems.append({"file": p, "problem": "내용 없는 칸: " + re.sub("<[^>]+>", "", sec)[:30].strip(), "fix": "내용 또는 \"없음 — 이유\""})
     texts = {p: open(p).read() for p in files}
     for p, t in texts.items():
-        problems += [{"file": p, "problem": f, "fix": "고친 뒤 change_doc.py check 다시 실행"} for f in content_check.fails(t, "" if DESIGN_MARK in t else "change")]
+        problems += [{"file": p, "problem": f, "fix": "고친 뒤 change_doc.py check 다시 실행"} for f in content_check.fails(t)]
     joined = "\n".join(texts.values())
     if files and DESIGN_MARK not in joined and not any(c in joined for c in ('class="todo"', "class='todo'")):
         problems += [{"file": files[0], "problem": f, "fix": "캡처를 아티팩트 이미지 자산으로 올려 <img alt=\"이전 …\">·<img alt=\"이후 …\"> 로 넣는다"}
-                     for f in docs_skeleton.screen_fails(joined)]
+                     for f in docs_skeleton.screen_fails(joined) + content_check.recording_fails(joined)]
     needs = [p for p, s in texts.items() if "data-needs-video" in s]
     if needs and not any("<video" in s for s in texts.values()):
         problems.append({"file": needs[0], "problem": "프리팹·셰이더·UI 가 바뀐 변경인데 녹화(<video>)가 없음",
