@@ -42,6 +42,7 @@ def asks(cmd):
             continue
         n = next((toks[i + 3] for i in range(len(toks) - 3) if toks[i:i + 3] == ["bot", "item", "set"]), "?")
         text = " ".join(toks[i + 1] for i, t in enumerate(toks[:-1]) if t in ("--ask", "--option", "--context", "--comment", "--note"))
+        text = re.sub(r"https?://\S+", " ", text)
         if "$" in text or "`" in text:
             continue
         out.append((n, text))
