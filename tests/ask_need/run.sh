@@ -35,4 +35,7 @@ exp "보낼까요는 통과" "$B --ask '결과를 기획팀에 보낼까요?'" p
 exp "제거는 통과" "$B --ask '옛 테이블을 제거할까요?'" pass
 exp "덮어쓰기는 통과" "$B --ask '설정을 덮어쓸까요?'" pass
 exp "나머지는 병합 아님" "$B --ask '나머지는 A 방식으로 할까요?'" warn
+exp "채널에 올리기는 통과" "$B --ask '채널에 결과를 올릴까요?'" pass
+exp "심사 제출은 통과" "$B --ask '앱스토어에 심사 제출할까요?'" pass
+exp "구독 해지는 통과" "$B --ask '구독을 해지할까요?'" pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
