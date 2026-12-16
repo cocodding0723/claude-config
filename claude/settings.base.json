@@ -148,6 +148,12 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/worker-start-guard.sh",
+            "timeout": 30,
+            "statusMessage": "worker-start-guard 검사 중"
+          },
+          {
+            "type": "command",
             "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/item-ask-guard.sh",
             "timeout": 30,
             "statusMessage": "item-ask-guard 검사 중"
@@ -157,6 +163,12 @@
             "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/visual-review-guard.sh",
             "timeout": 10,
             "statusMessage": "visual-review-guard 검사 중"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/doc-publish-guard.sh",
+            "timeout": 30,
+            "statusMessage": "doc-publish-guard 검사 중"
           },
           {
             "type": "command",
@@ -269,9 +281,52 @@
             "command": "bash ~/.claude/hooks/docs-account-guard.sh"
           }
         ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Claude_Docs__batch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/docs_skeleton_guard.py",
+            "timeout": 10,
+            "statusMessage": "docs-skeleton-guard 검사 중"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude-artifacts__(publish_files|publish_version)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/doc_publish_guard.py",
+            "timeout": 30,
+            "statusMessage": "doc-publish-guard 검사 중"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Claude_Docs__(batch|create|update)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/docs_content_guard.py pre",
+            "timeout": 10,
+            "statusMessage": "docs-content-guard 검사 중"
+          }
+        ]
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "mcp__claude_ai_Claude_Docs__(batch|create|update)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I ~/.claude/hooks/lib/docs_content_guard.py post",
+            "timeout": 5
+          }
+        ]
+      },
       {
         "matcher": "Write|Edit|MultiEdit",
         "hooks": [

@@ -12,6 +12,9 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import draft_gate  # noqa: E402
+
 HUB = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
 DEF_REPOS = os.environ.get("LRM_PR_BOT_REPOS", "Basakansoft/LoveRevolutionMaker").split(",")
 # 취소·건너뜀은 실패 아님(재실행 전 취소된 회차가 오탐을 냄)
@@ -21,7 +24,7 @@ WARN_LEVELS = {"warning", "failure"}
 SKIP_RUN = {"cancelled", "skipped"}
 # 러너 소음. (path 와 같음, 메시지 포함 문구) 중 하나라도 맞으면 제외
 NOISE = [("path", ".github"), ("msg", "Node.js 20 is deprecated"), ("msg", "is deprecated. The following actions")]
-FIELDS = "number,title,url,author,headRefName,headRefOid,mergeable,statusCheckRollup,reviews,comments"
+FIELDS = "number,title,url,author,headRefName,headRefOid,isDraft,mergeable,statusCheckRollup,reviews,comments"
 DEV = os.environ.get("LRM_PR_BOT_DEV", "dev")
 
 
@@ -125,8 +128,8 @@ def is_bot(author):
 
 def signals(pr):
     """PR 하나의 현재 신호. 키가 바뀌면 새 일"""
-    failed = sorted(n for n, c in latest_checks(pr.get("statusCheckRollup")).items()
-                    if (c.get("conclusion") or c.get("state") or "").upper() in FAIL)
+    failed = sorted(draft_gate.real_fails([n for n, c in latest_checks(pr.get("statusCheckRollup")).items()
+                                           if (c.get("conclusion") or c.get("state") or "").upper() in FAIL], pr.get("isDraft")))
     talk = [x for x in (pr.get("reviews") or []) + (pr.get("comments") or []) if not is_bot(x.get("author"))]
     return {"head": pr["headRefOid"][:12], "conflict": pr.get("mergeable") == "CONFLICTING",
             "failed": failed, "talk": len(talk)}

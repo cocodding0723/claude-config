@@ -56,9 +56,9 @@ class Env:
             json.dump(body, f)
 
     def pr(self, n, user=ME, state="open", created=30, updated=None, merged=None, merged_by=None, branch=None,
-           sha=None, title=None):
+           sha=None, title=None, draft=False):
         self.prs[n] = {"number": n, "title": title or "PR 제목 %d" % n, "user": {"login": user}, "state": state,
-                       "draft": False, "head": {"ref": branch or "feat/b%d" % n, "sha": sha or "sha%d" % n,
+                       "draft": draft, "head": {"ref": branch or "feat/b%d" % n, "sha": sha or "sha%d" % n,
                                                 "repo": {"full_name": REPO}},
                        "html_url": "https://github.com/o/r/pull/%d" % n, "created_at": iso(created),
                        "updated_at": iso(updated if updated is not None else created),
@@ -209,6 +209,17 @@ s1 = e.state()["my_open_prs"][0]["ci"]
 ok(s1["state"] == "failure" and s1["failed_jobs"] == ["unity / compile"] and len(s1["runs"]) == 3,
    "요약: 머리 커밋 기준 CI 상태(옛 커밋 실행 제외)", s1)
 ok(not any(ev["kind"] == "ci_done" and ev["pr"] in (2, 3) for ev in e.events()), "남의 PR 실행은 이벤트 없음")
+
+# ---- draft PR 의 Gate 실패는 CI 실패 아님 ----
+n0 = len(e.events())
+e.pr(9, ME, created=50, updated=0, sha="sha9", draft=True)
+e.run(901, 9, conclusion="failure", name="Claude Code Review", jobs=[("AI Review Gate (3/3)", "failure")])
+e.run(902, 9, conclusion="failure", name="Mixed", jobs=[("AI Review Gate (3/3)", "failure"), ("lint", "failure")])
+e.flush()
+e.cli("once")
+dg = {ev["workflow"]: ev for ev in e.events()[n0:] if ev["kind"] == "ci_done"}
+ok(dg.get("Claude Code Review", {}).get("result") == "draft_gate", "draft Gate 실패만 → 실패 아님", dg)
+ok(dg.get("Mixed", {}).get("result") == "failure" and dg["Mixed"]["jobs"] == ["lint"], "다른 잡이 함께 실패 → 그 잡만 실패", dg)
 
 # ---- 중복 방지 ----
 n0 = len(e.events())

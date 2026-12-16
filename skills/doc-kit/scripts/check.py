@@ -15,6 +15,7 @@ import sys
 from html.parser import HTMLParser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import content_check  # noqa: E402
 import doc_config
 
 
@@ -295,6 +296,7 @@ def main(path, report=False, strict=False, project=None, audience=None):
         fails.append("외부 리소스 참조: " + ", ".join(d.external[:3]))
     if "{{" in html:
         fails.append("채우지 않은 자리표시 {{…}} 남음")
+    fails += content_check.fails(html, "decide" if decide else ("report" if report else ""))
     cfg = doc_config.resolve(project)
     audience = audience or cfg.get("audience")
     ticket = cfg.get("ticket_pattern")

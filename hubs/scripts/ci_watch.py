@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 import ci_review as review
+import draft_gate
 import main_terminal as mt
 
 DIR = Path(os.environ.get("LRM_HUB_DIR", Path.home() / ".config/lrm-hubs"))
@@ -298,12 +299,17 @@ def is_bundle(pr):
     return bool(ADV_BRANCH.search(pr.get("headRefName", ""))) or any(l.get("name") == ADV_LABEL for l in pr.get("labels") or [])
 
 
+def reviewed(num):
+    return any((DIR / "ci-review").glob(f"PR-{num}-*-adv.md"))
+
+
 def adv_due(pr, verdict):
-    """적대적 리뷰를 띄울 때인가. ① ready 로 처음 보임(ADV_SCOPE=bundle 이면 묶음 PR 만)
-    ② draft PR 의 CI 가 통과(묶음 포함, ready 관문이 정적 분석 결과를 요구해 ready 전에 돌아야 함). 코디네이터 밖 작업자 PR 도 ready 전에 리뷰되게(오너 12-04). ADV_DRAFT=off 로 끔"""
+    """적대적 리뷰를 띄울 때인가. 기본은 Ready 직전 1회(ready 관문이 결과를 요구해 작업자가 그때 돌림, 12-16 토큰).
+    ① ready PR 인데 이 PR 결과가 하나도 없음(관문 밖에서 ready 됨, ADV_SCOPE=bundle 이면 묶음 PR 만). ready 뒤 push 는 다시 안 돎
+    ② ADV_DRAFT=on 이면 draft PR 의 CI 통과 커밋마다(12-16 전 기본값)"""
     if not pr.get("isDraft"):
-        return adv_scope() != "bundle" or is_bundle(pr)
-    return verdict == "pass" and adv_conf("ADV_DRAFT", "on") != "off"
+        return (adv_scope() != "bundle" or is_bundle(pr)) and not reviewed(pr["number"])
+    return verdict == "pass" and adv_conf("ADV_DRAFT", "off") == "on"
 
 
 def start_adv(pr, prev, baseline, dry, verdict=None):
@@ -364,6 +370,8 @@ def main():
         fails = []
         for c in mine:
             k = key(c)
+            if c["bucket"] == "fail" and draft_gate.is_draft_gate(c["name"], pr.get("isDraft")):
+                c = dict(c, bucket="skipping")
             if c["bucket"] == "fail" and c.get("workflow") in cancelled and SUMMARY_JOB.search(c["name"]):
                 prev[k] = "cancel"
                 continue
@@ -372,7 +380,7 @@ def main():
             if c["bucket"] in DONE:
                 prev[k] = c["bucket"]
         # 통과 판정: 감시 검사가 있고 전부 끝났으며 실패·취소 없음. 건너뜀(skipping)은 통과로 봄
-        passed = bool(mine) and all(c["bucket"] in ("pass", "skipping") for c in mine)
+        passed = bool(mine) and all(c["bucket"] in ("pass", "skipping") or draft_gate.is_draft_gate(c["name"], pr.get("isDraft")) for c in mine)
         verdict = "fail" if fails else "pass" if passed and prev.get(VERDICT) != "pass" else None
         if verdict:
             prev[VERDICT] = verdict
@@ -391,6 +399,9 @@ def main():
                         c["cause"], c["reviewer_error"] = REVIEWER_ERROR, True
                         continue
                 c["cause"], c["msg"] = cause(c["link"], c.get("name", ""))
+            fails = [c for c in fails if not draft_gate.is_draft_gate(c["key"], text=c.get("msg", "") + c.get("cause", ""))]
+            if not fails:
+                continue
             kind, msg = message(pr, fails)
         else:
             state.get(CAUSES, {}).pop(n, None)  # 통과하면 공통 원인 후보에서 뺌

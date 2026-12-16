@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -102,8 +103,32 @@ def skip(cmd, payload):
     return "scoped-test.sh" in cmd and not (STATE / "sessions" / f"{payload['session_id']}.files").is_file()
 
 
+HOOK_PATH = re.compile(r"~/\.claude/hooks/[\w./-]+")
+
+
+HOOKS_SRC = Path(__file__).resolve().parents[2] / "claude/hooks"
+
+
+def resolve(cmd):
+    """링크 전 새 훅은 체크아웃 파일로 바꿔 부름. (명령, 어디에도 없는 경로 목록)"""
+    gone = []
+    for p in set(HOOK_PATH.findall(cmd)):
+        if Path(os.path.expanduser(p)).exists():
+            continue
+        src = HOOKS_SRC / p[len("~/.claude/hooks/"):]
+        if src.exists():
+            cmd = cmd.replace(p, shlex.quote(str(src)))
+        else:
+            gone.append(p)
+    return cmd, gone
+
+
 def run(cmd, timeout, targets, end):
     """입력마다 차례로 실행(훅의 상태 파일이 겹치지 않게)"""
+    cmd, gone = resolve(cmd)
+    if gone:
+        print(f"Claude 호환 훅 건너뜀: {gone[0]} 없음 — install.sh 로 링크", file=sys.stderr)
+        return []
     outs = []
     for view in targets:
         left = min(timeout, end - time.monotonic())

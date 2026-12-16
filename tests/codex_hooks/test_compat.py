@@ -74,6 +74,17 @@ class Fake(Case):
         r, o = self.pre([self.group(self.out(permissionDecision="allow"), "Bash")])
         self.assertEqual((r.returncode, o), (0, {}))
 
+    def test_missing_hook_file_warns_and_passes(self):
+        r, o = self.pre([self.group("bash ~/.claude/hooks/no-such-guard.sh", "Bash")])
+        self.assertEqual((r.returncode, o), (0, {}))
+        self.assertIn("no-such-guard.sh 없음", r.stderr)
+
+    def test_unlinked_hook_runs_from_checkout(self):
+        (self.home / ".claude/hooks").unlink()
+        (self.home / ".claude/hooks").mkdir()
+        _, o = self.pre([self.group("~/.claude/hooks/git-guard.sh", "Bash")], inp={"command": "git push --force origin main"})
+        self.assertEqual(self.decision(o), "deny")
+
     def test_exit2_denies(self):
         _, o = self.pre([self.group("echo 이유 >&2; exit 2", "Bash")])
         self.assertEqual((self.decision(o), o["hookSpecificOutput"]["permissionDecisionReason"]), ("deny", "이유"))

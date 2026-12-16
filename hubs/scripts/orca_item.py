@@ -620,6 +620,8 @@ def progress_pending() -> bool:
     import item_progress
 
     with contextlib.suppress(OSError, ValueError):
+        if item_progress.pending():
+            item_progress.prune_closed(run)  # 닫힌 항목 칸 때문에 빈 실행을 깨우지 않게(읽기만)
         return bool(item_progress.pending())
     return False
 

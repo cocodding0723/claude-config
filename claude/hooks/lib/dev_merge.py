@@ -3,6 +3,7 @@
 ready: 열린 draft·CI(AI 리뷰 제외) 전부 성공(표 밖 저장소는 검사 없으면 통과)·CHANGES_REQUESTED 0·미해결 스레드 0·충돌 없음.
   AI 리뷰는 draft 에서 돌지 않으므로(claude-code-review.yml if: !draft) ready 조건에 넣지 않음. 병합 단계에서 확인.
   표 저장소 ready 는 추가로 정적 분석 결과(adv_review)·로컬 검증 기록(lrm-verify gate)이 머리 커밋 또는 그 뒤 코드 변경 없는 커밋에 있어야 함(12-10 3단계). 기록은 있는지만 봄.
+  병합 때 정적 분석은 이 PR 결과가 하나라도 있으면 됨(Ready 직전 1회, 12-16 토큰), 로컬 검증은 머리 커밋 기준.
 병합: 위 + 표 저장소는 대상 브랜치 일치 + draft 아님 + AI 리뷰 게이트·리뷰어 전부 성공(게이트 없는 표 밖 저장소는 생략)
   + mergeStateStatus CLEAN + 병합 방식 --merge 만 + 변경 문서 링크(본문·댓글, 문서만 바뀐 PR 은 예외)
   + 기능 통합 브랜치면 board-merge-check --epic 범위 통과(역할 글로만 있던 "dev 반영 전 범위 검사"를 강제, 12-03).
@@ -27,6 +28,7 @@ AI_PART = re.compile(r"^(Review / |Publish reviews|Close gate check|AI Review Ga
 BAD_FLAGS = {"--squash", "-s", "--rebase", "-r", "--admin", "--auto", "--disable-auto"}
 THREADS_Q = ("query($o:String!,$n:String!,$p:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$p){"
              "reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}")
+DOC_KIT = os.environ.get("DOC_KIT_SCRIPTS") or os.path.normpath(os.path.join(HERE, "..", "..", "..", "skills", "doc-kit", "scripts"))
 THREAD_PAGES = 20  # 2,000개까지. 넘으면 조회 실패로 봄
 DOC_LINK_FREE = re.compile(r"(\.md$|^docs/)")  # 변경 문서 링크 없이 병합되는 문서 파일(.txt·그림 제외)
 DOC_ONLY = re.compile(r"(\.(md|txt|png|jpe?g|gif|svg|puml)$|^docs/)")  # 이것만 바뀐 커밋은 정적 분석·로컬 검증 기록을 이어 씀
@@ -342,13 +344,15 @@ def has_record(repo, shas, head):
     return any(code_changed(repo, s, head) is False for s in shas[:3])
 
 
-def evidence_why(repo, num, info):
-    """표 저장소 ready 증거(정적 분석·로컬 검증). 통과면 ''. 거부 글에 돌릴 명령을 붙임"""
+def evidence_why(repo, num, info, merge=False):
+    """표 저장소 ready 증거(정적 분석·로컬 검증). 통과면 ''. 거부 글에 돌릴 명령을 붙임.
+    merge: 정적 분석은 Ready 직전 1회라 이 PR 결과가 있으면 됨(12-16 토큰), 로컬 검증은 머리 커밋 기준"""
     if not covers(repo):
         return ""
     head = info.get("headRefOid") or ""
     miss = []
-    if not head or not has_record(repo, adv_shas(num), head):
+    adv_ok = bool(adv_shas(num)) if merge else head and has_record(repo, adv_shas(num), head)
+    if not adv_ok:
         miss.append(f"정적 분석 기록 없음 — python3 ~/.config/lrm-hubs/adv_review.py --pr {num} --head {head or '<머리 커밋>'} --force")
     if not head or not has_record(repo, verify_shas(), head):
         miss.append("로컬 검증 기록 없음 — PR 브랜치 작업 공간에서 lrm-verify gate --base origin/dev")
@@ -387,6 +391,29 @@ def doc_why(info, repo=""):
             "'변경 문서: https://claude.ai/artifact/…'(또는 claude.ai/code/artifact/…)처럼 낱말과 주소를 한 줄로 PR 본문이나 댓글에 남길 것")
 
 
+def doc_links(info):
+    """본문의 '변경 문서' 링크, 없으면 가장 최근 댓글의 것(교체된 옛 링크·인용은 보지 않음)"""
+    for t in [info.get("body") or ""] + [c.get("body") or "" for c in reversed(info.get("comments") or [])]:
+        got = [m.rsplit("/", 1)[-1] for l in t.splitlines() if "변경 문서" in l for m in DOC_LINK.findall(l)]
+        if got:
+            return got
+    return []
+
+
+def doc_check_why(info):
+    """'변경 문서:' 링크 문서의 docs_skeleton check 통과 기록(12-16 항목 792). 링크가 없으면 ''(링크 유무는 doc_why 가 봄)"""
+    links = doc_links(info)
+    if not links:
+        return ""
+    try:
+        import sys
+        sys.path.insert(0, DOC_KIT)
+        import doc_record
+    except ImportError:
+        return ""
+    return next((w for w in (doc_record.why(k) for k in links) if w), "")
+
+
 def why_not_ready(repo, num, info=None):
     info = info if info is not None else fetch(repo, num)
     why = common(repo, num, info)
@@ -397,7 +424,7 @@ def why_not_ready(repo, num, info=None):
     why = base_why(repo, info)
     if why:
         return why
-    return evidence_why(repo, num, info)
+    return doc_check_why(info) or evidence_why(repo, num, info)
 
 
 def why_not_merge(repo, num, flags, info=None):
@@ -423,4 +450,5 @@ def why_not_merge(repo, num, flags, info=None):
         return f"병합 상태 계산 {WAIT} — 잠시 뒤 한 번만 다시 실행"
     if info.get("mergeStateStatus") != "CLEAN":
         return f"병합 상태 CLEAN 아님({info.get('mergeStateStatus')})"
-    return doc_why(info, repo) or scope_why(info)
+    # 12-16 항목 776: ready 때 본 정적 분석·로컬 검증 기록을 병합 직전 머리 커밋 기준으로 다시 봄(ready 뒤 push 대비)
+    return doc_why(info, repo) or doc_check_why(info) or evidence_why(repo, num, info, merge=True) or scope_why(info)

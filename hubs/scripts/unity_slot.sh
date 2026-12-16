@@ -39,11 +39,17 @@ init_submodules() {
   done
 }
 
+editors() {
+  local pid
+  ps -axo pid=,comm= 2>/dev/null | grep -E '/Unity\.app/Contents/MacOS/Unity$' | while read -r pid _; do ps -o command= -p "$pid" 2>/dev/null; done
+}
+
 # 강제 종료(kill·kill -9)된 에디터가 남긴 Temp/__Backupscenes 가 있으면 다음 실행 때 "Recovering Scene Backups" 창이 떠 사람 손을 기다림(12-02).
 # 실행 직전, 에디터가 떠 있지 않은 프로젝트의 백업만 지움. 떠 있는 에디터는 실행 중에도 이 폴더에 씀
 clean_backups() {
   local running d proj
-  running=$(ps -axo command= 2>/dev/null | grep -F 'Unity.app/Contents/MacOS/Unity' | grep -v -F grep)
+  # 실행 파일이 Unity 인 줄만. unity-run 래퍼 명령줄에도 같은 경로·-projectPath 가 있어 래퍼를 에디터로 오인, 실행·종료 직후 자기 프로젝트 백업을 못 지움(12-16)
+  running=$(editors)
   for d in ${LRM_UNITY_BACKUP_GLOBS:-$HOME/orca/workspaces/*/*/Temp/__Backupscenes $HOME/orca/*/Temp/__Backupscenes}; do
     [ -d "$d" ] || continue
     proj=${d%/Temp/__Backupscenes}

@@ -105,7 +105,7 @@ GitHub 앱 조직 승인(12-08) 뒤 launchd 3개(cinotify·ghwatch·featurequeue
 - `github.ci_finished`·`ci_passed` 는 PR 하나(`subject=`)에만 걸려 저장소 전체 감시에 쓸 수 없다. 처음 준비한 `PR 봇 CI 결론 처리` 행은 등록할 수 없어 뺐다. CI 실패는 `ci_failed` 가 저장소 전체에 걸려 대신한다. 통과 알림은 Slack 수신 폐기로 받을 곳이 없다.
 - AI 리뷰 지적 전달: github-actions 봇 코멘트는 `github.comment` 이벤트를 일으키지 않는다(19:33 AI 리뷰 코멘트 4건에 실행 0건, 기존 `PR 리뷰·댓글 전달 (github.comment)` 도 12-03 이후 0건). 대신 게이트(`AI Review Gate (3/3)`)가 FAIL·ERROR·한도 중단이면 실패로 끝나므로 `github.ci_failed` 로 깨어나 PR 의 `lrm-ai-review:<역할>` 코멘트를 gh 로 읽어 담당에게 넘긴다. 웹훅·워크플로 수정안(LoveRevolutionMaker#1673)은 오너 결정으로 닫았다.
   한계: 게이트가 통과하는 PR 의 권장 개선(위험도 63 미만)은 코멘트만 남고 실패 이벤트가 없다. `ci_passed`·`ci_finished` 는 PR 하나(`subject=`)에만 걸려 저장소 전체에 못 쓴다. draft PR 은 게이트가 설계상 실패하므로 건너뛴다.
-- 적대적 리뷰(`ci_watch.py` 의 `start_adv`): draft PR 의 CI 첫 통과가 시작 조건이라 PR 단위 구독이 필요하다. 12-07 09:03 이후 시작 기록이 없는 상태였다. 필요하면 `adv_review.py --pr N --head <sha>` 를 직접 실행한다.
+- 적대적 리뷰(`ci_watch.py` 의 `start_adv`): 12-16 부터 Ready 직전 1회다(ready 관문 거부 글의 명령을 작업자가 실행, draft 커밋마다 돌리려면 `ADV_DRAFT=on`). 이전에는 draft PR 의 CI 첫 통과가 시작 조건이라 PR 단위 구독이 필요했다. 12-07 09:03 이후 시작 기록이 없는 상태였다. 필요하면 `adv_review.py --pr N --head <sha>` 를 직접 실행한다.
 - 작업판 카드의 CI 실패·PR 열림 기록, 데스크톱 알림: 담당 코디네이터가 CI 실패 전달을 받으므로 뺐다. `pr_opened` 는 내가 연 PR 에 `from=me` 가 필요해 다른 설계가 필요하다.
 - `gh-state.json`: `panel_collect.py` 가 있는지·시각만 읽고, 없으면 "기존 gh 원료 사용"으로 넘어간다.
 

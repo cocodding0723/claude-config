@@ -28,6 +28,13 @@ def setUpModule():
     for n in (1, 7):
         open(os.path.join(HUB, "ci-review", f"PR-{n}-{HEAD[:12]}-adv.md"), "w").close()
     open(os.path.join(HUB, "local-verify", f"{HEAD[:12]}.json"), "w").close()
+    os.environ["DOC_CHECK_DIR"] = os.path.join(HUB, "doc-check")
+    sys.path.insert(0, dm.DOC_KIT)
+    import doc_record
+    doc_record.save(["abc-123", "0f-9"], [])
+    p = mock.patch.object(pr_guard, "item_events", side_effect=lambda item: fake_events(item))
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 DOC = "변경 문서: https://claude.ai/artifact/abc-123"
@@ -37,6 +44,42 @@ def pr(draft=False, base="dev", checks=None, reviews=(), unresolved=0, mergeable
        body=DOC, comments=(), files=("A.cs",)):
     return {"body": body, "comments": [{"body": c} for c in comments], "files": [{"path": f} for f in files],"state": "OPEN", "headRefOid": head, "isDraft": draft, "baseRefName": base, "mergeable": mergeable, "mergeStateStatus": status,
             "statusCheckRollup": CI + AI if checks is None else checks, "latestReviews": list(reviews), "unresolved": unresolved}
+
+
+class DocCheckTest(unittest.TestCase):
+    """'변경 문서:' 링크 문서의 검사 기록(12-16 항목 792): 실패·기록 없음·검사 뒤 수정은 ready·병합 거부"""
+
+    def setUp(self):
+        import doc_record
+        self.rec = doc_record
+
+    def test_failed_doc_blocks_ready_and_merge(self):
+        self.rec.save(["bad-doc-1"], ["PUML 이 코드 블록 글자로 들어 있음"])
+        body = "변경 문서: https://claude.ai/artifact/bad-doc-1"
+        self.assertIn("검사 실패", dm.why_not_ready(R, 1, pr(draft=True, body=body)))
+        self.assertIn("검사 실패", dm.why_not_merge(R, 1, ["--merge"], pr(body=body)))
+
+    def test_unchecked_doc_blocks_ready(self):
+        self.rec.mark_write(["never-checked"])
+        why = dm.why_not_ready(R, 1, pr(draft=True, body="변경 문서: https://claude.ai/artifact/never-checked"))
+        self.assertIn("검사 기록 없음", why)
+        self.assertIn("docs_skeleton.py check", why)
+
+    def test_edit_after_check_blocks(self):
+        import time
+        self.rec.save(["edited-1", "1c014704-79f5-42b9-a61f-b62d1fc6b0c8"], [])
+        time.sleep(0.01)
+        self.rec.mark_write(["1c014704-79f5-42b9-a61f-b62d1fc6b0c8"])
+        self.assertIn("판 뒤에 수정됨", dm.why_not_ready(R, 1, pr(draft=True, body="변경 문서: https://claude.ai/artifact/edited-1")))
+
+    def test_body_link_wins_over_old_comment(self):
+        self.rec.save(["bad-old-1"], ["화면 캡처 전 없음"])
+        info = pr(draft=True, body="변경 문서: https://claude.ai/artifact/abc-123", comments=["변경 문서: https://claude.ai/artifact/bad-old-1"])
+        self.assertEqual(dm.doc_check_why(info), "")
+        self.assertIn("bad-old-1", dm.doc_check_why(pr(body="", comments=["변경 문서: https://claude.ai/artifact/bad-old-1"])))
+
+    def test_no_link_at_ready_not_checked(self):
+        self.assertEqual(dm.doc_check_why(pr(body="본문")), "")
 
 
 class BaseTest(unittest.TestCase):
@@ -89,6 +132,15 @@ class EvidenceTest(unittest.TestCase):
     def test_code_commit_after_record_denied(self):
         with mock.patch.object(dm, "gh", return_value=["docs/a.md", "A.cs"]):
             self.assertIn("기록 없음", dm.why_not_ready(R, 1, pr(draft=True, checks=CI, head="c" * 40)))
+
+    def test_merge_static_once_per_pr_local_per_head(self):
+        """정적 분석은 Ready 직전 1회: 병합 때 머리 커밋 결과가 없어도 이 PR 결과가 있으면 통과, 로컬 검증은 머리 기준"""
+        b = "d" * 40
+        open(os.path.join(HUB, "local-verify", f"{b[:12]}.json"), "w").close()
+        with mock.patch.object(dm, "code_changed", return_value=True):
+            self.assertEqual(dm.evidence_why(R, 1, {"headRefOid": b}, merge=True), "")
+            self.assertIn("정적 분석", dm.evidence_why(R, 9, {"headRefOid": b}, merge=True))
+            self.assertIn("정적 분석", dm.evidence_why(R, 1, {"headRefOid": b}))
 
     def test_other_repo_needs_no_record(self):
         self.assertEqual(dm.why_not_ready("o/ext", 5, pr(draft=True, checks=[])), "")
@@ -370,6 +422,16 @@ class MergeTest(unittest.TestCase):
         self.assertIn("오너가 직접", self.why(pr(base="release/1.0")))
 
 
+REPORT_EV = {"kind": "commented", "actor": {"kind": "bot"}, "at": 1, "data": {"text": "보고 문서: https://claude.ai/artifact/abc"}}
+
+
+def fake_events(item):
+    """보고 문서 댓글(시각 1) 뒤에 오너 댓글(시각 2) — 자료를 보고 승인한 순서"""
+    return [REPORT_EV] + [{"kind": "commented", "actor": {"kind": "owner"}, "at": 2, "data": {"text": t}}
+                          for t in pr_guard.owner_texts(item)]
+
+
+
 class GuardTest(unittest.TestCase):
     """pr_guard 연결(12-10 항목 522): 승인 카드 없이 기계 조건만으로 ready·병합 판정"""
     QUOTE = " --body '승인 인용: \"PR 병합할까? → 병합\" (항목 9)'"
@@ -439,6 +501,23 @@ class GuardTest(unittest.TestCase):
              mock.patch.object(pr_guard, "owner_texts", return_value=self.OWNER), \
              mock.patch.object(dm, "fetch", return_value=pr()):
             self.assertEqual(pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge" + self.QUOTE, "/tmp")[0], "allow")
+
+    def test_report_after_approval_denied(self):
+        """12-16 항목 776: 오너 승인 뒤에 올린 보고 문서는 자료를 보고 한 승인이 아님"""
+        late = lambda item: [{**REPORT_EV, "at": 9}] + [{"kind": "commented", "actor": {"kind": "owner"}, "at": 2,
+                                                       "data": {"text": t}} for t in self.OWNER]
+        with mock.patch.object(pr_guard, "item_events", side_effect=late):
+            res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())
+        self.assertEqual(res[0], "deny")
+        self.assertIn("오너 승인보다 먼저", res[1])
+
+    def test_no_local_record_at_merge_denied(self):
+        """ready 뒤 새 커밋: 병합 때 머리 커밋 로컬 검증 기록 다시 봄"""
+        other = "b" * 40
+        with mock.patch.object(dm, "code_changed", return_value=True):
+            res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(head=other))
+        self.assertEqual(res[0], "deny")
+        self.assertIn("기록 없음", res[1])
 
     def test_merge_met_passes_with_note(self):
         res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())
@@ -520,7 +599,7 @@ class SessionQuoteTest(unittest.TestCase):
     """같은 세션 오너 발화 인용(12-10 항목 555): 시간 제한 없음, 병합 명령보다 앞, 사람 줄만"""
     NOW = "2026-12-10T12:00:00+00:00"
 
-    def run_merge(self, lines, body="승인 인용: \"병합해\"", owner=()):
+    def run_merge(self, lines, body="승인 인용: \"병합해\"", owner=(), item=True):
         import datetime, json
         d = tempfile.mkdtemp()
         tp = os.path.join(d, "s1.jsonl")
@@ -538,12 +617,26 @@ class SessionQuoteTest(unittest.TestCase):
              mock.patch.object(pr_guard.ua, "said_here", lambda ev, q: real(ev, q, now)), \
              mock.patch.object(pr_guard, "owner_texts", return_value=list(owner)), \
              mock.patch.object(dm, "fetch", return_value=pr()):
+            if "(항목" not in body and item:  # 12-16 항목 776: 보고 문서 대조용 항목 번호 필수
+                body += " (항목 9)"
             return pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge --body '{body}'", "/tmp")
 
     H = {"origin": {"kind": "human"}}
 
-    def test_owner_line_passes_without_item(self):
+    def test_owner_line_passes_with_report_on_item(self):
         self.assertEqual(self.run_merge([("2026-12-10T11:50:00Z", "확인했어\n  병합해 ", self.H)])[0], "allow")
+
+    def test_owner_line_without_item_denied(self):
+        """12-16 항목 776: 보고 문서를 대조할 항목 번호 없는 병합 거부"""
+        res = self.run_merge([("2026-12-10T11:50:00Z", "병합해", self.H)], item=False)
+        self.assertEqual(res[0], "deny")
+        self.assertIn("항목 번호가 없음", res[1])
+
+    def test_session_quote_without_report_denied(self):
+        with mock.patch.object(pr_guard, "item_events", return_value=[]):
+            res = self.run_merge([("2026-12-10T11:50:00Z", "병합해", self.H)])
+        self.assertEqual(res[0], "deny")
+        self.assertIn("보고 문서", res[1])
 
     def test_old_owner_line_passes(self):
         self.assertEqual(self.run_merge([("2026-12-09T08:00:00Z", "병합해", self.H)])[0], "allow")

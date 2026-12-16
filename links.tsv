@@ -14,6 +14,7 @@ claude/hooks/jira-approval-guard.sh	.claude/hooks/jira-approval-guard.sh	link
 claude/hooks/plan-approval-write-guard.sh	.claude/hooks/plan-approval-write-guard.sh	link
 claude/hooks/main-send-guard.sh	.claude/hooks/main-send-guard.sh	link
 claude/hooks/item-wait-guard.sh	.claude/hooks/item-wait-guard.sh	link
+claude/hooks/worker-start-guard.sh	.claude/hooks/worker-start-guard.sh	link
 claude/hooks/item-ask-guard.sh	.claude/hooks/item-ask-guard.sh	link
 claude/hooks/visual-review-guard.sh	.claude/hooks/visual-review-guard.sh	link
 claude/hooks/poll-guard.sh	.claude/hooks/poll-guard.sh	link
@@ -34,6 +35,7 @@ claude/hooks/scoped-test.sh	.claude/hooks/scoped-test.sh	link
 claude/hooks/slack-format-guard.sh	.claude/hooks/slack-format-guard.sh	link
 claude/hooks/slack-send-guard.sh	.claude/hooks/slack-send-guard.sh	link
 claude/hooks/docs-account-guard.sh	.claude/hooks/docs-account-guard.sh	link
+claude/hooks/doc-publish-guard.sh	.claude/hooks/doc-publish-guard.sh	link
 claude/hooks/session-end.sh	.claude/hooks/session-end.sh	link
 claude/hooks/session-start.sh	.claude/hooks/session-start.sh	link
 claude/hooks/lib	.claude/hooks/lib	link
@@ -162,6 +164,7 @@ hubs/scripts/scrum-prompt.md	.config/lrm-hubs/scrum-prompt.md	link
 hubs/scripts/ci_watch.py	.config/lrm-hubs/ci_watch.py	link
 hubs/scripts/bot_alive.py	.config/lrm-hubs/bot_alive.py	link
 hubs/scripts/ci_review.py	.config/lrm-hubs/ci_review.py	link
+hubs/scripts/draft_gate.py	.config/lrm-hubs/draft_gate.py	link
 hubs/scripts/adv_review.py	.config/lrm-hubs/adv_review.py	link
 hubs/scripts/claude_env.py	.config/lrm-hubs/claude_env.py	link
 hubs/ci-review-hubs.tsv	.config/lrm-hubs/ci-review-hubs.tsv	link

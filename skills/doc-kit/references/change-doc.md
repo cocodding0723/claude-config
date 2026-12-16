@@ -1,6 +1,6 @@
 # 변경 문서 — 관리자에게 넘기는 PR 문서와 설계 확인
 
-봇이 만든 PR 을 Ready 뒤 오너(관리자)에게 넘기는 문서, 그리고 구현 전에 확인받는 설계·구조 문서다. claude.ai 아티팩트로 올리고 링크로 전한다. 문서의 끝은 오너의 승인 또는 수정 요청이다. 견본: 실제 PR 1658 문서(오너 통과).
+봇이 만든 PR 을 Ready 뒤 오너(관리자)에게 넘기는 문서, 그리고 구현 전에 확인받는 설계·구조 문서다. Claude 문서(Artifact 도구가 있으면 HTML 아티팩트)로 올리고 링크로 전한다. 문서의 끝은 오너의 승인 또는 수정 요청이다. 견본: 실제 PR 1658 문서(오너 통과).
 
 ## 언제 만드나
 
@@ -61,7 +61,7 @@ python3 $S/change_doc.py check <폴더>                         # 남은 칸이 
 
 ## 게시와 전달
 
-- 기본 경로는 Claude Docs 비공개 문서다(`mcp__claude_ai_Claude_Docs__batch`, 지연 목록이면 ToolSearch 로 불러온다). Home·작업자 세션 모두 쓸 수 있다(12-16 항목 757). 골격은 `scripts/docs_skeleton.py new --kind change --title <제목>` 출력을 그대로 `batch` 에 넘기고, `render` 결과의 사실 표·결정·위험을 각 pending 절에 채운 뒤 read 결과를 `docs_skeleton.py check --kind change` 로 통과시킨다.
+- 기본 경로는 HTML 아티팩트다: `render` 결과를 채워 `check` 를 통과시킨 뒤 `publish_files` 로 올린다. 아티팩트 도구가 없는 세션만 Claude Docs 비공개 문서로 쓴다(`mcp__claude_ai_Claude_Docs__batch`, 지연 목록이면 ToolSearch 로 불러온다): 골격은 `scripts/docs_skeleton.py new --kind change --title <제목>` 출력을 그대로 `batch` 에 넘기고, `render` 결과의 사실 표·결정·위험을 각 pending 절에 채운 뒤 read 결과를 `docs_skeleton.py check --kind change` 로 통과시킨다.
 - Artifact 도구가 실린 세션만 HTML 로 올린다. 개요를 페이지로, 상세 장(doctype 포함, render 가 넣음)을 `files` 로 함께 올린다(Artifact publish, `file_path=<폴더>/index.html`, `files={"code.html": ...}`).
 - 회사 계정이 아닌 세션의 게시는 `docs-account-guard` 가 거부한다. 거부되면 원본 파일을 두고 코디네이터에게 넘긴다.
 - 로컬 경로(`/tmp`·`/private/tmp`)만 주거나 `orca artifacts share` 공개 링크를 쓰지 않는다.
