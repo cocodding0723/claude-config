@@ -49,6 +49,7 @@ class AbandonedTest(unittest.TestCase):
         self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], asked={"a": NOW - 1500 * 60 + 10}), [], "결정 보고 뒤 오너 답 대기")
         self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], busy={"a"}), [], "작업자가 일하는 중")
         self.assertEqual(len(self.run_with([epic(id="a")], [seen(1500)], asked={"a": NOW - 3000 * 60})), 1, "옛 결정은 대기 아님")
+        self.assertEqual(len(self.run_with([epic(id="a")], [seen(5000)], asked={"a": NOW - 5000 * 60})), 1, "대기 인정은 3일까지")
 
     def test_new_session_without_transcript_is_alive(self):
         with tempfile.TemporaryDirectory() as ws:

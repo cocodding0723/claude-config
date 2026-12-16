@@ -35,6 +35,7 @@ STATE, LOCK = os.path.join(DIR, "coord-watch.json"), os.path.join(DIR, ".coord-w
 EPICS = os.path.join(DIR, "coord-watch-epics.json")  # 마지막으로 성공한 기능 카드 조회
 REPORT = os.environ.get("LRM_HUB_REPORT") or os.path.join(DIR, "hub_report.py")
 REPORT_TIMEOUT_S = 30
+WAIT_MAX_S = 3 * 86400  # 답·만료 여부를 여기서 못 보므로 결정 대기 인정은 이 시간까지(주말 포함)
 WAIT_SLACK_S = 300  # 마지막 대화 직전·직후에 올린 결정 보고는 오너 답 대기로 봄
 OPEN_STAGES = ("understand", "design", "build", "verify")  # 접수(사용자 답 대기)와 검수·반영(카드가 닫힘)은 사용자 차례
 WORKING = ("busy", "shell")  # 세션 등록부의 상태. shell 은 백그라운드 명령 실행 중
@@ -273,7 +274,8 @@ def coordinators(now: "float | None" = None, limits: "Limits | None" = None) -> 
             pass  # 산 세션인데 대화 기록을 못 읽은 창은 판정 보류
         elif not seen.alive:
             why = "살아 있는 세션 없음"
-        elif mins > limits.max_age_min and not (flow.feature_hub(e) in busy or max(asked.get(flow.feature_hub(e), 0), asked.get(e["id"], 0)) >= seen.last - WAIT_SLACK_S):
+        elif mins > limits.max_age_min and not (flow.feature_hub(e) in busy or (
+                max(asked.get(flow.feature_hub(e), 0), asked.get(e["id"], 0)) >= seen.last - WAIT_SLACK_S and now - seen.last < WAIT_MAX_S)):
             why = f"{time.strftime('%m-%d %H:%M', time.localtime(seen.last))}부터 멈춤"  # 경과 시간은 매시간 현황 문서 해시를 바꿈
         work = " ".join([e.get("title") or ""] + [lb for lb in labels if lb.startswith("branch:")])
         out.append({"epic": e["id"], "hub": flow.feature_hub(e), "work": work, "mins": mins, "why": why})
