@@ -212,7 +212,7 @@ def merged_today(now: float, run=None) -> list:
     import subprocess
 
     gh = os.environ.get("LRM_DIGEST_GH") or "gh"
-    p = (run or subprocess.run)([gh, "search", "prs", "--author", "@me", "--merged", f">={since}", "--json", "number,title,url,repository", "--limit", "50"],
+    p = (run or subprocess.run)([gh, "search", "prs", "--author", "@me", "--merged-at", f">={since}", "--json", "number,title,url,repository", "--limit", "50"],
                                 capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or "gh 실패").strip()[:120])

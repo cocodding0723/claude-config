@@ -87,6 +87,17 @@ class Status(Base):
         rows = ip.snapshot_rows(path)
         self.assertEqual([(r.section, r.key) for r in rows], [("decide", "d:1"), ("decide", "d:2"), ("doing", "hub:a"), ("doing", "hub:b"), ("block", "pr:o/r#1")])
 
+    def test_merged_today_uses_merged_at_with_zone(self):
+        calls = []
+
+        class P:
+            returncode, stdout, stderr = 0, "[]", ""
+
+        ip.merged_today(1_800_000_000.0, run=lambda c, **k: calls.append(c) or P())
+        i = calls[0].index("--merged-at")
+        self.assertRegex(calls[0][i + 1], r"^>=\d{4}-\d\d-\d\dT00:00:00[+-]\d\d:\d\d$")
+        self.assertNotIn("--merged", calls[0])
+
     def test_board_rows_pick_section_from_state(self):
         rows = ip.board_rows({"feat-a": "- 상태: 🔴 막힘\n- 지금 단계: 3 구현\n- 막힌 이유: CI"})
         self.assertEqual((rows[0].section, rows[0].what), ("block", "3 구현 · CI"))
