@@ -11,6 +11,7 @@
   login  부팅 직후·끝 화면이 로그인 기준 화면(baseline_dir/<login_screen>-<기기>.png)과 같으면 튕김이 없는 한 확인 불가
   item   점검 항목은 조작하지 않아 '확인 불가'로 남김(사람·입구 시나리오가 볼 것). 판정을 실패로 만들지 않음
 PR 판정: 한 기기라도 실패면 fail. 모든 기기가 돌지 못했으면(오류·빌드 미포함·잠금 실패) na. route skip 이면 skip. 그 밖 pass.
+빠진 폰: 잠금·설치 실패나 끝에 끊긴 폰은 verdicts.json missing 에 남김(아침 보고에 이름이 나옴).
 화면 비교는 Pillow 가 있는 image_python 으로 이 파일의 diff 하위 명령을 따로 띄움(이 저장소 python 에 Pillow 의존 없음).
 
 사용: pr_smoke_judge.py [--day D]  ·  pr_smoke_judge.py diff A.png B.png (비율 출력, 내부용)
@@ -174,6 +175,27 @@ def judge_device(pol: core.Policy, scen: dict, rd: str, device: str, common: set
     return out
 
 
+def lost_run(rd: str) -> bool:
+    """폰에서 결과를 못 받은 실행(기록 없음·실행 오류·로그 없음). 빌드 미포함은 폰 탓이 아님"""
+    run = core.read_json(os.path.join(rd, "run.json")) or {}
+    if run.get("status") == "not_in_build":
+        return False
+    return run.get("status") != "ran" or not os.path.isfile(os.path.join(rd, "logcat.txt"))
+
+
+def missing_devices(pol: core.Policy, day_path: str, scenarios: list) -> dict:
+    """회차에서 빠진 폰 {이름: {why, lost, total}}. 잠금·설치 실패나 끝에 끊긴 폰(runs/device-<이름>.json 의 error).
+    PR 은 폰끼리 나누지 않으므로 lost 는 그 폰에서만 못 본 수이고, 어느 폰에서도 못 본 PR 은 judge 가 확인 불가로 둠"""
+    need = [s for s in scenarios if s["route"] != "skip"]
+    out = {}
+    for d in pol.devices:
+        err = (core.read_json(os.path.join(day_path, "runs", f"device-{d.name}.json")) or {}).get("error")
+        if err:
+            lost = sum(lost_run(core.run_dir(day_path, s["pr"], d.name)) for s in need)
+            out[d.name] = {"why": err, "lost": lost, "total": len(need)}
+    return out
+
+
 def judge(pol: core.Policy, scen: dict, day_path: str, common: dict = None) -> dict:
     common = common or {}
     devs = [judge_device(pol, scen, core.run_dir(day_path, scen["pr"], d.name), d.name, set(common.get(d.name, [])))
@@ -200,9 +222,11 @@ def run(root: str, day: str) -> dict:
         raise qa_policy.PolicyError(f"scenarios.json 없음 — pr_smoke_collect.py --day {day} 먼저")
     common = common_errors(pol, path, data["scenarios"])
     verdicts = [judge(pol, s, path, common) for s in data["scenarios"]]
-    core.write_json(os.path.join(path, "verdicts.json"), {"day": day, "at": int(core.now()), "verdicts": verdicts, "common": common})
+    missing = missing_devices(pol, path, data["scenarios"])
+    core.write_json(os.path.join(path, "verdicts.json"),
+                    {"day": day, "at": int(core.now()), "verdicts": verdicts, "common": common, "missing": missing})
     count = {k: sum(v["verdict"] == k for v in verdicts) for k in (PASS, FAIL, NA, SKIP)}
-    return {"day": day, "count": count, "fail": [v["pr"] for v in verdicts if v["verdict"] == FAIL]}
+    return {"day": day, "count": count, "fail": [v["pr"] for v in verdicts if v["verdict"] == FAIL], "missing": list(missing)}
 
 
 def diff(a: str, b: str) -> float:

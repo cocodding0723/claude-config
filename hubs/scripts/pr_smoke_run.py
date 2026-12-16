@@ -147,11 +147,22 @@ class DeviceRun:
         except StepError as err:
             self.out["error"] = str(err)
         finally:
+            self.check_link()
             try:
                 self.tool.call("lock", "release", "--serial", self.dev.serial, "--owner", self.owner)
             except StepError as err:
                 self.out["release_error"] = str(err)
         return self.save()
+
+    def check_link(self) -> None:
+        """끝에 끊겨 있으면 error 로 남김(실행 도중 끊긴 폰도 아침 보고에 이름이 나오게). 중단 중에는 반납을 늦추지 않게 건너뜀"""
+        if self.out.get("error") or self.stop.is_set():
+            return
+        try:
+            if self.dev.serial not in self.tool.online(self.pol.num("precheck_device_timeout")):
+                self.out["error"] = "회차 끝에 연결 끊김 확인"
+        except StepError:
+            pass
 
     def save(self) -> dict:
         core.write_json(os.path.join(self.day_path, "runs", f"device-{self.dev.name}.json"), self.out)

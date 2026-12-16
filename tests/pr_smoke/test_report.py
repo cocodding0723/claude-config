@@ -83,6 +83,18 @@ class Report(unittest.TestCase):
         self.assertLessEqual(len(res["report"]), hub_report.MAX_CHARS)
         self.assertEqual(res["sent"], "dry")
 
+    def test_missing_phone_in_report_and_page(self):
+        data = core.read_json(os.path.join(self.path, "verdicts.json"))
+        missing = {"A42": {"why": "설치 실패: <끊김>", "lost": 2, "total": 2}}
+        core.write_json(os.path.join(self.path, "verdicts.json"), dict(data, missing=missing))
+        lines = rep.send(self.root, self.day, "u", core.DRY)["report"].splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].endswith("· 빠진 폰 A42(2/2건 못 돎)"))
+        with mock.patch.object(core, "compress", lambda *a, **k: ""):
+            res = rep.build(self.root, self.day)
+        with open(res["page"], encoding="utf-8") as f:
+            self.assertIn("빠진 폰 A42(2/2건 못 돎) — 설치 실패: &lt;끊김&gt;", f.read())
+
     def test_send_on_uses_sender(self):
         got = []
         res = rep.send(self.root, self.day, "u", core.ON, sender=got.append)

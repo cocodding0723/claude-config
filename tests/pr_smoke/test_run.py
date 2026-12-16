@@ -7,6 +7,7 @@ import unittest
 
 import helpers
 import pr_smoke_core as core
+import pr_smoke_judge as judge
 import pr_smoke_run as prun
 import qa_policy
 
@@ -55,6 +56,24 @@ class FakeTool:
         with self.lock:
             self.adbs.append((serial,) + args)
         return "exit-info text"
+
+
+class Dropping(FakeTool):
+    """offline 기기는 잠금 말고 모든 명령이 실패. drop=(시리얼, n) 이면 n 번째 PR 녹화 시작에서 끊김"""
+
+    def __init__(self, offline=(), drop=None):
+        super().__init__()
+        self.offline, self.drop, self.records = set(offline), drop, 0
+
+    def call(self, *args, timeout=0):
+        serial = args[args.index("--serial") + 1] if "--serial" in args else ""
+        if self.drop and serial == self.drop[0] and args[:2] == ("record", "start"):
+            self.records += 1
+            if self.records == self.drop[1]:
+                self.offline.add(serial)
+        if serial in self.offline and args[0] != "lock":
+            raise prun.StepError(f"기기 {serial} 연결 끊김")
+        return super().call(*args, timeout=timeout)
 
 
 class Run(unittest.TestCase):
@@ -177,6 +196,44 @@ class Run(unittest.TestCase):
         self.write_scen([self.scen(1, "explore"), self.scen(3, "explore")])
         res = self.go(FakeTool(), prs=[3], devices=["A42"])
         self.assertEqual(list(res["devices"]["A42"]["prs"]), ["3"])
+
+    def judged(self):
+        pol = core.Policy(core.policy_path(self.root))
+        judge.run(self.root, self.day)
+        return core.read_json(os.path.join(core.day_dir(self.root, self.day), "verdicts.json")), pol
+
+    def verdicts(self):
+        data, _ = self.judged()
+        return {v["pr"]: v["verdict"] for v in data["verdicts"]}, data["missing"]
+
+    def test_both_connected_nothing_missing(self):
+        self.go(FakeTool())
+        self.assertEqual(self.verdicts(), ({1: "pass", 2: "skip"}, {}))
+
+    def test_one_device_runs_every_pr(self):
+        self.write_scen([self.scen(1, "explore"), self.scen(3, "explore")])
+        res = self.go(Dropping(offline={"R5CR30EPYZF"}))
+        self.assertEqual(res["devices"]["S24"]["prs"], {"1": "ran", "3": "ran"})
+        self.assertEqual(res["devices"]["A42"]["prs"], {})
+        verdicts, missing = self.verdicts()
+        self.assertEqual(verdicts, {1: "pass", 3: "pass"})
+        self.assertEqual(list(missing), ["A42"])
+        self.assertEqual((missing["A42"]["lost"], missing["A42"]["total"]), (2, 2))
+        self.assertIn("설치 실패", missing["A42"]["why"])
+
+    def test_no_device_is_never_pass(self):
+        self.go(Dropping(offline={"R3CX40MTWQT", "R5CR30EPYZF"}))
+        verdicts, missing = self.verdicts()
+        self.assertEqual(verdicts, {1: "na", 2: "skip"})
+        self.assertEqual(sorted(missing), ["A42", "S24"])
+
+    def test_drop_during_run_leaves_rest_unverified(self):
+        self.write_scen([self.scen(1, "explore"), self.scen(3, "explore")])
+        self.go(Dropping(offline={"R3CX40MTWQT"}, drop=("R5CR30EPYZF", 2)))
+        verdicts, missing = self.verdicts()
+        self.assertEqual(verdicts, {1: "pass", 3: "na"})
+        self.assertEqual((missing["A42"]["lost"], missing["A42"]["total"]), (1, 2))
+        self.assertEqual(missing["A42"]["why"], "회차 끝에 연결 끊김 확인")
 
     def test_missing_scenarios(self):
         os.remove(os.path.join(core.day_dir(self.root, self.day), "scenarios.json"))

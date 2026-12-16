@@ -45,7 +45,12 @@ def esc(x) -> str:
     return html.escape(str(x if x is not None else ""))
 
 
-def page(pol: core.Policy, day: str, verdicts: list, filed: dict, clips: dict, common: dict = None) -> str:
+def missing_text(pol: core.Policy, missing: dict) -> list:
+    """빠진 폰마다 (한 줄 문구, 사유)"""
+    return [(pol.text("report_missing").format(name=n, lost=m["lost"], total=m["total"]), m["why"]) for n, m in (missing or {}).items()]
+
+
+def page(pol: core.Policy, day: str, verdicts: list, filed: dict, clips: dict, common: dict = None, missing: dict = None) -> str:
     count = {k: sum(v["verdict"] == k for v in verdicts) for k in LABEL}
     pills = "".join(f'<span class="pill"><span class="v {k}">{LABEL[k]}</span> {count[k]}</span>' for k in LABEL)
     order = {"fail": 0, "na": 1, "pass": 2, "skip": 3}
@@ -71,12 +76,14 @@ def page(pol: core.Policy, day: str, verdicts: list, filed: dict, clips: dict, c
     shared = "".join(f'<details><summary class="meta">{esc(dev)} 빌드 공통 오류 {len(sigs)}종 — PR 판정에서 뺌</summary>'
                      f'<pre>{esc(chr(10).join(sigs))}</pre></details>' for dev, sigs in (common or {}).items() if sigs)
     shared = f'<section class="card"><b>빌드 공통 오류</b><p class="meta">그 기기의 거의 모든 실행에서 같은 모양으로 나온 오류. 특정 PR 이 아니라 이 빌드 전체 문제일 수 있다.</p>{shared}</section>' if shared else ""
+    gone = "".join(f"<li>{esc(text)} — {esc(why)}</li>" for text, why in missing_text(pol, missing))
+    gone = f'<section class="card"><ul>{gone}</ul></section>' if gone else ""
     title = esc(pol.text("report_title").format(day=day))
     devices = ", ".join(f"{d.name}({d.serial})" for d in pol.devices)
     return (f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>{title}</title><style>{CSS}</style></head><body><main><h1>{title}</h1>"
             f'<p class="sub">{esc(pol.text("base"))} 에 그날 병합된 오너 PR · 기기 {esc(devices)}</p><div class="sum">{pills}</div>'
-            f'{shared}{"".join(cards)}</main></body></html>')
+            f'{gone}{shared}{"".join(cards)}</main></body></html>')
 
 
 def build(root: str, day: str) -> dict:
@@ -99,18 +106,19 @@ def build(root: str, day: str) -> dict:
     index = os.path.join(out, "index.html")
     os.makedirs(out, exist_ok=True)
     with open(index, "w", encoding="utf-8") as f:
-        f.write(page(pol, day, data["verdicts"], filed, clips, data.get("common")))
+        f.write(page(pol, day, data["verdicts"], filed, clips, data.get("common"), data.get("missing")))
     files = {f"videos/{n}": os.path.join(out, "videos", n) for n in sorted(clips.values())}
     core.write_json(os.path.join(out, "files.json"), files)
     return {"day": day, "page": index, "files": files, "title": pol.text("report_title").format(day=day),
             "publish": "Artifact publish file_path=<page> files=<files> (07:00 세션이 게시 뒤 send --url)"}
 
 
-def lines(pol: core.Policy, day: str, verdicts: list, filed: dict, url: str) -> str:
+def lines(pol: core.Policy, day: str, verdicts: list, filed: dict, url: str, missing: dict = None) -> str:
     count = {k: sum(v["verdict"] == k for v in verdicts) for k in LABEL}
     fails = [f"#{v['pr']}" + (f"({filed[str(v['pr'])]['key']})" if (filed.get(str(v["pr"])) or {}).get("key") else "")
              for v in verdicts if v["verdict"] == "fail"]
-    out = [pol.text("report_head").format(day=day, ok=count["pass"], fail=count["fail"], na=count["na"], skip=count["skip"]),
+    head = pol.text("report_head").format(day=day, ok=count["pass"], fail=count["fail"], na=count["na"], skip=count["skip"])
+    out = [" · ".join([head] + [text for text, _ in missing_text(pol, missing)]),
            pol.text("report_fail").format(items=", ".join(fails) or "없음"), pol.text("report_link").format(url=url)]
     return "\n".join(out)[:hub_report.MAX_CHARS]
 
@@ -130,7 +138,7 @@ def send(root: str, day: str, url: str, mode: str, sender=None) -> dict:
     data = core.read_json(os.path.join(path, "verdicts.json"))
     if not data:
         raise qa_policy.PolicyError(f"verdicts.json 없음 — pr_smoke_judge.py --day {day} 먼저")
-    text = lines(pol, day, data["verdicts"], core.read_json(os.path.join(path, "filed.json"), {}) or {}, url)
+    text = lines(pol, day, data["verdicts"], core.read_json(os.path.join(path, "filed.json"), {}) or {}, url, data.get("missing"))
     if mode != core.ON:
         return {"day": day, "mode": mode, "report": text, "sent": "dry"}
     (sender or real_sender(root, pol))(text)

@@ -86,6 +86,7 @@ report_hub	qa-pr-smoke	아침 보고 허브 이름(hub_report --hub)
 report_channel	alert	아침 보고 채널(slack-channels.json channels 키)
 report_title	PR 스모크 {day}	Artifact 제목
 report_head	PR 스모크 {day}: 통과 {ok} · 실패 {fail} · 확인 불가 {na} · 건너뜀 {skip}	아침 보고 1줄
+report_missing	빠진 폰 {name}({lost}/{total}건 못 돎)	아침 보고 1줄 끝·페이지에 붙는 빠진 폰(끊김·잠금·설치 실패). 폰마다 하나
 report_fail	실패: {items}	아침 보고 2줄(실패 PR·티켓)
 report_link	영상·판정: {url}	아침 보고 3줄
 report_timeout	60	hub_report 호출 제한(초)
