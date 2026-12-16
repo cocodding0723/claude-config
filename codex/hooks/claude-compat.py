@@ -105,14 +105,26 @@ def skip(cmd, payload):
 HOOK_PATH = re.compile(r"~/\.claude/hooks/[\w./-]+")
 
 
-def missing(cmd):
-    """명령이 부르는 ~/.claude/hooks 파일 중 없는 것(설치 전 새 훅)"""
-    return [p for p in HOOK_PATH.findall(cmd) if not Path(os.path.expanduser(p)).exists()]
+HOOKS_SRC = Path(__file__).resolve().parents[2] / "claude/hooks"
+
+
+def resolve(cmd):
+    """링크 전 새 훅은 체크아웃 파일로 바꿔 부름. (명령, 어디에도 없는 경로 목록)"""
+    gone = []
+    for p in set(HOOK_PATH.findall(cmd)):
+        if Path(os.path.expanduser(p)).exists():
+            continue
+        src = HOOKS_SRC / p[len("~/.claude/hooks/"):]
+        if src.exists():
+            cmd = cmd.replace(p, str(src))
+        else:
+            gone.append(p)
+    return cmd, gone
 
 
 def run(cmd, timeout, targets, end):
     """입력마다 차례로 실행(훅의 상태 파일이 겹치지 않게)"""
-    gone = missing(cmd)
+    cmd, gone = resolve(cmd)
     if gone:
         print(f"Claude 호환 훅 건너뜀: {gone[0]} 없음 — install.sh 로 링크", file=sys.stderr)
         return []
