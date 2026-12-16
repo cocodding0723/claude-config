@@ -26,7 +26,7 @@ active() { python3 "$RES" busy "$ROOT" 2>/dev/null || ls -d "$ROOT"/slot-* 2>/de
 # 받기가 실패해도 슬롯 배정은 막지 않고 경고만 남김
 init_submodules() {
   local running p
-  running=$(ps -axo command= 2>/dev/null | grep -F 'Unity.app/Contents/MacOS/Unity' | grep -v -F grep)
+  running=$(ps -axo command= 2>/dev/null | grep -E '^[^ ]*/Unity\.app/Contents/MacOS/Unity( |$)')
   for p in ${LRM_UNITY_PROJECT_GLOBS:-$HOME/orca/workspaces/*/* $HOME/orca/*}; do
     [ -d "$p/Assets" ] && [ -f "$p/.gitmodules" ] || continue
     git -C "$p" submodule status 2>/dev/null | grep -q '^-' || continue
@@ -43,7 +43,8 @@ init_submodules() {
 # 실행 직전, 에디터가 떠 있지 않은 프로젝트의 백업만 지움. 떠 있는 에디터는 실행 중에도 이 폴더에 씀
 clean_backups() {
   local running d proj
-  running=$(ps -axo command= 2>/dev/null | grep -F 'Unity.app/Contents/MacOS/Unity' | grep -v -F grep)
+  # 실행 파일이 Unity 인 줄만. unity-run 래퍼 명령줄에도 같은 경로·-projectPath 가 있어 래퍼를 에디터로 오인, 실행·종료 직후 자기 프로젝트 백업을 못 지움(12-16)
+  running=$(ps -axo command= 2>/dev/null | grep -E '^[^ ]*/Unity\.app/Contents/MacOS/Unity( |$)')
   for d in ${LRM_UNITY_BACKUP_GLOBS:-$HOME/orca/workspaces/*/*/Temp/__Backupscenes $HOME/orca/*/Temp/__Backupscenes}; do
     [ -d "$d" ] || continue
     proj=${d%/Temp/__Backupscenes}

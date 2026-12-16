@@ -77,11 +77,17 @@ wait "$h" "$n" "$u"
 # 강제 종료가 남긴 장면 백업: 슬롯을 받을 때 에디터가 안 떠 있는 프로젝트 것만 정리
 FU="$SB/fake/Unity.app/Contents/MacOS"; mkdir -p "$FU" "$SB/ws/live/Temp/__Backupscenes" "$SB/ws/dead/Temp/__Backupscenes"
 printf '#!/bin/bash\nsleep 30\n' > "$FU/Unity"; chmod +x "$FU/Unity"
-"$FU/Unity" -projectPath "$SB/ws/live" & up=$!
+( exec -a "$FU/Unity" perl -e 'sleep 30' -- -projectPath "$SB/ws/live" ) & up=$!; sleep 1
 n=$(LRM_UNITY_BACKUP_GLOBS="$SB/ws/*/Temp/__Backupscenes" bash "$US" acquire t:bk 2>"$SB/bk.err" | tail -1); bash "$US" release "$n" >/dev/null
 kill "$up" 2>/dev/null
 [ ! -d "$SB/ws/dead/Temp/__Backupscenes" ] && grep -q "$SB/ws/dead" "$SB/bk.err" && ok "에디터 없는 프로젝트의 남은 장면 백업은 슬롯 받을 때 정리" || ko "백업 정리" "$(cat "$SB/bk.err")"
 [ -d "$SB/ws/live/Temp/__Backupscenes" ] && ok "떠 있는 에디터의 장면 백업은 둠" || ko "실행 중 백업 보존"
+# 12-16: 래퍼(unity-run) 명령줄만 남은 프로젝트는 에디터가 없는 것으로 봄. 종료 직후 release 때 지워야 다음 실행에 복구 창이 안 뜸
+mkdir -p "$SB/ws/wrap/Temp/__Backupscenes"
+( exec -a "/bin/bash unity-run -- $FU/Unity -projectPath $SB/ws/wrap" sleep 30 ) & wr=$!
+n=$(LRM_UNITY_BACKUP_GLOBS="$SB/ws/*/Temp/__Backupscenes" bash "$US" acquire t:wr 2>/dev/null | tail -1); bash "$US" release "$n" >/dev/null
+kill "$wr" 2>/dev/null
+[ ! -d "$SB/ws/wrap/Temp/__Backupscenes" ] && ok "래퍼만 떠 있는 프로젝트의 장면 백업은 정리" || ko "래퍼 오인"
 
 # 빈 서브모듈: 슬롯을 받을 때 에디터 없는 Unity 프로젝트의 서브모듈을 받음
 G="$SB/git"; mkdir -p "$G"
