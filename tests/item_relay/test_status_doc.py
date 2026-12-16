@@ -87,6 +87,17 @@ class Status(Base):
         rows = ip.snapshot_rows(path)
         self.assertEqual([(r.section, r.key) for r in rows], [("decide", "d:1"), ("decide", "d:2"), ("doing", "hub:a"), ("doing", "hub:b"), ("block", "pr:o/r#1")])
 
+    def test_snapshot_notes_and_age_go_to_notes(self):
+        path = os.path.join(os.environ["LRM_HUB_DIR"], "snap.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"updatedAt": 1000, "notes": ["PR 조회 실패(이전 값 유지)"], "items": []}, f)
+        notes = []
+        ip.snapshot_rows(path, notes, 1000 + 3600)
+        self.assertEqual(notes, ["진행 스냅샷: PR 조회 실패(이전 값 유지)", "진행 스냅샷이 60분 전 것 — panel_collect 확인"])
+        notes = []
+        ip.snapshot_rows(path, notes, 1000 + 60)
+        self.assertEqual(len(notes), 1)
+
     def test_merge_keeps_decide_and_joins_red_text(self):
         rows = sd.merge([sd.Row("decide", "feat-a", "답 필요", key="feat-a"), sd.Row("red", "feat-a", "시한", key="feat-a", tags=["시한 넘김"]),
                          sd.Row("red", "feat-a", "역전", key="feat-a", tags=["순위 역전"])])

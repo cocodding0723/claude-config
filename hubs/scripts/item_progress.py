@@ -35,6 +35,7 @@ import status_doc as sd  # noqa: E402
 
 QUEUE = "orca-progress.json"  # {항목 번호: {epic, hub, block, hash, written}}
 STATUS = "orca-status.json"  # 현황 문서 {text, hash, written, at}
+SNAP_OLD_S = 10 * 60  # panel_collect 90초 주기의 여러 배. 넘으면 낡은 스냅샷 메모
 SNAPSHOT = "progress.json"  # progress_collect 스냅샷(panel_collect 가 90초마다). 3.10 전용 모듈이라 파일만 읽음
 SNAP_SKIP = ("장부",)  # 개인 장부 줄은 현황 문서에서 뺌
 MERGED = "orca-status-merged.json"  # 오늘 병합 PR 조회 캐시 {at, day, rows}
@@ -166,10 +167,16 @@ def _status_path() -> str:
     return os.path.join(item_relay.hub_dir(), STATUS)
 
 
-def snapshot_rows(path: str = "") -> list:
-    """progress.json 항목 → 줄. 결정 묶음은 오너 결정, 나머지는 버킷 그대로"""
+def snapshot_rows(path: str = "", notes: "list | None" = None, now: "float | None" = None) -> list:
+    """progress.json 항목 → 줄. 결정 묶음은 오너 결정, 나머지는 버킷 그대로.
+    notes 를 주면 스냅샷의 실패 메모(이전 값 유지)와 낡음(SNAP_OLD_S 넘김)을 담음"""
     with open(path or os.path.join(item_relay.hub_dir(), SNAPSHOT), encoding="utf-8") as f:
         snap = json.load(f)
+    if notes is not None:
+        notes += [f"진행 스냅샷: {n}" for n in snap.get("notes") or []]
+        age = (now or 0) - (snap.get("updatedAt") or 0)
+        if now and age > SNAP_OLD_S:
+            notes.append(f"진행 스냅샷이 {int(age // 60)}분 전 것 — panel_collect 확인")
     rows = []
     for it in snap.get("items") or []:
         group, bucket = it.get("group") or "", it.get("bucket") or ""
@@ -326,7 +333,7 @@ def deadline_alert(name: str, what: str, board: str, run=None) -> bool:
 
 def status_sources(hubs: dict, now: float) -> list:
     """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
-    return [("진행 스냅샷", snapshot_rows), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now)),
+    return [("진행 스냅샷", lambda notes: snapshot_rows("", notes, now)), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now)),
             ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now)), ("스프린트", sprint_rows)]
 
 
@@ -385,7 +392,7 @@ def refresh_status(hubs: dict, now: "float | None" = None, sources=None) -> dict
             notes.append(f"작업 시한 정리 못 함: {type(err).__name__} {str(err)[:80]}")
     for name, fn in sources if sources is not None else status_sources(hubs, now):
         try:
-            rows += fn()
+            rows += fn(notes) if name == "진행 스냅샷" else fn()
         except Exception as err:  # noqa: BLE001 — 원료 하나의 실패가 문서 전체를 막지 않게
             notes.append(f"{name} 못 읽음: {type(err).__name__} {str(err)[:80]}")
     text = sd.render(rows, datetime.fromtimestamp(now).strftime("%m-%d %H:%M"), tuple(notes))
