@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import os
 import sys
+import time
 import tempfile
 import unittest
 from unittest import mock
@@ -21,11 +22,71 @@ def epic(stage="build", **kw):
 
 
 def seen(mins=30, said=100, working=False):
-    return cw.Seen(NOW - mins * 60, said, working)
+    return cw.Seen(NOW - mins * 60, said, working, 1)
 
 
 def rec(wakes=0, ago=30, **kw):
     return {"wakes": wakes, "at": NOW - ago * 60, **kw}
+
+
+class AbandonedTest(unittest.TestCase):
+    def run_with(self, epics, seens, asked=None, busy=frozenset()):
+        ws = tempfile.mkdtemp(prefix="cc-coordwatch-ws-")
+        with mock.patch.object(cw, "open_epics", return_value=epics), mock.patch.object(cw, "live_status", return_value={}), \
+                mock.patch.object(cw, "last_decisions", return_value=asked or {}), mock.patch.object(cw, "busy_hubs", return_value=busy), \
+                mock.patch.object(cw.flow, "coordinator_ws", return_value=ws), mock.patch.object(cw.flow, "feature_hub", side_effect=lambda e: e["id"]), \
+                mock.patch.object(cw, "seen_of", side_effect=seens):
+            return cw.abandoned(NOW, L)
+
+    def test_day_old_and_sessionless_windows_are_abandoned_not_woken(self):
+        rows = self.run_with([epic(id="a"), epic(id="b"), epic(id="c"), epic("intake", id="d")],
+                             [seen(1500), cw.Seen(), seen(30)])
+        self.assertEqual(self.run_with([epic(id="e")], [cw.Seen(alive=1)]), [], "산 세션인데 대화 기록만 못 읽으면 유기 아님")
+        self.assertEqual([(r["hub"], r["why"]) for r in rows], [("a", time.strftime("%m-%d %H:%M부터 멈춤", time.localtime(NOW - 1500 * 60))), ("b", "살아 있는 세션 없음")])
+        self.assertEqual(cw.judge(epic(), seen(1500), False, False, {}, L, NOW), ("skip", cw.ABANDONED))
+
+    def test_owner_wait_or_busy_workers_not_abandoned(self):
+        self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], asked={"a": NOW - 1500 * 60 + 10}), [], "결정 보고 뒤 오너 답 대기")
+        self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], busy={"a"}), [], "작업자가 일하는 중")
+        self.assertEqual(len(self.run_with([epic(id="a")], [seen(1500)], asked={"a": NOW - 3000 * 60})), 1, "옛 결정은 대기 아님")
+        self.assertEqual(len(self.run_with([epic(id="a")], [seen(5000)], asked={"a": NOW - 5000 * 60})), 1, "대기 인정은 3일까지")
+        self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], busy=None), [], "작업자 목록을 모르면 보류")
+
+    def test_new_session_without_transcript_is_alive(self):
+        with tempfile.TemporaryDirectory() as ws:
+            def fake_live(strict=False, cwds=None):
+                if cwds is not None:
+                    cwds["s9"] = os.path.realpath(ws)
+                return {"s9": "idle"}
+
+            with mock.patch.object(cw, "open_epics", return_value=[epic(id="a")]), mock.patch.object(cw, "live_status", fake_live), \
+                    mock.patch.object(cw, "last_decisions", return_value={}), mock.patch.object(cw, "busy_hubs", return_value=set()), \
+                    mock.patch.object(cw.flow, "coordinator_ws", return_value=ws), mock.patch.object(cw, "seen_of", return_value=cw.Seen()):
+                self.assertEqual(cw.abandoned(NOW, L), [], "기록 파일 전 새 세션은 유기 아님")
+
+    def test_live_status_strict_refuses_broken_registry(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "sessions"))
+            with mock.patch.object(cw.board_said, "config_dirs", return_value=[d]):
+                with self.assertRaises(RuntimeError):
+                    cw.live_status(strict=True)
+                self.assertEqual(cw.live_status(), {})
+                with open(os.path.join(d, "sessions", "a.json"), "w") as f:
+                    json.dump({"pid": os.getpid(), "sessionId": "s1", "status": "idle"}, f)
+                with open(os.path.join(d, "sessions", "999999999.json"), "w") as f:
+                    f.write("{깨짐")
+                self.assertEqual(cw.live_status(strict=True), {"s1": "idle"}, "죽은 pid 의 깨진 파일은 무시")
+                with open(os.path.join(d, "sessions", f"{os.getpid()}.json"), "w") as f:
+                    f.write("{깨짐")
+                with self.assertRaises(RuntimeError):
+                    cw.live_status(strict=True)
+                os.unlink(os.path.join(d, "sessions", f"{os.getpid()}.json"))
+                self.assertEqual(cw.live_status(strict=True), {"s1": "idle"})
+                with mock.patch.object(cw.os, "kill", side_effect=PermissionError):
+                    self.assertEqual(cw.live_status(strict=True), {}, "다른 사용자가 재사용한 pid 는 죽은 세션")
+
+    def test_working_session_is_not_abandoned(self):
+        self.assertEqual(self.run_with([epic(id="a")], [seen(1500, working=True)]), [])
 
 
 class JudgeTest(unittest.TestCase):
@@ -33,7 +94,7 @@ class JudgeTest(unittest.TestCase):
     CASES = [
         ("20분 넘게 쉬면 깨움", epic(), seen(), False, False, {}, "wake"),
         ("20분이 안 됐으면 둠", epic(), seen(19), False, False, {}, "skip"),
-        ("하루 넘게 쉰 창은 끝난 창으로 봄", epic(), seen(1441), False, False, {}, "skip"),
+        ("하루 넘게 쉰 창은 깨우지 않음(유기 표시)", epic(), seen(1441), False, False, {}, "skip"),
         ("사용자 답을 기다리면 정상 대기", epic(), seen(), True, False, {}, "skip"),
         ("작업자가 일하면 정상 대기", epic(), seen(), False, True, {}, "skip"),
         ("백그라운드 명령이 돌면 작업 중", epic(), seen(working=True), False, False, {}, "skip"),
