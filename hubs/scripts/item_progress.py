@@ -176,7 +176,7 @@ def snapshot_rows(path: str = "") -> list:
         if group in SNAP_SKIP or bucket not in sd.KEYS:
             continue
         section = "decide" if group == "결정" else bucket
-        key = it["key"] if it.get("key", "").startswith("pr:") else group
+        key = it.get("key") or f"{group}:{it.get('title') or ''}"
         rows.append(sd.Row(section, it.get("title") or key, link=it.get("link") or "", key=key))
     return rows
 
@@ -197,7 +197,10 @@ def board_rows(hubs: dict) -> list:
 
 def merged_today(now: float, run=None) -> list:
     """오늘 병합된 내 PR(오늘 끝남). gh 조회는 MERGED_TTL_S 동안 캐시"""
-    day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    local = datetime.fromtimestamp(now).astimezone()
+    day = local.strftime("%Y-%m-%d")
+    since = local.strftime("%Y-%m-%dT00:00:00%z")
+    since = since[:-2] + ":" + since[-2:]
     path = os.path.join(item_relay.hub_dir(), MERGED)
     try:
         with open(path, encoding="utf-8") as f:
@@ -209,7 +212,7 @@ def merged_today(now: float, run=None) -> list:
     import subprocess
 
     gh = os.environ.get("LRM_DIGEST_GH") or "gh"
-    p = (run or subprocess.run)([gh, "search", "prs", "--author", "@me", "--merged", f">={day}", "--json", "number,title,url,repository", "--limit", "50"],
+    p = (run or subprocess.run)([gh, "search", "prs", "--author", "@me", "--merged", f">={since}", "--json", "number,title,url,repository", "--limit", "50"],
                                 capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or "gh 실패").strip()[:120])

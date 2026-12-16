@@ -78,11 +78,14 @@ class Status(Base):
         path = os.path.join(os.environ["LRM_HUB_DIR"], "snap.json")
         items = [{"key": "ledger:F1", "bucket": "doing", "title": "장부", "group": "장부"},
                  {"key": "d:1", "bucket": "wait", "title": "결정 하나", "group": "결정"},
+                 {"key": "d:2", "bucket": "wait", "title": "결정 둘", "group": "결정"},
+                 {"key": "hub:a", "bucket": "doing", "title": "허브 a", "group": "허브"},
+                 {"key": "hub:b", "bucket": "doing", "title": "허브 b", "group": "허브"},
                  {"key": "pr:o/r#1", "bucket": "block", "title": "PR #1", "group": "PR", "link": "u"}]
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"items": items}, f)
         rows = ip.snapshot_rows(path)
-        self.assertEqual([(r.section, r.key) for r in rows], [("decide", "결정"), ("block", "pr:o/r#1")])
+        self.assertEqual([(r.section, r.key) for r in rows], [("decide", "d:1"), ("decide", "d:2"), ("doing", "hub:a"), ("doing", "hub:b"), ("block", "pr:o/r#1")])
 
     def test_board_rows_pick_section_from_state(self):
         rows = ip.board_rows({"feat-a": "- 상태: 🔴 막힘\n- 지금 단계: 3 구현\n- 막힌 이유: CI"})
