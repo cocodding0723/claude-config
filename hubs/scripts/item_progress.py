@@ -331,13 +331,23 @@ def sprint_rows(data=None, path: str = "") -> list:
     return [sd.Row("red", "스프린트 시작일 파일", f"파일 {local or '없음'} · Jira 현재 {jira} — work_rank.py refresh", key="sprint", tags=["순위 판정 어긋남"])]
 
 
+def owner_turn(r: dict) -> bool:
+    """기능 시한 줄의 단계가 사용자 차례(접수·검수 등, coord_watch.OPEN_STAGES 밖)면 True"""
+    stage = (r.get("stage") or "").split(":")[-1]
+    if not stage:
+        return False
+    import coord_watch
+
+    return stage not in coord_watch.OPEN_STAGES
+
+
 def overdue_rows(now: float, open_hubs=None) -> list:
     """시한 넘긴 작업 → 빨강 줄만. 닫힌 feat- 허브(열린 코디네이터 목록에 없음)는 뺌. 알림은 deadline_alerts 가 따로"""
     import work_deadline as wd
 
     out = []
     for r in wd.overdue(now):
-        if open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs:
+        if (open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs) or owner_turn(r):
             continue
         key = r["name"] if r["name"].startswith("feat-") else "work:" + r["name"]  # 허브 줄은 유기·순위·현황판 줄과 합침
         out.append(sd.Row("red", r.get("show") or r["name"], wd.over_text(r), key=key, tags=["시한 넘김"]))
@@ -351,7 +361,7 @@ def deadline_alerts(now: float, hubs: "dict | None" = None, open_hubs=None, send
 
     sent = 0
     for r in wd.overdue(now):
-        if r.get("alerted") or (r["name"].startswith("feat-") and (open_hubs is None or r["name"] not in open_hubs)):
+        if r.get("alerted") or owner_turn(r) or (r["name"].startswith("feat-") and (open_hubs is None or r["name"] not in open_hubs)):
             continue
         if r["name"].startswith(wd.WORKER) and (live is None or r["name"][len(wd.WORKER):] not in live):
             continue

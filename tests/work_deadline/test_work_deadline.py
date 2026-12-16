@@ -139,7 +139,11 @@ class Deadline(unittest.TestCase):
         wd.set_deadline("worker:ctx_done", "fix", now=NOW)
         sent = []
         res = ip.deadline_upkeep(NOW + 3600, {}, lambda now: {"feat-intake": "stage:intake"}, lambda: set(), lambda *a: sent.append(a[0]["name"]) or True)
-        self.assertEqual((res["gone"], sent), (["worker:ctx_done"], ["feat-intake"]), "끝난 작업자는 알림 전에 지움")
+        self.assertEqual((res["gone"], sent), (["worker:ctx_done"], []), "끝난 작업자는 지우고, 접수(사용자 차례) 단계는 알리지 않음")
+        self.assertEqual(ip.overdue_rows(NOW + 3600, {"feat-intake"}), [], "사용자 차례 단계는 빨강도 아님")
+        ip.deadline_upkeep(NOW + 3700, {}, lambda now: {"feat-intake": "stage:build"}, lambda: set(), lambda *a: sent.append(a[0]["name"]) or True)
+        ip.deadline_upkeep(NOW + 3700 + 3601, {}, lambda now: {"feat-intake": "stage:build"}, lambda: set(), lambda *a: sent.append(a[0]["name"]) or True)
+        self.assertEqual(sent, ["feat-intake"], "진행 단계로 넘어가 시한을 넘기면 알림")
 
     def test_hub_row_key_merges_with_other_hub_rows(self):
         wd.set_deadline("feat-a", "coord", 10, now=NOW)
