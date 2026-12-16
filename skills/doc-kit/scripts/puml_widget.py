@@ -205,12 +205,12 @@ def module(svg, title, name):
     return code, c.small, s
 
 
-def members(code, caption, file_id, body_id, after, replace=None, text=""):
+def members(code, caption, file_id, body_id, after, replace=None, text="", guard=None):
     cap = caption if caption.endswith(MARK) else f"{caption} {MARK}"
     content = f"{text}\n\n<?claude block dia?>" if text else "<?claude block dia?>"
     src = {"as": "markdown", "blocks": {"dia": {"type": "embed", "ref": "node/$lid:w", "caption": cap}},
            "from": {"kind": "inline", "content": content}}
-    op = ({"op": "replace", "target": {"kind": "blocks", "ids": [replace]}, "with": src} if replace else
+    op = ({"op": "replace", "target": {"kind": "blocks", "ids": [replace]}, "with": src, **(guard or {})} if replace else
           {"op": "insert", "target": {"kind": "blocks", "ids": [after]}, "side": "after", "source": src})
     return [
         {"$lid": "w", "verb": "create", "object": "node", "engine": "widget",
@@ -229,6 +229,8 @@ def main(argv=None):
     p.add_argument("--body-id", default="<body-id>")
     p.add_argument("--after", default="<block-id>")
     p.add_argument("--replace", help="이 블록(예: pending 절)을 --text + 도식으로 바꿈. 없으면 --after 뒤에 넣음")
+    p.add_argument("--if-hash", help="--replace 대상이 pending 이 아니면 read 의 h 값")
+    p.add_argument("--if-rev", type=int, help="--replace 대상이 pending 이 아니면 그 read 의 rev")
     p.add_argument("--text", default="", help="도식 앞 markdown(절 제목·읽는 법 한 줄)")
     p.add_argument("--svg", help="plantuml 대신 이 SVG 사용(시험용)")
     a = p.parse_args(argv)
@@ -239,7 +241,8 @@ def main(argv=None):
         print(f"글자 {len(small)}개가 {FONT_MIN} 미만(축소 {fmt(s)}배): {', '.join(small[:3])} — "
               "left to right direction 을 빼 세로로 놓거나 도식을 둘로 쪼갤 것", file=sys.stderr)
         return 1
-    print(json.dumps({"batch": members(code, a.caption, a.file_id, a.body_id, a.after, a.replace, a.text)}, ensure_ascii=False))
+    print(json.dumps({"batch": members(code, a.caption, a.file_id, a.body_id, a.after, a.replace, a.text,
+                                         {"ifHash": a.if_hash, "ifRev": a.if_rev} if a.if_hash else None)}, ensure_ascii=False))
     return 0
 
 
