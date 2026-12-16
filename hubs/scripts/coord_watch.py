@@ -3,7 +3,8 @@
 
 왜: 코디네이터는 사용자 글·Slack 답·작업자 알림이 있어야 움직임. 알림을 놓치거나 '다음에는 …하겠습니다'로 끝내면 아무도 깨우지 않음
 (11-25: 기능 21개 중 14개가 이렇게 멈춤). stall_watch 는 워커만 봄.
-깨우지 않는 경우: 세션이 작업 중·백그라운드 명령 실행 중, 살아 있는 작업자 있음, 답을 기다리는 결정 카드·전송 대기 결정 있음, 검수·병합 대기, 창 없음, 너무 오래 쉼.
+깨우지 않는 경우: 세션이 작업 중·백그라운드 명령 실행 중, 살아 있는 작업자 있음, 답을 기다리는 결정 카드·전송 대기 결정 있음, 검수·병합 대기, 창 없음, 하루 넘게 쉼.
+하루 넘게 쉰 창·세션 없는 창은 감시에서 빼지 않고 '유기'로 판정해 현황 문서 빨강 칸에 올림(abandoned, 12-16 항목 780). 깨우거나 닫지는 않음.
 같은 기능 창이 둘 이상이면 깨우지 않고 경고만 올림(터미널 출력 시각으로는 맡은 창을 못 고름).
 한 번 쉴 때마다 WAKE_MAX 회까지 깨우고, 그래도 멈추면 기능 스레드에 경고 1건을 올린 뒤 그 쉼이 끝날 때까지 조용함. 쉼이 끝났는지는 깨움 줄이 아닌 새 입력으로 판정.
 쉰 시각은 세션 기록의 대화 시각으로 봄. 터미널 lastOutputAt 은 화면 갱신만으로 바뀌어 못 씀(5시간 쉰 창이 5분 전으로 나옴).
@@ -40,6 +41,7 @@ TAIL_BYTES = 400_000  # 세션 기록 끝에서 읽는 양. 긴 기록도 마지
 WAKE_TEXT = ("코디네이터 이어가기: {mins}분째 멈춰 있음. ~/orca/board/bin/board-stage {epic} 로 다음 할 일을 보고 이어서 진행. 이 줄은 승인이 아님. "
              "사용자 답이 필요하면 창에만 두지 말고 hub_report.py decide 카드로 올리고, 검수·작업 창을 기다리면 그 창 화면에서 실제로 시작됐는지 확인. 외부 일을 기다리면 무엇인지 epic 코멘트에 남길 것")
 WARN_TEXT = "코디네이터 멈춤: {name}\n- 무엇: {what}\n- 조치: 그 기능 창을 열어 이어서 진행하거나 닫기"
+ABANDONED = "유기"
 WARN_STUCK, WARN_DUP = "{n}번 깨웠지만 {mins}분째 진행이 없음", "같은 기능 창이 {n}개라 어느 창을 깨울지 모름. {mins}분째 멈춤"
 
 
@@ -48,7 +50,7 @@ class Limits:
     """감시 기준 한 곳 모음. 환경 변수로만 바꿈"""
     idle_min: float = 20.0  # 이 시간(분) 넘게 대화가 없으면 멈춤
     gap_min: float = 20.0  # 깨움 사이 최소 간격
-    max_age_min: float = 1440.0  # 이보다 오래 쉬면 깨우지 않음(끝난 창). 남은 작업은 work_remind 가 알림
+    max_age_min: float = 1440.0  # 이보다 오래 쉬면 깨우지 않고 유기로 표시
     wake_max: int = 2
     per_run: int = 3  # 한 번에 깨우는 창 수. 한꺼번에 깨어나 한도를 쓰는 것을 막음
     quiet: tuple = ()
@@ -93,7 +95,7 @@ def judge(e: dict, seen: Seen, waiting: bool, worker: bool, rec: dict, limits: L
     if idle < limits.idle_min:
         return "skip", "방금 대화함"
     if idle > limits.max_age_min:
-        return "skip", "오래 쉼"
+        return "skip", ABANDONED
     if waiting:
         return "skip", "사용자 답 대기"
     if worker:
@@ -207,6 +209,30 @@ def busy_hubs(now: float) -> "set | None":
         t = tasks[run].get(w.get("taskId"))
         if t and t["slug"]:
             out.add(t["slug"])
+    return out
+
+
+def abandoned(now: "float | None" = None, limits: "Limits | None" = None) -> list:
+    """진행 단계인데 손 놓인 기능 코디네이터 [{epic, hub, mins, why}]. 하루 넘게 쉼 또는 살아 있는 세션 없음. 읽기 전용"""
+    now = time.time() if now is None else now
+    limits = limits or Limits.from_env()
+    status, out = live_status(), []
+    for e in open_epics(limits, now, False):
+        labels = e.get("labels") or []
+        if e.get("status") == "closed" or not any(f"stage:{s}" in labels for s in OPEN_STAGES):
+            continue
+        ws = os.path.expanduser(flow.coordinator_ws(e))
+        seen = seen_of(ws, status) if ws and os.path.isdir(ws) else Seen()
+        if seen.working:
+            continue
+        mins = int((now - seen.last) // 60) if seen.last else 0
+        if not seen.last:
+            why = "살아 있는 세션 없음"
+        elif mins > limits.max_age_min:
+            why = f"{mins // 60}시간째 멈춤"
+        else:
+            continue
+        out.append({"epic": e["id"], "hub": flow.feature_hub(e), "mins": mins, "why": why})
     return out
 
 

@@ -66,6 +66,10 @@ class Status(Base):
         rows = ip.board_rows({"feat-a": "- 상태: 🔴 막힘\n- 지금 단계: 3 구현\n- 막힌 이유: CI"})
         self.assertEqual((rows[0].section, rows[0].what), ("block", "3 구현 · CI"))
 
+    def test_abandoned_coordinator_goes_red(self):
+        rows = ip.abandoned_rows(0, finder=lambda now: [{"hub": "feat-a", "why": "30시간째 멈춤"}])
+        self.assertEqual((rows[0].section, rows[0].tags, rows[0].what), ("red", ["유기"], "30시간째 멈춤"))
+
 
 if __name__ == "__main__":
     unittest.main()

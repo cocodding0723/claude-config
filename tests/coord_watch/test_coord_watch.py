@@ -28,12 +28,30 @@ def rec(wakes=0, ago=30, **kw):
     return {"wakes": wakes, "at": NOW - ago * 60, **kw}
 
 
+class AbandonedTest(unittest.TestCase):
+    def run_with(self, epics, seens):
+        ws = tempfile.mkdtemp(prefix="cc-coordwatch-ws-")
+        with mock.patch.object(cw, "open_epics", return_value=epics), mock.patch.object(cw, "live_status", return_value={}), \
+                mock.patch.object(cw.flow, "coordinator_ws", return_value=ws), mock.patch.object(cw.flow, "feature_hub", side_effect=lambda e: e["id"]), \
+                mock.patch.object(cw, "seen_of", side_effect=seens):
+            return cw.abandoned(NOW, L)
+
+    def test_day_old_and_sessionless_windows_are_abandoned_not_woken(self):
+        rows = self.run_with([epic(id="a"), epic(id="b"), epic(id="c"), epic("intake", id="d")],
+                             [seen(1500), cw.Seen(), seen(30)])
+        self.assertEqual([(r["hub"], r["why"]) for r in rows], [("a", "25시간째 멈춤"), ("b", "살아 있는 세션 없음")])
+        self.assertEqual(cw.judge(epic(), seen(1500), False, False, {}, L, NOW), ("skip", cw.ABANDONED))
+
+    def test_working_session_is_not_abandoned(self):
+        self.assertEqual(self.run_with([epic(id="a")], [seen(1500, working=True)]), [])
+
+
 class JudgeTest(unittest.TestCase):
     # (이름, 카드, 세션, 사용자 답 대기, 작업자, 기록, 기대)
     CASES = [
         ("20분 넘게 쉬면 깨움", epic(), seen(), False, False, {}, "wake"),
         ("20분이 안 됐으면 둠", epic(), seen(19), False, False, {}, "skip"),
-        ("하루 넘게 쉰 창은 끝난 창으로 봄", epic(), seen(1441), False, False, {}, "skip"),
+        ("하루 넘게 쉰 창은 깨우지 않음(유기 표시)", epic(), seen(1441), False, False, {}, "skip"),
         ("사용자 답을 기다리면 정상 대기", epic(), seen(), True, False, {}, "skip"),
         ("작업자가 일하면 정상 대기", epic(), seen(), False, True, {}, "skip"),
         ("백그라운드 명령이 돌면 작업 중", epic(), seen(working=True), False, False, {}, "skip"),

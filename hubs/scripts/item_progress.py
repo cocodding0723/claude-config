@@ -221,9 +221,19 @@ def merged_today(now: float, run=None) -> list:
     return [sd.Row("done", r["name"], link=r["link"], key=r["key"]) for r in rows]
 
 
+def abandoned_rows(now: float, finder=None) -> list:
+    """손 놓인 코디네이터 → 빨강. coord_watch 는 깨우지 않고 판정만(유기)"""
+    if finder is None:
+        import coord_watch  # 3.10 전용 모듈을 가져옴. 실패는 원료 메모로
+
+        finder = coord_watch.abandoned
+    return [sd.Row("red", r["hub"], r["why"], key=r["hub"], tags=["유기"]) for r in finder(now)]
+
+
 def status_sources(hubs: dict, now: float) -> list:
     """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
-    return [("진행 스냅샷", snapshot_rows), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now))]
+    return [("진행 스냅샷", snapshot_rows), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now)),
+            ("유기 코디네이터", lambda: abandoned_rows(now))]
 
 
 def refresh_status(hubs: dict, now: "float | None" = None, sources=None) -> dict:
