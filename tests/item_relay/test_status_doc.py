@@ -171,7 +171,7 @@ class Status(Base):
 
 
 class Rank(unittest.TestCase):
-    RANKS = {"a": 4, "b": 4, "c": 4, "d": 4, "e": 2, "f": 3}
+    RANKS = {"a": 4, "b": 4, "c": 4, "d": 4, "e": 2, "f": 3, "g": 1}
 
     def ranker(self, name):
         return self.RANKS[name.split()[0]]
@@ -187,6 +187,8 @@ class Rank(unittest.TestCase):
         rows = ip.rank_rows([{"hub": "e", "work": "e", "why": "살아 있는 세션 없음"}, {"hub": "f", "work": "f", "why": ""}], self.ranker, (4, 3))
         self.assertEqual([(r.name, r.tags) for r in rows], [("e", ["순위 역전"])])
         self.assertEqual(ip.rank_rows([{"hub": "e", "work": "e", "why": "x"}], self.ranker, (4, 3)), [], "낮은 순위가 안 돌면 역전 아님")
+        rows = ip.rank_rows([{"hub": "g", "work": "g", "why": "x"}, {"hub": "e", "work": "e", "why": ""}], self.ranker, (4, 3))
+        self.assertEqual([r.name for r in rows], ["g"], "1순위 유기 중 2순위 진행도 역전")
 
     def test_real_rank_sees_side_work_not_hub_name(self):
         import work_rank

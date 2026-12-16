@@ -303,8 +303,8 @@ def rank_rows(coords: list, ranker=None, side=None) -> list:
     sides = [c for c, r in active if r == side_rank]
     if len(sides) > side_max:
         rows += [sd.Row("red", c["hub"], f"{side_rank}순위 동시 {len(sides)}개(상한 {side_max})", key=c["hub"], tags=["순위 역전"]) for c in sides]
-    low = sum(1 for _, r in active if r > 2)
     for c, r in ranked:
+        low = sum(1 for _, x in active if x > r)
         if c.get("why") and 1 <= r <= 2 and low:
             rows.append(sd.Row("red", c["hub"], f"{r}순위인데 손 놓임, 낮은 순위 {low}개 진행", key=c["hub"], tags=["순위 역전"]))
     return rows
