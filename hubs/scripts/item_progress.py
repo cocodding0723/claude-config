@@ -35,6 +35,7 @@ import status_doc as sd  # noqa: E402
 
 QUEUE = "orca-progress.json"  # {항목 번호: {epic, hub, block, hash, written}}
 STATUS = "orca-status.json"  # 현황 문서 {text, hash, written, at}
+RECENT = 5  # written 이 받아 주는 직전 해시 수(봇이 쓰는 사이 수집이 돌아도 기록되게)
 NOTED = ("진행 스냅샷", "오늘 병합")  # 줄과 함께 문서 메모를 남기는 원료
 SNAP_OLD_S = 10 * 60  # panel_collect 90초 주기의 여러 배. 넘으면 낡은 스냅샷 메모
 SNAPSHOT = "progress.json"  # progress_collect 스냅샷(panel_collect 가 90초마다). 3.10 전용 모듈이라 파일만 읽음
@@ -458,6 +459,7 @@ def refresh_status(hubs: dict, now: "float | None" = None, sources=None, extra_n
     with _locked_status() as st:
         changed = st.get("hash") != digest
         if changed:
+            st["recent"] = ([st["hash"]] if st.get("hash") else []) + (st.get("recent") or [])[:RECENT - 1]
             st.update(text=text, hash=digest, at=now)
     return {"changed": changed, "rows": len(rows), "notes": notes}
 
@@ -500,10 +502,10 @@ def status_cmd(a) -> int:
         print(f"해시 {row['hash']}", file=sys.stderr)
     else:
         with _locked_status() as st:
-            if st.get("hash") != a.hash:
-                print(f"해시 {a.hash} 는 지금 것({st.get('hash')})과 다름 — 다시 payload 부터", file=sys.stderr)
+            if a.hash not in [st.get("hash")] + (st.get("recent") or []):
+                print(f"해시 {a.hash} 는 최근 만든 것이 아님 — 다시 payload 부터", file=sys.stderr)
                 return 1
-            st["written"] = a.hash
+            st["written"] = a.hash  # 그사이 해시가 바뀌었어도 실제로 쓴 것을 남겨 pending 이 차이를 잡게 함
         print(f"현황 문서 갱신: {doc.link}")
     return 0
 

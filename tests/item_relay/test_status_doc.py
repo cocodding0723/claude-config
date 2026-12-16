@@ -74,6 +74,24 @@ class Status(Base):
             self.assertEqual(ip.main(["status", "written", "--hash", digest]), 0)
         self.assertEqual(ip.main(["status", "pending"]), 1)
 
+    def test_written_old_hash_keeps_doc_in_sync(self):
+        import contextlib
+        import io
+
+        a = [("가", lambda: [sd.Row("doing", "A")])]
+        b = [("가", lambda: [sd.Row("doing", "B")])]
+        ip.refresh_status({}, now=1_800_000_000, sources=a)
+        with ip._locked_status() as st:
+            ha = st["hash"]
+            st["written"] = ha
+        ip.refresh_status({}, now=1_800_000_060, sources=b)
+        with ip._locked_status() as st:
+            hb = st["hash"]
+        ip.refresh_status({}, now=1_800_000_120, sources=a)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ip.main(["status", "written", "--hash", hb]), 0, "봇이 쓰는 사이 바뀐 직전 해시도 기록")
+        self.assertEqual(ip.main(["status", "pending"]), 0, "문서는 B, 지금은 A → 다시 씀")
+
     def test_snapshot_rows_skip_ledger_and_map_decisions(self):
         path = os.path.join(os.environ["LRM_HUB_DIR"], "snap.json")
         items = [{"key": "ledger:F1", "bucket": "doing", "title": "장부", "group": "장부"},
