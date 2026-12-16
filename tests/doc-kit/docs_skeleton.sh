@@ -95,5 +95,32 @@ out=$(rep 없음 x "" | sed 's/할 일: 없음/그냥 없음/' | run check --kin
 [ $rc = 1 ] && grep -q "머리말" <<<"$out" && ok "요약 셋째 줄 머리말 없으면 실패" || ko "요약 머리말" "$out"
 printf '%s\n\n도식 생략: 쉬운 말 검사용 입력' "$md" | run check --kind decide - >/dev/null && ok "decide 는 쉬운 말 머리말 검사 밖" || ko "decide 범위" "실패함"
 
+# 항목 792: PUML 코드 블록 거부·변경 문서 화면 전·후 캡처·검사 기록
+export DOC_CHECK_DIR=$(mktemp -d)
+chg() { printf '## 3줄 요약\n\n1. 무엇: a\n2. 왜: b\n3. 할 일: 없음\n\n## 먼저 볼 곳\n\nx\n\n## 구조 전·후\n\n<embed caption="이전 구조 · PUML" ref="node/a"/><embed caption="바뀐 구조 · PUML" ref="node/b"/>\n\n## 클래스 변경\n\nx\n\n## 코드 변경\n\nx\n\n## 재사용·신규\n\nx\n\n## 프리팹\n\nx\n\n## 동작·증거\n\n%s\n\n## 미확인·위험\n\nx\n\n## 조정 값\n\n없음\n\n## 🙋 결정\n\n결정 없음\n' "$1"; }
+expect_change() { # 이름 증거칸 pass|fail [실패 문구]
+  out=$(chg "$2" | run check --kind change -); rc=$?
+  if [ "$3" = pass ]; then [ $rc = 0 ] && ok "$1" || ko "$1" "$out"; else [ $rc = 1 ] && grep -q "$4" <<<"$out" && ok "$1" || ko "$1" "$out"; fi
+}
+expect_change "캡처 없으면 실패" "" fail "화면 캡처 전·후 없음"
+expect_change "이전·이후 이미지 통과" "![결산 창 이전](blob/aa) ![결산 창 이후](blob/bb)" pass
+expect_change "이전 이미지만이면 후 없음" "<image src='blob/a' alt='이전 화면'/>" fail "화면 캡처 후 없음"
+expect_change "PUML 도식 embed 는 캡처 아님" "<embed caption='이전 구조 · PUML' ref='node/c'/><embed caption='이후 구조 · PUML' ref='node/d'/>" fail "화면 캡처"
+expect_change "전·후 녹화 하나 통과" "[녹화 전·후](https://x.test/a.mp4)" pass
+expect_change "화면 변경 없음 사유 통과" "화면 변경 없음: 번역 키 상수만 바뀜" pass
+expect_change "사유 없는 화면 변경 없음 실패" "화면 변경 없음:" fail "화면 캡처"
+expect_change "plantuml 코드 블록 실패" "<codeBlock language='plantuml'><text>@startuml</text></codeBlock> 화면 변경 없음: 상수만 바뀜" fail "PUML 이 코드 블록"
+expect_change "마크다운 plantuml 펜스 실패" $'```plantuml\nA -> B\n```\n화면 변경 없음: 상수만 바뀜' fail "PUML 이 코드 블록"
+fr='"frame":{"slug":"1c014704-79f5-42b9-a61f-b62d1fc6b0c8","url":"https://claude.ai/artifact/4TaJYhqvaEyt45fiic2fUT"}'
+chg "화면 변경 없음: 상수만 바뀜" | python3 -c "import json,sys;print(json.dumps({'data':{'xml':sys.stdin.read()},$fr}))" | run check --kind change - >/dev/null
+R="$REPO/skills/doc-kit/scripts"
+why() { python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d;print(d.why('$1'))"; }
+[ -z "$(why 4TaJYhqvaEyt45fiic2fUT)" ] && ok "read 응답 frame 으로 통과 기록" || ko "통과 기록" "$(why 4TaJYhqvaEyt45fiic2fUT)"
+python3 -I -c "import sys,time;sys.path.insert(0,'$R');import doc_record as d;time.sleep(0.01);d.mark_write(['1c014704-79f5-42b9-a61f-b62d1fc6b0c8'])"
+grep -q "검사 뒤 수정됨" <<<"$(why 4TaJYhqvaEyt45fiic2fUT)" && ok "slug 로 수정 표시되면 주소 키도 재검사 요구" || ko "수정 뒤" "$(why 4TaJYhqvaEyt45fiic2fUT)"
+chg "" | run check --kind change --doc https://claude.ai/artifact/4TaJYhqvaEyt45fiic2fUT - >/dev/null
+grep -q "검사 실패" <<<"$(why 4TaJYhqvaEyt45fiic2fUT)" && ok "--doc 로 실패 기록" || ko "실패 기록" "$(why 4TaJYhqvaEyt45fiic2fUT)"
+grep -q "기록 없음" <<<"$(why zzzzzzzzzzzz)" && ok "기록 없는 문서는 사유" || ko "기록 없음" ""
+
 printf '\n통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
