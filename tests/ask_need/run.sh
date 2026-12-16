@@ -16,4 +16,8 @@ exp "선택지의 말도 봄" "$B --ask '어떻게 할까요?' --option '지금 
 exp "--ask 없는 명령은 통과" "$B --note x" pass
 exp "다른 명령은 통과" "ls -la" pass
 exp "따옴표 깨진 명령은 통과" "$B --ask 'abc" pass
+exp "리베이스 질문은 통과" "$B --ask '작업 브랜치를 dev 위로 리베이스할까요?' --option 진행" pass
+exp "admin 속 dm 은 외부 전달 아님" "$B --ask 'admin 캐시 키를 A 방식으로 할까요?'" warn
+exp "검색 속 색은 취향 아님" "$B --ask '검색 인덱스를 A 방식으로 할까요?'" warn
+exp "한 명령 여러 질문은 따로 판정" "orca bot item set 1 --ask '캐시 키를 A 방식으로?' && orca bot item set 2 --ask 'PR 병합할까요?'" warn
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
