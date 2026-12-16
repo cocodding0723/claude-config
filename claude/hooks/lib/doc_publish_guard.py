@@ -113,7 +113,7 @@ def mcp_targets(d):
     if name.endswith("__publish_version") and isinstance(ti.get("content"), str):
         import tempfile
         cwd = d.get("cwd") or os.getcwd()
-        tmp = os.path.join(tempfile.mkdtemp(prefix=".doc-check-", dir=cwd if os.access(cwd, os.W_OK) else None), "index.html")
+        tmp = os.path.join(tempfile.mkdtemp(prefix=".doc-check-", dir=cwd if os.access(cwd, os.W_OK) else None), "page.html")  # publish_version 은 doctype 필수라 상세 장 규칙(doctype 있음)으로 검사
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(ti["content"])
         return [("index.html", tmp)]
