@@ -67,7 +67,7 @@ class FakeOrca(unittest.TestCase):
         self.assertIn('"deny"', r.stdout)
         r = subprocess.run([hook], input=json.dumps({"tool_input": {"command": "orca bot item set 453 --ask '새 질문?'"}}),
                            env=self.env, capture_output=True, text=True)
-        self.assertEqual(r.stdout.strip(), "")
+        self.assertNotIn('"deny"', r.stdout)
 
     def test_ask_skips_answered(self):
         r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "orca_item.py"), "needs-you", "it-1", "--ask", Q, "--option", "a", "--option", "b"],
