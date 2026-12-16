@@ -21,7 +21,7 @@ pull() {
   mkdir "$lock" 2>/dev/null || { note "갱신 건너뜀: 다른 갱신이 실행 중 ($lock)"; return; }
   old=$(git -C "$DIR" rev-parse HEAD)
   git -C "$DIR" fetch -q origin main 2>/dev/null
-  both=$(comm -12 <(git -C "$DIR" diff --name-only HEAD | sort) <(git -C "$DIR" diff --name-only HEAD origin/main 2>/dev/null | sort) | tr '\n' ' ')
+  both=$(comm -12 <(git -C "$DIR" diff --name-only HEAD | sort) <(git -C "$DIR" diff --name-only --no-renames HEAD origin/main 2>/dev/null | sort) | tr '\n' ' ')
   if [ "$(git -C "$DIR" branch --show-current)" != main ]; then
     note "갱신 안 함: 갱신 중 브랜치가 바뀜 — $DIR 에서 git switch main"
   elif [ -n "$both" ]; then
