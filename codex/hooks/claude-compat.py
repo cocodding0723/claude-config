@@ -102,8 +102,20 @@ def skip(cmd, payload):
     return "scoped-test.sh" in cmd and not (STATE / "sessions" / f"{payload['session_id']}.files").is_file()
 
 
+HOOK_PATH = re.compile(r"~/\.claude/hooks/[\w./-]+")
+
+
+def missing(cmd):
+    """명령이 부르는 ~/.claude/hooks 파일 중 없는 것(설치 전 새 훅)"""
+    return [p for p in HOOK_PATH.findall(cmd) if not Path(os.path.expanduser(p)).exists()]
+
+
 def run(cmd, timeout, targets, end):
     """입력마다 차례로 실행(훅의 상태 파일이 겹치지 않게)"""
+    gone = missing(cmd)
+    if gone:
+        print(f"Claude 호환 훅 건너뜀: {gone[0]} 없음 — install.sh 로 링크", file=sys.stderr)
+        return []
     outs = []
     for view in targets:
         left = min(timeout, end - time.monotonic())
