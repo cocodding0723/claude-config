@@ -48,7 +48,7 @@ PENDING_RE = re.compile(r"<pending\b|type=['\"]pending|<\?claude block")
 TAG_RE = re.compile(r"<[^>]+>")
 EMBED_RE = re.compile(r"<embed\b[^>]*\bcaption=(['\"])(.*?)\1", re.S)
 PUML_MARK = "· PUML"
-NO_DIAGRAM_RE = re.compile(r"도식 생략:\s*(\S.{4,})")
+NO_DIAGRAM_RE = re.compile(r"도식 생략:[ \t]*(\S.{4,})")
 
 
 def diagrams(text):
@@ -94,7 +94,7 @@ def check(spec, kind, text):
     if PENDING_RE.search(text):
         fails.append("pending 블록이 남음 — 절마다 replace 로 채운다")
     need, got = k.get("diagrams", 0), diagrams(text)
-    if got < need and not NO_DIAGRAM_RE.search(TAG_RE.sub("", text)):
+    if got < need and not NO_DIAGRAM_RE.search(TAG_RE.sub("", re.sub(r"</(paragraph|listItem|cell)>", "\n", text))):
         fails.append(f"PUML 도식 {got}개 — {k['name']}은 {need}개 이상. puml_widget.py 도식.puml --title … --caption … 출력을 batch 로 넣거나, "
                      "정말 필요 없으면 본문에 '도식 생략: 사유' 한 줄")
     lines = summary_lines(text, heads)

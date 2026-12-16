@@ -46,6 +46,8 @@ out=$(printf '%s' "$md" | run check --kind decide -); rc=$?
 [ $rc = 1 ] && grep -q "PUML 도식 0개" <<<"$out" && ok "도식 없는 결정 요청 실패" || ko "도식 없음" "$out"
 printf '%s\n\n도식 생략: 숫자 하나만 정하는 결정' "$md" | run check --kind decide - >/dev/null && ok "도식 생략 사유 있으면 통과" || ko "도식 생략" "실패함"
 printf '%s\n\n도식 생략:' "$md" | run check --kind decide - >/dev/null && ko "사유 없는 도식 생략" "통과함" || ok "사유 없는 도식 생략은 실패"
+printf '%s\n\n<paragraph><text>도식 생략:</text></paragraph><paragraph><text>다음 문단 글자</text></paragraph>' "$md" | run check --kind decide - >/dev/null && ko "다음 블록을 사유로 셈" "통과함" || ok "사유 없는 도식 생략 뒤 블록은 사유 아님"
+printf '%s\n\n<paragraph><text>도식 생략:</text><text> 숫자 하나만 정하는 결정</text></paragraph>' "$md" | run check --kind decide - >/dev/null && ok "한 문단 안 사유는 통과" || ko "한 문단 사유" "실패함"
 nop=$(sed "s/caption='게시 경로 · PUML'/caption='게시 경로'/" "$FIX/report_filled.xml")
 out=$(printf '%s' "$nop" | run check --kind report -); rc=$?
 [ $rc = 1 ] && grep -q "PUML 도식 0개" <<<"$out" && ok "PUML 표식 없는 embed(손 SVG)는 도식 아님" || ko "표식 없는 embed" "$out"
@@ -63,6 +65,14 @@ assert \"data-claude-anchor='puml-x'\" in c and 'var(--cds-chart-status-critical
 assert c.count('data-claude-text-id') == 2
 assert op['op']=='replace' and op['with']['blocks']['dia']['caption'].endswith('· PUML') and op['with']['from']['content'].startswith('## 구조')
 " && ok "puml_widget: 토큰 색·표식·금지 요소 제거·글자 이스케이프" || ko "puml_widget 출력" "$w"
+printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><a href="x"><text x="5" y="20" font-size="14">링크 요소</text></a><text x="5" y="60" font-size="14">Title</text><polygon points="1,1,2,2,3,1,1,1" fill="none" style="stroke:#181818;"/></svg>' > "$SVGF"
+w=$(python3 -I "$P" x.puml --svg "$SVGF" --title t --caption c)
+printf '%s' "$w" | python3 -c "
+import json,sys
+c=json.load(sys.stdin)['batch'][0]['payload']['code']
+assert '링크 요소' in c and c.count(\"data-claude-text-id='title'\") == 1
+assert \"<polygon points='1,1,2,2,3,1,1,1' fill='none' stroke=\" in c
+" && ok "puml_widget: 링크 요소 유지·속 빈 화살촉 유지·제목 ID 중복 없음" || ko "puml_widget 링크·화살촉" "$w"
 printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 100"><text x="5" y="20" font-size="13">넓음</text></svg>' > "$SVGF"
 python3 -I "$P" x.puml --svg "$SVGF" --title t --caption c >/dev/null 2>&1 && ko "넓은 도식" "통과함" || ok "puml_widget: 글자 10.5 미만이면 실패"
 rm -f "$SVGF"

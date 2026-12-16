@@ -102,7 +102,11 @@ class Conv:
         ft, sk = tone(fill), tone(stroke)
         a = {}
         if kind == "head":
-            a["fill"] = TONE.get(sk or ft) or EDGE
+            color = TONE.get(sk or ft) or EDGE
+            if (fill or "").lower() in ("none", "#ffffff", "#fff", "white"):
+                a.update(fill="none", stroke=color, strokeWidth=fmt(1.25 / self.s))
+            else:
+                a["fill"] = color
             return a
         if kind == "line":
             a["fill"] = "none"
@@ -163,7 +167,7 @@ class Conv:
         out = []
         for ch in el:
             tag = ch.tag.replace(SVG, "")
-            if tag == "g":
+            if tag in ("g", "a"):
                 if "title" in (ch.get("class") or "").split():
                     continue
                 inner = self.walk(ch, depth + 1)
@@ -174,7 +178,7 @@ class Conv:
                     out.append(f"<g data-claude-anchor='{slug('e-' + name, self.ids)}'>{inner}</g>")
                 else:
                     out.append(inner)
-            elif tag in ("defs", "style", "use", "foreignObject", "title", "desc", "filter", "image", "a"):
+            elif tag in ("defs", "style", "use", "foreignObject", "title", "desc", "filter", "image"):
                 continue
             else:
                 out.append(self.shape(ch))
@@ -195,8 +199,8 @@ def module(svg, title, name):
     w, h = vb[2] or num(root.get("width")), vb[3] or num(root.get("height"))
     s = min(UP, (WIDTH - 2 * PAD) / w) if w else 1.0
     c = Conv(s)
-    body = c.walk(root)
     c.ids.add("title")
+    body = c.walk(root)
     x0 = (WIDTH - w * s) / 2
     H = int(TITLE_H + h * s + PAD)
     code = (f"export default () => <svg viewBox='0 0 {WIDTH} {H}' role='img' aria-label='{esc(title)}' fontSize='13'>"
