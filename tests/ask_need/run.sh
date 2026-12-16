@@ -25,4 +25,8 @@ exp "줄 이음 명령도 판정" "$B --ask '캐시 키를 A 로 할까요?' \\
 exp "질문 안 구분자·줄바꿈도 판정" "$B --ask '캐시 키 방식; A 로
 할까요?'" warn
 exp "변수 질문은 판정 안 함" "Q='PR 병합?'; $B --ask \"\$Q\"" pass
+exp "줄바꿈으로 나눈 두 명령은 따로 판정" "orca bot item set 1 --ask '캐시 키를 A 방식으로?'
+orca bot item set 2 --ask 'PR 병합할까요?'" warn
+exp "단어 중간 #는 주석 아님" "$B --ask '어떻게 할까요?' --comment https://x/pull/1#c2 --option '지금 병합'" pass
+exp "빈 인자는 구분자 아님" "$B --ask '어떻게 할까요?' --context '' --option '지금 병합'" pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]

@@ -17,11 +17,13 @@ NEED = {  # 오너 결정이 필요한 종류 → 걸리는 말
 
 
 def commands(cmd):
-    lex = shlex.shlex(cmd.replace("\\\n", " "), posix=True, punctuation_chars=";&|")
+    lex = shlex.shlex(cmd.replace("\\\n", " "), posix=True, punctuation_chars=";&|\n")
+    lex.whitespace = " \t\r"
     lex.whitespace_split = True
+    lex.commenters = ""
     parts, cur = [], []
     for t in lex:
-        if set(t) <= set(";&|"):
+        if t and set(t) <= set(";&|\n"):
             parts.append(cur)
             cur = []
         else:
@@ -38,7 +40,7 @@ def asks(cmd):
     for toks in parts:
         if "item" not in toks or "--ask" not in toks:
             continue
-        n = next((toks[i + 1] for i, t in enumerate(toks[:-1]) if t == "set"), "?")
+        n = next((toks[i + 3] for i in range(len(toks) - 3) if toks[i:i + 3] == ["bot", "item", "set"]), "?")
         text = " ".join(toks[i + 1] for i, t in enumerate(toks[:-1]) if t in ("--ask", "--option", "--context"))
         if "$" in text or "`" in text:
             continue
