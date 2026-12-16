@@ -80,4 +80,5 @@ mcp "외부 .html 링크는 상세 장 아님(묶음 검사 유지)" "$(jq -cn -
 printf '<!-- class="todo" 안내 -->%s<p>무엇</p>' "$M" > "$T/one/index.html"
 mcp "주석 속 todo 가 캡처 검사를 끄지 않음" "$(jq -cn --arg a "$T/one/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$a}]}}')" deny
 mcp "publish_version 변경 문서(doctype·캡처 있음) 허용" "$(jq -cn --arg m "$M" '{tool_name:"mcp__claude-artifacts__publish_version",tool_input:{content:("<!DOCTYPE html>" + $m + "<p>a</p><img src=\"a.png\" alt=\"이전 화면\"><img src=\"b.png\" alt=\"이후 화면\">")}}')" allow
+expect "orca 경로 개요는 링크한 상세 장과 함께 검사" "orca artifacts share $T/index.html" allow
 echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]

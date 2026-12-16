@@ -465,7 +465,7 @@ def check(paths, part=False):
         if n:
             problems.append({"file": p, "problem": f"작성 칸 {n}개가 남음", "fix": "해설을 쓰거나 \"없음 — 이유\" 로 바꾼다"})
         # 아티팩트는 본 페이지만 뼈대로 감쌈. 상세 장(files 로 올림)은 doctype 이 있어야 표준 모드로 그려짐
-        main_page = os.path.basename(p) == "index.html" or 'content="구조안"' in s
+        main_page = os.path.basename(p) == "index.html" or ('content="구조안"' in s and os.path.basename(p) != "page.html")
         if main_page and re.search(r"<(?:!doctype|html|head|body)\b", s, re.I):
             problems.append({"file": p, "problem": "문서 뼈대 태그가 있음", "fix": "아티팩트가 감싸므로 doctype·html·head·body 를 지운다"})
         if not main_page and not s.lstrip().lower().startswith("<!doctype html"):

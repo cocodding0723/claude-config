@@ -82,6 +82,8 @@ def shots(text):
         if tag.startswith("![") :
             out.append(tag[2:tag.index("]")])
             continue
+        if re.search(r"src=['\"](?:[^'\"]+\.svg|data:image/svg)", tag, re.I):
+            continue
         if tag.startswith("<embed") and not re.search(r"blob/|image|video", tag):
             continue
         out.append(" ".join(v for _, v in re.findall(r"(?:alt|caption|title|name)=(['\"])(.*?)\1", tag)))

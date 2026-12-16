@@ -89,7 +89,11 @@ def verdict(path, cwd):
     if len(meta(text, "doc-kit-not-doc") or "") >= 5:
         return []
     if meta(text, CHANGE_MARK):
-        return change_verdict(path, os.path.basename(path) != "index.html")
+        if os.path.basename(path) != "index.html":
+            return change_verdict(path, True)
+        base = os.path.dirname(path)
+        pages = [os.path.join(base, l) for l in re.findall(r"href=['\"](?![a-z][\w+.-]*:|//)([^'\"#/]+\.html)", text)]
+        return change_verdict([path] + [p for p in pages if os.path.isfile(p)])
     try:
         args = [sys.executable, "-I", CHECK] + (["--report"] if meta(text, "doc-kit-kind") == "보고서" else [])
         for opt, name in (("--audience", "doc-kit-audience"), ("--project", "doc-kit-project")):

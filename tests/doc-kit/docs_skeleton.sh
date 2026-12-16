@@ -158,6 +158,7 @@ grep -q "화면 캡처" <<<"$(printf '<p>화면 변경 없음:</p><p>버튼 위�
 [ -z "$(printf '<p>무엇: a</p><p>/Users/me/a.md</p>' | cc "")" ] && ok "기록·구조안 HTML 은 쉬운 말 검사 밖" || ko "종류 밖" ""
 [ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><h2>참고</h2><ul><li>/Users/me/a.md</li><li>a1b2c3d e4f5a6b</li></ul>' | cc change)" ] && ok "HTML 참고 절 안 경로·해시 허용" || ko "HTML 참고 절" "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><h2>참고</h2><ul><li>/Users/me/a.md</li></ul>' | cc change)"
 [ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><code class="language-csharp">HP MP ATK DEF SPD CRI EXP</code>' | cc change)" ] && ok "사실 칸 코드 이름은 약어 검사 밖" || ko "사실 칸 약어" ""
+grep -q "화면 캡처" <<<"$(printf '<img src="before.svg" alt="이전 구조"><img src="after.svg" alt="이후 구조">' | cc change)" && ok "SVG 구조 도식은 화면 캡처 아님" || ko "SVG 도식" ""
 grep -q "로컬 경로" <<<"$(printf '<p>화면 변경 없음: 상수만 바뀜</p><p>/Users/me/a.md</p>' | cc change)" && ok "HTML 본문 로컬 경로 실패" || ko "HTML 경로" ""
 [ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><details><summary>참고</summary>/Users/me/a.md</details>' | cc change)" ] && ok "HTML 참고(details) 안 경로는 허용" || ko "HTML details" ""
 
