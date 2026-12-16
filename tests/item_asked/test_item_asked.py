@@ -15,6 +15,7 @@ Q = "다음 재촬영을 어떤 방식으로 할까?"
 EVENTS = [
     {"id": "e1", "kind": "commented", "actor": {"kind": "bot"}, "data": {"text": "x", "ask": {"questions": [{"prompt": Q}]}}},
     {"id": "e2", "kind": "commented", "actor": {"kind": "owner"}, "data": {"text": "지금 방식", "answers": "e1"}},
+    {"id": "e3", "kind": "commented", "actor": {"kind": "bot"}, "data": {"text": "보고 문서: https://claude.ai/artifact/r1"}},
 ]
 FAKE = """#!/bin/sh
 echo "$@" >> "$LOG"
@@ -38,7 +39,7 @@ class JudgeTest(unittest.TestCase):
     def test_pages_followed(self):
         pages = {None: {"events": EVENTS[:1], "nextCursor": "e1"}, "e1": {"events": EVENTS[1:]}}
         got = item_asked.events_of("453", lambda a: pages[a[2] if len(a) > 1 else None])
-        self.assertEqual(len(got), 2)
+        self.assertEqual(len(got), len(EVENTS))
 
 
 class FakeOrca(unittest.TestCase):
