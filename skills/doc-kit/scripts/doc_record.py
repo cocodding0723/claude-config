@@ -77,7 +77,7 @@ def stale(rec, writes):
 def why(key):
     """통과면 ''. Claude Docs 도구로 쓴 적 없는 문서(HTML 아티팩트·다른 컴퓨터)는 기록을 요구하지 않음"""
     rec = _read(key, ".json")
-    cmd = "docs_skeleton.py check --kind change <read 결과 파일>"
+    cmd = f"docs_skeleton.py check --kind change --doc https://claude.ai/artifact/{key} <read 결과 파일>"
     if not rec:
         return f"변경 문서 {key} 검사 기록 없음 — Claude Docs read 결과를 {cmd} 로 검사할 것" if _read(key, ".write") else ""
     if rec.get("kind", "change") != "change":

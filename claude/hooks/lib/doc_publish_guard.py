@@ -89,7 +89,7 @@ def verdict(path, cwd):
     if len(meta(text, "doc-kit-not-doc") or "") >= 5:
         return []
     if meta(text, CHANGE_MARK):
-        return change_verdict(path)
+        return change_verdict(path, os.path.basename(path) != "index.html")
     try:
         args = [sys.executable, "-I", CHECK] + (["--report"] if meta(text, "doc-kit-kind") == "보고서" else [])
         for opt, name in (("--audience", "doc-kit-audience"), ("--project", "doc-kit-project")):
@@ -126,7 +126,7 @@ def single_page(bundle):
         if os.path.basename(str(shown)) == "index.html":
             try:
                 with open(path, encoding="utf-8", errors="replace") as f:
-                    return not re.search(r"href=['\"][^'\"#]+\.html", f.read())
+                    return not re.search(r"href=['\"](?![a-z][\w+.-]*:|//)[^'\"#]+\.html", f.read())
             except OSError:
                 return False
     return False

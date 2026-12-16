@@ -191,6 +191,8 @@ def main(argv=None):
     ks = doc_record.keys(frame(raw) + " ".join(a.doc or []))
     if ks:
         doc_record.save(ks, fails, a.kind, doc_record.doc_rev(text))
+    else:
+        print("WARN  문서 주소를 몰라 검사 기록을 남기지 않음 — Ready 관문용이면 read 응답 JSON 그대로 넘기거나 --doc <문서 주소>")
     for f in fails:
         print("FAIL  " + f)
     print(f"{'OK' if not fails else 'FAIL'}  {spec[a.kind]['name']} 검사 — 실패 {len(fails)}건")

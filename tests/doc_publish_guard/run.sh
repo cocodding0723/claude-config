@@ -75,4 +75,8 @@ mcp "재게시 patch 로 개요만 올리면 묶음 검사 건너뜀" "$(jq -cn 
 mcp "재게시 replace 면 묶음 검사" "$(jq -cn --arg a "$T/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{slug:"s1",base_version:"v1",mode:"replace",files:[{as:"index.html",path:$a}]}}')" deny
 mkdir -p "$T/one"; printf '%s<div data-needs-video><p>한 장</p></div>' "$M" > "$T/one/index.html"
 mcp "한 장 문서는 재게시라도 묶음 검사" "$(jq -cn --arg a "$T/one/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{slug:"s1",base_version:"v1",files:[{as:"index.html",path:$a}]}}')" deny
+printf '%s<div data-needs-video><p>개요</p><a href="https://x.test/a.html">밖</a></div>' "$M" > "$T/one/index.html"
+mcp "외부 .html 링크는 상세 장 아님(묶음 검사 유지)" "$(jq -cn --arg a "$T/one/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{slug:"s1",base_version:"v1",files:[{as:"index.html",path:$a}]}}')" deny
+printf '<!-- class="todo" 안내 -->%s<p>무엇</p>' "$M" > "$T/one/index.html"
+mcp "주석 속 todo 가 캡처 검사를 끄지 않음" "$(jq -cn --arg a "$T/one/index.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$a}]}}')" deny
 echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]

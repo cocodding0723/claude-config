@@ -477,7 +477,7 @@ def check(paths, part=False):
     texts = {p: open(p).read() for p in files}
     for p, t in texts.items():
         problems += [{"file": p, "problem": f, "fix": "고친 뒤 change_doc.py check 다시 실행"} for f in content_check.fails(t, "" if DESIGN_TAG in t else "change", screens=False)]
-    joined = "\n".join(texts.values())
+    joined = re.sub(r"<!--.*?-->", "", "\n".join(texts.values()), flags=re.S)
     if files and not part and DESIGN_TAG not in joined and not any(c in joined for c in ('class="todo"', "class='todo'")):
         problems += [{"file": files[0], "problem": f, "fix": "캡처를 아티팩트 이미지 자산으로 올려 <img alt=\"이전 …\">·<img alt=\"이후 …\"> 로 넣는다"}
                      for f in docs_skeleton.screen_fails(joined) + content_check.recording_fails(joined)]
