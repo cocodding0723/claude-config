@@ -10,6 +10,7 @@ printf '<html><head><meta name="doc-kit-not-doc" content=""></head><body>x</body
 sed -e 's/data-check="ba"/data-x="ba"/' -e '1s/^/<meta name="doc-kit-kind" content="보고서">/' "$FIX/sample-ok.html" > "$T/report.html"
 sed '1s/^/<meta name="doc-kit-audience" content="개발자">/' "$FIX/sample-ok.html" > "$T/aud.html"
 sed -e 's/data-check="ba"/data-x="ba"/' -e '1s/^/<meta content="보고서" name="doc-kit-kind">/' "$FIX/sample-ok.html" > "$T/report2.html"
+printf '<html><head><meta content="PR 리뷰 퀴즈 게임" name="doc-kit-not-doc"></head><body>quiz</body></html>' > "$T/quiz2.html"
 mkdir -p "$T/sub" && cp "$T/bad.html" "$T/sub/only.html"
 printf '#!/bin/sh\necho "검사기 내부 오류" >&2; exit 1\n' > "$T/crash.py"
 pass=0; fail=0
@@ -24,6 +25,7 @@ expect "artifacts share 손 HTML 거부" "cd $T && orca artifacts share ./bad.ht
 expect "artifacts update 손 HTML 거부" "orca artifacts update bad.html" deny
 expect "doc-kit 통과 문서는 허용" "orca artifacts share ok.html" allow
 expect "doc-kit-not-doc 사유 있으면 허용" "orca bot reply --text x --file quiz.html" allow
+expect "content 가 먼저인 doc-kit-not-doc 도 인식" "orca bot reply --text x --file quiz2.html" allow
 expect "doc-kit-not-doc 사유 없으면 거부" "orca bot reply --text x --file noreason.html" deny
 expect "그림·md 는 검사 안 함" "orca bot item comment 1 --text x --file a.png --file b.md" allow
 expect "게시 아님(cat)은 무시" "cat bad.html" allow

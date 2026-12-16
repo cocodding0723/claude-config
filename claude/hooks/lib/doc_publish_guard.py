@@ -10,7 +10,6 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECK = os.environ.get("DOC_KIT_CHECK") or os.path.normpath(os.path.join(HERE, "..", "..", "..", "skills", "doc-kit", "scripts", "check.py"))
-NOT_DOC = re.compile(r"<meta\s[^>]*name=[\"']doc-kit-not-doc[\"'][^>]*content=[\"']([^\"']{5,})[\"']", re.I)
 FAILED = "❌ 검사 실패"
 CLI_VARS = {"$ORCA_CLI_COMMAND", "${ORCA_CLI_COMMAND}"}
 
@@ -74,7 +73,7 @@ def verdict(path, cwd):
             text = f.read()
     except OSError:
         return []
-    if NOT_DOC.search(text):
+    if len(meta(text, "doc-kit-not-doc") or "") >= 5:
         return []
     try:
         args = [sys.executable, "-I", CHECK] + (["--report"] if meta(text, "doc-kit-kind") == "보고서" else [])
