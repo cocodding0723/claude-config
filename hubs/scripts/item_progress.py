@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -36,6 +37,8 @@ REST_RE = re.compile(r"^참고\s*$", re.M)  # 진행 칸 다음에 오는 원래
 UPDATED_RE = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC")
 STATES = ("🔴 막힘", "🟡 사용자 답 기다림", "🟢 진행")  # feature_board.render 첫 줄 머리
 TODO_MAX = 5  # 남은 카드 이름을 보이는 개수
+FAIL_BACKOFF_S = 1800  # 쓰기 실패한 칸을 다시 시도하기까지 쉬는 시간
+FAIL_LIMIT = 3  # 같은 칸이 이만큼 실패하면 내용이 바뀔 때까지 접음(12-16 precheck 빈 실행)
 
 
 def _path() -> str:
@@ -148,9 +151,41 @@ def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
     return res
 
 
-def pending() -> list:
+def _ready(v: dict, now: float) -> bool:
+    n = int(v.get("fail_n", 0))
+    return n < FAIL_LIMIT and (not n or now - float(v.get("fail_at", 0)) >= FAIL_BACKOFF_S)
+
+
+def pending(now: float | None = None) -> list:
+    """쓸 칸 번호. 실패해 쉬는 칸·접은 칸은 뺌(자동화 precheck 가 빈 실행을 깨우지 않게)"""
+    now = time.time() if now is None else now
     with queue() as q:
-        return [k for k, v in q.items() if v.get("hash") and v["hash"] != v.get("written")]
+        return [k for k, v in q.items() if v.get("hash") and v["hash"] != v.get("written") and _ready(v, now)]
+
+
+def prune_closed(runner) -> list:
+    """대기 칸 중 닫힌 항목을 뺌. 읽기만 하므로 precheck 에서 부를 수 있음. 반환 뺀 번호"""
+    gone = []
+    for key in pending():
+        try:
+            item = runner(["show", key])
+        except Exception as err:  # noqa: BLE001 — 조회 실패는 남겨 둠(flush 가 판단)
+            if CLOSED_ERR.search(str(err)):
+                gone.append(key)
+            continue
+        item = item.get("item", item)
+        if isinstance(item, dict) and str(item.get("status")) in CLOSED:
+            gone.append(key)
+    for key in gone:
+        _drop(key)
+    return gone
+
+
+def _failed(key: str, why: str) -> None:
+    with queue() as q:
+        row = q.get(key)
+        if row:
+            row.update(fail_n=int(row.get("fail_n", 0)) + 1, fail_at=time.time(), fail_why=why[:200])
 
 
 CLOSED = ("done", "canceled", "cancelled")
@@ -186,6 +221,7 @@ def flush(dry: bool = False, runner=None) -> tuple:
                 _drop(key)  # 닫힌 항목 거부는 실패 아님
                 continue
             why.append(f"#{key}: {str(err)[:120]}")
+            _failed(key, str(err))
             continue
         if not dry:
             with queue() as q:

@@ -88,7 +88,39 @@ class Progress(Base):
         n, why = ip.flush(runner=runner)
         self.assertEqual(n, 1)
         self.assertIn("#1", why)
-        self.assertEqual(ip.pending(), ["1"], "실패 줄은 다음 회차 재시도")
+        self.assertEqual(ip.pending(), [], "실패 줄은 쉬는 동안 precheck 를 깨우지 않음")
+        later = __import__("time").time() + ip.FAIL_BACKOFF_S
+        self.assertEqual(ip.pending(later), ["1"], "쉰 뒤 재시도")
+
+    def test_repeated_failure_folds_until_content_changes(self):
+        with ip.queue() as q:
+            q["1"] = {"epic": "e", "hub": "h", "block": "b", "hash": "h1", "written": ""}
+
+        def runner(args):
+            raise RuntimeError("timeout")
+
+        for _ in range(ip.FAIL_LIMIT):
+            with ip.queue() as q:
+                q["1"]["fail_at"] = 0
+            ip.flush(runner=runner)
+        self.assertEqual(ip.pending(10 ** 12), [], "접은 칸은 시간이 지나도 깨우지 않음")
+        with ip.queue() as q:
+            q["1"] = {"epic": "e", "hub": "h", "block": "b2", "hash": "h2", "written": ""}
+        self.assertEqual(ip.pending(), ["1"], "내용이 바뀌면 다시 시도")
+
+    def test_prune_closed_reads_only(self):
+        with ip.queue() as q:
+            for k in ("1", "2"):
+                q[k] = {"epic": "e", "hub": "h", "block": "b", "hash": "h" + k, "written": ""}
+        calls = []
+
+        def runner(args):
+            calls.append(args[0])
+            return {"item": {"status": "done" if args[1] == "1" else "in_progress"}}
+
+        self.assertEqual(ip.prune_closed(runner), ["1"])
+        self.assertEqual(set(calls), {"show"})
+        self.assertEqual(ip.pending(), ["2"])
 
 
     def test_every_open_item_of_hub_gets_block(self):
