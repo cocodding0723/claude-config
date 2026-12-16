@@ -56,7 +56,7 @@ PUML_MARK = "· PUML"
 NO_DIAGRAM_RE = re.compile(r"도식 생략:[ \t]*(\S.{4,})")
 PUML_CODE_RE = re.compile(r"language=['\"](?:plantuml|puml)['\"]|(?:^|CDATA\[|>)[ \t]*@startuml|```[ \t]*(?:plantuml|puml)\b", re.I | re.M)
 SHOT_RE = re.compile(r"<(?:image|img)\b[^>]*>|!\[[^\]]*\]\(blob/[^)]*\)|<embed\b[^>]*>", re.S)
-VIDEO_RE = re.compile(r"\[([^\]]*)\]\([^)\s]+\.(?:mp4|mov|webm|gif)\)|<[^>]*=['\"][^'\"]+\.(?:mp4|mov|webm|gif)['\"][^>]*>([^<]{0,80})|<video\b[^>]*>(?:\s*<[^>]+>)*\s*([^<]{0,80})", re.I)
+VIDEO_RE = re.compile(r"\[([^\]]*)\]\([^)\s]+\.(?:mp4|mov|webm|gif)\)|<video\b[^>]*>(?:\s*<[^>]+>)*\s*([^<]{0,80})|<[^>]*=['\"][^'\"]+\.(?:mp4|mov|webm|gif)['\"][^>]*>([^<]{0,80})", re.I)
 BEFORE_RE = re.compile(r"이전|(?<![가-힣])전(?![가-힣])|before", re.I)
 AFTER_RE = re.compile(r"이후|(?<![가-힣])후(?![가-힣])|after", re.I)
 RECORDING_RE = re.compile(r"녹화(?![ \t]*없음)")

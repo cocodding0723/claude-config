@@ -12,7 +12,7 @@ CODES = [
     (re.compile(r"\b[0-9a-f]{40}\b"), "40자 커밋 해시"),
     (re.compile(r"\S*\.\.\.?HEAD\b|\b(?:origin|upstream)/[\w./-]+\.\.\.?\S+"), "커밋 범위"),
     (re.compile(r"/Users/\S+|/private/\S+|/tmp/\S+|(?<![\w/])~/\S+|\.scratch\b"), "로컬 경로"),
-    (re.compile(r"orca_session_id\S*|\bsession[_ ]?id\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "세션 ID"),
+    (re.compile(r"orca_session_id\S*|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "세션 ID"),
 ]
 HASH = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,12}\b")
 BLANK = re.compile(r"(?:^[ \t]*|[—:]\s*)(?:\?|진행 중|미정|TBD|TODO)(?=\s*(?:$|[,.(]))", re.M)

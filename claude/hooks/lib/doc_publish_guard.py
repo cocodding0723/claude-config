@@ -68,11 +68,11 @@ def meta(text, name):
     return None
 
 
-def change_verdict(path):
+def change_verdict(path, part=False):
     """change_doc.py 산출물(변경 문서·설계 양식)은 change_doc.py check 로. path 는 파일 하나 또는 한 묶음(개요+상세 장) 목록"""
     paths = path if isinstance(path, list) else [path]
     try:
-        r = subprocess.run([sys.executable, "-I", CHANGE, "check"] + paths, capture_output=True, text=True, timeout=20)
+        r = subprocess.run([sys.executable, "-I", CHANGE, "check"] + (["--part"] if part else []) + paths, capture_output=True, text=True, timeout=20)
         probs = json.loads(r.stdout).get("problems", []) if r.returncode == 1 else []
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return []
@@ -149,7 +149,9 @@ def main():
         targets = mcp_targets(d)
         bundle = [t for t in targets if is_change(t[1])]
         bad = [(shown, why) for shown, path in targets if (shown, path) not in bundle for why in [verdict(path, cwd)] if why]
-        why = change_verdict([p for _, p in bundle]) if bundle else []
+        ti = d.get("tool_input") or {}
+        part = bool(ti.get("slug")) and ti.get("mode") != "replace"
+        why = change_verdict([p for _, p in bundle], part) if bundle else []
         if why:
             bad.append((", ".join(s for s, _ in bundle), why))
         if str(d.get("tool_name")).endswith("__publish_version"):

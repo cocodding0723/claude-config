@@ -452,7 +452,7 @@ DESIGN_MARK = "설계·구조 확인"  # design() 머리 표식. 구현 전 설�
 VIDEO_EXT = (".prefab", ".unity", ".shader", ".shadergraph", ".uxml", ".uss")
 
 
-def check(paths):
+def check(paths, part=False):
     """남은 작성 칸·빈 칸·뼈대 태그를 셈"""
     files = []
     for p in paths:
@@ -477,11 +477,11 @@ def check(paths):
     for p, t in texts.items():
         problems += [{"file": p, "problem": f, "fix": "고친 뒤 change_doc.py check 다시 실행"} for f in content_check.fails(t)]
     joined = "\n".join(texts.values())
-    if files and DESIGN_MARK not in joined and not any(c in joined for c in ('class="todo"', "class='todo'")):
+    if files and not part and DESIGN_MARK not in joined and not any(c in joined for c in ('class="todo"', "class='todo'")):
         problems += [{"file": files[0], "problem": f, "fix": "캡처를 아티팩트 이미지 자산으로 올려 <img alt=\"이전 …\">·<img alt=\"이후 …\"> 로 넣는다"}
                      for f in docs_skeleton.screen_fails(joined) + content_check.recording_fails(joined)]
     needs = [p for p, s in texts.items() if "data-needs-video" in s]
-    if needs and not any("<video" in s for s in texts.values()):
+    if needs and not part and not any("<video" in s for s in texts.values()):
         problems.append({"file": needs[0], "problem": "프리팹·셰이더·UI 가 바뀐 변경인데 녹화(<video>)가 없음",
                          "fix": "검증 단계 녹화를 아티팩트 자산으로 올려 <video> 로 넣는다. 이유 한 줄로는 통과하지 않는다"})
     return files, problems
@@ -507,6 +507,7 @@ def main(argv=None):
     d.add_argument("--title", required=True); d.add_argument("--out", required=True); d.add_argument("--since")
     c = sub.add_parser("check", help="남은 작성 칸·빈 칸·뼈대 태그 검사")
     c.add_argument("paths", nargs="+")
+    c.add_argument("--part", action="store_true", help="게시본 일부 장만 다시 올릴 때: 묶음 전체 검사(캡처·녹화)는 건너뜀")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "render":
@@ -516,7 +517,7 @@ def main(argv=None):
         elif a.cmd == "design":
             print(json.dumps({"written": design(a.out, a.title, a.since)}, ensure_ascii=False))
         else:
-            files, probs = check(a.paths)
+            files, probs = check(a.paths, a.part)
             print(json.dumps({"files": files, "problems": probs}, ensure_ascii=False, indent=1))
             return 1 if probs else 0
     except (OSError, json.JSONDecodeError, KeyError) as e:

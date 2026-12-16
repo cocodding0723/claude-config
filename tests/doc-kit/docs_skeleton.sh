@@ -151,6 +151,8 @@ rep 없음 "녹화 없음 — 화면 변경 없음" "" | run check --kind report
 cc() { python3 -I -c "import sys;sys.path.insert(0,'$R');import content_check as c;print('|'.join(c.fails(sys.stdin.read(),'$1')))"; }
 grep -q "화면 캡처" <<<"$(printf '<p>무엇: a</p>' | cc change)" && ok "HTML 변경 문서 캡처 없으면 실패" || ko "HTML 캡처" ""
 [ -z "$(printf '<img src="a.png" alt="이전 화면"><img src="b.png" alt="이후 화면">' | cc change)" ] && ok "HTML 이전·이후 img 통과" || ko "HTML img" "$(printf '<img alt="이전 화면"><img alt="이후 화면">' | cc change)"
+[ -z "$(printf '<video src="r.mp4" controls></video><p>전·후 녹화</p>' | cc change)" ] && ok "HTML video 뒤 '전·후' 설명 통과" || ko "video 설명" "$(printf '<video src="r.mp4" controls></video><p>전·후 녹화</p>' | cc change)"
+[ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><code>public string SessionId</code>' | cc change)" ] && ok "코드 이름 SessionId 는 세션 번호 아님" || ko "SessionId" ""
 grep -q "로컬 경로" <<<"$(printf '<p>화면 변경 없음: 상수만 바뀜</p><p>/Users/me/a.md</p>' | cc change)" && ok "HTML 본문 로컬 경로 실패" || ko "HTML 경로" ""
 [ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><details><summary>참고</summary>/Users/me/a.md</details>' | cc change)" ] && ok "HTML 참고(details) 안 경로는 허용" || ko "HTML details" ""
 
