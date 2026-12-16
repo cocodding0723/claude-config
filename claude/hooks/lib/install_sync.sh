@@ -5,6 +5,7 @@
 # --repo 가 체크아웃의 origin 과 다르면 아무것도 안 함. 종료 코드는 항상 0(훅에서 부름).
 . "$(dirname "$(perl -MCwd=realpath -e 'print realpath shift' "${BASH_SOURCE[0]}")")/common.sh"
 DIR="${CLAUDE_CONFIG_CHECKOUT:-$HOME/orca/claude-config}"
+CLAUDE_HOOKS_HOME="${CLAUDE_HOOKS_HOME:-$HOME/.claude/hooks}"
 LOG="$STATE_DIR/logs/install-sync.log"
 mode=${1:-check}; want=""; [ "${2:-}" = --repo ] && want=${3:-}
 mkdir -p "$(dirname "$LOG")"
@@ -26,7 +27,7 @@ pull() {
     note "갱신 안 함: 갱신 중 브랜치가 바뀜 — $DIR 에서 git switch main"
   elif [ -n "$both" ]; then
     note "갱신 건너뜀: 로컬 수정과 겹치는 파일 ${both}— $DIR 에서 수정을 커밋하거나 되돌린 뒤 git pull --ff-only"
-  elif ! out=$(git -C "$DIR" pull --ff-only --autostash -q origin main 2>&1); then
+  elif ! out=$(git -C "$DIR" merge --ff-only --autostash -q origin/main 2>&1); then
     note "갱신 실패: $(printf '%s' "$out" | grep -v '^\s*$' | tail -1) — $DIR 에서 git status 확인 뒤 git pull --ff-only --autostash"
   elif [ -n "$(git -C "$DIR" ls-files -u)" ]; then
     note "갱신 뒤 로컬 수정 재적용 충돌: $(git -C "$DIR" ls-files -u | cut -f2 | sort -u | tr '\n' ' ')— 훅이 깨졌을 수 있음. $DIR 에서 충돌 해결 뒤 git stash list 의 수정분 확인"
@@ -36,12 +37,27 @@ pull() {
   rmdir "$lock"
 }
 
+# settings 가 부르는 ~/.claude/hooks 파일 중 없는 것을 저장소 파일로 링크(Codex 호환 훅은 체크아웃의 settings.base.json 을 바로 읽음)
+link_hooks() {
+  local base="$DIR/claude/settings.base.json" rel dst src
+  [ -f "$base" ] || return
+  for rel in $(grep -o '~/\.claude/hooks/[A-Za-z0-9._/-]*' "$base" | sed 's#^~/\.claude/hooks/##' | sort -u); do
+    dst="$CLAUDE_HOOKS_HOME/$rel"; src="$DIR/claude/hooks/$rel"
+    [ -e "$dst" ] && continue
+    if [ -e "$src" ] && mkdir -p "$(dirname "$dst")" && ln -s "$src" "$dst" 2>/dev/null; then
+      note "훅 링크 추가: $rel"
+    else
+      note "훅 없음: settings 가 부르는 ~/.claude/hooks/$rel 이 저장소에도 없음 — settings.base.json 확인"
+    fi
+  done
+}
+
 case "$mode" in
-  pull) pull ;;
+  pull) pull; link_hooks ;;
   check)
     [ "$br" = main ] || exit 0
     n=$(git -C "$DIR" rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
-    ( git -C "$DIR" fetch -q origin main 2>/dev/null; [ "$(git -C "$DIR" rev-list --count HEAD..origin/main 2>/dev/null)" -gt 0 ] && pull ) </dev/null >/dev/null 2>&1 &
+    ( git -C "$DIR" fetch -q origin main 2>/dev/null; [ "$(git -C "$DIR" rev-list --count HEAD..origin/main 2>/dev/null)" -gt 0 ] && pull; link_hooks ) </dev/null >/dev/null 2>&1 &
     disown 2>/dev/null
     [ "${n:-0}" -gt 0 ] && echo "설치본 claude-config 가 origin/main 보다 ${n}커밋 뒤 — 백그라운드로 갱신 중. 실패 시 $LOG 확인" ;;
 esac
