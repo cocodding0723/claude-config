@@ -41,4 +41,6 @@ exp "구독 해지는 통과" "$B --ask '구독을 해지할까요?'" pass
 exp "--comment 맥락도 봄" "$B --comment 'PR #12 병합 전 확인' --ask '진행할까요?'" pass
 exp "싱글톤은 취향 아님" "$B --ask '싱글톤을 A 방식으로 걷을까요?'" warn
 exp "주소 속 낱말은 안 봄" "$B --comment 'https://x.slack.com/archives/C1' --ask '캐시 키를 A 방식으로?'" warn
+exp "합칠까요는 통과" "$B --ask 'PR #12 를 dev 에 합칠까요?'" pass
+exp "운영 반영은 통과" "$B --ask '운영 서버에 반영할까요?'" pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
