@@ -28,6 +28,10 @@ def setUpModule():
     for n in (1, 7):
         open(os.path.join(HUB, "ci-review", f"PR-{n}-{HEAD[:12]}-adv.md"), "w").close()
     open(os.path.join(HUB, "local-verify", f"{HEAD[:12]}.json"), "w").close()
+    os.environ["DOC_CHECK_DIR"] = os.path.join(HUB, "doc-check")
+    sys.path.insert(0, dm.DOC_KIT)
+    import doc_record
+    doc_record.save(["abc-123", "0f-9"], [])
     p = mock.patch.object(pr_guard, "item_events", side_effect=lambda item: fake_events(item))
     p.start()
     unittest.addModuleCleanup(p.stop)
@@ -40,6 +44,42 @@ def pr(draft=False, base="dev", checks=None, reviews=(), unresolved=0, mergeable
        body=DOC, comments=(), files=("A.cs",)):
     return {"body": body, "comments": [{"body": c} for c in comments], "files": [{"path": f} for f in files],"state": "OPEN", "headRefOid": head, "isDraft": draft, "baseRefName": base, "mergeable": mergeable, "mergeStateStatus": status,
             "statusCheckRollup": CI + AI if checks is None else checks, "latestReviews": list(reviews), "unresolved": unresolved}
+
+
+class DocCheckTest(unittest.TestCase):
+    """'변경 문서:' 링크 문서의 검사 기록(12-16 항목 792): 실패·기록 없음·검사 뒤 수정은 ready·병합 거부"""
+
+    def setUp(self):
+        import doc_record
+        self.rec = doc_record
+
+    def test_failed_doc_blocks_ready_and_merge(self):
+        self.rec.save(["bad-doc-1"], ["PUML 이 코드 블록 글자로 들어 있음"])
+        body = "변경 문서: https://claude.ai/artifact/bad-doc-1"
+        self.assertIn("검사 실패", dm.why_not_ready(R, 1, pr(draft=True, body=body)))
+        self.assertIn("검사 실패", dm.why_not_merge(R, 1, ["--merge"], pr(body=body)))
+
+    def test_unchecked_doc_blocks_ready(self):
+        self.rec.mark_write(["never-checked"])
+        why = dm.why_not_ready(R, 1, pr(draft=True, body="변경 문서: https://claude.ai/artifact/never-checked"))
+        self.assertIn("검사 기록 없음", why)
+        self.assertIn("docs_skeleton.py check", why)
+
+    def test_edit_after_check_blocks(self):
+        import time
+        self.rec.save(["edited-1", "1c014704-79f5-42b9-a61f-b62d1fc6b0c8"], [])
+        time.sleep(0.01)
+        self.rec.mark_write(["1c014704-79f5-42b9-a61f-b62d1fc6b0c8"])
+        self.assertIn("판 뒤에 수정됨", dm.why_not_ready(R, 1, pr(draft=True, body="변경 문서: https://claude.ai/artifact/edited-1")))
+
+    def test_body_link_wins_over_old_comment(self):
+        self.rec.save(["bad-old-1"], ["화면 캡처 전 없음"])
+        info = pr(draft=True, body="변경 문서: https://claude.ai/artifact/abc-123", comments=["변경 문서: https://claude.ai/artifact/bad-old-1"])
+        self.assertEqual(dm.doc_check_why(info), "")
+        self.assertIn("bad-old-1", dm.doc_check_why(pr(body="", comments=["변경 문서: https://claude.ai/artifact/bad-old-1"])))
+
+    def test_no_link_at_ready_not_checked(self):
+        self.assertEqual(dm.doc_check_why(pr(body="본문")), "")
 
 
 class BaseTest(unittest.TestCase):

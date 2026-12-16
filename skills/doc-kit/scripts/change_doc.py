@@ -5,6 +5,9 @@
 종료 코드: 0 성공, 1 check 실패(남은 작성 칸·빈 칸), 2 사용법·입력 오류.
 """
 import argparse, html, json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import content_check  # noqa: E402
+import docs_skeleton  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(HERE, "..", "templates", "change")
@@ -325,7 +328,7 @@ def prefab_one(p, tree_limit, link=None):
         out.append(none("값이 바뀐 기존 컴포넌트가 없다"))
     sa = p["scripts"]["added"]
     if sa:
-        rows = "".join(f'<tr><td class="k"><code class="c">{E(s["script"].replace("식별자:", ""))}</code></td><td data-l="노드"><code class="n">{E(s["node"] or "?")}</code></td></tr>' for s in sa)
+        rows = "".join(f'<tr><td class="k"><code class="c">{E(s["script"].replace("식별자:", ""))}</code></td><td data-l="노드"><code class="n">{E(s["node"] or "이름 미확인")}</code></td></tr>' for s in sa)
         out.append('<h4>이번에 붙인 스크립트</h4><div class="wrap" tabindex="0"><table class="cards"><thead><tr><th>스크립트</th><th>노드</th></tr></thead><tbody>' + rows + "</tbody></table></div>")
     if p["scripts"]["removed"]:
         out.append(f'<p><small>떨어진 스크립트 {len(p["scripts"]["removed"])}개(노드 fileID 기준): '
@@ -355,9 +358,10 @@ def stats(f):
 
 def meta(f, label):
     t = f["target"]
-    what = f'PR #{t["pr"]}' if t["pr"] else (t["range"] or "커밋")
-    return (f'<span>{E(what)}</span><span>기준 <code>{E(t["base"])}</code> → <code>{E(t["head"])}</code></span>'
-            f'<span>사실 추출 {f["timing"]["전체"]}초</span><span>{E(label)}</span>')
+    what = f'PR #{t["pr"]}' if t["pr"] else "커밋 범위"
+    ref = f'{E(t["range"] or "")} 기준 <code>{E(t["base"])}</code> → <code>{E(t["head"])}</code>'
+    return (f'<span>{E(what)}</span><span>사실 추출 {f["timing"]["전체"]}초</span><span>{E(label)}</span>'
+            f'<details><summary>참고</summary>{ref}</details>')
 
 
 def plan(f):
@@ -435,18 +439,21 @@ def design(out, title, since):
         with open(since) as fp:
             sincehtml = f'  <section class="since"><h2>지난번 이후 바뀐 것</h2>{fp.read()}</section>'
     page = fill(tpl("design.html"), CSS=tpl("style.css"), TITLE=E(title), SEARCH=E(f"{title}. 구현 전 설계·구조 확인 한 장."),
-                H1=E(title), META="<span>설계·구조 확인</span>", SINCE=sincehtml)
+                H1=E(title), META=f'<span data-design="1">{DESIGN_MARK}</span>', SINCE=sincehtml)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as fp:
         fp.write(page)
     return [out]
 
 
+DESIGN_MARK = "설계·구조 확인"  # design() 머리 표식. 구현 전 설계 문서는 화면 캡처 검사 밖
+DESIGN_TAG = 'data-design="1"'
+
 # 녹화가 있어야 하는 변경: 프리팹·씬·셰이더·UI
 VIDEO_EXT = (".prefab", ".unity", ".shader", ".shadergraph", ".uxml", ".uss")
 
 
-def check(paths):
+def check(paths, part=False):
     """남은 작성 칸·빈 칸·뼈대 태그를 셈"""
     files = []
     for p in paths:
@@ -454,11 +461,11 @@ def check(paths):
     problems = []
     for p in files:
         s = re.sub(r"<!--.*?-->", "", open(p).read(), flags=re.S)
-        n = len(re.findall(r'class="[^"]*\btodo\b', s))
+        n = len(re.findall(r"class=['\"][^'\"]*\btodo\b", s))
         if n:
             problems.append({"file": p, "problem": f"작성 칸 {n}개가 남음", "fix": "해설을 쓰거나 \"없음 — 이유\" 로 바꾼다"})
         # 아티팩트는 본 페이지만 뼈대로 감쌈. 상세 장(files 로 올림)은 doctype 이 있어야 표준 모드로 그려짐
-        main_page = os.path.basename(p) == "index.html" or 'content="구조안"' in s
+        main_page = os.path.basename(p) == "index.html" or ('content="구조안"' in s and os.path.basename(p) != "page.html")
         if main_page and re.search(r"<(?:!doctype|html|head|body)\b", s, re.I):
             problems.append({"file": p, "problem": "문서 뼈대 태그가 있음", "fix": "아티팩트가 감싸므로 doctype·html·head·body 를 지운다"})
         if not main_page and not s.lstrip().lower().startswith("<!doctype html"):
@@ -468,8 +475,14 @@ def check(paths):
         for sec in re.findall(r"<section[^>]*>\s*<h2>.*?</h2>\s*</section>", s, re.S):
             problems.append({"file": p, "problem": "내용 없는 칸: " + re.sub("<[^>]+>", "", sec)[:30].strip(), "fix": "내용 또는 \"없음 — 이유\""})
     texts = {p: open(p).read() for p in files}
+    for p, t in texts.items():
+        problems += [{"file": p, "problem": f, "fix": "고친 뒤 change_doc.py check 다시 실행"} for f in content_check.fails(t, "" if DESIGN_TAG in t else "change", screens=False)]
+    joined = re.sub(r"<!--.*?-->", "", "\n".join(texts.values()), flags=re.S)
+    if files and not part and DESIGN_TAG not in joined and not any(c in joined for c in ('class="todo"', "class='todo'")):
+        problems += [{"file": files[0], "problem": f, "fix": "캡처를 아티팩트 이미지 자산으로 올려 <img alt=\"이전 …\">·<img alt=\"이후 …\"> 로 넣는다"}
+                     for f in docs_skeleton.screen_fails(joined) + content_check.recording_fails(joined)]
     needs = [p for p, s in texts.items() if "data-needs-video" in s]
-    if needs and not any("<video" in s for s in texts.values()):
+    if needs and not part and not any("<video" in s for s in texts.values()):
         problems.append({"file": needs[0], "problem": "프리팹·셰이더·UI 가 바뀐 변경인데 녹화(<video>)가 없음",
                          "fix": "검증 단계 녹화를 아티팩트 자산으로 올려 <video> 로 넣는다. 이유 한 줄로는 통과하지 않는다"})
     return files, problems
@@ -495,6 +508,7 @@ def main(argv=None):
     d.add_argument("--title", required=True); d.add_argument("--out", required=True); d.add_argument("--since")
     c = sub.add_parser("check", help="남은 작성 칸·빈 칸·뼈대 태그 검사")
     c.add_argument("paths", nargs="+")
+    c.add_argument("--part", action="store_true", help="게시본 일부 장만 다시 올릴 때: 묶음 전체 검사(캡처·녹화)는 건너뜀")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "render":
@@ -504,7 +518,7 @@ def main(argv=None):
         elif a.cmd == "design":
             print(json.dumps({"written": design(a.out, a.title, a.since)}, ensure_ascii=False))
         else:
-            files, probs = check(a.paths)
+            files, probs = check(a.paths, a.part)
             print(json.dumps({"files": files, "problems": probs}, ensure_ascii=False, indent=1))
             return 1 if probs else 0
     except (OSError, json.JSONDecodeError, KeyError) as e:
