@@ -5,6 +5,7 @@
 night: 수집이 실패하면 멈춤. 실행이 실패해도(도구·기기 없음) 판정·실패 처리는 돌아 확인 불가로 남김.
 모드(qa-pr-smoke.mode): off 면 night 은 아무것도 안 함. dry 는 기기 실행·판정까지 하고 발급·큐·보고 전송은 안 함. on 은 전부.
 precheck: 실행 전 확인(gh 인증·기기 도구·기기 2대 연결·CI 개발 APK·ffmpeg·Pillow·Jira 설정·qa-fix.mode). 하나라도 빠지면 종료 1.
+  자동화 precheck 제한(120초) 안에 끝나야 해 APK 는 받지 않고 산출물만 확인하고(받기는 night), 바깥 호출마다 정책 표의 precheck_*_timeout 을 씀.
 기록: 회차 폴더 night.json(단계별 결과·종료 코드).
 
 사용: pr_smoke.py precheck | night [--day D] | morning [--day D]
@@ -67,30 +68,29 @@ def precheck(root: str, run=subprocess.run, tool=None) -> dict:
     mode = core.mode(root)
     add(f"모드 {mode}", mode != core.OFF, f"echo dry > {os.path.join(root, core.MODE_FILE)} (또는 on)")
     try:
-        gh = run(["gh", "auth", "status"], capture_output=True, text=True, timeout=30).returncode == 0
+        gh = run(["gh", "auth", "status"], capture_output=True, text=True, timeout=pol.num("precheck_gh_timeout")).returncode == 0
     except (OSError, subprocess.SubprocessError):
         gh = False
     add("gh 인증", gh, "gh auth login")
     tool = tool or pr_smoke_run.Tool(pol)
     missing = tool.ready()
     add("기기 도구", not missing, missing)
-    if missing:
-        for d in pol.devices:
-            add(f"기기 {d.name}", False, "기기 도구 설치 뒤 다시")
-    else:
-        for d in pol.devices:
-            try:
-                tool.tid(d.serial)
-                add(f"기기 {d.name}", True)
-            except pr_smoke_run.StepError as err:
-                add(f"기기 {d.name}", False, f"{err} — 무선 디버깅 켜기·adb -P {pol.text('adb_port')} connect")
+    online, why = set(), "기기 도구 설치 뒤 다시"
+    if not missing:
+        try:
+            online, why = tool.online(pol.num("precheck_device_timeout")), ""
+        except pr_smoke_run.StepError as err:
+            why = str(err)
+    for d in pol.devices:
+        add(f"기기 {d.name}", d.serial in online,
+            f"{why or f'기기 {d.serial} 연결 안 됨'} — 무선 디버깅 켜기·adb -P {pol.text('adb_port')} connect")
     branch = pol.text("apk_branch")
     name = f"CI 개발 APK({branch or '최신'})"
     if missing:
         add(name, False, "기기 도구 설치 뒤 다시")
     else:
         try:
-            tool.fetch(branch, pol.text("repo"))
+            tool.apk_ready(branch, pol.text("repo"), pol.num("precheck_apk_timeout"))
             add(name, True)
         except pr_smoke_run.StepError as err:
             add(name, False, f"{err} — release-build 개발 빌드 산출물 확인")

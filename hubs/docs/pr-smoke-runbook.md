@@ -120,7 +120,11 @@ python3 ~/.config/lrm-hubs/pr_smoke_report.py send --day <전날> --url <Artifac
 
 ### precheck 항목
 
-정책 표 · 모드 · gh 인증 · 기기 도구(`device_test.py`) · 기기 2대 연결(포트 5038) · CI 개발 APK 받기 · ffmpeg · Pillow python(선택) · Jira 설정(on) · `qa-fix.mode` 상태(참고).
+정책 표 · 모드 · gh 인증 · 기기 도구(`device_test.py`) · 기기 2대 연결(포트 5038) · CI 개발 APK 산출물 있음 · ffmpeg · Pillow python(선택) · Jira 설정(on) · `qa-fix.mode` 상태(참고).
+
+자동화는 precheck 을 120초에 끊는다. 그래서 precheck 은 APK(약 225MB)를 받지 않고 `device_test.py fetch --check` 로 산출물이 있는지만 본다. 받기는 night 이 하고, 받기에 실패하면 실행 단계 실패로 남는다. 바깥 호출 제한은 `precheck_gh_timeout`·`precheck_device_timeout`·`precheck_apk_timeout`(합 100초)이다.
+
+12-12·12-14·12-15 밤 precheck 이 61·116·122초 걸린 것은 안에서 새 빌드를 받았기 때문이다(받은 파일 시각이 precheck 끝과 같음). 받아 둔 날은 3초였다.
 
 ### 자동화 등록
 

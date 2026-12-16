@@ -15,6 +15,12 @@ class FakeTool:
     def fetch(self, branch, repo):
         return "/ci/app.apk", "head"
 
+    def apk_ready(self, branch, repo, timeout=0):
+        pass
+
+    def online(self, timeout=0):
+        return {"R3CX40MTWQT", "R5CR30EPYZF"} - self.offline
+
     def contains(self, repo, head, sha):
         return True
 
@@ -23,6 +29,7 @@ class FakeTool:
         self.calls, self.adbs, self.fail, self.conflict = [], [], fail or {}, conflict
         self.lock = threading.Lock()
         self.installs = {}
+        self.offline = set()
 
     def ready(self):
         return ""

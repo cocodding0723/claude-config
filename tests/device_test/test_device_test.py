@@ -77,6 +77,25 @@ class DeviceTest(unittest.TestCase):
         self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "a", LRM_DEVICE_LEASE_S="-1")
         self.assertEqual(self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "b")[0], 0)
 
+    def test_fetch_check_does_not_download(self):
+        gh = os.path.join(self.tmp.name, "gh")
+        log = os.path.join(self.tmp.name, "gh.log")
+        with open(gh, "w") as f:
+            f.write(textwrap.dedent("""\
+                #!/bin/sh
+                echo "$1 $2" >> "$FAKE_GH_LOG"
+                case "$1 $2" in
+                  "run list") echo '[{"databaseId": 7, "headBranch": "release/x", "displayTitle": "app build dev v1"}]' ;;
+                  api*) echo android-dev-build-1 ;;
+                esac
+                """))
+        os.chmod(gh, 0o755)
+        env = {"PATH": self.tmp.name + os.pathsep + os.environ["PATH"], "FAKE_GH_LOG": log}
+        rc, r = self.run_tool("fetch", "--check", "--out", os.path.join(self.tmp.name, "apk"), **env)
+        self.assertEqual((rc, r["run"], r["artifact"]), (0, "7", "android-dev-build-1"))
+        with open(log) as f:
+            self.assertNotIn("run download", f.read())
+
     def test_wrap_releases_and_passes_rc(self):
         rc, r = self.run_tool("lock", "--serial", "S2", "--owner", "w", "--", "sh", "-c", 'test "$LRM_DEVICE_SERIAL" = S2 && exit 7')
         self.assertEqual((rc, r["rc"]), (7, 7))

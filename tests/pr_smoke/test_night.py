@@ -10,6 +10,10 @@ from test_file import FakeJira
 from test_run import FakeTool
 
 
+def ok_run(*args, **kwargs):
+    return type("P", (), {"returncode": 0})()
+
+
 class Night(unittest.TestCase):
     def setUp(self):
         self.root = helpers.hub(self)
@@ -47,10 +51,7 @@ class Night(unittest.TestCase):
 
     def test_precheck_ci_apk_missing(self):
         class NoCi(FakeTool):
-            def tid(self, serial):
-                return "id"
-
-            def fetch(self, branch, repo):
+            def apk_ready(self, branch, repo, timeout=0):
                 raise pr_smoke.pr_smoke_run.StepError("성공한 개발 빌드 없음")
         res = pr_smoke.precheck(self.root, run=lambda *a, **k: type("P", (), {"returncode": 0})(), tool=NoCi())
         bad = {c["name"]: c.get("fix", "") for c in res["checks"] if not c["ok"]}
@@ -61,16 +62,51 @@ class Precheck(unittest.TestCase):
     def test_devices_checked_when_tool_present(self):
         root = helpers.hub(self)
 
-        class OneDevice(FakeTool):
-            def tid(self, serial):
-                if serial != "R3CX40MTWQT":
-                    raise pr_smoke.pr_smoke_run.StepError("기기 R5CR30EPYZF 연결 안 됨")
-                return "id"
-        res = pr_smoke.precheck(root, run=lambda *a, **k: type("P", (), {"returncode": 0})(), tool=OneDevice())
+        tool = FakeTool()
+        tool.offline = {"R5CR30EPYZF"}
+        res = pr_smoke.precheck(root, run=ok_run, tool=tool)
         state = {c["name"]: c["ok"] for c in res["checks"]}
         self.assertTrue(state["기기 도구"])
         self.assertTrue(state["기기 S24"])
         self.assertFalse(state["기기 A42"])
+
+
+class Budget(unittest.TestCase):
+    """자동화가 precheck 을 120초에 끊으므로 바깥 호출 제한의 합이 그보다 작아야 함"""
+    LIMIT = 120
+
+    def test_apk_not_downloaded_and_every_call_bounded(self):
+        root = helpers.hub(self)
+        pol = core.Policy(core.policy_path(root))
+        used = []
+
+        class Recording(FakeTool):
+            def fetch(self, branch, repo):
+                raise AssertionError("precheck 은 APK 를 받지 않음")
+
+            def apk_ready(self, branch, repo, timeout=0):
+                used.append(timeout)
+
+            def online(self, timeout=0):
+                used.append(timeout)
+                return super().online()
+
+        def gh(*a, **k):
+            used.append(k["timeout"])
+            return ok_run()
+        pr_smoke.precheck(root, run=gh, tool=Recording())
+        self.assertEqual(len(used), 3)
+        self.assertTrue(all(t > 0 for t in used))
+        self.assertLess(sum(used), self.LIMIT)
+
+    def test_hung_device_list_is_reported(self):
+        class Hung(FakeTool):
+            def online(self, timeout=0):
+                raise pr_smoke.pr_smoke_run.StepError("devices 응답 없음")
+        res = pr_smoke.precheck(helpers.hub(self), run=ok_run, tool=Hung())
+        fixes = {c["name"]: c.get("fix", "") for c in res["checks"]}
+        self.assertIn("devices 응답 없음", fixes["기기 S24"])
+        self.assertFalse(res["ok"])
 
 
 if __name__ == "__main__":

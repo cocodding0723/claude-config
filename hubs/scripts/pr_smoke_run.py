@@ -77,6 +77,16 @@ class Tool:
             head = ""
         return res["apk"], head
 
+    def apk_ready(self, branch: str, repo: str, timeout: int = 0) -> None:
+        """받을 CI 개발 APK 산출물이 있는지만 확인(내려받지 않음). 없으면 StepError"""
+        self.call("fetch", "--check", *(["--branch", branch] if branch else []), "--repo", repo, timeout=timeout)
+
+    def online(self, timeout: int = 0) -> set:
+        """adb 목록 1회로 지금 연결된 기기 시리얼"""
+        found = {d["serial"]: d["id"] for d in self.call("devices", timeout=timeout).get("devices", []) if d.get("id")}
+        self._ids.update(found)
+        return set(found)
+
     def contains(self, repo: str, head: str, sha: str) -> bool:
         """sha(PR 병합 커밋)가 head(빌드 소스)의 조상인가. 확인 못 하면 False(통과로 잘못 적지 않게)"""
         if not (head and sha):
@@ -90,9 +100,7 @@ class Tool:
 
     def tid(self, serial: str) -> str:
         if serial not in self._ids:
-            for d in self.call("devices").get("devices", []):
-                if d.get("id"):
-                    self._ids[d["serial"]] = d["id"]
+            self.online()
         if serial not in self._ids:
             raise StepError(f"기기 {serial} 연결 안 됨")
         return self._ids[serial]
