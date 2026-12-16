@@ -30,10 +30,10 @@ def rec(wakes=0, ago=30, **kw):
 
 
 class AbandonedTest(unittest.TestCase):
-    def run_with(self, epics, seens, asked=None, busy=None):
+    def run_with(self, epics, seens, asked=None, busy=frozenset()):
         ws = tempfile.mkdtemp(prefix="cc-coordwatch-ws-")
         with mock.patch.object(cw, "open_epics", return_value=epics), mock.patch.object(cw, "live_status", return_value={}), \
-                mock.patch.object(cw, "last_decisions", return_value=asked or {}), mock.patch.object(cw, "busy_hubs", return_value=busy or set()), \
+                mock.patch.object(cw, "last_decisions", return_value=asked or {}), mock.patch.object(cw, "busy_hubs", return_value=busy), \
                 mock.patch.object(cw.flow, "coordinator_ws", return_value=ws), mock.patch.object(cw.flow, "feature_hub", side_effect=lambda e: e["id"]), \
                 mock.patch.object(cw, "seen_of", side_effect=seens):
             return cw.abandoned(NOW, L)
@@ -50,6 +50,7 @@ class AbandonedTest(unittest.TestCase):
         self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], busy={"a"}), [], "작업자가 일하는 중")
         self.assertEqual(len(self.run_with([epic(id="a")], [seen(1500)], asked={"a": NOW - 3000 * 60})), 1, "옛 결정은 대기 아님")
         self.assertEqual(len(self.run_with([epic(id="a")], [seen(5000)], asked={"a": NOW - 5000 * 60})), 1, "대기 인정은 3일까지")
+        self.assertEqual(self.run_with([epic(id="a")], [seen(1500)], busy=None), [], "작업자 목록을 모르면 보류")
 
     def test_new_session_without_transcript_is_alive(self):
         with tempfile.TemporaryDirectory() as ws:

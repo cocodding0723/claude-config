@@ -255,11 +255,11 @@ def coordinators(now: "float | None" = None, limits: "Limits | None" = None) -> 
     cwds = {}
     status, out = live_status(strict=True, cwds=cwds), []
     alive_ws = set(cwds.values())
-    asked = last_decisions()
+    asked = last_decisions()  # busy None(작업자 목록 모름) 회차는 하루 넘게 쉰 창의 유기 판정을 보류
     try:
-        busy = busy_hubs(now) or set()
-    except Exception:  # noqa: BLE001 — 작업자 목록을 못 읽으면 그 판정만 건너뜀
-        busy = set()
+        busy = busy_hubs(now)
+    except Exception:  # noqa: BLE001 — 작업자 목록을 못 읽으면 None(모름)
+        busy = None
     for e in open_epics(limits, now, False):
         labels = e.get("labels") or []
         if e.get("status") == "closed" or not any(f"stage:{s}" in labels for s in OPEN_STAGES):
@@ -274,7 +274,7 @@ def coordinators(now: "float | None" = None, limits: "Limits | None" = None) -> 
             pass  # 산 세션인데 대화 기록을 못 읽은 창은 판정 보류
         elif not seen.alive:
             why = "살아 있는 세션 없음"
-        elif mins > limits.max_age_min and not (flow.feature_hub(e) in busy or (
+        elif mins > limits.max_age_min and not (busy is None or flow.feature_hub(e) in busy or (
                 max(asked.get(flow.feature_hub(e), 0), asked.get(e["id"], 0)) >= seen.last - WAIT_SLACK_S and now - seen.last < WAIT_MAX_S)):
             why = f"{time.strftime('%m-%d %H:%M', time.localtime(seen.last))}부터 멈춤"  # 경과 시간은 매시간 현황 문서 해시를 바꿈
         work = " ".join([e.get("title") or ""] + [lb for lb in labels if lb.startswith("branch:")])
