@@ -36,6 +36,7 @@ import status_doc as sd  # noqa: E402
 
 QUEUE = "orca-progress.json"  # {항목 번호: {epic, hub, block, hash, written}}
 STATUS = "orca-status.json"  # 현황 문서 {text, hash, written, at}
+RETRY_FREE = 2  # 같은 해시를 바로 다시 시도하는 횟수(문서 rev 충돌 같은 한 번 실패)
 RETRY_S = 30 * 60  # 같은 해시 쓰기를 다시 시도하기까지
 RECENT = 5  # written 이 받아 주는 직전 해시 수(봇이 쓰는 사이 수집이 돌아도 기록되게)
 NOTED = ("진행 스냅샷", "오늘 병합")  # 줄과 함께 문서 메모를 남기는 원료
@@ -496,10 +497,12 @@ def status_cmd(a) -> int:
         if not row.get("hash") or row["hash"] == row.get("written"):
             return 1
         now = time.time()
-        if row.get("tried") == row["hash"] and now - row.get("tried_at", 0) < RETRY_S:
-            return 1  # 같은 본문 쓰기가 실패 중이면 쉬었다 다시(봇 실행·채팅 줄이 2분마다 쌓이지 않게)
+        same = row.get("tried") == row["hash"]
+        tries = row.get("tries", 0) if same else 0
+        if same and tries >= RETRY_FREE and now - row.get("tried_at", 0) < RETRY_S:
+            return 1  # 같은 본문 쓰기가 거듭 실패하면 쉬었다 다시(봇 실행·채팅 줄이 2분마다 쌓이지 않게)
         with _locked_status() as st:
-            st.update(tried=row["hash"], tried_at=now)
+            st.update(tried=row["hash"], tried_at=now, tries=tries + 1)
         return 0
     if a.action == "link":
         print(doc.link)

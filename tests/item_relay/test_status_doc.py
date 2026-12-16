@@ -76,8 +76,8 @@ class Status(Base):
 
     def test_pending_backs_off_same_failing_hash(self):
         ip.refresh_status({}, now=1_800_000_000, sources=[("가", lambda: [sd.Row("doing", "x")])])
-        self.assertEqual(ip.main(["status", "pending"]), 0)
-        self.assertEqual(ip.main(["status", "pending"]), 1, "같은 본문 쓰기가 안 끝났으면 쉼")
+        self.assertEqual([ip.main(["status", "pending"]) for _ in range(ip.RETRY_FREE)], [0] * ip.RETRY_FREE, "한두 번 실패는 바로 재시도")
+        self.assertEqual(ip.main(["status", "pending"]), 1, "거듭 실패하면 쉼")
         ip.refresh_status({}, now=1_800_000_060, sources=[("가", lambda: [sd.Row("doing", "y")])])
         self.assertEqual(ip.main(["status", "pending"]), 0, "본문이 바뀌면 바로")
 
