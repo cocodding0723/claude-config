@@ -44,6 +44,17 @@ class AbandonedTest(unittest.TestCase):
         self.assertEqual([(r["hub"], r["why"]) for r in rows], [("a", time.strftime("%m-%d %H:%M부터 멈춤", time.localtime(NOW - 1500 * 60))), ("b", "살아 있는 세션 없음")])
         self.assertEqual(cw.judge(epic(), seen(1500), False, False, {}, L, NOW), ("skip", cw.ABANDONED))
 
+    def test_new_session_without_transcript_is_alive(self):
+        with tempfile.TemporaryDirectory() as ws:
+            def fake_live(strict=False, cwds=None):
+                if cwds is not None:
+                    cwds["s9"] = os.path.realpath(ws)
+                return {"s9": "idle"}
+
+            with mock.patch.object(cw, "open_epics", return_value=[epic(id="a")]), mock.patch.object(cw, "live_status", fake_live), \
+                    mock.patch.object(cw.flow, "coordinator_ws", return_value=ws), mock.patch.object(cw, "seen_of", return_value=cw.Seen()):
+                self.assertEqual(cw.abandoned(NOW, L), [], "기록 파일 전 새 세션은 유기 아님")
+
     def test_live_status_strict_refuses_broken_registry(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "sessions"))
