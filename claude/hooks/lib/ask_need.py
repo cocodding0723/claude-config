@@ -57,7 +57,7 @@ def main():
     nums = ", ".join(loose)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
           f"ask-need: 항목 {nums} 의 질문은 오너 결정이 필요한 종류({kinds})에 안 걸림. 되돌리기 쉬운 일이면 "
-          f"질문을 거두고(`orca bot item set <n> --status in_progress`) 추천안으로 진행한 뒤 항목에 "
+          f"질문을 거두고(`orca bot item set <n> --status in-progress`) 추천안으로 진행한 뒤 항목에 "
           "'무엇을 왜 골랐나' 를 댓글로 보고. 외부 전달·비용·되돌리기 어려운 일인데 낱말이 안 걸린 것이면 진행하지 말고 그대로 둠"}}, ensure_ascii=False))
 
 
