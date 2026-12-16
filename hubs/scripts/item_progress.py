@@ -342,12 +342,13 @@ def overdue_rows(now: float, open_hubs=None) -> list:
 
 
 def deadline_alerts(now: float, hubs: "dict | None" = None, open_hubs=None, send=None) -> int:
-    """처음 넘긴 시한마다 알림 1건. 전송 성공 뒤에만 alerted 기록(실패하면 다음 회차 재시도)"""
+    """처음 넘긴 시한마다 알림 1건. 전송 성공 뒤에만 alerted 기록(실패하면 다음 회차 재시도).
+    열린 기능 목록을 못 읽은 회차(open_hubs None)는 feat- 시한 알림을 미룸(단계 전환·닫힘을 확인 못 함)"""
     import work_deadline as wd
 
     sent = 0
     for r in wd.overdue(now):
-        if r.get("alerted") or (open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs):
+        if r.get("alerted") or (r["name"].startswith("feat-") and (open_hubs is None or r["name"] not in open_hubs)):
             continue
         if (send or deadline_alert)(r, wd.over_text(r), (hubs or {}).get(r.get("hub") or r["name"], "")) and wd.mark_alerted(r["name"], now):
             sent += 1

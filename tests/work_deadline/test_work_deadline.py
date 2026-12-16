@@ -33,15 +33,16 @@ class Deadline(unittest.TestCase):
         self.assertEqual(rows[0].what, ip.overdue_rows(NOW + 25 * 60)[0].what, "회차마다 같은 글")
         sent = []
         ok = lambda *a: sent.append(a) or True  # noqa: E731
-        ip.deadline_alerts(NOW + 20 * 60, {}, None, ok)
-        ip.deadline_alerts(NOW + 22 * 60, {}, None, ok)
+        self.assertEqual(ip.deadline_alerts(NOW + 20 * 60, {}, None, ok), 0, "열린 기능 목록을 못 읽은 회차는 미룸")
+        ip.deadline_alerts(NOW + 20 * 60, {}, {"feat-a", "feat-b"}, ok)
+        ip.deadline_alerts(NOW + 22 * 60, {}, {"feat-a", "feat-b"}, ok)
         self.assertEqual(len(sent), 1, "같은 시한은 한 번만 알림")
         self.assertEqual(len(wd.rows()), 2, "넘겨도 지우지 않음")
 
     def test_failed_alert_retried(self):
         wd.set_deadline("feat-a", "coord", 10, now=NOW)
-        self.assertEqual(ip.deadline_alerts(NOW + 20 * 60, {}, None, lambda *a: False), 0)
-        self.assertEqual(ip.deadline_alerts(NOW + 21 * 60, {}, None, lambda *a: True), 1, "실패하면 다음 회차 재시도")
+        self.assertEqual(ip.deadline_alerts(NOW + 20 * 60, {}, {"feat-a"}, lambda *a: False), 0)
+        self.assertEqual(ip.deadline_alerts(NOW + 21 * 60, {}, {"feat-a"}, lambda *a: True), 1, "실패하면 다음 회차 재시도")
 
     def test_alert_text_fits_warn_limit(self):
         calls = []
