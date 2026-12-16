@@ -21,7 +21,10 @@ pull() {
   find "$lock" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null
   mkdir "$lock" 2>/dev/null || { note "갱신 건너뜀: 다른 갱신이 실행 중 ($lock)"; return; }
   old=$(git -C "$DIR" rev-parse HEAD)
-  git -C "$DIR" fetch -q origin main 2>/dev/null
+  if ! ferr=$(git -C "$DIR" fetch -q origin main 2>&1); then
+    note "갱신 실패: fetch — $(printf '%s' "$ferr" | tail -1). 네트워크·인증 확인 뒤 $DIR 에서 git fetch"
+    rmdir "$lock"; return
+  fi
   both=$(comm -12 <(git -C "$DIR" diff --name-only HEAD | sort) <(git -C "$DIR" diff --name-only --no-renames HEAD origin/main 2>/dev/null | sort) | tr '\n' ' ')
   if [ "$(git -C "$DIR" branch --show-current)" != main ]; then
     note "갱신 안 함: 갱신 중 브랜치가 바뀜 — $DIR 에서 git switch main"
@@ -44,10 +47,12 @@ link_hooks() {
   for rel in $(grep -o '~/\.claude/hooks/[A-Za-z0-9._/-]*' "$base" | sed 's#^~/\.claude/hooks/##' | sort -u); do
     dst="$CLAUDE_HOOKS_HOME/$rel"; src="$DIR/claude/hooks/$rel"
     [ -e "$dst" ] && continue
-    if [ -e "$src" ] && mkdir -p "$(dirname "$dst")" && ln -s "$src" "$dst" 2>/dev/null; then
+    if [ ! -e "$src" ]; then
+      note "훅 없음: settings 가 부르는 ~/.claude/hooks/$rel 이 저장소에도 없음 — settings.base.json 확인"
+    elif mkdir -p "$(dirname "$dst")" && ln -sfn "$src" "$dst" 2>/dev/null; then
       note "훅 링크 추가: $rel"
     else
-      note "훅 없음: settings 가 부르는 ~/.claude/hooks/$rel 이 저장소에도 없음 — settings.base.json 확인"
+      note "훅 링크 실패: $dst — 권한 확인 뒤 $DIR/install.sh"
     fi
   done
 }

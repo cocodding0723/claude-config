@@ -53,9 +53,14 @@ mkdir "$T/s2/install-sync.lock"; touch -t 202001010000 "$T/s2/install-sync.lock"
 # settings 가 부르는 훅 링크 보충(PR #177 병합 뒤 Codex 127 사고)
 mkdir -p "$T/co/claude/hooks/lib"; echo 'exit 0' > "$T/co/claude/hooks/new-guard.sh"; echo x > "$T/co/claude/hooks/lib/new.py"
 printf '{"hooks":{"PreToolUse":[{"hooks":[{"command":"bash ~/.claude/hooks/new-guard.sh"},{"command":"python3 ~/.claude/hooks/lib/new.py"},{"command":"bash ~/.claude/hooks/gone.sh"}]}]}}' > "$T/co/claude/settings.base.json"
+mkdir -p "$T/home-hooks"; ln -s "$T/nowhere.sh" "$T/home-hooks/new-guard.sh"
 g -C "$T/co" switch -q main 2>/dev/null; : > "$T/state/logs/install-sync.log"; run pull
-[ "$(readlink "$T/home-hooks/new-guard.sh")" = "$T/co/claude/hooks/new-guard.sh" ] && [ -L "$T/home-hooks/lib/new.py" ] && ok "pull 뒤 settings 가 부르는 없는 훅을 링크" || ko "훅 링크" "$(ls -la "$T/home-hooks" 2>&1; cat "$T/state/logs/install-sync.log")"
+[ "$(readlink "$T/home-hooks/new-guard.sh")" = "$T/co/claude/hooks/new-guard.sh" ] && [ -L "$T/home-hooks/lib/new.py" ] && ok "pull 뒤 settings 가 부르는 없는 훅·끊긴 링크를 링크" || ko "훅 링크" "$(ls -la "$T/home-hooks" 2>&1; cat "$T/state/logs/install-sync.log")"
 grep -q "훅 없음: .*gone.sh" "$T/state/logs/install-sync.log" && ok "저장소에도 없는 훅은 원인 한 줄" || ko "없는 훅 기록" "$(cat "$T/state/logs/install-sync.log")"
+
+g clone -q "$T/origin.git" "$T/c3"; g -C "$T/c3" remote set-url origin "$T/없는곳/claude-config"
+CLAUDE_CONFIG_CHECKOUT="$T/c3" CLAUDE_HOOKS_STATE="$T/s3" bash "$S" pull
+grep -q "갱신 실패: fetch" "$T/s3/logs/install-sync.log" && ! grep -q "	갱신 [0-9a-f]" "$T/s3/logs/install-sync.log" && ok "fetch 실패는 실패로 기록" || ko "fetch 실패" "$(cat "$T/s3/logs/install-sync.log")"
 
 # 저장소 정본: settings 가 부르는 훅은 모두 저장소에 있고, 최상위 훅은 links.tsv 에 링크가 있음
 miss=""; for rel in $(grep -o '~/\.claude/hooks/[A-Za-z0-9._/-]*' "$ROOT/claude/settings.base.json" | sed 's#^~/\.claude/hooks/##' | sort -u); do
