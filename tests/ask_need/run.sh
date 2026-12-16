@@ -38,4 +38,6 @@ exp "나머지는 병합 아님" "$B --ask '나머지는 A 방식으로 할까�
 exp "채널에 올리기는 통과" "$B --ask '채널에 결과를 올릴까요?'" pass
 exp "심사 제출은 통과" "$B --ask '앱스토어에 심사 제출할까요?'" pass
 exp "구독 해지는 통과" "$B --ask '구독을 해지할까요?'" pass
+exp "--comment 맥락도 봄" "$B --comment 'PR #12 병합 전 확인' --ask '진행할까요?'" pass
+exp "싱글톤은 취향 아님" "$B --ask '싱글톤을 A 방식으로 걷을까요?'" warn
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
