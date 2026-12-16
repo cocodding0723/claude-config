@@ -260,6 +260,15 @@
             "statusMessage": "slack-send-guard 검사 중"
           }
         ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Claude_Docs__(batch|create|update|delete)|Artifact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/docs-account-guard.sh"
+          }
+        ]
       }
     ],
     "PostToolUse": [

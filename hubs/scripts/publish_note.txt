@@ -1,0 +1,1 @@
+[문서 게시] 변경 문서·보고서·계획서는 Claude Docs 비공개 문서로 만든다(mcp__claude_ai_Claude_Docs__batch, 도구가 지연 목록이면 ToolSearch 로 불러옴). HTML 게시 도구(Artifact)는 없을 수 있으니 기다리지 않는다. 로컬 경로(/tmp·/private/tmp)만 주거나 orca artifacts share 공개 링크를 쓰지 않는다. 링크는 PR 본문·항목에 '변경 문서: https://claude.ai/artifact/…' 한 줄. 게시가 계정 검사로 거부되면 원본 파일을 두고 escalation 으로 넘긴다.
