@@ -5,10 +5,11 @@ HERE=$(cd "$(dirname "$0")" && pwd -P); H="$HERE/../../claude/hooks/worker-start
 PASS=0 FAIL=0
 SB=$(mktemp -d); trap 'rm -rf "$SB"' EXIT
 cat > "$SB/fx.json" <<'J'
-{"orchestration worker-list --terminal-state active --limit 100":{"workers":[{"dispatchId":"ctx_live","liveness":"live","workspace":"r::/w/drum"},{"dispatchId":"ctx_old","liveness":"exited","workspace":"r::/w/old"}]},
+{"orchestration worker-list --terminal-state active --limit 100":{"workers":[{"dispatchId":"ctx_live","liveness":"live","workspace":"r::/w/drum"},{"dispatchId":"ctx_old","liveness":"exited","workspace":"r::/w/old"},{"dispatchId":"ctx_done","state":"succeeded","liveness":"live","terminal":"t_done","workspace":"r::/w/game2"}]},
  "orchestration worker-list --terminal-state retained --limit 100":{"workers":[]},
- "worktree ps --since 1d":{"worktrees":[{"path":"/w/bots/dev","bot":"개발짱짱짱","repo":"Bots"},{"path":"/w/drum","branch":"refs/heads/fix/a","repo":"LoveRevolutionMaker","bot":"개발짱짱짱"},{"path":"/w/design","bot":"설계구조짱짱짱","repo":"LoveRevolutionMaker"},{"path":"/w/game2","repo":"LoveRevolutionMaker"},{"path":"/w/cc","repo":"claude-config","repoId":"cc1"},{"path":"/w/ccfix","branch":"refs/heads/fix/a","repo":"claude-config"}]},
+ "worktree ps --since 1d":{"worktrees":[{"path":"/w/bots/dev","bot":"개발짱짱짱","repo":"Bots"},{"path":"/w/drum","displayName":"Drum","branch":"refs/heads/fix/a","repo":"LoveRevolutionMaker","bot":"개발짱짱짱"},{"path":"/w/design","bot":"설계구조짱짱짱","repo":"LoveRevolutionMaker"},{"path":"/w/game2","repo":"LoveRevolutionMaker"},{"path":"/w/cc","repo":"claude-config","repoId":"cc1"},{"path":"/w/ccfix","branch":"refs/heads/fix/a","repo":"claude-config"}]},
  "bot item show 771":{"item":{"links":[{"kind":"dispatch","ref":"ctx_a","latest":"ctx_live"}]}},
+ "bot item show 6":{"item":{"links":[{"kind":"dispatch","ref":"ctx_done","latest":"ctx_done"}]}},
  "bot item show 5":{"item":{"links":[{"kind":"dispatch","ref":"ctx_old","latest":"ctx_old"}]}}}
 J
 run() { local out; out=$(jq -cn --arg c "$1" --arg d "$2" '{tool_input:{command:$c},cwd:$d}' | WSG_FIXTURE="$SB/fx.json" WSG_HOUR="${3:-12}" bash "$H" 2>/dev/null); [ -z "$out" ] && { echo pass; return; }; printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision // "warn"'; }
@@ -67,4 +68,9 @@ exp "변수 항목은 거부" "N=771; $W --item \$N --worktree current --spec x"
 exp "끝 슬래시 path: 도 중복 검사" "$W --worktree path:/w/drum/ --spec '[읽기 전용]'" /w/design deny
 exp "명세 첫머리 항목만 대상" "$W --worktree current --spec '항목 5 수정, 항목 771 참고'" /w/design pass
 exp "--repo path: 는 작업 공간 저장소로" "$W --repo path:/w/game2 --worktree new-child --spec 고침" /w/bots/dev deny
+exp "끝났지만 열린 작업자는 중복 아님" "$W --item 6 --worktree current --spec x" /w/design pass
+exp "--item=771 형식도 검사" "$W --item=771 --worktree current --spec x" /w/design deny
+exp "id: 선택자도 중복 검사" "$W --worktree id:r::/w/drum --spec '[읽기 전용]'" /w/design deny
+exp "name: 선택자도 중복 검사" "$W --worktree name:Drum --spec '[읽기 전용]'" /w/design deny
+exp "못 푸는 선택자는 거부" "$W --worktree issue:12 --spec x" /w/design deny
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]

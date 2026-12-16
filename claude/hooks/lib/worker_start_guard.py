@@ -24,12 +24,17 @@ NIGHT_HOURS = range(0, 7)
 LIVE = {"live"}
 
 
+UNBIND = ("ORCA_TERMINAL_HANDLE",)  # worker-list 가 호출 터미널의 Run 으로 좁히지 않게 뺌
+DONE = {"succeeded", "failed", "canceled", "cancelled", "abandoned", "stopped"}
+
+
 def orca(args):
     fx = os.environ.get("WSG_FIXTURE")
     if fx:
         return json.load(open(fx)).get(" ".join(args))
+    env = {k: v for k, v in os.environ.items() if k not in UNBIND}
     try:
-        out = subprocess.run(["orca", *args, "--json"], capture_output=True, text=True, timeout=8).stdout
+        out = subprocess.run(["orca", *args, "--json"], capture_output=True, text=True, timeout=8, env=env).stdout
         return json.loads(out).get("result")
     except Exception:
         return None
@@ -98,7 +103,11 @@ def parse_one(toks):
         return None
     opts, j = {}, start
     while j < len(toks):
-        if toks[j].startswith("--") and j + 1 < len(toks) and not toks[j + 1].startswith("--"):
+        if toks[j].startswith("--") and "=" in toks[j]:
+            k, _, v = toks[j][2:].partition("=")
+            opts[k] = v
+            j += 1
+        elif toks[j].startswith("--") and j + 1 < len(toks) and not toks[j + 1].startswith("--"):
             opts[toks[j][2:]] = toks[j + 1]
             j += 2
         else:
@@ -135,7 +144,7 @@ def live_workers():
         for _ in range(50):
             res = orca(["orchestration", "worker-list", "--terminal-state", state, "--limit", "100"]
                        + (["--cursor", cursor] if cursor else [])) or {}
-            seen += [w for w in res.get("workers") or [] if w.get("liveness") in LIVE]
+            seen += [w for w in res.get("workers") or [] if w.get("liveness") in LIVE and w.get("state") not in DONE]
             cursor = res.get("nextCursor")
             if not cursor:
                 break
@@ -171,6 +180,12 @@ def targets(sel, trees, repo):
     if kind == "branch":
         return [w for w in trees or [] if (w.get("branch") or "").removeprefix("refs/heads/") == val
                 and (not repo or w.get("repo") == repo)]
+    if kind == "id":
+        return targets("path:" + val.split("::")[-1], trees, repo)
+    if kind == "name":
+        return [w for w in trees or [] if w.get("displayName") == val]
+    if kind == "identity":
+        return [w for w in trees or [] if (w.get("identity") or {}).get("key") == val]
     return []
 
 
@@ -179,12 +194,13 @@ def check(o, cwd, hour, workers, trees, links_of):
     sel = o.get("worktree", "")
     night = hour in NIGHT_HOURS or spec.lstrip().startswith(NIGHT_MARK)
     override = "HANDOFF_OK=" in o["_pre"]
-    live = live_paths(workers)
+    others = [w for w in workers if not o.get("terminal") or w.get("terminal") != o.get("terminal")]
+    live = live_paths(others)
     msgs = []
     item = o.get("item") or (re.match(r"\s*항목\s*(\d+)", spec) or [None, None])[1]
     if item:
         links = links_of(item)
-        ids = {w.get("dispatchId") for w in workers}
+        ids = {w.get("dispatchId") for w in others}
         busy = [lk for lk in links if lk.get("kind") == "dispatch" and (lk.get("latest") in ids or lk.get("ref") in ids)]
         if busy:
             msgs.append(f"항목 {item} 에 살아 있는 작업자({busy[0].get('latest') or busy[0].get('ref')})가 있음 — 새로 띄우지 말고 그 작업자에게 send 로 지시")
@@ -192,6 +208,8 @@ def check(o, cwd, hour, workers, trees, links_of):
     given = repo_name(o.get("repo"), trees)
     want = given or me.get("repo", "")
     tws = targets(sel, trees, given)
+    if ":" in sel and not tws:
+        msgs.append(f"대상 {sel} 을 작업 공간 목록에서 못 찾아 검사 못 함 — path:·branch: 로 다시")
     if any("$" in (o.get(k) or "") for k in ("worktree", "repo", "item")):
         msgs.append(f"대상 {sel} 에 변수가 있어 검사 못 함 — 풀린 경로로 다시")
     busy_ws = [w["path"] for w in tws if w.get("path") in live]
