@@ -137,10 +137,14 @@ def outline_args(doc: Doc) -> dict:
 
 
 def xml_of(raw: str) -> str:
-    """read 결과 전체(JSON) 또는 xml 만 → xml"""
+    """read 결과 전체(JSON) 또는 xml 만 → xml. JSON 의 rev 가 xml 머리에 없으면 붙임"""
     raw = raw.strip()
-    if raw.startswith("{"):
-        d = json.loads(raw)
-        return (d.get("data") or d).get("xml") or ""
-    m = re.search(r"<doc[\s\S]*</doc>", raw)
-    return m.group(0) if m else raw
+    if not raw.startswith("{"):
+        m = re.search(r"<doc[\s\S]*</doc>", raw)
+        return m.group(0) if m else raw
+    d = json.loads(raw)
+    body = d.get("data") or d
+    xml, rev = body.get("xml") or "", body.get("rev") or d.get("rev")
+    if rev and not re.match(r"<doc[^>]*\srev=", xml):
+        xml = re.sub(r"^<doc", f"<doc rev='{int(rev)}'", xml, count=1)
+    return xml

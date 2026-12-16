@@ -12,7 +12,7 @@
   item_progress.py collect [--bot 개발짱짱짱] [--item N] [--json]   현황 수집(바뀐 것만 대기 표에)
   item_progress.py show --item N                                    대기 표의 그 항목 칸 출력
   item_progress.py flush [--dry-run]                                대기 칸을 항목 설명에 씀(봇 채팅 실행 안에서만 됨)
-  item_progress.py status show|pending|read-args|payload|written     작업 현황 문서 한 장(collect 가 함께 만듦, status_doc 참고)
+  item_progress.py status show|pending|read-args|payload|written|link    작업 현황 문서 한 장(collect 가 함께 만듦, status_doc 참고)
 현황 문서(12-16 항목 780): collect 회차마다 전체 코디네이터·작업자·PR 을 한 장(orca-status.json)으로 만들고, 바뀌었을 때만 봇이 고정 문서에 옮김.
 환경: LRM_HUB_DIR 작업 폴더 · ORCA_BIN · BOARD_DIR 작업판
 종료 코드: 0 성공(바뀐 것 없음 포함), 1 조회·쓰기 실패, 2 인자 오류
@@ -347,6 +347,9 @@ def status_cmd(a) -> int:
         row = dict(st)
     if a.action == "pending":
         return 0 if row.get("hash") and row["hash"] != row.get("written") else 1
+    if a.action == "link":
+        print(doc.link)
+        return 0
     if a.action == "read-args":
         print(json.dumps(sd.outline_args(doc), ensure_ascii=False))
         return 0
@@ -427,8 +430,8 @@ def main(argv=None) -> int:
     s.add_argument("--item", required=True)
     f = sub.add_parser("flush")
     f.add_argument("--dry-run", action="store_true")
-    st = sub.add_parser("status", help="현황 문서: show 본문 · pending 바뀜이면 0 · read-args 읽기 인자 · payload 갱신 인자 · written 쓴 해시 기록")
-    st.add_argument("action", choices=("show", "pending", "read-args", "payload", "written"))
+    st = sub.add_parser("status", help="현황 문서: show 본문 · pending 바뀜이면 0 · read-args 읽기 인자 · payload 갱신 인자 · written 쓴 해시 기록 · link 문서 주소")
+    st.add_argument("action", choices=("show", "pending", "read-args", "payload", "written", "link"))
     st.add_argument("--outline", default="-", help="payload: read 결과 파일(- = 표준 입력)")
     st.add_argument("--hash", default="", help="written: payload 때 받은 해시")
     a = p.parse_args(argv)

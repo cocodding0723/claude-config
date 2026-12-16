@@ -40,6 +40,8 @@ class Render(unittest.TestCase):
         self.assertEqual(op["target"]["ids"], ["ab1.14", "ab1.60"])
         self.assertEqual(op["ifRev"], 7)
         self.assertEqual(sd.xml_of(json.dumps({"data": {"xml": OUTLINE}})), OUTLINE)
+        bare = OUTLINE.replace(" rev='7'", "")
+        self.assertEqual(sd.top_ids(sd.xml_of(json.dumps({"rev": 9, "xml": bare})))[0], 9, "ack 형식은 JSON rev 를 씀")
 
 
 class Status(Base):
@@ -52,6 +54,25 @@ class Status(Base):
         self.assertTrue(first["changed"])
         self.assertIn("나 못 읽음", first["notes"][0])
         self.assertFalse(ip.refresh_status({}, now=1_800_000_120, sources=src)["changed"])
+
+    def test_status_cli_flow_pending_payload_written(self):
+        import contextlib
+        import io
+
+        ip.refresh_status({}, now=1_800_000_000, sources=[("가", lambda: [sd.Row("doing", "x")])])
+        self.assertEqual(ip.main(["status", "pending"]), 0)
+        path = os.path.join(os.environ["LRM_HUB_DIR"], "outline.xml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(OUTLINE)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(ip.main(["status", "payload", "--outline", path]), 0)
+        self.assertEqual(json.loads(out.getvalue())["payload"]["ops"][0]["ifRev"], 7)
+        digest = err.getvalue().split()[-1]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ip.main(["status", "written", "--hash", "틀림"]), 1)
+            self.assertEqual(ip.main(["status", "written", "--hash", digest]), 0)
+        self.assertEqual(ip.main(["status", "pending"]), 1)
 
     def test_snapshot_rows_skip_ledger_and_map_decisions(self):
         path = os.path.join(os.environ["LRM_HUB_DIR"], "snap.json")
