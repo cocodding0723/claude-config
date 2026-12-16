@@ -5,8 +5,9 @@ HERE=$(cd "$(dirname "$0")" && pwd -P); H="$HERE/../../claude/hooks/worker-start
 PASS=0 FAIL=0
 SB=$(mktemp -d); trap 'rm -rf "$SB"' EXIT
 cat > "$SB/fx.json" <<'J'
-{"orchestration worker-list":{"workers":[{"dispatchId":"ctx_live","liveness":"live","workspace":"r::/w/drum"},{"dispatchId":"ctx_old","liveness":"exited","workspace":"r::/w/old"}]},
- "worktree ps --since 1d":{"worktrees":[{"path":"/w/bots/dev","bot":"개발짱짱짱","repo":"Bots"},{"path":"/w/drum","branch":"refs/heads/fix/a","repo":"LoveRevolutionMaker","bot":"개발짱짱짱"},{"path":"/w/design","bot":"설계구조짱짱짱","repo":"LoveRevolutionMaker"}]},
+{"orchestration worker-list --terminal-state active --limit 100":{"workers":[{"dispatchId":"ctx_live","liveness":"live","workspace":"r::/w/drum"},{"dispatchId":"ctx_old","liveness":"exited","workspace":"r::/w/old"}]},
+ "orchestration worker-list --terminal-state retained --limit 100":{"workers":[]},
+ "worktree ps --since 1d":{"worktrees":[{"path":"/w/bots/dev","bot":"개발짱짱짱","repo":"Bots"},{"path":"/w/drum","branch":"refs/heads/fix/a","repo":"LoveRevolutionMaker","bot":"개발짱짱짱"},{"path":"/w/design","bot":"설계구조짱짱짱","repo":"LoveRevolutionMaker"},{"path":"/w/game2","repo":"LoveRevolutionMaker"},{"path":"/w/cc","repo":"claude-config"}]},
  "bot item show 771":{"item":{"links":[{"kind":"dispatch","ref":"ctx_a","latest":"ctx_live"}]}},
  "bot item show 5":{"item":{"links":[{"kind":"dispatch","ref":"ctx_old","latest":"ctx_old"}]}}}
 J
@@ -24,4 +25,8 @@ exp "담당 봇은 통과" "$W --worktree new-child --spec 고침" /w/design pas
 exp "코드 안 고치는 봇도 claude-config 는 통과" "$W --repo name:claude-config --worktree new-child --spec 고침" /w/bots/dev pass
 exp "야간은 경고만" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec 고침" /w/bots/dev warn 3
 exp "HANDOFF_OK 는 경고만" "HANDOFF_OK=급함 $W --item 771 --worktree current --spec x" /w/design warn
+exp "worker_start.sh 경유도 거부" "hubs/scripts/worker_start.sh --role build -- --item 771 --worktree current --spec x" /w/design deny
+exp "한 명령 둘째 worker-start 도 검사" "$W --item 771 --worktree current --spec a; $W --item 5 --worktree current --spec b" /w/design deny
+exp "path: 대상 저장소로 담당 판단(Bots cwd → 게임 작업 공간)" "$W --worktree path:/w/game2 --spec 고침" /w/bots/dev deny
+exp "path: 대상이 claude-config 면 통과" "$W --worktree path:/w/cc --spec 고침" /w/drum pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]

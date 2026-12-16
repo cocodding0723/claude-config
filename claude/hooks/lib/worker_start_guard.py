@@ -4,7 +4,7 @@
 - 거부(담당): 코드를 고치지 않는 봇이 게임 저장소에 새 작업 공간 작업자를 띄움 → 담당 봇 안내
 - 경고만: 야간(00~07시) 또는 명세에 '야간'·'자율' 이 있는 자율 작업, 명령 앞 HANDOFF_OK="사유"
 - 통과: --worktree current·명세에 '읽기 전용'·'조사만'·'코드 변경 없음', 조회 실패(작업을 막지 않음)
-조회는 orca CLI(worker-list·worktree ps·bot item show). 시험은 env WSG_FIXTURE(JSON 파일)로 대체."""
+대상: 직접 호출과 hubs/scripts/worker_start.sh(-- 뒤 인자), 한 명령 안 여러 개. 조회는 orca CLI(worker-list 전 쪽·worktree ps·bot item show). 시험은 env WSG_FIXTURE(JSON 파일)로 대체."""
 import json
 import os
 import re
@@ -35,26 +35,40 @@ def orca(args):
         return None
 
 
-def parse(cmd):
-    try:
-        toks = shlex.split(cmd)
-    except ValueError:
-        return None
-    for i in range(len(toks) - 1):
-        if toks[i] == "orchestration" and toks[i + 1] == "worker-start":
-            pre = toks[:i]
-            opts, j, rest = {}, i + 2, toks[i + 2:]
-            while j < len(toks):
-                t = toks[j]
-                if t.startswith("--") and j + 1 < len(toks) and not toks[j + 1].startswith("--"):
-                    opts[t[2:]] = toks[j + 1]
-                    j += 2
-                else:
-                    j += 1
-            opts["_pre"] = " ".join(pre)
-            opts["_rest"] = " ".join(rest)
-            return opts
+SEPS = re.compile(r"\s*(?:;|&&|\|\||\||\n)\s*")
+
+
+def parse_one(toks):
+    for i, t in enumerate(toks):
+        start = None
+        if t == "orchestration" and i + 1 < len(toks) and toks[i + 1] == "worker-start":
+            start = i + 2
+        elif t.endswith("worker_start.sh"):
+            start = toks.index("--", i) + 1 if "--" in toks[i:] else len(toks)
+        if start is None:
+            continue
+        opts, j = {}, start
+        while j < len(toks):
+            if toks[j].startswith("--") and j + 1 < len(toks) and not toks[j + 1].startswith("--"):
+                opts[toks[j][2:]] = toks[j + 1]
+                j += 2
+            else:
+                j += 1
+        opts["_pre"] = " ".join(toks[:i])
+        return opts
     return None
+
+
+def parse(cmd):
+    out = []
+    for part in SEPS.split(cmd):
+        try:
+            o = parse_one(shlex.split(part))
+        except ValueError:
+            continue
+        if o is not None:
+            out.append(o)
+    return out
 
 
 def caller(cwd, trees):
@@ -67,55 +81,79 @@ def caller(cwd, trees):
     return best or {}
 
 
+def live_workers():
+    seen = []
+    for state in ("active", "retained"):
+        cursor = None
+        for _ in range(50):
+            res = orca(["orchestration", "worker-list", "--terminal-state", state, "--limit", "100"]
+                       + (["--cursor", cursor] if cursor else [])) or {}
+            seen += [w for w in res.get("workers") or [] if w.get("liveness") in LIVE]
+            cursor = res.get("nextCursor")
+            if not cursor:
+                break
+    return seen
+
+
 def live_paths(workers):
     return {(w.get("workspace") or "").split("::")[-1] for w in workers or [] if w.get("liveness") in LIVE}
 
 
-def target_path(sel, trees):
+def target(sel, trees):
     if not sel or ":" not in sel:
-        return None
+        return {}
     kind, val = sel.split(":", 1)
     for w in trees or []:
         if kind == "path" and w.get("path") == val:
-            return val
+            return w
         if kind == "branch" and (w.get("branch") or "").removeprefix("refs/heads/") == val:
-            return w.get("path")
-    return None
+            return w
+    return {}
 
 
-def judge(cmd, cwd, hour):
-    o = parse(cmd)
-    if o is None:
-        return None
+def check(o, cwd, hour, workers, trees):
     spec = o.get("spec", "") + " " + o.get("task-title", "")
     sel = o.get("worktree", "")
     night = hour in NIGHT_HOURS or any(w in spec for w in NIGHT_WORDS)
     override = "HANDOFF_OK=" in o["_pre"]
-    workers = (orca(["orchestration", "worker-list"]) or {}).get("workers")
-    trees = (orca(["worktree", "ps", "--since", "1d"]) or {}).get("worktrees")
     live = live_paths(workers)
     msgs = []
     item = o.get("item") or (re.search(r"항목\s*(\d+)", spec) or [None, None])[1]
     if item:
         show = orca(["bot", "item", "show", str(item)]) or {}
         links = (show.get("item") or {}).get("links") or []
-        ids = {w.get("dispatchId") for w in workers or [] if w.get("liveness") in LIVE}
+        ids = {w.get("dispatchId") for w in workers}
         busy = [lk for lk in links if lk.get("kind") == "dispatch" and (lk.get("latest") in ids or lk.get("ref") in ids)]
         if busy:
             msgs.append(f"항목 {item} 에 살아 있는 작업자({busy[0].get('latest') or busy[0].get('ref')})가 있음 — 새로 띄우지 말고 그 작업자에게 send 로 지시")
-    tp = target_path(sel, trees)
-    if tp and tp in live:
-        msgs.append(f"작업 공간 {tp} 에 살아 있는 작업자가 있음 — 같은 브랜치에 둘째 작업자 금지")
+    tw = target(sel, trees)
+    if tw.get("path") in live:
+        msgs.append(f"작업 공간 {tw['path']} 에 살아 있는 작업자가 있음 — 같은 브랜치에 둘째 작업자 금지")
     if sel != "current" and not any(w in spec for w in READ_ONLY):
         me = caller(cwd, trees)
         bot = me.get("bot")
-        repo = (o.get("repo") or "").split(":")[-1] or me.get("repo", "")
+        repo = tw.get("repo") or (o.get("repo") or "").split(":")[-1] or me.get("repo", "")
         if bot in NO_CODE_BOTS and repo in OWNER_OF:
             msgs.append(f"{bot} 은 코드를 고치지 않는 봇 — {repo} 수정 작업은 {OWNER_OF[repo]} 에게 넘김")
+    return msgs, night or override
+
+
+def judge(cmd, cwd, hour):
+    cmds = parse(cmd)
+    if not cmds:
+        return None
+    workers = live_workers()
+    trees = (orca(["worktree", "ps", "--since", "1d"]) or {}).get("worktrees")
+    msgs, soft = [], True
+    for o in cmds:
+        m, s = check(o, cwd, hour, workers, trees)
+        if m:
+            msgs += m
+            soft = soft and s
     if not msgs:
         return None
     text = "worker-start-guard: " + " / ".join(msgs)
-    if night or override:
+    if soft:
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                        "additionalContext": text + " (야간·예외 표시라 경고만)"}}
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
@@ -126,7 +164,7 @@ def main():
     try:
         data = json.load(sys.stdin)
         cmd = (data.get("tool_input") or {}).get("command") or ""
-        if "worker-start" not in cmd:
+        if "worker-start" not in cmd and "worker_start" not in cmd:
             return
         hour = int(os.environ.get("WSG_HOUR", time.localtime().tm_hour))
         out = judge(cmd, os.path.realpath(data.get("cwd") or os.getcwd()), hour)
