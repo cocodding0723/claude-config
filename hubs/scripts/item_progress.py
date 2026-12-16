@@ -125,8 +125,10 @@ def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
     try:
         items = item_relay.feature_items(bot, lister)  # 열린 항목만(done·canceled 제외)
     except Exception as err:
-        if not only and reader is None:  # 항목을 못 읽어도 다른 원료(스냅샷·코디네이터·시한)로 문서를 만듦
-            refresh_status({}, extra_notes=(f"봇 항목 못 읽음: {type(err).__name__} {str(err)[:80]}",))
+        if not only and reader is None:  # 항목을 못 읽어도 대기 표의 직전 칸과 다른 원료로 문서를 만듦
+            with queue() as q:
+                last = {v["hub"]: v["block"] for v in q.values() if v.get("hub") and v.get("block")}
+            refresh_status(last, extra_notes=(f"봇 항목 못 읽음(현황판은 직전 값): {type(err).__name__} {str(err)[:80]}",))
         raise
     if not only:
         live = {str(it["number"]) for it in items}

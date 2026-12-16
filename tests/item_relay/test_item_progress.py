@@ -83,6 +83,7 @@ class Progress(Base):
         self.assertIn("작업판 못 읽음", seen["notes"][0])
 
     def test_item_list_failure_still_refreshes_status(self):
+        ip.collect("봇", lister=self.fake.list, reader=lambda e: BOARD)
         seen = {}
         real = ip.refresh_status
         ip.refresh_status = lambda hubs, **k: seen.update(hubs=hubs, notes=k.get("extra_notes")) or {}
@@ -93,7 +94,7 @@ class Progress(Base):
 
         with self.assertRaises(RuntimeError):
             ip.collect("봇", lister=down)
-        self.assertEqual(seen["hubs"], {})
+        self.assertEqual(len(seen["hubs"]), 1, "대기 표의 직전 칸 유지")
         self.assertIn("봇 항목 못 읽음", seen["notes"][0])
 
     def test_flush_skips_closed_status_from_show(self):
