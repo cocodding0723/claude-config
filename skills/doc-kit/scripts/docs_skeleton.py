@@ -16,8 +16,11 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import plain_lang  # noqa: E402
 SPEC = os.path.join(HERE, "..", "templates", "docs", "skeletons.json")
 SUMMARY = "3줄 요약"
+PLAIN_KINDS = ("report", "change")  # 오너에게 가는 문서(12-16 항목 776)
 
 
 def load():
@@ -125,6 +128,9 @@ def main(argv=None):
     text = sys.stdin.read() if a.path == "-" else open(a.path, encoding="utf-8").read()
     text = unwrap(text)
     fails = check(spec, a.kind, text)
+    if a.kind in PLAIN_KINDS:
+        heads = headings(text)
+        fails += plain_lang.fails(text, heads, summary_lines(text, heads))
     for f in fails:
         print("FAIL  " + f)
     print(f"{'OK' if not fails else 'FAIL'}  {spec[a.kind]['name']} 검사 — 실패 {len(fails)}건")

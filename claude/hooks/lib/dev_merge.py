@@ -423,4 +423,5 @@ def why_not_merge(repo, num, flags, info=None):
         return f"병합 상태 계산 {WAIT} — 잠시 뒤 한 번만 다시 실행"
     if info.get("mergeStateStatus") != "CLEAN":
         return f"병합 상태 CLEAN 아님({info.get('mergeStateStatus')})"
-    return doc_why(info, repo) or scope_why(info)
+    # 12-16 항목 776: ready 때 본 정적 분석·로컬 검증 기록을 병합 직전 머리 커밋 기준으로 다시 봄(ready 뒤 push 대비)
+    return doc_why(info, repo) or evidence_why(repo, num, info) or scope_why(info)

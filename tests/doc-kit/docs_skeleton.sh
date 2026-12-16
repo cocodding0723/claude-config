@@ -84,5 +84,16 @@ printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 100"><tex
 python3 -I "$P" x.puml --svg "$SVGF" --title t --caption c >/dev/null 2>&1 && ko "넓은 도식" "통과함" || ok "puml_widget: 글자 10.5 미만이면 실패"
 rm -f "$SVGF"
 
+# 쉬운 말(12-16 항목 776): report·change 본문의 내부 기호는 실패, 참고 절 안은 허용, 요약 머리말 필수
+rep() { printf '## 3줄 요약\n\n1. 무엇: a\n2. 왜: b\n3. 할 일: %s\n\n## 🙋 결정\n\n없음\n\n## 일람표\n\nx\n\n## 구조\n\nx\n\n## 항목 상세\n\n%s\n\n## 참고\n\n%s\n' "$1" "$2" "$3"; }
+rep 없음 "본문" "ctx_ab12 fixup P1 $(printf 'a%.0s' {1..40})" | run check --kind report - >/dev/null && ok "참고 절의 내부 기호는 허용" || ko "참고 허용" "실패함"
+for bad in "ctx_ab12 지시" "fixup 커밋" "P1 문제" "D-PRDRAFT 결정" "$(printf 'a%.0s' {1..40}) 커밋" "AAA BBB CCC DDD EEE FFF GGG 약어"; do
+  out=$(rep 없음 "$bad" "" | run check --kind report -); rc=$?
+  [ $rc = 1 ] && grep -q "쉬운 말" <<<"$out" && ok "본문 내부 기호 실패: ${bad:0:12}" || ko "본문 기호 ${bad:0:12}" "$out"
+done
+out=$(rep 없음 x "" | sed 's/할 일: 없음/그냥 없음/' | run check --kind report -); rc=$?
+[ $rc = 1 ] && grep -q "머리말" <<<"$out" && ok "요약 셋째 줄 머리말 없으면 실패" || ko "요약 머리말" "$out"
+printf '%s' "$md" | run check --kind decide - >/dev/null && ok "decide 는 쉬운 말 머리말 검사 밖" || ko "decide 범위" "실패함"
+
 printf '\n통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
