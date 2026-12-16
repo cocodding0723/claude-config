@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# worker-start-guard 시험: 조회는 WSG_FIXTURE 로 대체.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd -P); H="$HERE/../../claude/hooks/worker-start-guard.sh"
+PASS=0 FAIL=0
+SB=$(mktemp -d); trap 'rm -rf "$SB"' EXIT
+cat > "$SB/fx.json" <<'J'
+{"orchestration worker-list":{"workers":[{"dispatchId":"ctx_live","liveness":"live","workspace":"r::/w/drum"},{"dispatchId":"ctx_old","liveness":"exited","workspace":"r::/w/old"}]},
+ "worktree ps --since 1d":{"worktrees":[{"path":"/w/bots/dev","bot":"개발짱짱짱","repo":"Bots"},{"path":"/w/drum","branch":"refs/heads/fix/a","repo":"LoveRevolutionMaker","bot":"개발짱짱짱"},{"path":"/w/design","bot":"설계구조짱짱짱","repo":"LoveRevolutionMaker"}]},
+ "bot item show 771":{"item":{"links":[{"kind":"dispatch","ref":"ctx_a","latest":"ctx_live"}]}},
+ "bot item show 5":{"item":{"links":[{"kind":"dispatch","ref":"ctx_old","latest":"ctx_old"}]}}}
+J
+run() { local out; out=$(jq -cn --arg c "$1" --arg d "$2" '{tool_input:{command:$c},cwd:$d}' | WSG_FIXTURE="$SB/fx.json" WSG_HOUR="${3:-12}" bash "$H" 2>/dev/null); [ -z "$out" ] && { echo pass; return; }; printf '%s' "$out" | jq -r '.hookSpecificOutput | .permissionDecision // "warn"'; }
+exp() { local got; got=$(run "$2" "$3" "${5:-12}"); [ "$got" = "$4" ] && { PASS=$((PASS+1)); echo "PASS  $1"; } || { FAIL=$((FAIL+1)); echo "FAIL  $1 — 기대 $4, 실제 $got"; }; }
+W='orca orchestration worker-start --agent claude'
+exp "다른 명령 통과" 'ls -la' /w/bots/dev pass
+exp "살아 있는 작업자가 있는 항목 거부" "$W --item 771 --worktree current --spec x" /w/design deny
+exp "명세 속 항목 번호도 거부" "$W --worktree current --spec '항목 771 후속'" /w/design deny
+exp "끝난 작업자만 있는 항목 통과" "$W --item 5 --worktree current --spec x" /w/design pass
+exp "살아 있는 작업자의 브랜치 거부" "$W --worktree branch:fix/a --spec x" /w/design deny
+exp "코드 안 고치는 봇의 게임 저장소 새 작업 공간 거부" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec 고침" /w/bots/dev deny
+exp "같은 경우 읽기 전용 명세 통과" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec '읽기 전용 조사'" /w/bots/dev pass
+exp "담당 봇은 통과" "$W --worktree new-child --spec 고침" /w/design pass
+exp "코드 안 고치는 봇도 claude-config 는 통과" "$W --repo name:claude-config --worktree new-child --spec 고침" /w/bots/dev pass
+exp "야간은 경고만" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec 고침" /w/bots/dev warn 3
+exp "HANDOFF_OK 는 경고만" "HANDOFF_OK=급함 $W --item 771 --worktree current --spec x" /w/design warn
+printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
