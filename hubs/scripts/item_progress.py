@@ -230,10 +230,36 @@ def abandoned_rows(now: float, finder=None) -> list:
     return [sd.Row("red", r["hub"], r["why"], key=r["hub"], tags=["유기"]) for r in finder(now)]
 
 
+def overdue_rows(now: float, hubs: "dict | None" = None, alert=None) -> list:
+    """시한 넘긴 작업 → 빨강. 처음 넘긴 회차에 알림 1건(봇 항목 경고, 닫지 않음)"""
+    import work_deadline as wd
+
+    out = []
+    for r in wd.overdue(now):
+        what = wd.over_text(r, now)
+        out.append(sd.Row("red", r["name"], what, key=r["name"], tags=["시한 넘김"]))
+        if wd.mark_alerted(r["name"], now):
+            (alert or deadline_alert)(r["name"], what, (hubs or {}).get(r["name"], ""))
+    return out
+
+
+def deadline_alert(name: str, what: str, board: str) -> None:
+    """hub_report 경고 한 줄(봇 항목으로 옮겨짐). 현황판 진행 칸이 있으면 단계·남은 일을 붙임"""
+    import subprocess
+
+    lines = [f"작업 시한 넘김: {name}", f"- 무엇: {what}"]
+    lines += [ln for ln in board.splitlines() if ln.startswith(("- 지금 단계:", "- 남은 카드:", "- 최근 기록:", "- 막힌 이유:"))]
+    lines.append("- 조치: 이어갈지·시한을 늘릴지(work_deadline.py set --min N)·닫을지 정함. 자동으로 닫지 않음")
+    report = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py")
+    hub = name if name.startswith("feat-") else "main"
+    subprocess.run([sys.executable, report, "add", "--hub", hub, "--task", "없음", "--kind", "warn", "--text", "\n".join(lines)],
+                   capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+
+
 def status_sources(hubs: dict, now: float) -> list:
     """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
     return [("진행 스냅샷", snapshot_rows), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now)),
-            ("유기 코디네이터", lambda: abandoned_rows(now))]
+            ("유기 코디네이터", lambda: abandoned_rows(now)), ("작업 시한", lambda: overdue_rows(now, hubs))]
 
 
 def refresh_status(hubs: dict, now: "float | None" = None, sources=None) -> dict:

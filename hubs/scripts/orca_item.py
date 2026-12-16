@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 같은 폴더
 
 MAIN_BOT = "통합"
 DEADLINES = "orca-deadlines.json"  # 기한 있는 결정 {항목 id: {did, default, label, due, ws, hub}}
+WORK_PREFIX = "work:"  # 같은 파일의 작업 시한 줄(work_deadline.py). 결정 기한 처리에서 뺌
 WAITS = "orca-waits.json"  # 기한 없는 결정의 대기 경고 시각 {항목 id: {did, due, hub, text}}
 FAIL_BACKOFF_S = 1800  # 실패한 줄을 다시 시도하기까지 쉬는 시간
 FAIL_LIMIT = 2  # 같은 줄이 이만큼 실패하면 재시도를 접고 오너 확인 항목 1건
@@ -236,7 +237,7 @@ def due(now: float | None = None, name: str = DEADLINES) -> list:
             data = json.load(f)
     except (OSError, ValueError):
         return []
-    return [(iid, d) for iid, d in data.items() if d.get("due", 0) <= now]
+    return [(iid, d) for iid, d in data.items() if not iid.startswith(WORK_PREFIX) and d.get("due", 0) <= now]
 
 
 def expire(now: float | None = None) -> tuple:

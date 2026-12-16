@@ -11,7 +11,7 @@ ko() { FAIL=$((FAIL + 1)); echo "FAIL  $1 — $2"; }
 printf 'build\tclaude-sonnet-5-5,claude-opus-5-5\thigh\t-\t구현\nreview\tclaude-opus-5-5,claude-sonnet-5-5\thigh\t-\t리뷰\n' > "$SB/m.tsv"
 printf 'build\tclaude-haiku-5-5:low\t-\tclaude-opus-5-5:xhigh\nreview\tclaude-sonnet-5-5:medium\t-\t-\n' > "$SB/d.tsv"
 printf '#!/bin/sh\necho "$@" > "%s/args"\n' "$SB" > "$SB/orca"; chmod +x "$SB/orca"
-run() { LRM_ORCA="$SB/orca" LRM_MODELS="$SB/m.tsv" LRM_MODEL_DIFFICULTY="$SB/d.tsv" bash "$WS" "$@"; }
+run() { LRM_HUB_DIR="$SB/hub" LRM_ORCA="$SB/orca" LRM_MODELS="$SB/m.tsv" LRM_MODEL_DIFFICULTY="$SB/d.tsv" bash "$WS" "$@"; }
 
 run --role build --difficulty hard -- --spec "x y" --agent claude 2>/dev/null
 [ "$(head -1 "$SB/args")" = "orchestration worker-start --spec x y" ] && grep -q -- "--agent claude --model claude-opus-5-5 --effort xhigh" "$SB/args" && ok "hard → 표 모델로 worker-start" || ko "hard" "$(cat "$SB/args")"
@@ -22,6 +22,11 @@ grep -q -- "--model claude-opus-5-5 --effort medium" "$SB/args" && ok "검수: �
 grep -q "\[문서 게시\] .*Claude Docs" "$SB/args" && ok "spec 에 문서 게시 안내 붙음" || ko "게시 안내" "$(cat "$SB/args")"
 run --role build -- --spec "이미 [문서 게시] 있음" --agent claude 2>/dev/null
 [ "$(grep -c "문서 게시" "$SB/args")" = 1 ] && ok "안내 중복 없음" || ko "중복" "$(cat "$SB/args")"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=d["work:작업자 s"]; assert (r["kind"], r["min"]) == ("fix", 15), r' "$SB/hub/orca-deadlines.json" 2>/dev/null \
+  && ok "easy 작업자 시한 = 작은 수정 15분" || ko "시한" "$(cat "$SB/hub/orca-deadlines.json" 2>&1)"
+run --role build --deadline 30 -- --spec "긴 일" 2>/dev/null
+grep -q '"min": 30' "$SB/hub/orca-deadlines.json" && ok "--deadline 분 기록" || ko "--deadline" "$(cat "$SB/hub/orca-deadlines.json")"
+run --role build --deadline x -- --spec s >/dev/null 2>&1; [ $? = 2 ] && ok "--deadline 형식 오류 거부" || ko "--deadline 형식" "종료 코드"
 out=$(run --dry-run --role build --difficulty easy -- --spec "a b" 2>/dev/null)
 [[ "$out" == *"worker-start --spec "*"--model claude-haiku-5-5 --effort low"* ]] && ok "--dry-run 은 명령만 출력" || ko "dry-run" "$out"
 for bad in "--role build -- --spec s --model x" "--role build -- --spec s --effort=low" "--difficulty easy -- --spec s" "--role build" "--role build --difficulty extreme -- --spec s" "--role nope -- --spec s" "--spec s"; do
