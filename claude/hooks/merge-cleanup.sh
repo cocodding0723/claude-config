@@ -6,6 +6,7 @@
 CLEANUP="${LRM_PR_CLEANUP:-$HOME/.config/lrm-hubs/pr_merged_cleanup.sh}"
 # 병합 뒤 오너 승인 인용 한 줄(12-10 항목 555). 저장소의 hubs/scripts 를 훅 실제 위치 기준으로 찾음
 QUOTE="${LRM_APPROVAL_QUOTE:-$(dirname "$(perl -MCwd=realpath -e 'print realpath shift' "${BASH_SOURCE[0]}")")/../../hubs/scripts/approval_quote.py}"
+HOOK_LIB="$(dirname "$(perl -MCwd=realpath -e 'print realpath shift' "${BASH_SOURCE[0]}")")/lib"
 hook_input
 cmd=$(hj '.tool_input.command')
 printf '%s' "$cmd" | grep -Eq '(^|[[:space:];&|(])gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)' || exit 0
@@ -23,6 +24,8 @@ log="$STATE_DIR/logs/merge-cleanup.log"
   printf '%s\t%s#%s\tstart\n' "$(date '+%F %T')" "$repo" "$num" >> "$log"
   [ -f "$QUOTE" ] && [ -n "$line" ] && python3 "$QUOTE" "$repo#$num" --line "$line" >> "$log" 2>&1
   [ -x "$CLEANUP" ] && "$CLEANUP" "$repo#$num" --apply --quiet >> "$log" 2>&1
+  # claude-config 병합이면 설치본 체크아웃도 갱신(항목 774). 다른 저장소는 install_sync 가 건너뜀
+  "${LRM_INSTALL_SYNC:-$HOOK_LIB/install_sync.sh}" pull --repo "$repo" >> "$log" 2>&1
 ) </dev/null >/dev/null 2>&1 &
 disown 2>/dev/null
 exit 0

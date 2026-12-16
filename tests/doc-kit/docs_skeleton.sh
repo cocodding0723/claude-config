@@ -42,10 +42,50 @@ out=$(printf '%s' "$short" | run check --kind report -); rc=$?
 [ $rc = 1 ] && grep -q "3줄 요약이 1줄" <<<"$out" && ok "요약 3줄 미만 실패" || ko "요약 줄 수" "$out"
 
 md=$'## 3줄 요약\n\n1. a\n2. b\n3. c\n\n## 결정1\n\nx\n\n## 근거·용어\n\ny'
-printf '%s' "$md" | run check --kind decide - >/dev/null && ok "markdown 결정 요청 통과" || ko "markdown" "실패함"
+out=$(printf '%s' "$md" | run check --kind decide -); rc=$?
+[ $rc = 1 ] && grep -q "PUML 도식 0개" <<<"$out" && ok "도식 없는 결정 요청 실패" || ko "도식 없음" "$out"
+printf '%s\n\n도식 생략: 숫자 하나만 정하는 결정' "$md" | run check --kind decide - >/dev/null && ok "도식 생략 사유 있으면 통과" || ko "도식 생략" "실패함"
+printf '%s\n\n도식 생략:' "$md" | run check --kind decide - >/dev/null && ko "사유 없는 도식 생략" "통과함" || ok "사유 없는 도식 생략은 실패"
+printf '%s\n\n<paragraph><text>도식 생략:</text></paragraph><paragraph><text>다음 문단 글자</text></paragraph>' "$md" | run check --kind decide - >/dev/null && ko "다음 블록을 사유로 셈" "통과함" || ok "사유 없는 도식 생략 뒤 블록은 사유 아님"
+printf '%s\n\n<paragraph><text>도식 생략:</text><text> 숫자 하나만 정하는 결정</text></paragraph>' "$md" | run check --kind decide - >/dev/null && ok "한 문단 안 사유는 통과" || ko "한 문단 사유" "실패함"
+nop=$(sed "s/caption='게시 경로 · PUML'/caption='게시 경로'/" "$FIX/report_filled.xml")
+out=$(printf '%s' "$nop" | run check --kind report -); rc=$?
+[ $rc = 1 ] && grep -q "PUML 도식 0개" <<<"$out" && ok "PUML 표식 없는 embed(손 SVG)는 도식 아님" || ko "표식 없는 embed" "$out"
+mer=$(sed "s/caption='게시 경로 · PUML'/caption='게시 경로'/; s#</doc>#<codeBlock language='mermaid'>graph TD; A-->B</codeBlock><paragraph>흐름 그림은 HTML 판(/tmp/x.html)에 있다</paragraph></doc>#" "$FIX/report_filled.xml")
+printf '%s' "$mer" | run check --kind report - >/dev/null && ko "mermaid·로컬 경로" "통과함" || ok "mermaid·로컬 경로 안내는 도식 아님"
+P="$REPO/skills/doc-kit/scripts/puml_widget.py"; SVGF=$(mktemp -t pw).svg
+printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><defs/><style>x</style><g class="entity" data-qualified-name="Q"><rect x="1" y="1" width="80" height="30" fill="#F66" style="stroke:#181818;stroke-width:0.5;"/><text x="5" y="20" font-size="14" fill="#000" textLength="40">⚠️ {큐}</text></g><polygon points="1,1,2,2,3,1,1,1" fill="#181818"/></svg>' > "$SVGF"
+w=$(python3 -I "$P" x.puml --svg "$SVGF" --title "결론" --caption "이전 구조" --replace s.5 --text "## 구조") || ko "puml_widget" "종료 코드"
+printf '%s' "$w" | python3 -c "
+import json,sys
+b=json.load(sys.stdin)['batch']; c=b[0]['payload']['code']; op=b[1]['payload']['ops'][0]
+assert b[0]['engine']=='widget' and c.startswith('export default () => <svg viewBox=\'0 0 760 ')
+assert '<style' not in c and '<defs' not in c and '#' not in c.split('aria-label')[1].replace('&#','')
+assert \"data-claude-anchor='puml-x'\" in c and 'var(--cds-chart-status-critical)' in c and '&#123;' in c
+assert c.count('data-claude-text-id') == 2
+assert op['op']=='replace' and op['with']['blocks']['dia']['caption'].endswith('· PUML') and op['with']['from']['content'].startswith('## 구조')
+" && ok "puml_widget: 토큰 색·표식·금지 요소 제거·글자 이스케이프" || ko "puml_widget 출력" "$w"
+printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><a href="x"><text x="5" y="20" font-size="14">링크 요소</text></a><text x="5" y="60" font-size="14">Title</text><polygon points="1,1,2,2,3,1,1,1" fill="none" style="stroke:#181818;"/><rect x="0" y="0" width="8" height="8" fill="#000000" fill-opacity="0.00000"/><rect x="50" y="50" width="9" height="9" fill="#FFE7E7" style="stroke:none;"/><rect x="70" y="70" width="7" height="7" fill="#181818"/></svg>' > "$SVGF"
+w=$(python3 -I "$P" x.puml --svg "$SVGF" --title t --caption c)
+printf '%s' "$w" | python3 -c "
+import json,sys
+c=json.load(sys.stdin)['batch'][0]['payload']['code']
+assert '링크 요소' in c and c.count(\"data-claude-text-id='title'\") == 1
+assert \"<polygon points='1,1,2,2,3,1,1,1' fill='none' stroke=\" in c
+assert \"width='8'\" not in c and \"<rect x='50' y='50' width='9' height='9' fill='var(--cds-chart-status-critical)' fillOpacity='0.12'/>\" in c, c
+assert \"<rect x='70' y='70' width='7' height='7' fill='var(--cds-text-primary)'/>\" in c, c
+" && ok "puml_widget: 링크 요소 유지·속 빈 화살촉 유지·제목 ID 중복 없음" || ko "puml_widget 링크·화살촉" "$w"
+python3 -c "
+import sys; sys.path.insert(0, '$REPO/skills/doc-kit/scripts'); from puml_widget import tone
+got = {c: tone(c) for c in ('#FFE7E7', '#FFEBE9', '#E3F7E3', '#DAFBE1', '#FEFFDD', '#FFFFAA', '#FFA500', '#181818')}
+assert got == {'#FFE7E7': 'critical', '#FFEBE9': 'critical', '#E3F7E3': 'good', '#DAFBE1': 'good', '#FEFFDD': 'note', '#FFFFAA': 'note', '#FFA500': 'warning', '#181818': None}, got
+" && ok "puml_widget: 템플릿 옅은 강조색·메모색을 의미 색으로" || ko "puml_widget 색 판정" ""
+printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 100"><text x="5" y="20" font-size="13">넓음</text></svg>' > "$SVGF"
+python3 -I "$P" x.puml --svg "$SVGF" --title t --caption c >/dev/null 2>&1 && ko "넓은 도식" "통과함" || ok "puml_widget: 글자 10.5 미만이면 실패"
+rm -f "$SVGF"
 
 # 쉬운 말(12-16 항목 776): report·change 본문의 내부 기호는 실패, 참고 절 안은 허용, 요약 머리말 필수
-rep() { printf '## 3줄 요약\n\n1. 무엇: a\n2. 왜: b\n3. 할 일: %s\n\n## 🙋 결정\n\n없음\n\n## 일람표\n\nx\n\n## 구조\n\nx\n\n## 항목 상세\n\n%s\n\n## 참고\n\n%s\n' "$1" "$2" "$3"; }
+rep() { printf '## 3줄 요약\n\n1. 무엇: a\n2. 왜: b\n3. 할 일: %s\n\n## 🙋 결정\n\n없음\n\n## 일람표\n\nx\n\n## 구조\n\n도식 생략: 쉬운 말 검사용 입력\n\n## 항목 상세\n\n%s\n\n## 참고\n\n%s\n' "$1" "$2" "$3"; }
 rep 없음 "본문" "ctx_ab12 fixup P1 $(printf 'a%.0s' {1..40})" | run check --kind report - >/dev/null && ok "참고 절의 내부 기호는 허용" || ko "참고 허용" "실패함"
 for bad in "ctx_ab12 지시" "fixup 커밋" "P1 문제" "D-PRDRAFT 결정" "$(printf 'a%.0s' {1..40}) 커밋" "AAA BBB CCC DDD EEE FFF GGG 약어"; do
   out=$(rep 없음 "$bad" "" | run check --kind report -); rc=$?
@@ -53,7 +93,7 @@ for bad in "ctx_ab12 지시" "fixup 커밋" "P1 문제" "D-PRDRAFT 결정" "$(pr
 done
 out=$(rep 없음 x "" | sed 's/할 일: 없음/그냥 없음/' | run check --kind report -); rc=$?
 [ $rc = 1 ] && grep -q "머리말" <<<"$out" && ok "요약 셋째 줄 머리말 없으면 실패" || ko "요약 머리말" "$out"
-printf '%s' "$md" | run check --kind decide - >/dev/null && ok "decide 는 쉬운 말 머리말 검사 밖" || ko "decide 범위" "실패함"
+printf '%s\n\n도식 생략: 쉬운 말 검사용 입력' "$md" | run check --kind decide - >/dev/null && ok "decide 는 쉬운 말 머리말 검사 밖" || ko "decide 범위" "실패함"
 
 printf '\n통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

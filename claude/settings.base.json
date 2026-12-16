@@ -160,6 +160,12 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh ~/.claude/hooks/doc-publish-guard.sh",
+            "timeout": 30,
+            "statusMessage": "doc-publish-guard 검사 중"
+          },
+          {
+            "type": "command",
             "command": "bash ~/.claude/hooks/poll-guard.sh pre",
             "timeout": 10,
             "statusMessage": "poll-guard 검사 중"
@@ -267,6 +273,17 @@
           {
             "type": "command",
             "command": "bash ~/.claude/hooks/docs-account-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Claude_Docs__batch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/docs_skeleton_guard.py",
+            "timeout": 10,
+            "statusMessage": "docs-skeleton-guard 검사 중"
           }
         ]
       }

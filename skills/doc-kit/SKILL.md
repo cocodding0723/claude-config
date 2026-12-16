@@ -36,7 +36,7 @@ description: 구조안·변경 해설·설계 기록(계획·계약·규약·명
 
 ### 형식
 
-- 사용자 검토용 문서는 **자체 완결 HTML** 이다. 기본은 한 파일·외부 요청 0건이다. 변경 문서·보고서·설계 기록·결정은 Claude Docs 비공개 문서로 올린다: `scripts/docs_skeleton.py new --kind change|report|record|decide --title 제목` 출력을 그대로 `batch` 에 넘기고, 절마다 pending 을 replace 로 채운 뒤 read 결과를 `docs_skeleton.py check --kind 종류` 로 통과시킨다. Artifact 도구가 있는 세션만 HTML 개요+상세 여러 장으로 올리고, 아티팩트가 허용하는 글꼴·CDN 만 쓴다.
+- 사용자 검토용 문서는 **자체 완결 HTML** 이다. 기본은 한 파일·외부 요청 0건이다. 변경 문서·보고서·설계 기록·결정은 Claude Docs 비공개 문서로 올린다: `scripts/docs_skeleton.py new --kind change|report|record|decide --title 제목` 출력을 그대로 `batch` 에 넘기고 → 절마다 pending 을 replace 로 채우고 → 도식 절은 `scripts/puml_widget.py 도식.puml --title 결론 --caption 대상 --file-id … --body-id … --replace <pending id> --text "## 절 제목"` 출력을 `batch` 에 넘긴 뒤 → read 결과를 `docs_skeleton.py check --kind 종류` 로 통과시킨다. Artifact 도구가 있는 세션만 HTML 개요+상세 여러 장으로 올리고, 아티팩트가 허용하는 글꼴·CDN 만 쓴다.
 - 저장소에 커밋되는 기술 문서(기록 유형)만 md 로 쓴다. 위치는 설정 `docs_dir` 또는 저장소 관례를 따른다.
 - 도식은 PUML 을 SVG 로 렌더해 내장한다. 원본 `.puml` 은 보존한다. ASCII 도식은 md 문서에서만 쓴다.
 
