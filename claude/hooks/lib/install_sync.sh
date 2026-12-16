@@ -17,9 +17,14 @@ br=$(git -C "$DIR" branch --show-current 2>/dev/null)
 pull() {
   [ "$br" = main ] || { note "갱신 안 함: 체크아웃 브랜치 ${br:-분리됨} — $DIR 에서 git switch main"; return; }
   lock="$STATE_DIR/install-sync.lock"
+  find "$lock" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null
   mkdir "$lock" 2>/dev/null || { note "갱신 건너뜀: 다른 갱신이 실행 중 ($lock)"; return; }
   old=$(git -C "$DIR" rev-parse HEAD)
-  if ! out=$(git -C "$DIR" pull --ff-only --autostash -q origin main 2>&1); then
+  git -C "$DIR" fetch -q origin main 2>/dev/null
+  both=$(comm -12 <(git -C "$DIR" diff --name-only HEAD | sort) <(git -C "$DIR" diff --name-only HEAD origin/main 2>/dev/null | sort) | tr '\n' ' ')
+  if [ -n "$both" ]; then
+    note "갱신 건너뜀: 로컬 수정과 겹치는 파일 ${both}— $DIR 에서 수정을 커밋하거나 되돌린 뒤 git pull --ff-only"
+  elif ! out=$(git -C "$DIR" pull --ff-only --autostash -q origin main 2>&1); then
     note "갱신 실패: $(printf '%s' "$out" | grep -v '^\s*$' | tail -1) — $DIR 에서 git status 확인 뒤 git pull --ff-only --autostash"
   elif [ -n "$(git -C "$DIR" ls-files -u)" ]; then
     note "갱신 뒤 로컬 수정 재적용 충돌: $(git -C "$DIR" ls-files -u | cut -f2 | sort -u | tr '\n' ' ')— 훅이 깨졌을 수 있음. $DIR 에서 충돌 해결 뒤 git stash list 의 수정분 확인"

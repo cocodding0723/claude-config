@@ -44,8 +44,10 @@ run2() { CLAUDE_CONFIG_CHECKOUT="$T/c2" CLAUDE_HOOKS_STATE="$T/s2" bash "$S" "$@
 mkdir -p "$T/s2"; mkdir "$T/s2/install-sync.lock"; run2 pull
 grep -q "갱신 건너뜀: 다른 갱신" "$T/s2/logs/install-sync.log" && ok "잠금 중이면 건너뜀" || ko "잠금" "$(cat "$T/s2/logs/install-sync.log")"
 rmdir "$T/s2/install-sync.lock"; : > "$T/s2/logs/install-sync.log"; run2 pull
-grep -q "재적용 충돌: f" "$T/s2/logs/install-sync.log" && ok "autostash 재적용 충돌은 충돌로 기록" || ko "충돌 기록" "$(cat "$T/s2/logs/install-sync.log")"
+grep -q "갱신 건너뜀: 로컬 수정과 겹치는 파일 f" "$T/s2/logs/install-sync.log" && [ "$(tail -1 "$T/c2/f")" = mine ] && ! grep -q '<<<<<<<' "$T/c2/f" && ok "들어올 변경과 겹치는 로컬 수정이면 pull 안 함(충돌 표식 없음)" || ko "충돌 기록" "$(cat "$T/s2/logs/install-sync.log")"
 [ ! -d "$T/s2/install-sync.lock" ] && ok "끝나면 잠금 해제" || ko "잠금 해제" ""
+mkdir "$T/s2/install-sync.lock"; touch -t 202001010000 "$T/s2/install-sync.lock"; : > "$T/s2/logs/install-sync.log"; run2 pull
+! grep -q "다른 갱신이 실행 중" "$T/s2/logs/install-sync.log" && [ ! -d "$T/s2/install-sync.lock" ] && ok "10분 넘은 잠금은 치우고 진행" || ko "낡은 잠금" "$(cat "$T/s2/logs/install-sync.log")"
 
 # merge-cleanup 이 병합 뒤 install_sync 를 저장소와 함께 부름
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho MERGED\n' > "$T/bin/gh"; printf '#!/bin/sh\necho "SYNC $*" >> "%s/calls"\n' "$T" > "$T/sync"; chmod +x "$T/bin/gh" "$T/sync"
