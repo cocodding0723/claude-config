@@ -50,7 +50,7 @@ class Deadline(unittest.TestCase):
             returncode = 0
 
         board = "- 지금 단계: " + "가" * 300 + "\n- 남은 카드: 9"
-        self.assertTrue(ip.deadline_alert("feat-a", "구현 시한", board, run=lambda c, **k: calls.append(c) or P()))
+        self.assertTrue(ip.deadline_alert({"name": "feat-a", "kind": "coord"}, "구현 시한", board, run=lambda c, **k: calls.append(c) or P()))
         text = calls[0][calls[0].index("--text") + 1]
         self.assertLessEqual(len(text.splitlines()), 3)
         self.assertLessEqual(len(text), 400)
@@ -65,16 +65,20 @@ class Deadline(unittest.TestCase):
             returncode, stderr = 2, "거부"
 
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertTrue(ip.deadline_alert("작업자 x", "시한", "", run=lambda c, **k: P()), "본문 거부는 되풀이하지 않음")
+            self.assertTrue(ip.deadline_alert({"name": "worker:ctx_1", "show": "작업자 x"}, "시한", "", run=lambda c, **k: P()), "본문 거부는 되풀이하지 않음")
         calls = []
 
         class Ok:
             returncode, stderr = 0, ""
 
-        ip.deadline_alert("작업자 docs/plan.html 상점 / 우편함", "구현 시한 60분 넘김(마감 10:00)", "- 지금 단계: 3 구현 hubs/x.py",
-                          run=lambda c, **k: calls.append(c) or Ok())
+        r = {"name": "worker:ctx_9", "kind": "fix", "hub": "feat-shop", "show": "작업자 docs/plan.html 상점 / 우편함"}
+        ip.deadline_alert(r, "구현 시한 60분 넘김(마감 10:00)", "- 지금 단계: 3 구현 hubs/x.py", run=lambda c, **k: calls.append(c) or Ok())
         body = calls[0][calls[0].index("--text") + 1]
-        hub_report.make_report("main", "없음", "warn", body, [])
+        self.assertEqual(calls[0][calls[0].index("--hub") + 1], "feat-shop", "작업자 알림은 띄운 허브 흐름으로")
+        hub_report.make_report("feat-shop", "없음", "warn", body, [])
+        cmd = body.splitlines()[-1].split("`")[1].split()
+        self.assertEqual(wd.main(cmd[1:-1] + ["5"]), 0, "알림의 늘리기 명령이 그대로 실행됨")
+        self.assertEqual([x["min"] for x in wd.rows() if x["name"] == "worker:ctx_9"], [5])
 
     def test_prune_closed_hub_and_stale_worker(self):
         wd.set_deadline("feat-open", "coord", 10, now=NOW)
@@ -112,7 +116,7 @@ class Deadline(unittest.TestCase):
         wd.set_deadline("feat-intake", "coord", 10, now=NOW)
         wd.set_deadline("worker:ctx_done", "fix", now=NOW)
         sent = []
-        res = ip.deadline_upkeep(NOW + 3600, {}, lambda now: {"feat-intake": "stage:intake"}, lambda: set(), lambda *a: sent.append(a[0]) or True)
+        res = ip.deadline_upkeep(NOW + 3600, {}, lambda now: {"feat-intake": "stage:intake"}, lambda: set(), lambda *a: sent.append(a[0]["name"]) or True)
         self.assertEqual((res["gone"], sent), (["worker:ctx_done"], ["feat-intake"]), "끝난 작업자는 알림 전에 지움")
 
     def test_hub_row_key_merges_with_other_hub_rows(self):

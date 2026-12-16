@@ -53,5 +53,6 @@ printf '%s\n' "$OUT"
 [ "$RC" = 0 ] || exit "$RC"
 ID=$(printf '%s' "$OUT" | grep -oE 'ctx_[0-9a-f]+' | head -1 || true)
 if [ -z "$ID" ]; then echo "경고: dispatch id 를 못 찾아 시한 기록 안 함" >&2
-else python3 "$HERE/work_deadline.py" set --name "worker:$ID" --show "작업자 ${SPEC_HEAD:-$ROLE}" --kind "$KIND" ${DEADLINE:+--min "$DEADLINE"} >&2 || echo "경고: 시한 기록 실패 — 작업자는 그대로 띄움" >&2
+else HUB_OF=$(basename "$PWD"); case "$HUB_OF" in feat-*) ;; *) HUB_OF="" ;; esac
+  python3 "$HERE/work_deadline.py" set --name "worker:$ID" ${HUB_OF:+--hub "$HUB_OF"} --show "작업자 ${SPEC_HEAD:-$ROLE}" --kind "$KIND" ${DEADLINE:+--min "$DEADLINE"} >&2 || echo "경고: 시한 기록 실패 — 작업자는 그대로 띄움" >&2
 fi

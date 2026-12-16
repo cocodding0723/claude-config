@@ -347,7 +347,7 @@ def deadline_alerts(now: float, hubs: "dict | None" = None, open_hubs=None, send
     for r in wd.overdue(now):
         if r.get("alerted") or (open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs):
             continue
-        if (send or deadline_alert)(r.get("show") or r["name"], wd.over_text(r), (hubs or {}).get(r["name"], "")) and wd.mark_alerted(r["name"], now):
+        if (send or deadline_alert)(r, wd.over_text(r), (hubs or {}).get(r.get("hub") or r["name"], "")) and wd.mark_alerted(r["name"], now):
             sent += 1
     return sent
 
@@ -360,16 +360,17 @@ def _code(text: str) -> str:
     return "`" + text.replace("`", "") + "`" if text else ""
 
 
-def deadline_alert(name: str, what: str, board: str, run=None) -> bool:
-    """hub_report 경고 3줄(봇 항목으로 옮겨짐). 보냈거나 본문 거부(종료 2, 다시 보내도 같음)면 True"""
+def deadline_alert(r: dict, what: str, board: str, run=None) -> bool:
+    """hub_report 경고 3줄(봇 항목으로 옮겨짐). 작업자는 띄운 feat- 허브 흐름으로. 보냈거나 본문 거부(종료 2, 다시 보내도 같음)면 True"""
     import subprocess
 
+    name = r["name"]
     stage = next((ln[2:] for ln in board.splitlines() if ln.startswith("- 지금 단계:")), "")
-    lines = [f"작업 시한 넘김: {_code(name[:60])} — {what}", _code(stage[:100]) or "단계 기록 없음",
-             "조치: 이어가기·시한 늘리기(work_deadline.py set --min N)·닫기 중 정함"]
+    lines = [f"작업 시한 넘김: {_code((r.get('show') or name)[:60])} — {what}", _code(stage[:100]) or "단계 기록 없음",
+             "조치: 이어가기·닫기, 또는 늘리기 " + _code(f"work_deadline.py set --name {name} --kind {r.get('kind', 'build')} --min N")]
     text = "\n".join(lines)[:ALERT_MAX]
     report = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py")
-    hub = name if name.startswith("feat-") else "main"
+    hub = r.get("hub") or (name if name.startswith("feat-") else "main")
     try:
         p = (run or subprocess.run)([sys.executable, report, "add", "--hub", hub, "--task", "없음", "--kind", "warn", "--text", text],
                                     capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)

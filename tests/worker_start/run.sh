@@ -36,6 +36,9 @@ LRM_HUB_DIR="$SB/hub" LRM_ORCA="$SB/orca-noid" LRM_MODELS="$SB/m.tsv" LRM_MODEL_
 LC_ALL=C LANG= run --role build -- --spec "$(printf '가나다라마바사아자차카타파하%.0s' 1 2 3 4 5)" >/dev/null 2>&1
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); want=("작업자 " + "가나다라마바사아자차카타파하" * 5)[:50]; assert [v for v in d.values() if v.get("show") == want], d' "$SB/hub/orca-deadlines.json" 2>/dev/null \
   && ok "C 로캘 긴 한글 spec 도 글자 단위로 잘라 기록" || ko "C 로캘" "$(tail -c 300 "$SB/hub/orca-deadlines.json")"
+mkdir -p "$SB/feat-shop" && (cd "$SB/feat-shop" && run --role build -- --spec "허브에서" >/dev/null 2>&1)
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert [v for v in d.values() if v.get("show") == "작업자 허브에서" and v.get("hub") == "feat-shop"], d' "$SB/hub/orca-deadlines.json" 2>/dev/null \
+  && ok "feat- 허브에서 띄운 작업자 시한은 그 허브로 알림" || ko "허브" "$(tail -c 300 "$SB/hub/orca-deadlines.json")"
 run --role build --deadline x -- --spec s >/dev/null 2>&1; [ $? = 2 ] && ok "--deadline 형식 오류 거부" || ko "--deadline 형식" "종료 코드"
 out=$(run --dry-run --role build --difficulty easy -- --spec "a b" 2>/dev/null)
 [[ "$out" == *"worker-start --spec "*"--model claude-haiku-5-5 --effort low"* ]] && ok "--dry-run 은 명령만 출력" || ko "dry-run" "$out"
