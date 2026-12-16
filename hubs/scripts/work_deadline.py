@@ -73,6 +73,7 @@ def set_deadline(name: str, kind: str, minutes: "int | None" = None, label: str 
         old = t.get(PREFIX + name) or {}
         if keep and old:
             return dict(old)
+        row["base"] = old.get("base") or old.get("min") or mins if old else mins  # 단계 기본 분. 늘리기는 이번 단계만
         for k in ("hub", "show", "stage"):  # 늘리기(--min 만 다시 set)가 소속·표시 이름을 지우지 않게
             if old.get(k) and k not in row:
                 row[k] = old[k]
@@ -119,7 +120,8 @@ def restage(stages: dict, now: float) -> list:
             if r.get("kind") != "coord" or hub not in stages:
                 continue
             if r.get("stage") and r["stage"] != stages[hub]:
-                r.update(start=now, due=now + r["min"] * 60)
+                base = r.get("base") or r["min"]
+                r.update(start=now, min=base, due=now + base * 60)
                 r.pop("alerted", None)
                 moved.append(hub)
             r["stage"] = stages[hub]
