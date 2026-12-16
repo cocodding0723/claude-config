@@ -105,6 +105,8 @@ class Status(Base):
         rows = ip.snapshot_rows(path)
         merged = sd.merge(rows + [sd.Row("red", "feat-a", "시한", key="feat-a")])
         self.assertNotIn("hub:feat-a:t:1f2e", [r.key for r in merged], "허브 빨강 줄이 있으면 같은 허브 진행 줄은 뺌")
+        kept = sd.merge([sd.Row("wait", "답 기다림", key="hub:feat-a:w", of="feat-a"), sd.Row("red", "feat-a", key="feat-a")])
+        self.assertEqual(len(kept), 2, "대기·막힘 이유는 남김")
         self.assertEqual([(r.section, r.key) for r in rows], [("decide", "d:1"), ("decide", "d:2"), ("doing", "hub:feat-a:t:1f2e"), ("doing", "hub:feat-a:b:9c0d"), ("block", "pr:o/r#1")])
 
     def test_snapshot_notes_and_age_go_to_notes(self):

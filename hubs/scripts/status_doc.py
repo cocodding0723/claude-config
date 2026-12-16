@@ -52,11 +52,12 @@ class Row:
 
 
 def merge(rows: list) -> list:
-    """같은 key 는 앞 칸(빨강 우선) 한 줄로. 빨강끼리는 사유·본문을 모아 붙임. 오너 결정 줄은 빨강과 겹쳐도 따로 남김"""
+    """같은 key 는 앞 칸(빨강 우선) 한 줄로. 빨강끼리는 사유·본문을 모아 붙임. 오너 결정 줄은 빨강과 겹쳐도 따로 남김.
+    소속(of) 허브가 빨강이면 그 허브의 진행 줄만 뺌(대기·막힘 이유는 남김)"""
     order = {k: i for i, k in enumerate(KEYS)}
     out, seen = [], {}
     for r in sorted(rows, key=lambda r: order.get(r.section, len(KEYS))):
-        if r.of and r.section != "decide" and getattr(seen.get(r.of), "section", "") == "red":
+        if r.of and r.section == "doing" and getattr(seen.get(r.of), "section", "") == "red":
             continue
         if r.key and r.key in seen:
             first = seen[r.key]
