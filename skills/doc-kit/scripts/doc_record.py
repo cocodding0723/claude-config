@@ -6,6 +6,7 @@ import os
 import re
 import time
 
+REV_RE = re.compile(r"<doc\b[^>]*\brev=['\"](\d+)|\"rev\"\s*:\s*(\d+)")
 KEY_RE = re.compile(r"artifact/([A-Za-z0-9_-]{8,})|\"slug\"\s*:\s*\"([0-9a-f-]{36})\"")
 
 
@@ -38,25 +39,43 @@ def _read(key, ext):
         return None
 
 
-def mark_write(ks):
-    for k in ks:
-        _write(k, ".write", {"at": time.time()})
+def rev(text):
+    """read·쓰기 응답의 문서 판 번호 중 가장 큰 것. 없으면 0"""
+    return max((int(a or b) for a, b in REV_RE.findall(text or "")), default=0)
 
 
-def save(ks, fails):
+def mark_write(ks, r=0):
     for k in ks:
-        _write(k, ".json", {"ok": not fails, "at": time.time(), "fails": fails[:6], "keys": ks})
+        _write(k, ".write", {"at": time.time(), "rev": r})
+
+
+def save(ks, fails, kind="change", r=0):
+    for k in ks:
+        _write(k, ".json", {"ok": not fails, "at": time.time(), "rev": r, "kind": kind, "fails": fails[:6], "keys": ks})
+
+
+def stale(rec, writes):
+    """검사한 판보다 뒤에 쓴 판이 있으면 True. 판 번호가 없으면 시각으로"""
+    for w in writes:
+        if w.get("rev") and rec.get("rev"):
+            if int(w["rev"]) > int(rec["rev"]):
+                return True
+        elif float(w.get("at") or 0) > float(rec.get("at") or 0):
+            return True
+    return False
 
 
 def why(key):
-    """통과면 ''. 기록 없음·실패·검사 뒤 수정은 사유"""
+    """통과면 ''. Claude Docs 도구로 쓴 적 없는 문서(HTML 아티팩트·다른 컴퓨터)는 기록을 요구하지 않음"""
     rec = _read(key, ".json")
     cmd = "docs_skeleton.py check --kind change <read 결과 파일>"
     if not rec:
-        return f"변경 문서 {key} 검사 기록 없음 — Claude Docs read 결과를 {cmd} 로 검사할 것"
+        return f"변경 문서 {key} 검사 기록 없음 — Claude Docs read 결과를 {cmd} 로 검사할 것" if _read(key, ".write") else ""
+    if rec.get("kind", "change") != "change":
+        return f"변경 문서 {key} 를 --kind {rec.get('kind')} 로 검사함 — {cmd}"
     if not rec.get("ok"):
         return f"변경 문서 {key} 검사 실패: " + " / ".join(rec.get("fails") or [])[:300]
-    last = max(float((_read(k, ".write") or {}).get("at") or 0) for k in rec.get("keys") or [key])
-    if last > float(rec.get("at") or 0):
-        return f"변경 문서 {key} 가 검사 뒤 수정됨 — 다시 read 해 {cmd} 로 검사할 것"
+    writes = [w for w in (_read(k, ".write") for k in rec.get("keys") or [key]) if w]
+    if stale(rec, writes):
+        return f"변경 문서 {key} 가 검사한 판 뒤에 수정됨 — 다시 read 해 {cmd} 로 검사할 것"
     return ""

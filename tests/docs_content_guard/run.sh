@@ -20,4 +20,7 @@ case "$out" in *puml_widget.py*) pass=$((pass + 1)); echo "PASS  거부 사유�
 jq -cn '{tool_name:"mcp__claude_ai_Claude_Docs__update", tool_input:{container:{kind:"project",id:"1c014704-79f5-42b9-a61f-b62d1fc6b0c8"}}, tool_response:{frame:{url:"https://claude.ai/artifact/4TaJYhqvaEyt45fiic2fUT"}}}' | python3 -I "$G" post
 [ -f "$DOC_CHECK_DIR/4TaJYhqvaEyt45fiic2fUT.write" ] && [ -f "$DOC_CHECK_DIR/1c014704-79f5-42b9-a61f-b62d1fc6b0c8.write" ] \
   && { pass=$((pass + 1)); echo "PASS  post: 주소·slug 로 수정 시각 기록"; } || { fail=$((fail + 1)); echo "FAIL  post 기록 — $(ls "$DOC_CHECK_DIR")"; }
+export DOC_CHECK_DIR=$(mktemp -d)
+jq -cn '{tool_name:"mcp__claude_ai_Claude_Docs__batch", tool_input:{container:{kind:"project",id:"1c014704-79f5-42b9-a61f-b62d1fc6b0c8"},batch:[{verb:"create",object:"utterance",payload:{}}]}, tool_response:{frame:{url:"https://claude.ai/artifact/4TaJYhqvaEyt45fiic2fUT"}}}' | python3 -I "$G" post
+[ -z "$(ls "$DOC_CHECK_DIR")" ] && { pass=$((pass + 1)); echo "PASS  post: 댓글만 다는 호출은 수정으로 안 셈"; } || { fail=$((fail + 1)); echo "FAIL  댓글 — $(ls "$DOC_CHECK_DIR")"; }
 echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]

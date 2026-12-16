@@ -33,12 +33,22 @@ def pre(d, skel):
                                              "permissionDecisionReason": why}}, ensure_ascii=False))
 
 
+def comment_only(ti):
+    """댓글(utterance)만 다루는 호출 — 본문이 안 바뀌므로 수정으로 안 셈"""
+    objs = [ti.get("object") or (ti.get("ref") or {}).get("object")]
+    if isinstance(ti.get("batch"), list) and ti["batch"]:
+        objs = [m.get("object") or (m.get("ref") or {}).get("object") for m in ti["batch"] if isinstance(m, dict)]
+    return bool(objs) and all(o == "utterance" for o in objs)
+
+
 def post(d, rec):
     ti = d.get("tool_input") or {}
+    if comment_only(ti):
+        return
     ids = [str((ti.get("container") or {}).get("id") or "")]
     text = json.dumps(d.get("tool_response") or "", ensure_ascii=False) + " " + " ".join(ids)
     ks = rec.keys(text) + [i for i in ids if len(i) == 36 and i.count("-") == 4]
-    rec.mark_write(sorted(set(ks)))
+    rec.mark_write(sorted(set(ks)), rec.rev(json.dumps(d.get("tool_response") or "")))
 
 
 def main():

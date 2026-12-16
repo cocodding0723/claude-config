@@ -57,8 +57,8 @@ NO_DIAGRAM_RE = re.compile(r"도식 생략:[ \t]*(\S.{4,})")
 PUML_CODE_RE = re.compile(r"language=['\"](?:plantuml|puml)['\"]|(?:^|CDATA\[)[ \t]*@startuml|```[ \t]*(?:plantuml|puml)\b", re.I | re.M)
 SHOT_RE = re.compile(r"<(?:image|img)\b[^>]*>|!\[[^\]]*\]\(blob/[^)]*\)|<embed\b[^>]*>", re.S)
 VIDEO_RE = re.compile(r"\[([^\]]*)\]\([^)\s]+\.(?:mp4|mov|webm|gif)\)|<[^>]*=['\"][^'\"]+\.(?:mp4|mov|webm|gif)['\"][^>]*>([^<]{0,80})", re.I)
-BEFORE_RE = re.compile(r"이전|전\b|전[·/ ]|before", re.I)
-AFTER_RE = re.compile(r"이후|[·/ ]후|^후|after", re.I)
+BEFORE_RE = re.compile(r"이전|(?<![가-힣])전(?![가-힣])|before", re.I)
+AFTER_RE = re.compile(r"이후|(?<![가-힣])후(?![가-힣])|after", re.I)
 RECORDING_RE = re.compile(r"녹화(?![ \t]*없음)")
 NO_SCREEN_RE = re.compile(r"화면 변경 없음:[ \t]*(\S.{4,})")
 
@@ -190,7 +190,7 @@ def main(argv=None):
         fails += plain_lang.fails(text, heads, summary_lines(text, heads))
     ks = doc_record.keys(frame(raw) + " ".join(a.doc or []))
     if ks:
-        doc_record.save(ks, fails)
+        doc_record.save(ks, fails, a.kind, doc_record.rev(text))
     for f in fails:
         print("FAIL  " + f)
     print(f"{'OK' if not fails else 'FAIL'}  {spec[a.kind]['name']} 검사 — 실패 {len(fails)}건")

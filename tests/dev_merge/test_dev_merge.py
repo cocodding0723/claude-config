@@ -60,6 +60,7 @@ class DocCheckTest(unittest.TestCase):
         self.assertIn("검사 실패", dm.why_not_merge(R, 1, ["--merge"], pr(body=body)))
 
     def test_unchecked_doc_blocks_ready(self):
+        self.rec.mark_write(["never-checked"])
         why = dm.why_not_ready(R, 1, pr(draft=True, body="변경 문서: https://claude.ai/artifact/never-checked"))
         self.assertIn("검사 기록 없음", why)
         self.assertIn("docs_skeleton.py check", why)
@@ -69,7 +70,13 @@ class DocCheckTest(unittest.TestCase):
         self.rec.save(["edited-1", "1c014704-79f5-42b9-a61f-b62d1fc6b0c8"], [])
         time.sleep(0.01)
         self.rec.mark_write(["1c014704-79f5-42b9-a61f-b62d1fc6b0c8"])
-        self.assertIn("검사 뒤 수정됨", dm.why_not_ready(R, 1, pr(draft=True, body="변경 문서: https://claude.ai/artifact/edited-1")))
+        self.assertIn("판 뒤에 수정됨", dm.why_not_ready(R, 1, pr(draft=True, body="변경 문서: https://claude.ai/artifact/edited-1")))
+
+    def test_body_link_wins_over_old_comment(self):
+        self.rec.save(["bad-old-1"], ["화면 캡처 전 없음"])
+        info = pr(draft=True, body="변경 문서: https://claude.ai/artifact/abc-123", comments=["변경 문서: https://claude.ai/artifact/bad-old-1"])
+        self.assertEqual(dm.doc_check_why(info), "")
+        self.assertIn("bad-old-1", dm.doc_check_why(pr(body="", comments=["변경 문서: https://claude.ai/artifact/bad-old-1"])))
 
     def test_no_link_at_ready_not_checked(self):
         self.assertEqual(dm.doc_check_why(pr(body="본문")), "")

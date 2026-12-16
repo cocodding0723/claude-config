@@ -389,8 +389,12 @@ def doc_why(info, repo=""):
 
 
 def doc_links(info):
-    texts = [info.get("body") or ""] + [c.get("body") or "" for c in info.get("comments") or []]
-    return [m.rsplit("/", 1)[-1] for t in texts for l in t.splitlines() if "변경 문서" in l for m in DOC_LINK.findall(l)]
+    """본문의 '변경 문서' 링크, 없으면 가장 최근 댓글의 것(교체된 옛 링크·인용은 보지 않음)"""
+    for t in [info.get("body") or ""] + [c.get("body") or "" for c in reversed(info.get("comments") or [])]:
+        got = [m.rsplit("/", 1)[-1] for l in t.splitlines() if "변경 문서" in l for m in DOC_LINK.findall(l)]
+        if got:
+            return got
+    return []
 
 
 def doc_check_why(info):

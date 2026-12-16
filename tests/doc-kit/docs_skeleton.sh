@@ -117,17 +117,27 @@ R="$REPO/skills/doc-kit/scripts"
 why() { python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d;print(d.why('$1'))"; }
 [ -z "$(why 4TaJYhqvaEyt45fiic2fUT)" ] && ok "read 응답 frame 으로 통과 기록" || ko "통과 기록" "$(why 4TaJYhqvaEyt45fiic2fUT)"
 python3 -I -c "import sys,time;sys.path.insert(0,'$R');import doc_record as d;time.sleep(0.01);d.mark_write(['1c014704-79f5-42b9-a61f-b62d1fc6b0c8'])"
-grep -q "검사 뒤 수정됨" <<<"$(why 4TaJYhqvaEyt45fiic2fUT)" && ok "slug 로 수정 표시되면 주소 키도 재검사 요구" || ko "수정 뒤" "$(why 4TaJYhqvaEyt45fiic2fUT)"
+grep -q "판 뒤에 수정됨" <<<"$(why 4TaJYhqvaEyt45fiic2fUT)" && ok "slug 로 수정 표시되면 주소 키도 재검사 요구" || ko "수정 뒤" "$(why 4TaJYhqvaEyt45fiic2fUT)"
 chg "" | run check --kind change --doc https://claude.ai/artifact/4TaJYhqvaEyt45fiic2fUT - >/dev/null
 grep -q "검사 실패" <<<"$(why 4TaJYhqvaEyt45fiic2fUT)" && ok "--doc 로 실패 기록" || ko "실패 기록" "$(why 4TaJYhqvaEyt45fiic2fUT)"
-grep -q "기록 없음" <<<"$(why zzzzzzzzzzzz)" && ok "기록 없는 문서는 사유" || ko "기록 없음" ""
+[ -z "$(why zzzzzzzzzzzz)" ] && ok "Claude Docs 로 안 쓴 문서(HTML 아티팩트)는 기록 요구 없음" || ko "HTML 예외" "$(why zzzzzzzzzzzz)"
+python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d;d.mark_write(['wrotebutnocheck'])"
+grep -q "기록 없음" <<<"$(why wrotebutnocheck)" && ok "Claude Docs 로 쓴 문서는 기록 없으면 사유" || ko "기록 없음" "$(why wrotebutnocheck)"
+python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d;d.save(['revdoc0001'],[],'change',7);d.mark_write(['revdoc0001'],9)"
+python3 -I -c "import sys,time;sys.path.insert(0,'$R');import doc_record as d;time.sleep(0.01);d.save(['revdoc0001'],[],'change',7)"
+grep -q "판 뒤에 수정됨" <<<"$(why revdoc0001)" && ok "수정 전 read 파일로 재검사해도 판 번호로 거부" || ko "판 번호" "$(why revdoc0001)"
+python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d;d.save(['kinddoc001'],[],'record',3)"
+grep -q "kind record" <<<"$(why kinddoc001)" && ok "다른 종류로 검사한 기록은 불인정" || ko "종류" "$(why kinddoc001)"
+[ "$(python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d;print(d.rev(\"<doc node='a' rev='12'>\"))")" = 12 ] && ok "read XML 의 판 번호" || ko "판 번호 읽기" ""
 
 # 오너 점검(12-16 항목 792): 커밋 범위·해시 나열·로컬 경로·세션 ID·빈 칸·영상 없는 녹화
-for bad in "origin/dev..HEAD 범위" "a1b2c3d e4f5a6b 커밋" "/Users/me/x.md 파일" "~/.scratch/a 파일" "orca_session_id:e7ba 세션" "스모크 — 진행 중" "결과 미정" $'결과\n\n?'; do
+for bad in "origin/dev..HEAD 범위" "a1b2c3d e4f5a6b 커밋" "/Users/me/x.md 파일" "~/.scratch/a 파일" "orca_session_id:e7ba 세션" "스모크 — 진행 중" "결과: 미정" $'결과\n\n?'; do
   out=$(rep 없음 "$bad" "" | run check --kind report -); rc=$?
   [ $rc = 1 ] && grep -Eq "쉬운 말|빈 칸" <<<"$out" && ok "본문 거부: ${bad:0:14}" || ko "본문 거부 ${bad:0:14}" "$out"
 done
 rep 없음 "결정할 것: A 로 할까?" "" | run check --kind report - >/dev/null && ok "문장 속 물음표는 통과" || ko "문장 물음표" "실패함"
+rep 없음 "전투 진행 중 앱을 내리면 보상이 사라지던 문제" "" | run check --kind report - >/dev/null && ok "문장 속 '진행 중'은 통과" || ko "문장 진행 중" "실패함"
+expect_change "'버전'은 이전 캡처 아님" "![새 버전 이후 화면](blob/a)" fail "화면 캡처 전 없음"
 out=$(rep 없음 "에디터 녹화로 확인" "" | run check --kind report -); rc=$?
 [ $rc = 1 ] && grep -q "영상이 없음" <<<"$out" && ok "영상 없는 녹화 언급 실패" || ko "녹화 언급" "$out"
 rep 없음 "[에디터 녹화](https://x.test/a.mp4)" "" | run check --kind report - >/dev/null && ok "녹화 영상 링크 있으면 통과" || ko "녹화 링크" "실패함"
