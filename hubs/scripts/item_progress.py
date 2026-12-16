@@ -313,12 +313,17 @@ def deadline_alerts(now: float, hubs: "dict | None" = None, open_hubs=None, send
 ALERT_MAX = 380  # hub_report warn 상한(3줄·400자)
 
 
+def _code(text: str) -> str:
+    """hub_report 가 경로·' / ' 를 거부하지 않게 인라인 코드로"""
+    return "`" + text.replace("`", "") + "`" if text else ""
+
+
 def deadline_alert(name: str, what: str, board: str, run=None) -> bool:
-    """hub_report 경고 3줄(봇 항목으로 옮겨짐). 종료 코드 0 이면 True"""
+    """hub_report 경고 3줄(봇 항목으로 옮겨짐). 보냈거나 본문 거부(종료 2, 다시 보내도 같음)면 True"""
     import subprocess
 
     stage = next((ln[2:] for ln in board.splitlines() if ln.startswith("- 지금 단계:")), "")
-    lines = [f"작업 시한 넘김: {name} — {what}"[:120], (stage or "단계 기록 없음")[:120],
+    lines = [f"작업 시한 넘김: {_code(name[:60])} — {what}", _code(stage[:100]) or "단계 기록 없음",
              "조치: 이어가기·시한 늘리기(work_deadline.py set --min N)·닫기 중 정함"]
     text = "\n".join(lines)[:ALERT_MAX]
     report = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hub_report.py")
@@ -328,7 +333,9 @@ def deadline_alert(name: str, what: str, board: str, run=None) -> bool:
                                     capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return False
-    return p.returncode == 0
+    if p.returncode == 2:
+        print(f"시한 알림 거부(다시 보내지 않음): {name} — {(p.stderr or '').strip()[:160]}", file=sys.stderr)
+    return p.returncode in (0, 2)
 
 
 def status_sources(hubs: dict, now: float) -> list:

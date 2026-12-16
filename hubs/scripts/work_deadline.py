@@ -26,6 +26,7 @@ FILE = "orca-deadlines.json"
 PREFIX = "work:"
 DEFAULT_MIN = {"fix": 15, "build": 60, "coord": 60}
 WORKER = "worker:"  # 작업자 시한 이름 머리. 뒤는 dispatch id
+WORKER_FRESH_S = 90  # 작업자 목록은 실시간 조회. 기록과 조회 사이 틈만
 FRESH_S = 15 * 60  # 작업판 캐시 최대 나이(10분)보다 넉넉히
 STALE_H = 6  # 작업자 시한 정리: 완료 신호가 없어 마감 뒤 이 시간이 지나면 지움
 KIND_LABEL = {"fix": "작은 수정", "build": "구현", "coord": "코디네이터 단계"}
@@ -131,7 +132,7 @@ def prune(now: float, open_hubs=None, live_workers=None) -> list:
             ended = worker and live_workers is not None and name[len(WORKER):] not in live_workers
             stale = (not name.startswith("feat-") and not (worker and live_workers is not None)
                      and r.get("due", now) + STALE_H * 3600 <= now)
-            fresh = r.get("start", 0) > now - FRESH_S  # 목록 조회(캐시 포함) 뒤 새로 생긴 줄은 그 목록에 없을 수 있음
+            fresh = r.get("start", 0) > now - (WORKER_FRESH_S if worker else FRESH_S)  # 목록 조회(캐시 포함) 뒤 새로 생긴 줄은 그 목록에 없을 수 있음
             closed = (closed or ended) and not fresh
             if closed or stale:
                 gone.append(t.pop(k)["name"])

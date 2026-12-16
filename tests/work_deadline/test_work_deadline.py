@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -53,6 +55,27 @@ class Deadline(unittest.TestCase):
         self.assertLessEqual(len(text.splitlines()), 3)
         self.assertLessEqual(len(text), 400)
 
+    def test_alert_wraps_paths_and_stops_on_reject(self):
+        import hub_report
+
+        text = ip._code("docs/plan.html 상점 / 우편함")
+        self.assertEqual(text, "`docs/plan.html 상점 / 우편함`")
+
+        class P:
+            returncode, stderr = 2, "거부"
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(ip.deadline_alert("작업자 x", "시한", "", run=lambda c, **k: P()), "본문 거부는 되풀이하지 않음")
+        calls = []
+
+        class Ok:
+            returncode, stderr = 0, ""
+
+        ip.deadline_alert("작업자 docs/plan.html 상점 / 우편함", "구현 시한 60분 넘김(마감 10:00)", "- 지금 단계: 3 구현 hubs/x.py",
+                          run=lambda c, **k: calls.append(c) or Ok())
+        body = calls[0][calls[0].index("--text") + 1]
+        hub_report.make_report("main", "없음", "warn", body, [])
+
     def test_prune_closed_hub_and_stale_worker(self):
         wd.set_deadline("feat-open", "coord", 10, now=NOW)
         wd.set_deadline("feat-gone", "coord", 10, now=NOW)
@@ -72,7 +95,7 @@ class Deadline(unittest.TestCase):
         wd.set_deadline("worker:ctx_live", "fix", now=NOW)
         wd.set_deadline("worker:ctx_done", "fix", now=NOW)
         self.assertEqual(wd.prune(NOW + 60, None, set()), [], "조회 뒤 막 생긴 줄은 목록에 없어도 둠")
-        self.assertEqual(wd.prune(NOW + 1800, None, {"ctx_live"}), ["worker:ctx_done"])
+        self.assertEqual(wd.prune(NOW + 180, None, {"ctx_live"}), ["worker:ctx_done"], "짧은 시한 작업자도 넘기기 전에 정리")
         self.assertEqual(wd.prune(NOW + 1800, None, None), [], "목록을 못 읽으면 마감 전 작업자는 둠")
         self.assertEqual(wd.prune(NOW + 10 * 3600, None, {"ctx_live"}), [], "살아 있다고 확인된 작업자는 오래돼도 둠")
         self.assertEqual(wd.prune(NOW + 10 * 3600, None, None), ["worker:ctx_live"], "목록을 못 읽으면 마감 + 6시간 뒤 정리")
