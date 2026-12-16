@@ -35,6 +35,7 @@ import status_doc as sd  # noqa: E402
 
 QUEUE = "orca-progress.json"  # {항목 번호: {epic, hub, block, hash, written}}
 STATUS = "orca-status.json"  # 현황 문서 {text, hash, written, at}
+NOTED = ("진행 스냅샷", "오늘 병합")  # 줄과 함께 문서 메모를 남기는 원료
 SNAP_OLD_S = 10 * 60  # panel_collect 90초 주기의 여러 배. 넘으면 낡은 스냅샷 메모
 SNAPSHOT = "progress.json"  # progress_collect 스냅샷(panel_collect 가 90초마다). 3.10 전용 모듈이라 파일만 읽음
 SNAP_SKIP = ("장부",)  # 개인 장부 줄은 현황 문서에서 뺌
@@ -202,33 +203,59 @@ def board_rows(hubs: dict) -> list:
     return rows
 
 
-def merged_today(now: float, run=None) -> list:
+def merged_today(now: float, run=None, notes: "list | None" = None) -> list:
     """오늘 병합된 내 PR(오늘 끝남). gh 조회는 MERGED_TTL_S 동안 캐시"""
     local = datetime.fromtimestamp(now).astimezone()
     day = local.strftime("%Y-%m-%d")
     since = local.strftime("%Y-%m-%dT00:00:00%z")
     since = since[:-2] + ":" + since[-2:]
     path = os.path.join(item_relay.hub_dir(), MERGED)
+
+    def done(rs):
+        return [sd.Row("done", r["name"], link=r["link"], key=r["key"]) for r in rs]
+
+    old = None
     try:
         with open(path, encoding="utf-8") as f:
             cache = json.load(f)
-        if cache.get("day") == day and now - cache.get("at", 0) < MERGED_TTL_S:
-            return [sd.Row("done", r["name"], link=r["link"], key=r["key"]) for r in cache["rows"]]
+        if cache.get("day") == day:
+            old = cache["rows"]
+            if now - cache.get("at", 0) < MERGED_TTL_S:
+                return done(old)
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    import subprocess
-
-    gh = os.environ.get("LRM_DIGEST_GH") or "gh"
-    p = (run or subprocess.run)([gh, "search", "prs", "--author", "@me", "--merged-at", f">={since}", "--json", "number,title,url,repository", "--limit", "50"],
-                                capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
-    if p.returncode != 0:
-        raise RuntimeError((p.stderr or "gh 실패").strip()[:120])
-    rows = [{"name": f"PR {pr['repository']['name']}#{pr['number']} {pr['title']}", "link": pr["url"],
-             "key": f"pr:{pr['repository']['nameWithOwner']}#{pr['number']}"} for pr in json.loads(p.stdout or "[]")]
+    try:
+        rows = _merged_query(since, run)
+    except (OSError, RuntimeError, ValueError) as err:
+        if old is None:
+            raise
+        if notes is not None:
+            notes.append(f"오늘 병합: 조회 실패로 이전 값 — {str(err)[:80]}")
+        return done(old)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump({"at": now, "day": day, "rows": rows}, f, ensure_ascii=False)
     os.replace(path + ".tmp", path)
-    return [sd.Row("done", r["name"], link=r["link"], key=r["key"]) for r in rows]
+    return done(rows)
+
+
+def _gh() -> str:
+    try:
+        import progress_collect
+
+        return progress_collect.gh_bin()
+    except ImportError:
+        return os.environ.get("LRM_DIGEST_GH") or "gh"
+
+
+def _merged_query(since: str, run=None) -> list:
+    import subprocess
+
+    p = (run or subprocess.run)([_gh(), "search", "prs", "--author", "@me", "--merged-at", f">={since}", "--json", "number,title,url,repository", "--limit", "50"],
+                                capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    if p.returncode != 0:
+        raise RuntimeError((p.stderr or "gh 실패").strip()[:120])
+    return [{"name": f"PR {pr['repository']['name']}#{pr['number']} {pr['title']}", "link": pr["url"],
+             "key": f"pr:{pr['repository']['nameWithOwner']}#{pr['number']}"} for pr in json.loads(p.stdout or "[]")]
 
 
 def coord_list(now: float) -> list:
@@ -340,7 +367,7 @@ def deadline_alert(name: str, what: str, board: str, run=None) -> bool:
 
 def status_sources(hubs: dict, now: float) -> list:
     """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
-    return [("진행 스냅샷", lambda notes: snapshot_rows("", notes, now)), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now)),
+    return [("진행 스냅샷", lambda notes: snapshot_rows("", notes, now)), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda notes: merged_today(now, notes=notes)),
             ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now)), ("스프린트", sprint_rows)]
 
 
@@ -353,14 +380,22 @@ def open_feature_hubs(now: float) -> dict:
             for e in epics if e.get("status") != "closed"}
 
 
-def live_dispatches() -> set:
-    """아직 끝나지 않은 작업자 dispatch id. 조회 실패는 RuntimeError"""
+def live_dispatches(fetch=None, pages: int = 10) -> set:
+    """아직 끝나지 않은 작업자 dispatch id. 끝까지 못 읽으면(실패·쪽 상한) RuntimeError — 잘린 목록으로 정리하지 않게"""
     import stall_watch
 
-    rows = stall_watch.list_workers("active", 5)
-    if rows is None:
-        raise RuntimeError("worker-list 조회 실패")
-    return {w.get("dispatchId") for w in rows if w.get("dispatchStatus") in stall_watch.RUNNING_TASK}
+    fetch = fetch or stall_watch.orca_json
+    out, cursor = set(), None
+    for _ in range(pages):
+        res = fetch(["orchestration", "worker-list", "--json", "--full", "--terminal-state", "active", "--limit", "100"] + (["--cursor", cursor] if cursor else []))
+        if res is None or not isinstance(res.get("workers"), list):
+            raise RuntimeError("worker-list 조회 실패")
+        out |= {w.get("dispatchId") for w in res["workers"] if isinstance(w, dict) and w.get("dispatchStatus") in stall_watch.RUNNING_TASK}
+        page = res.get("page") or {}
+        cursor = page.get("nextCursor") or res.get("nextCursor")
+        if not cursor:
+            return out
+    raise RuntimeError(f"worker-list 조회 불완전(쪽 상한 {pages})")
 
 
 def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=None) -> dict:
@@ -399,7 +434,7 @@ def refresh_status(hubs: dict, now: "float | None" = None, sources=None) -> dict
             notes.append(f"작업 시한 정리 못 함: {type(err).__name__} {str(err)[:80]}")
     for name, fn in sources if sources is not None else status_sources(hubs, now):
         try:
-            rows += fn(notes) if name == "진행 스냅샷" else fn()
+            rows += fn(notes) if name in NOTED else fn()
         except Exception as err:  # noqa: BLE001 — 원료 하나의 실패가 문서 전체를 막지 않게
             notes.append(f"{name} 못 읽음: {type(err).__name__} {str(err)[:80]}")
     text = sd.render(rows, datetime.fromtimestamp(now).strftime("%m-%d %H:%M"), tuple(notes))

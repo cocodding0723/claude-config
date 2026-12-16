@@ -98,6 +98,27 @@ class Status(Base):
         ip.snapshot_rows(path, notes, 1000 + 60)
         self.assertEqual(len(notes), 1)
 
+    def test_merged_today_keeps_cache_on_gh_failure(self):
+        class Ok:
+            returncode, stdout, stderr = 0, json.dumps([{"number": 1, "title": "t", "url": "u", "repository": {"name": "r", "nameWithOwner": "o/r"}}]), ""
+
+        class Bad:
+            returncode, stdout, stderr = 1, "", "rate limit"
+
+        now = 1_800_000_000.0
+        self.assertEqual(len(ip.merged_today(now, run=lambda c, **k: Ok())), 1)
+        notes = []
+        rows = ip.merged_today(now + ip.MERGED_TTL_S + 1, run=lambda c, **k: Bad(), notes=notes)
+        self.assertEqual(([r.key for r in rows], len(notes)), (["pr:o/r#1"], 1))
+
+    def test_live_dispatches_follows_page_cursor_and_refuses_partial(self):
+        pages = [{"workers": [{"dispatchId": "ctx_a", "dispatchStatus": "running"}], "page": {"nextCursor": "c2"}},
+                 {"workers": [{"dispatchId": "ctx_b", "dispatchStatus": "dispatched"}, {"dispatchId": "ctx_c", "dispatchStatus": "completed"}], "page": {}}]
+        it = iter(pages)
+        self.assertEqual(ip.live_dispatches(lambda a: next(it)), {"ctx_a", "ctx_b"})
+        with self.assertRaises(RuntimeError):
+            ip.live_dispatches(lambda a: pages[0], pages=3)
+
     def test_merge_keeps_decide_and_joins_red_text(self):
         rows = sd.merge([sd.Row("decide", "feat-a", "답 필요", key="feat-a"), sd.Row("red", "feat-a", "시한", key="feat-a", tags=["시한 넘김"]),
                          sd.Row("red", "feat-a", "역전", key="feat-a", tags=["순위 역전"])])
