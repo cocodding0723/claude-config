@@ -1,4 +1,4 @@
-"""PreToolUse(Bash): orca bot item comment|reply --file, orca artifacts share|update 로 올리는 .html 을 doc-kit check.py 로 검사해 실패면 거부.
+"""PreToolUse(Bash·claude-artifacts publish_files|publish_version): orca bot item comment|reply --file, orca artifacts share|update, 아티팩트 도구로 올리는 .html 을 doc-kit check.py 로 검사해 실패면 거부.
 doc-kit 을 거치지 않은 손 HTML 이 그대로 게시되던 사고(12-16 항목 774). 문서가 아닌 HTML 은 <meta name="doc-kit-not-doc" content="사유">.
 실행 실패·파일 없음은 통과(게시 자체를 막지 않음)."""
 import json
@@ -103,10 +103,45 @@ def verdict(path, cwd):
     return [l[2:] for l in lines if l.startswith("- ")][:6] or lines[:6]
 
 
+def mcp_targets(d):
+    """claude-artifacts publish_files·publish_version 이 올리는 HTML (표시 이름, 파일 경로). 내용으로 온 것은 임시 파일로"""
+    name, ti = str(d.get("tool_name") or ""), d.get("tool_input") or {}
+    if name.endswith("__publish_files"):
+        return [(f.get("as") or f.get("path"), f.get("path")) for f in ti.get("files") or []
+                if isinstance(f, dict) and str(f.get("as") or f.get("path") or "").lower().endswith((".html", ".htm")) and f.get("path")]
+    if name.endswith("__publish_version") and isinstance(ti.get("content"), str):
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".html")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(ti["content"])
+        return [("index.html", tmp)]
+    return []
+
+
+def deny(bad):
+    body = "\n".join(f"- {p}: " + " / ".join(w) for p, w in bad)
+    why = ("doc-kit 검사 실패 HTML 은 게시 불가 — doc-kit 스킬 절차로 다시 만든 뒤 "
+           f"`python3 {CHECK} <파일>` 통과를 확인하고 올릴 것. "
+           "독자·프로젝트를 바꿔 검사했다면 <meta name=\"doc-kit-audience\" content=\"개발자\">·<meta name=\"doc-kit-project\" content=\"이름\"> 를 넣는다. "
+           "문서가 아닌 HTML(퀴즈·게임·캡처 뷰어)은 <head> 에 <meta name=\"doc-kit-not-doc\" content=\"사유\"> 추가.\n" + body)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": why}}, ensure_ascii=False))
+
+
 def main():
     try:
         d = json.load(sys.stdin)
     except ValueError:
+        return
+    if "claude-artifacts__" in str(d.get("tool_name") or ""):
+        cwd = d.get("cwd") or os.getcwd()
+        targets = mcp_targets(d)
+        bad = [(shown, why) for shown, path in targets for why in [verdict(path, cwd)] if why]
+        if str(d.get("tool_name")).endswith("__publish_version"):
+            for _, path in targets:
+                os.remove(path)
+        if bad:
+            deny(bad)
         return
     cmd = (d.get("tool_input") or {}).get("command") or ""
     if "orca" not in cmd.lower() or ".htm" not in cmd:
@@ -125,15 +160,8 @@ def main():
             why = verdict(full, cwd)
             if why:
                 bad.append((p, why))
-    if not bad:
-        return
-    body = "\n".join(f"- {p}: " + " / ".join(w) for p, w in bad)
-    why = ("doc-kit 검사 실패 HTML 은 게시 불가 — doc-kit 스킬 절차로 다시 만든 뒤 "
-           f"`python3 {CHECK} <파일>` 통과를 확인하고 올릴 것. "
-           "독자·프로젝트를 바꿔 검사했다면 <meta name=\"doc-kit-audience\" content=\"개발자\">·<meta name=\"doc-kit-project\" content=\"이름\"> 를 넣는다. "
-           "문서가 아닌 HTML(퀴즈·게임·캡처 뷰어)은 <head> 에 <meta name=\"doc-kit-not-doc\" content=\"사유\"> 추가.\n" + body)
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                             "permissionDecisionReason": why}}, ensure_ascii=False))
+    if bad:
+        deny(bad)
 
 
 if __name__ == "__main__":

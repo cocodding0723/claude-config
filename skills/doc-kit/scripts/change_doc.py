@@ -5,6 +5,9 @@
 종료 코드: 0 성공, 1 check 실패(남은 작성 칸·빈 칸), 2 사용법·입력 오류.
 """
 import argparse, html, json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import content_check  # noqa: E402
+import docs_skeleton  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TPL = os.path.join(HERE, "..", "templates", "change")
@@ -435,12 +438,14 @@ def design(out, title, since):
         with open(since) as fp:
             sincehtml = f'  <section class="since"><h2>지난번 이후 바뀐 것</h2>{fp.read()}</section>'
     page = fill(tpl("design.html"), CSS=tpl("style.css"), TITLE=E(title), SEARCH=E(f"{title}. 구현 전 설계·구조 확인 한 장."),
-                H1=E(title), META="<span>설계·구조 확인</span>", SINCE=sincehtml)
+                H1=E(title), META=f"<span>{DESIGN_MARK}</span>", SINCE=sincehtml)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as fp:
         fp.write(page)
     return [out]
 
+
+DESIGN_MARK = "설계·구조 확인"  # design() 머리 표식. 구현 전 설계 문서는 화면 캡처 검사 밖
 
 # 녹화가 있어야 하는 변경: 프리팹·씬·셰이더·UI
 VIDEO_EXT = (".prefab", ".unity", ".shader", ".shadergraph", ".uxml", ".uss")
@@ -468,6 +473,12 @@ def check(paths):
         for sec in re.findall(r"<section[^>]*>\s*<h2>.*?</h2>\s*</section>", s, re.S):
             problems.append({"file": p, "problem": "내용 없는 칸: " + re.sub("<[^>]+>", "", sec)[:30].strip(), "fix": "내용 또는 \"없음 — 이유\""})
     texts = {p: open(p).read() for p in files}
+    for p, t in texts.items():
+        problems += [{"file": p, "problem": f, "fix": "고친 뒤 change_doc.py check 다시 실행"} for f in content_check.fails(t, "" if DESIGN_MARK in t else "change")]
+    joined = "\n".join(texts.values())
+    if files and DESIGN_MARK not in joined and not any(c in joined for c in ('class="todo"', "class='todo'")):
+        problems += [{"file": files[0], "problem": f, "fix": "캡처를 아티팩트 이미지 자산으로 올려 <img alt=\"이전 …\">·<img alt=\"이후 …\"> 로 넣는다"}
+                     for f in docs_skeleton.screen_fails(joined)]
     needs = [p for p, s in texts.items() if "data-needs-video" in s]
     if needs and not any("<video" in s for s in texts.values()):
         problems.append({"file": needs[0], "problem": "프리팹·셰이더·UI 가 바뀐 변경인데 녹화(<video>)가 없음",

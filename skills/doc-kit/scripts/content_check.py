@@ -1,0 +1,22 @@
+"""HTML 문서(아티팩트 게시본) 내용 검사 — Claude 문서 검사(docs_skeleton·plain_lang)와 같은 규칙(12-16 항목 792).
+PUML 코드 블록, (변경 문서) 화면 전·후 캡처, 영상 없는 녹화 언급, 본문 내부 기호·로컬 경로·빈 칸. 참고(<details>)·코드(<pre>) 안은 기호 검사 밖."""
+import re
+
+import docs_skeleton
+import plain_lang
+
+LANG_RE = re.compile(r"class=['\"][^'\"]*language-(?:plantuml|puml)\b", re.I)
+SKIP_RE = re.compile(r"<(script|style|pre|details)\b.*?</\1>", re.S | re.I)
+
+
+def fails(html, kind=""):
+    out = []
+    if docs_skeleton.PUML_CODE_RE.search(html) or LANG_RE.search(html):
+        out.append("PUML 이 코드 블록 글자로 들어 있음 — plantuml -tsvg 로 그린 SVG 를 넣는다")
+    if kind == "change":
+        out += docs_skeleton.screen_fails(html)
+    flat = docs_skeleton.flat(SKIP_RE.sub(" ", html))
+    if kind in docs_skeleton.PLAIN_KINDS and docs_skeleton.RECORDING_RE.search(flat) and not docs_skeleton.VIDEO_RE.search(html):
+        out.append("녹화를 말하지만 영상이 없음 — 녹화를 아티팩트 자산으로 올려 <video> 로 넣거나 '녹화 없음 — 이유'로")
+    body = plain_lang.URL.sub(" ", plain_lang.TAG.sub(" ", plain_lang.BLOCK_END.sub("\n", re.sub(r"</(p|li|td|th|h[1-6]|div)>", "\n", SKIP_RE.sub(" ", html)))))
+    return out + plain_lang.body_fails(body)

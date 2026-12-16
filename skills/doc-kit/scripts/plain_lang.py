@@ -37,10 +37,9 @@ def body_without_refs(text, heads):
     return URL.sub(" ", TAG.sub(" ", BLOCK_END.sub("\n", keep)))
 
 
-def fails(text, heads, summary):
-    """실패 문장 목록. heads=[(시작, 끝, 제목)], summary=3줄 요약 줄 목록 또는 None"""
+def body_fails(body):
+    """본문 글자의 내부 기호·해시 나열·빈 칸·약어. Claude 문서와 HTML 문서가 같이 씀"""
     out = []
-    body = body_without_refs(text, heads)
     for rx, name in CODES:
         m = rx.search(body)
         if m:
@@ -54,6 +53,12 @@ def fails(text, heads, summary):
     abbr = sorted({a for a in ABBR.findall(body) if a not in COMMON})
     if len(abbr) > ABBR_MAX:
         out.append(f"쉬운 말: 영어 약어 {len(abbr)}종({', '.join(abbr[:8])}…) — {ABBR_MAX}종 이하로, 처음 나올 때 풀어 쓴다")
+    return out
+
+
+def fails(text, heads, summary):
+    """실패 문장 목록. heads=[(시작, 끝, 제목)], summary=3줄 요약 줄 목록 또는 None"""
+    out = body_fails(body_without_refs(text, heads))
     if summary is None:
         out.append("쉬운 말: 3줄 요약 절 없음 — 무엇이 바뀌었나·왜·오너가 할 일 3줄")
     elif len(summary) >= 3:

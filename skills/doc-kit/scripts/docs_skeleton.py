@@ -54,9 +54,9 @@ TAG_RE = re.compile(r"<[^>]+>")
 EMBED_RE = re.compile(r"<embed\b[^>]*\bcaption=(['\"])(.*?)\1", re.S)
 PUML_MARK = "· PUML"
 NO_DIAGRAM_RE = re.compile(r"도식 생략:[ \t]*(\S.{4,})")
-PUML_CODE_RE = re.compile(r"language=['\"](?:plantuml|puml)['\"]|(?:^|CDATA\[)[ \t]*@startuml|```[ \t]*(?:plantuml|puml)\b", re.I | re.M)
+PUML_CODE_RE = re.compile(r"language=['\"](?:plantuml|puml)['\"]|(?:^|CDATA\[|>)[ \t]*@startuml|```[ \t]*(?:plantuml|puml)\b", re.I | re.M)
 SHOT_RE = re.compile(r"<(?:image|img)\b[^>]*>|!\[[^\]]*\]\(blob/[^)]*\)|<embed\b[^>]*>", re.S)
-VIDEO_RE = re.compile(r"\[([^\]]*)\]\([^)\s]+\.(?:mp4|mov|webm|gif)\)|<[^>]*=['\"][^'\"]+\.(?:mp4|mov|webm|gif)['\"][^>]*>([^<]{0,80})", re.I)
+VIDEO_RE = re.compile(r"\[([^\]]*)\]\([^)\s]+\.(?:mp4|mov|webm|gif)\)|<[^>]*=['\"][^'\"]+\.(?:mp4|mov|webm|gif)['\"][^>]*>([^<]{0,80})|<video\b[^>]*>(?:\s*<[^>]+>)*\s*([^<]{0,80})", re.I)
 BEFORE_RE = re.compile(r"이전|(?<![가-힣])전(?![가-힣])|before", re.I)
 AFTER_RE = re.compile(r"이후|(?<![가-힣])후(?![가-힣])|after", re.I)
 RECORDING_RE = re.compile(r"녹화(?![ \t]*없음)")
@@ -85,7 +85,7 @@ def shots(text):
         if tag.startswith("<embed") and not re.search(r"blob/|image|video", tag):
             continue
         out.append(" ".join(v for _, v in re.findall(r"(?:alt|caption|title|name)=(['\"])(.*?)\1", tag)))
-    out += [m.group(0) + " " + (m.group(1) or m.group(2) or "") for m in VIDEO_RE.finditer(text)]
+    out += [m.group(0) + " " + (m.group(1) or m.group(2) or m.group(3) or "") for m in VIDEO_RE.finditer(text)]
     return out
 
 

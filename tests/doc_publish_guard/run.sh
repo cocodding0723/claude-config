@@ -53,4 +53,17 @@ expect "옵션 값 뒤 파일도 검사" "orca artifacts share --title 보고서
 expect "cd 뒤 상대 경로를 cd 기준으로 검사" "cd sub && orca artifacts share only.html" deny
 out=$(DOC_KIT_CHECK="$T/crash.py" run "orca artifacts share bad.html"); case "$out" in *'"deny"'*) fail=$((fail + 1)); echo "FAIL  검사기 오류 — $out";; *) pass=$((pass + 1)); echo "PASS  검사기 자체 오류는 통과";; esac
 out=$(run "orca artifacts share bad.html"); case "$out" in *"doc-kit-not-doc"*"data-check=summary"*) pass=$((pass + 1)); echo "PASS  거부 사유에 실패 항목·예외 방법";; *) fail=$((fail + 1)); echo "FAIL  사유 — $out";; esac
+
+# 아티팩트 도구(claude-artifacts) 게시도 같은 검사(12-16 항목 792)
+L="$ROOT/claude/hooks/lib/doc_publish_guard.py"
+mcp() { # 이름 hook-json deny|allow
+  out=$(printf '%s' "$2" | python3 -I "$L"); case "$out" in *'"deny"'*) got=deny;; *) got=allow;; esac
+  if [ "$got" = "$3" ]; then pass=$((pass + 1)); echo "PASS  $1"; else fail=$((fail + 1)); echo "FAIL  $1 — 기대 $3, 실제 $got $out"; fi
+}
+mcp "publish_files 통과 문서 허용" "$(jq -cn --arg p "$T/design-ok.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$p}]}}')" allow
+mcp "publish_files 작성 칸 남은 문서 거부" "$(jq -cn --arg p "$T/design.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$p}]}}')" deny
+mcp "publish_version 손 HTML 거부" "$(jq -cn '{tool_name:"mcp__claude-artifacts__publish_version",tool_input:{content:"<!DOCTYPE html><p>손 문서</p>"}}')" deny
+mcp "publish_version 문서 아님 표식 허용" "$(jq -cn '{tool_name:"mcp__claude-artifacts__publish_version",tool_input:{content:"<!DOCTYPE html><head><meta name=\"doc-kit-not-doc\" content=\"퀴즈 게임 화면\"></head>"}}')" allow
+{ cat "$T/design-ok.html"; printf '<pre>@startuml\nA -> B\n@enduml</pre>'; } > "$T/design-puml.html"
+mcp "publish_files PUML 코드 블록 거부" "$(jq -cn --arg p "$T/design-puml.html" '{tool_name:"mcp__claude-artifacts__publish_files",tool_input:{files:[{as:"index.html",path:$p}]}}')" deny
 echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]

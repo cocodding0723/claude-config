@@ -294,6 +294,17 @@
         ]
       },
       {
+        "matcher": "mcp__claude-artifacts__(publish_files|publish_version)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/doc_publish_guard.py",
+            "timeout": 30,
+            "statusMessage": "doc-publish-guard 검사 중"
+          }
+        ]
+      },
+      {
         "matcher": "mcp__claude_ai_Claude_Docs__(batch|create|update)",
         "hooks": [
           {

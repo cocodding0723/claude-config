@@ -147,5 +147,12 @@ out=$(rep 없음 "에디터 녹화로 확인" "" | run check --kind report -); r
 rep 없음 "[에디터 녹화](https://x.test/a.mp4)" "" | run check --kind report - >/dev/null && ok "녹화 영상 링크 있으면 통과" || ko "녹화 링크" "실패함"
 rep 없음 "녹화 없음 — 화면 변경 없음" "" | run check --kind report - >/dev/null && ok "녹화 없음 사유는 통과" || ko "녹화 없음" "실패함"
 
+# HTML 게시본도 같은 규칙(content_check)
+cc() { python3 -I -c "import sys;sys.path.insert(0,'$R');import content_check as c;print('|'.join(c.fails(sys.stdin.read(),'$1')))"; }
+grep -q "화면 캡처" <<<"$(printf '<p>무엇: a</p>' | cc change)" && ok "HTML 변경 문서 캡처 없으면 실패" || ko "HTML 캡처" ""
+[ -z "$(printf '<img src="a.png" alt="이전 화면"><img src="b.png" alt="이후 화면">' | cc change)" ] && ok "HTML 이전·이후 img 통과" || ko "HTML img" "$(printf '<img alt="이전 화면"><img alt="이후 화면">' | cc change)"
+grep -q "로컬 경로" <<<"$(printf '<p>화면 변경 없음: 상수만 바뀜</p><p>/Users/me/a.md</p>' | cc change)" && ok "HTML 본문 로컬 경로 실패" || ko "HTML 경로" ""
+[ -z "$(printf '<p>화면 변경 없음: 상수만 바뀜</p><details><summary>참고</summary>/Users/me/a.md</details>' | cc change)" ] && ok "HTML 참고(details) 안 경로는 허용" || ko "HTML details" ""
+
 printf '\n통과 %d · 실패 %d\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
