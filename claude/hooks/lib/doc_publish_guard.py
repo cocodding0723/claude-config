@@ -11,14 +11,14 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECK = os.environ.get("DOC_KIT_CHECK") or os.path.normpath(os.path.join(HERE, "..", "..", "..", "skills", "doc-kit", "scripts", "check.py"))
 NOT_DOC = re.compile(r"<meta\s[^>]*name=[\"']doc-kit-not-doc[\"'][^>]*content=[\"']([^\"']{5,})[\"']", re.I)
-SEP = {";", "&&", "||", "|", "&"}
 KIND = re.compile(r"<meta\s[^>]*name=[\"']doc-kit-kind[\"'][^>]*content=[\"']보고서[\"']", re.I)
 FAILED = "❌ 검사 실패"
 
 
 def segments(cmd):
     try:
-        lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|\n")
+        lex = shlex.shlex(cmd.replace("\\\n", " "), posix=True, punctuation_chars=";&|\n")
+        lex.commenters = ""
         lex.whitespace_split = True
         lex.whitespace = " \t\r"
         toks = list(lex)
@@ -26,9 +26,7 @@ def segments(cmd):
         return []
     out, cur = [], []
     for t in toks:
-        if t == "\n":
-            t = ";"
-        if t in SEP:
+        if t and set(t) <= set(";&|\n"):
             out.append(cur)
             cur = []
         else:
