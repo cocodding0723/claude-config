@@ -53,11 +53,14 @@ class AbandonedTest(unittest.TestCase):
                 self.assertEqual(cw.live_status(), {})
                 with open(os.path.join(d, "sessions", "a.json"), "w") as f:
                     json.dump({"pid": os.getpid(), "sessionId": "s1", "status": "idle"}, f)
-                with open(os.path.join(d, "sessions", "b.json"), "w") as f:
+                with open(os.path.join(d, "sessions", "999999999.json"), "w") as f:
+                    f.write("{깨짐")
+                self.assertEqual(cw.live_status(strict=True), {"s1": "idle"}, "죽은 pid 의 깨진 파일은 무시")
+                with open(os.path.join(d, "sessions", f"{os.getpid()}.json"), "w") as f:
                     f.write("{깨짐")
                 with self.assertRaises(RuntimeError):
                     cw.live_status(strict=True)
-                os.unlink(os.path.join(d, "sessions", "b.json"))
+                os.unlink(os.path.join(d, "sessions", f"{os.getpid()}.json"))
                 self.assertEqual(cw.live_status(strict=True), {"s1": "idle"})
                 with mock.patch.object(cw.os, "kill", side_effect=PermissionError):
                     self.assertEqual(cw.live_status(strict=True), {}, "다른 사용자가 재사용한 pid 는 죽은 세션")

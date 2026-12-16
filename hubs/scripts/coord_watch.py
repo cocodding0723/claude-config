@@ -136,6 +136,14 @@ def last_talk(path: str) -> tuple:
     return last, said
 
 
+def _pid_alive(name: str) -> int:
+    try:
+        os.kill(int(name), 0)
+        return 1
+    except (ValueError, OSError):
+        return 0
+
+
 def live_status(strict: bool = False) -> dict:
     """{세션 id: 상태} 살아 있는 세션만. 등록부를 못 읽으면 빈 dict.
     strict 면 등록부 파일이 없거나 깨진 파일이 있을 때 RuntimeError(유기 판정을 하지 않게)"""
@@ -147,8 +155,10 @@ def live_status(strict: bool = False) -> dict:
                 with open(p, encoding="utf-8") as f:
                     s = json.load(f)
                 pid, sid = int(s["pid"]), s["sessionId"]
+            except FileNotFoundError:
+                continue  # 목록 뒤 세션이 끝나 파일이 지워짐
             except (OSError, ValueError, KeyError, TypeError):
-                broken += 1
+                broken += _pid_alive(os.path.basename(p)[:-len(".json")])  # 깨진 파일은 이름의 pid 가 살아 있을 때만 셈
                 continue
             try:
                 os.kill(pid, 0)
