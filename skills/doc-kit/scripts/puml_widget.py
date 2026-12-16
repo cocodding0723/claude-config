@@ -115,6 +115,8 @@ class Conv:
             a["fill"] = TINT
         elif ft in TONE:
             a["fill"], a["fillOpacity"] = TONE[ft], "0.12"
+        elif rgb(fill) and max(rgb(fill)) < 80:
+            a["fill"] = INK
         else:
             a["fill"] = "none"
         if stroke and stroke != "none":

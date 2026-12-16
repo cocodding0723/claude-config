@@ -65,7 +65,7 @@ assert \"data-claude-anchor='puml-x'\" in c and 'var(--cds-chart-status-critical
 assert c.count('data-claude-text-id') == 2
 assert op['op']=='replace' and op['with']['blocks']['dia']['caption'].endswith('· PUML') and op['with']['from']['content'].startswith('## 구조')
 " && ok "puml_widget: 토큰 색·표식·금지 요소 제거·글자 이스케이프" || ko "puml_widget 출력" "$w"
-printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><a href="x"><text x="5" y="20" font-size="14">링크 요소</text></a><text x="5" y="60" font-size="14">Title</text><polygon points="1,1,2,2,3,1,1,1" fill="none" style="stroke:#181818;"/><rect x="0" y="0" width="8" height="8" fill="#000000" fill-opacity="0.00000"/><rect x="50" y="50" width="9" height="9" fill="#FFE7E7" style="stroke:none;"/></svg>' > "$SVGF"
+printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><a href="x"><text x="5" y="20" font-size="14">링크 요소</text></a><text x="5" y="60" font-size="14">Title</text><polygon points="1,1,2,2,3,1,1,1" fill="none" style="stroke:#181818;"/><rect x="0" y="0" width="8" height="8" fill="#000000" fill-opacity="0.00000"/><rect x="50" y="50" width="9" height="9" fill="#FFE7E7" style="stroke:none;"/><rect x="70" y="70" width="7" height="7" fill="#181818"/></svg>' > "$SVGF"
 w=$(python3 -I "$P" x.puml --svg "$SVGF" --title t --caption c)
 printf '%s' "$w" | python3 -c "
 import json,sys
@@ -73,6 +73,7 @@ c=json.load(sys.stdin)['batch'][0]['payload']['code']
 assert '링크 요소' in c and c.count(\"data-claude-text-id='title'\") == 1
 assert \"<polygon points='1,1,2,2,3,1,1,1' fill='none' stroke=\" in c
 assert \"width='8'\" not in c and \"<rect x='50' y='50' width='9' height='9' fill='var(--cds-chart-status-critical)' fillOpacity='0.12'/>\" in c, c
+assert \"<rect x='70' y='70' width='7' height='7' fill='var(--cds-text-primary)'/>\" in c, c
 " && ok "puml_widget: 링크 요소 유지·속 빈 화살촉 유지·제목 ID 중복 없음" || ko "puml_widget 링크·화살촉" "$w"
 python3 -c "
 import sys; sys.path.insert(0, '$REPO/skills/doc-kit/scripts'); from puml_widget import tone
