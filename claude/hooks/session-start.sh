@@ -5,7 +5,9 @@ hook_input; cwd=$(hj '.cwd'); src=$(hj '.source')
 prune_state
 # 압축 직후 코디네이터 허브: 카드 상태 재주입(아래 stale 보고와 한 번에 내보냄)
 restore=""; [ "$src" = compact ] && restore=$("$HOOKS_DIR/lib/compact_restore.sh" "$cwd" 2>/dev/null)
-top=$(repo_top "$cwd") || exit 0
+sync=""; [ "$src" = compact ] || sync=$("$HOOKS_DIR/lib/install_sync.sh" check 2>/dev/null)
+emit() { jq -cn --arg m "$1" --arg c "$2" '{hookSpecificOutput:{hookEventName:"SessionStart", additionalContext:$c}} + (if $m != "" then {systemMessage:$m} else {} end)'; }
+top=$(repo_top "$cwd") || { [ -n "$sync" ] && emit "$sync" "$sync"; exit 0; }
 git -C "$top" worktree prune 2>/dev/null
 
 # --- stale worktree report (never deletes) ---
@@ -39,11 +41,14 @@ if [ "$src" != compact ] && [ -n "$(gh_slug "$top")" ]; then
   fi
 fi
 
-[ -n "$report" ] || [ -n "$restore" ] || exit 0
-msg=""; [ -n "$report" ] && msg="stale worktree 발견 (총 ${total}개 중):$report
+[ -n "$report" ] || [ -n "$restore" ] || [ -n "$sync" ] || exit 0
+msg="$sync"; [ -n "$report" ] && msg="${msg:+$msg
+}stale worktree 발견 (총 ${total}개 중):$report
 정리하려면 /worktree-gc"
 # 모델에는 한 줄만(목록은 매 세션 첫 턴 수 KB). 사용자 화면(systemMessage)엔 전체 목록
 ctx=""; [ -n "$report" ] && ctx="stale worktree ${stale}개(총 ${total}개). 목록·정리는 /worktree-gc"
 [ -n "$restore" ] && ctx="${ctx:+$ctx
 }$restore"
-jq -cn --arg m "$msg" --arg c "$ctx" '{hookSpecificOutput:{hookEventName:"SessionStart", additionalContext:$c}} + (if $m != "" then {systemMessage:$m} else {} end)'
+[ -n "$sync" ] && ctx="${ctx:+$ctx
+}$sync"
+emit "$msg" "$ctx"
