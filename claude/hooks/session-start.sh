@@ -39,6 +39,10 @@ if [ "$src" != compact ] && [ -n "$(gh_slug "$top")" ]; then
   fi
 fi
 
+# 계정 프로필 설정이 정본과 다르면 경고만(12-16 항목 776, 막지 않음)
+drift=""; [ "$src" = startup ] && drift=$(python3 -I "$HOOKS_DIR/lib/profile_settings.py" check --quiet 2>/dev/null)
+[ -n "$drift" ] && restore="${restore:+$restore
+}$drift"
 [ -n "$report" ] || [ -n "$restore" ] || exit 0
 msg=""; [ -n "$report" ] && msg="stale worktree 발견 (총 ${total}개 중):$report
 정리하려면 /worktree-gc"

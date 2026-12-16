@@ -28,6 +28,9 @@ def setUpModule():
     for n in (1, 7):
         open(os.path.join(HUB, "ci-review", f"PR-{n}-{HEAD[:12]}-adv.md"), "w").close()
     open(os.path.join(HUB, "local-verify", f"{HEAD[:12]}.json"), "w").close()
+    p = mock.patch.object(pr_guard, "item_events", side_effect=lambda item: fake_events(item))
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 DOC = "변경 문서: https://claude.ai/artifact/abc-123"
@@ -370,6 +373,16 @@ class MergeTest(unittest.TestCase):
         self.assertIn("오너가 직접", self.why(pr(base="release/1.0")))
 
 
+REPORT_EV = {"kind": "commented", "actor": {"kind": "bot"}, "at": 1, "data": {"text": "보고 문서: https://claude.ai/artifact/abc"}}
+
+
+def fake_events(item):
+    """보고 문서 댓글(시각 1) 뒤에 오너 댓글(시각 2) — 자료를 보고 승인한 순서"""
+    return [REPORT_EV] + [{"kind": "commented", "actor": {"kind": "owner"}, "at": 2, "data": {"text": t}}
+                          for t in pr_guard.owner_texts(item)]
+
+
+
 class GuardTest(unittest.TestCase):
     """pr_guard 연결(12-10 항목 522): 승인 카드 없이 기계 조건만으로 ready·병합 판정"""
     QUOTE = " --body '승인 인용: \"PR 병합할까? → 병합\" (항목 9)'"
@@ -439,6 +452,23 @@ class GuardTest(unittest.TestCase):
              mock.patch.object(pr_guard, "owner_texts", return_value=self.OWNER), \
              mock.patch.object(dm, "fetch", return_value=pr()):
             self.assertEqual(pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge" + self.QUOTE, "/tmp")[0], "allow")
+
+    def test_report_after_approval_denied(self):
+        """12-16 항목 776: 오너 승인 뒤에 올린 보고 문서는 자료를 보고 한 승인이 아님"""
+        late = lambda item: [{**REPORT_EV, "at": 9}] + [{"kind": "commented", "actor": {"kind": "owner"}, "at": 2,
+                                                       "data": {"text": t}} for t in self.OWNER]
+        with mock.patch.object(pr_guard, "item_events", side_effect=late):
+            res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())
+        self.assertEqual(res[0], "deny")
+        self.assertIn("오너 승인보다 먼저", res[1])
+
+    def test_no_local_record_at_merge_denied(self):
+        """ready 뒤 새 커밋: 병합 때 머리 커밋 로컬 검증 기록 다시 봄"""
+        other = "b" * 40
+        with mock.patch.object(dm, "code_changed", return_value=True):
+            res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr(head=other))
+        self.assertEqual(res[0], "deny")
+        self.assertIn("기록 없음", res[1])
 
     def test_merge_met_passes_with_note(self):
         res = self.run_cmd(f"gh pr merge 1 -R {R} --merge", pr())
@@ -520,7 +550,7 @@ class SessionQuoteTest(unittest.TestCase):
     """같은 세션 오너 발화 인용(12-10 항목 555): 시간 제한 없음, 병합 명령보다 앞, 사람 줄만"""
     NOW = "2026-12-10T12:00:00+00:00"
 
-    def run_merge(self, lines, body="승인 인용: \"병합해\"", owner=()):
+    def run_merge(self, lines, body="승인 인용: \"병합해\"", owner=(), item=True):
         import datetime, json
         d = tempfile.mkdtemp()
         tp = os.path.join(d, "s1.jsonl")
@@ -538,12 +568,26 @@ class SessionQuoteTest(unittest.TestCase):
              mock.patch.object(pr_guard.ua, "said_here", lambda ev, q: real(ev, q, now)), \
              mock.patch.object(pr_guard, "owner_texts", return_value=list(owner)), \
              mock.patch.object(dm, "fetch", return_value=pr()):
+            if "(항목" not in body and item:  # 12-16 항목 776: 보고 문서 대조용 항목 번호 필수
+                body += " (항목 9)"
             return pr_guard.check_cmd(f"gh pr merge 1 -R {R} --merge --body '{body}'", "/tmp")
 
     H = {"origin": {"kind": "human"}}
 
-    def test_owner_line_passes_without_item(self):
+    def test_owner_line_passes_with_report_on_item(self):
         self.assertEqual(self.run_merge([("2026-12-10T11:50:00Z", "확인했어\n  병합해 ", self.H)])[0], "allow")
+
+    def test_owner_line_without_item_denied(self):
+        """12-16 항목 776: 보고 문서를 대조할 항목 번호 없는 병합 거부"""
+        res = self.run_merge([("2026-12-10T11:50:00Z", "병합해", self.H)], item=False)
+        self.assertEqual(res[0], "deny")
+        self.assertIn("항목 번호가 없음", res[1])
+
+    def test_session_quote_without_report_denied(self):
+        with mock.patch.object(pr_guard, "item_events", return_value=[]):
+            res = self.run_merge([("2026-12-10T11:50:00Z", "병합해", self.H)])
+        self.assertEqual(res[0], "deny")
+        self.assertIn("보고 문서", res[1])
 
     def test_old_owner_line_passes(self):
         self.assertEqual(self.run_merge([("2026-12-09T08:00:00Z", "병합해", self.H)])[0], "allow")

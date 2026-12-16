@@ -327,7 +327,7 @@ GH
 # 가짜 orca: 항목 오너 댓글(병합 관문의 승인 인용 원문 확인용)
 cat > "$FG/orca" <<'OR'
 #!/bin/sh
-printf '{"ok":true,"result":{"events":[{"kind":"commented","actor":{"kind":"owner"},"data":{"text":"PR 병합할까? → 병합"}}]}}'
+printf '{"ok":true,"result":{"events":[{"kind":"commented","actor":{"kind":"bot"},"at":1,"data":{"text":"보고 문서: https://claude.ai/artifact/r1"}},{"kind":"commented","actor":{"kind":"owner"},"at":2,"data":{"text":"PR 병합할까? → 병합"}}]}}'
 OR
 chmod +x "$FG/gh" "$FG/orca"; OLDPATH=$PATH; export PATH="$FG:$PATH"
 QB=" --body '승인 인용: \"PR 병합할까? → 병합\" (항목 9)'"  # 병합 명령에 싣는 오너 원문(가짜 orca 댓글과 일치)
