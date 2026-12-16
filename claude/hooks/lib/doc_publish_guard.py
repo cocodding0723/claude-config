@@ -11,7 +11,6 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 CHECK = os.environ.get("DOC_KIT_CHECK") or os.path.normpath(os.path.join(HERE, "..", "..", "..", "skills", "doc-kit", "scripts", "check.py"))
 NOT_DOC = re.compile(r"<meta\s[^>]*name=[\"']doc-kit-not-doc[\"'][^>]*content=[\"']([^\"']{5,})[\"']", re.I)
-KIND = re.compile(r"<meta\s[^>]*name=[\"']doc-kit-kind[\"'][^>]*content=[\"']보고서[\"']", re.I)
 FAILED = "❌ 검사 실패"
 CLI_VARS = {"$ORCA_CLI_COMMAND", "${ORCA_CLI_COMMAND}"}
 
@@ -61,8 +60,11 @@ def files(seg):
 
 
 def meta(text, name):
-    m = re.search(r"<meta\s[^>]*name=[\"']" + name + r"[\"'][^>]*content=[\"']([^\"']+)[\"']", text, re.I)
-    return m.group(1).strip() if m else None
+    for tag in re.findall(r"<meta\s[^>]*>", text, re.I):
+        attrs = {k.lower(): v for k, _, v in re.findall(r"([\w-]+)\s*=\s*([\"'])(.*?)\2", tag)}
+        if attrs.get("name") == name and attrs.get("content", "").strip():
+            return attrs["content"].strip()
+    return None
 
 
 def verdict(path, cwd):
@@ -75,7 +77,7 @@ def verdict(path, cwd):
     if NOT_DOC.search(text):
         return []
     try:
-        args = [sys.executable, "-I", CHECK] + (["--report"] if KIND.search(text) else [])
+        args = [sys.executable, "-I", CHECK] + (["--report"] if meta(text, "doc-kit-kind") == "보고서" else [])
         for opt, name in (("--audience", "doc-kit-audience"), ("--project", "doc-kit-project")):
             if meta(text, name):
                 args += [opt, meta(text, name)]
@@ -98,7 +100,8 @@ def main():
         return
     cwd = d.get("cwd") or os.getcwd()
     bad = []
-    for seg in segments(cmd):
+    inner = [seg for sub in re.findall(r"\$\(([^()]*)\)", cmd) for seg in segments(sub)]
+    for seg in segments(cmd) + inner:
         if seg[:1] == ["cd"]:
             cwd = os.path.join(cwd, os.path.expanduser(seg[1] if len(seg) > 1 else "~"))
             continue

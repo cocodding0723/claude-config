@@ -9,6 +9,7 @@ printf '<html><head><meta name="doc-kit-not-doc" content="PR 리뷰 퀴즈 게�
 printf '<html><head><meta name="doc-kit-not-doc" content=""></head><body>x</body></html>' > "$T/noreason.html"
 sed -e 's/data-check="ba"/data-x="ba"/' -e '1s/^/<meta name="doc-kit-kind" content="보고서">/' "$FIX/sample-ok.html" > "$T/report.html"
 sed '1s/^/<meta name="doc-kit-audience" content="개발자">/' "$FIX/sample-ok.html" > "$T/aud.html"
+sed -e 's/data-check="ba"/data-x="ba"/' -e '1s/^/<meta content="보고서" name="doc-kit-kind">/' "$FIX/sample-ok.html" > "$T/report2.html"
 mkdir -p "$T/sub" && cp "$T/bad.html" "$T/sub/only.html"
 printf '#!/bin/sh\necho "검사기 내부 오류" >&2; exit 1\n' > "$T/crash.py"
 pass=0; fail=0
@@ -40,6 +41,8 @@ expect "\$( ) 안 게시도 검사" "url=\$(orca artifacts share bad.html)" deny
 expect "괄호 안 게시도 검사" "(orca artifacts share bad.html)" deny
 expect "절대 경로 orca 도 검사" "/usr/local/bin/orca artifacts share bad.html" deny
 expect "ORCA_CLI_COMMAND 게시도 검사" "\"\$ORCA_CLI_COMMAND\" artifacts share bad.html" deny
+expect "큰따옴표 안 \$( ) 게시도 검사" "echo \"\$(orca artifacts share bad.html)\"" deny
+expect "content 가 먼저인 보고서 meta 도 인식" "orca artifacts share report2.html" allow
 expect "옵션 값 뒤 파일도 검사" "orca artifacts share --title 보고서 bad.html" deny
 expect "cd 뒤 상대 경로를 cd 기준으로 검사" "cd sub && orca artifacts share only.html" deny
 out=$(DOC_KIT_CHECK="$T/crash.py" run "orca artifacts share bad.html"); case "$out" in *'"deny"'*) fail=$((fail + 1)); echo "FAIL  검사기 오류 — $out";; *) pass=$((pass + 1)); echo "PASS  검사기 자체 오류는 통과";; esac
