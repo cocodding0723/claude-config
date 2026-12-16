@@ -147,6 +147,9 @@ class Deadline(unittest.TestCase):
         wd.set_deadline("feat-a", "coord", 10, now=NOW + 7500)
         wd.restage({"feat-a": "stage:verify"}, NOW + 8000)
         self.assertEqual(wd.rows()[0]["min"], 60, "늘린 분은 그 단계만, 다음 단계는 기본 분")
+        self.assertEqual(wd.main(["set", "--name", "feat-a", "--kind", "coord", "--min", "120", "--base"]), 0)
+        wd.restage({"feat-a": "stage:build"}, NOW + 9000)
+        self.assertEqual(wd.rows()[0]["min"], 120, "--base 는 이후 단계도")
 
     def test_upkeep_keeps_intake_hub_and_alerts_after_prune(self):
         wd.set_deadline("feat-intake", "coord", 10, now=NOW)

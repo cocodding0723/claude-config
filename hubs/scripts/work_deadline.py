@@ -6,7 +6,7 @@
 야간 자율 작업을 막지 않음: 표시·알림만 하고 닫거나 멈추지 않음.
 
 사용:
-  work_deadline.py set --name <허브·작업 이름> --kind fix|build|coord [--min N] [--label 글] [--show 이름] [--keep] [--hub 허브]   시한 기록(다시 부르면 새로 시작)
+  work_deadline.py set --name <허브·작업 이름> --kind fix|build|coord [--min N] [--label 글] [--show 이름] [--keep] [--base] [--hub 허브]   시한 기록(다시 부르면 새로 시작)
   work_deadline.py clear --name <이름>                                                     시한 지움
   work_deadline.py list [--json]                                                           기록 전부(넘긴 것 표시)
 환경: LRM_HUB_DIR 작업 폴더
@@ -60,7 +60,7 @@ def is_work(key: str) -> bool:
 
 
 def set_deadline(name: str, kind: str, minutes: "int | None" = None, label: str = "", now: "float | None" = None, show: str = "", keep: bool = False,
-                 hub: str = "") -> dict:
+                 hub: str = "", base: bool = False) -> dict:
     """keep 이면 이미 있는 줄을 그대로 둠(재실행이 진행 중 시한·알림 기록을 초기화하지 않게)"""
     now = time.time() if now is None else now
     mins = int(minutes or DEFAULT_MIN[kind])
@@ -73,7 +73,7 @@ def set_deadline(name: str, kind: str, minutes: "int | None" = None, label: str 
         old = t.get(PREFIX + name) or {}
         if keep and old:
             return dict(old)
-        row["base"] = old.get("base") or old.get("min") or mins if old else mins  # 단계 기본 분. 늘리기는 이번 단계만
+        row["base"] = mins if base or not old else old.get("base") or old.get("min") or mins  # 단계 기본 분. 늘리기는 이번 단계만, base 면 이후 단계도
         for k in ("hub", "show", "stage"):  # 늘리기(--min 만 다시 set)가 소속·표시 이름을 지우지 않게
             if old.get(k) and k not in row:
                 row[k] = old[k]
@@ -175,6 +175,7 @@ def main(argv=None) -> int:
     s.add_argument("--label", default="")
     s.add_argument("--show", default="", help="현황 문서에 보일 이름(없으면 --name)")
     s.add_argument("--keep", action="store_true", help="이미 있으면 그대로 둠")
+    s.add_argument("--base", action="store_true", help="이후 단계 기본 분도 바꿈(없으면 이번 단계만 늘림)")
     s.add_argument("--hub", default="", help="알림을 보낼 허브(작업자를 띄운 feat- 허브)")
     c = sub.add_parser("clear")
     c.add_argument("--name", required=True)
@@ -186,7 +187,7 @@ def main(argv=None) -> int:
         return 2
     try:
         if a.cmd == "set":
-            r = set_deadline(a.name, a.kind, a.min or None, a.label, show=a.show, keep=a.keep, hub=a.hub)
+            r = set_deadline(a.name, a.kind, a.min or None, a.label, show=a.show, keep=a.keep, hub=a.hub, base=a.base)
             print(f"시한 기록: {a.name} {r['label']} {r['min']}분")
         elif a.cmd == "clear":
             print(f"시한 지움: {a.name}" if clear(a.name) else f"시한 없음: {a.name}")

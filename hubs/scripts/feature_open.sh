@@ -263,7 +263,7 @@ if [ "$DRY" = 0 ] && [ -n "$EPIC" ]; then
 fi
 
 DEADLINE_LINE="" KEEP=--keep
-[ -z "$DEADLINE" ] || KEEP=""
+[ -z "$DEADLINE" ] || KEEP=--base
 if [ "$DRY" = 0 ]; then
   DEADLINE_LINE=$(python3 "$HERE/work_deadline.py" set --name "$HUB_SLUG" --kind coord ${DEADLINE:+--min "$DEADLINE"} $KEEP 2>&1) || echo "⚠️ 시한 기록 실패: $DEADLINE_LINE" >&2
 fi
