@@ -22,7 +22,7 @@ pull() {
   mkdir "$lock" 2>/dev/null || { note "갱신 건너뜀: 다른 갱신이 실행 중 ($lock)"; return; }
   old=$(git -C "$DIR" rev-parse HEAD)
   if ! ferr=$(git -C "$DIR" fetch -q origin main 2>&1); then
-    note "갱신 실패: fetch — $(printf '%s' "$ferr" | tail -1). 네트워크·인증 확인 뒤 $DIR 에서 git fetch"
+    note "갱신 실패: fetch — $(printf '%s' "$ferr" | grep -m1 -E 'fatal|error' || printf '%s' "$ferr" | tail -1). 네트워크·인증 확인 뒤 $DIR 에서 git fetch"
     rmdir "$lock"; return
   fi
   both=$(comm -12 <(git -C "$DIR" diff --name-only HEAD | sort) <(git -C "$DIR" diff --name-only --no-renames HEAD origin/main 2>/dev/null | sort) | tr '\n' ' ')
