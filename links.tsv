@@ -34,6 +34,7 @@ claude/hooks/scoped-test.sh	.claude/hooks/scoped-test.sh	link
 claude/hooks/slack-format-guard.sh	.claude/hooks/slack-format-guard.sh	link
 claude/hooks/slack-send-guard.sh	.claude/hooks/slack-send-guard.sh	link
 claude/hooks/docs-account-guard.sh	.claude/hooks/docs-account-guard.sh	link
+claude/hooks/doc-publish-guard.sh	.claude/hooks/doc-publish-guard.sh	link
 claude/hooks/session-end.sh	.claude/hooks/session-end.sh	link
 claude/hooks/session-start.sh	.claude/hooks/session-start.sh	link
 claude/hooks/lib	.claude/hooks/lib	link

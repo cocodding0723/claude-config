@@ -1,0 +1,106 @@
+"""PreToolUse(Bash): orca bot item comment|reply --file, orca artifacts share|update 로 올리는 .html 을 doc-kit check.py 로 검사해 실패면 거부.
+doc-kit 을 거치지 않은 손 HTML 이 그대로 게시되던 사고(12-16 항목 774). 문서가 아닌 HTML 은 <meta name="doc-kit-not-doc" content="사유">.
+실행 실패·파일 없음은 통과(게시 자체를 막지 않음)."""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CHECK = os.environ.get("DOC_KIT_CHECK") or os.path.normpath(os.path.join(HERE, "..", "..", "..", "skills", "doc-kit", "scripts", "check.py"))
+NOT_DOC = re.compile(r"<meta\s[^>]*name=[\"']doc-kit-not-doc[\"'][^>]*content=[\"']([^\"']{5,})[\"']", re.I)
+SEP = {";", "&&", "||", "|", "&"}
+
+
+def segments(cmd):
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|")
+        lex.whitespace_split = True
+        toks = list(lex)
+    except ValueError:
+        return []
+    out, cur = [], []
+    for t in toks:
+        if t in SEP:
+            out.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    return out + [cur]
+
+
+def files(seg):
+    """게시 명령이면 올리는 파일 목록, 아니면 []"""
+    if "orca" not in seg:
+        return []
+    a = seg[seg.index("orca") + 1:]
+    words = [t for t in a if not t.startswith("-")]
+    art = words[:2] in (["artifacts", "share"], ["artifacts", "update"])
+    bot = words[:3] == ["bot", "item", "comment"] or words[:2] == ["bot", "reply"]
+    if not (art or bot):
+        return []
+    got, i = [], 0
+    while i < len(a):
+        t = a[i]
+        if t == "--file" and i + 1 < len(a):
+            got.append(a[i + 1])
+            i += 1
+        elif t.startswith("--file="):
+            got.append(t.split("=", 1)[1])
+        i += 1
+    if art and not got and len(words) > 2:
+        got.append(words[2])
+    return got
+
+
+def verdict(path):
+    """(실패 사유 줄들) — 빈 목록이면 통과"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return []
+    if NOT_DOC.search(text):
+        return []
+    try:
+        r = subprocess.run([sys.executable, "-I", CHECK, path], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if r.returncode != 1:
+        return []
+    lines = [l.strip() for l in (r.stdout + r.stderr).splitlines() if l.strip()]
+    return [l[2:] for l in lines if l.startswith("- ")][:6] or lines[:6]
+
+
+def main():
+    try:
+        d = json.load(sys.stdin)
+    except ValueError:
+        return
+    cmd = (d.get("tool_input") or {}).get("command") or ""
+    if "orca" not in cmd or ".htm" not in cmd:
+        return
+    cwd = d.get("cwd") or os.getcwd()
+    bad = []
+    for seg in segments(cmd):
+        for p in files(seg):
+            if not p.lower().endswith((".html", ".htm")):
+                continue
+            full = os.path.join(cwd, os.path.expanduser(p))
+            why = verdict(full)
+            if why:
+                bad.append((p, why))
+    if not bad:
+        return
+    body = "\n".join(f"- {p}: " + " / ".join(w) for p, w in bad)
+    why = ("doc-kit 검사 실패 HTML 은 게시 불가 — doc-kit 스킬 절차로 다시 만든 뒤 "
+           f"`python3 {CHECK} <파일>` 통과를 확인하고 올릴 것. "
+           "문서가 아닌 HTML(퀴즈·게임·캡처 뷰어)은 <head> 에 <meta name=\"doc-kit-not-doc\" content=\"사유\"> 추가.\n" + body)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": why}}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

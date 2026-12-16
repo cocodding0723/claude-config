@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# doc-publish-guard: 게시 명령의 .html 이 doc-kit check.py 실패면 거부, 통과·예외 표식·게시 아님은 통과
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; HOOK="$ROOT/claude/hooks/doc-publish-guard.sh"; FIX="$ROOT/tests/doc-kit/fixtures"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+printf '<html><head><title>x</title></head><body><p>손으로 만든 요약</p></body></html>' > "$T/bad.html"
+cp "$FIX/sample-ok.html" "$T/ok.html"
+printf '<html><head><meta name="doc-kit-not-doc" content="PR 리뷰 퀴즈 게임"></head><body>quiz</body></html>' > "$T/quiz.html"
+printf '<html><head><meta name="doc-kit-not-doc" content=""></head><body>x</body></html>' > "$T/noreason.html"
+pass=0; fail=0
+run() { jq -cn --arg c "$1" --arg d "$T" '{tool_input:{command:$c},cwd:$d}' | bash "$HOOK"; }
+expect() { # 이름 명령 deny|allow
+  out=$(run "$2"); case "$out" in *'"deny"'*) got=deny;; *) got=allow;; esac
+  if [ "$got" = "$3" ]; then pass=$((pass + 1)); echo "PASS  $1"; else fail=$((fail + 1)); echo "FAIL  $1 — 기대 $3, 실제 $got $out"; fi
+}
+expect "item comment --file 손 HTML 거부" "orca bot item comment 774 --text 보고 --file bad.html" deny
+expect "bot reply --file= 손 HTML 거부" "orca bot reply --text x --file=$T/bad.html" deny
+expect "artifacts share 손 HTML 거부" "cd /tmp && orca artifacts share ./bad.html --json" deny
+expect "artifacts update 손 HTML 거부" "orca artifacts update bad.html" deny
+expect "doc-kit 통과 문서는 허용" "orca artifacts share ok.html" allow
+expect "doc-kit-not-doc 사유 있으면 허용" "orca bot reply --text x --file quiz.html" allow
+expect "doc-kit-not-doc 사유 없으면 거부" "orca bot reply --text x --file noreason.html" deny
+expect "그림·md 는 검사 안 함" "orca bot item comment 1 --text x --file a.png --file b.md" allow
+expect "게시 아님(cat)은 무시" "cat bad.html" allow
+expect "없는 파일은 통과(오류는 orca 몫)" "orca artifacts share nope.html" allow
+out=$(run "orca artifacts share bad.html"); case "$out" in *"doc-kit-not-doc"*"data-check=summary"*) pass=$((pass + 1)); echo "PASS  거부 사유에 실패 항목·예외 방법";; *) fail=$((fail + 1)); echo "FAIL  사유 — $out";; esac
+echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]
