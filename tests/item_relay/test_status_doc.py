@@ -93,7 +93,7 @@ class Status(Base):
             json.dump({"updatedAt": 1000, "notes": ["PR 조회 실패(이전 값 유지)"], "items": []}, f)
         notes = []
         ip.snapshot_rows(path, notes, 1000 + 3600)
-        self.assertEqual(notes, ["진행 스냅샷: PR 조회 실패(이전 값 유지)", "진행 스냅샷이 60분 전 것 — panel_collect 확인"])
+        self.assertEqual(notes, ["진행 스냅샷: PR 조회 실패(이전 값 유지)", f"진행 스냅샷이 {ip.datetime.fromtimestamp(1000).strftime('%m-%d %H:%M')} 것 — panel_collect 확인"])
         notes = []
         ip.snapshot_rows(path, notes, 1000 + 60)
         self.assertEqual(len(notes), 1)

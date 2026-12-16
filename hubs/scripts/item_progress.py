@@ -174,9 +174,9 @@ def snapshot_rows(path: str = "", notes: "list | None" = None, now: "float | Non
         snap = json.load(f)
     if notes is not None:
         notes += [f"진행 스냅샷: {n}" for n in snap.get("notes") or []]
-        age = (now or 0) - (snap.get("updatedAt") or 0)
-        if now and age > SNAP_OLD_S:
-            notes.append(f"진행 스냅샷이 {int(age // 60)}분 전 것 — panel_collect 확인")
+        at = snap.get("updatedAt") or 0
+        if now and now - at > SNAP_OLD_S:
+            notes.append(f"진행 스냅샷이 {datetime.fromtimestamp(at).strftime('%m-%d %H:%M')} 것 — panel_collect 확인")
     rows = []
     for it in snap.get("items") or []:
         group, bucket = it.get("group") or "", it.get("bucket") or ""
