@@ -2,8 +2,8 @@
 """작업자 기동 검사(PreToolUse 훅, `orca orchestration worker-start`). stdin: hook JSON. 출력: 거부·경고 hook JSON 한 줄, 통과면 빈 출력.
 - 거부(중복): --item 항목에 살아 있는 작업자가 있거나, --worktree branch:/path: 작업 공간에 살아 있는 작업자가 있음
 - 거부(담당): 코드를 고치지 않는 봇이 게임 저장소에 새 작업 공간 작업자를 띄움 → 담당 봇 안내
-- 경고만: 야간(00~07시) 또는 명세에 '야간'·'자율' 이 있는 자율 작업, 명령 앞 HANDOFF_OK="사유"
-- 통과: --worktree current·명세에 '읽기 전용'·'조사만'·'코드 변경 없음', 조회 실패(작업을 막지 않음)
+- 경고만: 야간(00~07시) 또는 명세 첫머리 [야간 자율], 명령 앞 HANDOFF_OK="사유"
+- 통과: --worktree current·명세 첫머리 [읽기 전용], 조회 실패(작업을 막지 않음)
 대상: 직접 호출과 hubs/scripts/worker_start.sh(-- 뒤 인자), 한 명령 안 여러 개. 조회는 orca CLI(worker-list 전 쪽·worktree ps·bot item show). 시험은 env WSG_FIXTURE(JSON 파일)로 대체."""
 import json
 import os
@@ -18,8 +18,8 @@ OWNER_OF = {  # 저장소 → 수정 작업 담당
     "LoveRevolutionMaker": "기능 코디네이터(개발짱짱짱이 feature_open 으로 엶) 또는 리팩터링은 설계구조짱짱짱",
     "student_maker_2_generator": "제너레이터짱짱짱",
 }
-READ_ONLY = ("읽기 전용", "조사만", "코드 변경 없음")
-NIGHT_WORDS = ("야간", "자율")
+READ_ONLY = "[읽기 전용]"  # 명세 첫머리 표시
+NIGHT_MARK = "[야간 자율]"  # 명세 첫머리 표시
 NIGHT_HOURS = range(0, 7)
 LIVE = {"live"}
 
@@ -35,24 +35,50 @@ def orca(args):
         return None
 
 
-PUNCT = ";&|\n()`"
+SEP = set(";&|\n()`")
 
 
 def split_cmds(cmd):
-    lex = shlex.shlex(cmd.replace("\\\n", " "), posix=False, punctuation_chars=PUNCT)
-    lex.whitespace = " \t\r"
-    lex.whitespace_split = True
-    lex.commenters = ""
-    parts, cur, skip = [], [], False
-    for t in lex:
-        if set(t) <= set(PUNCT):
-            skip = skip and "\n" not in t
-            parts.append(cur)
-            cur = []
-        elif skip or t.startswith("#"):
-            skip = True
+    parts, cur, word, i, quote, inword = [], [], "", 0, None, False
+    cmd = cmd.replace("\\\n", " ")
+    while i < len(cmd):
+        c = cmd[i]
+        if quote == "'":
+            if c == "'":
+                quote = None
+            else:
+                word += c
+        elif quote == '"':
+            if c == "\\" and i + 1 < len(cmd) and cmd[i + 1] in '"\\$`':
+                word += cmd[i + 1]
+                i += 1
+            elif c == '"':
+                quote = None
+            else:
+                word += c
+        elif c in "'\"":
+            quote, inword = c, True
+        elif c == "\\" and i + 1 < len(cmd):
+            word += cmd[i + 1]
+            i += 1
+            inword = True
+        elif c == "#" and not inword:
+            while i < len(cmd) and cmd[i] != "\n":
+                i += 1
+            continue
+        elif c in " \t\r" or c in SEP:
+            if inword:
+                cur.append(word)
+            word, inword = "", False
+            if c in SEP:
+                parts.append(cur)
+                cur = []
         else:
-            cur.append(t[1:-1] if len(t) > 1 and t[0] == t[-1] and t[0] in "\"'" else t)
+            word += c
+            inword = True
+        i += 1
+    if inword:
+        cur.append(word)
     parts.append(cur)
     return [p for p in parts if p]
 
@@ -144,7 +170,7 @@ def targets(sel, trees, repo):
 def check(o, cwd, hour, workers, trees, links_of):
     spec = o.get("spec", "") + " " + o.get("task-title", "")
     sel = o.get("worktree", "")
-    night = hour in NIGHT_HOURS or any(w in spec for w in NIGHT_WORDS)
+    night = hour in NIGHT_HOURS or spec.lstrip().startswith(NIGHT_MARK)
     override = "HANDOFF_OK=" in o["_pre"]
     live = live_paths(workers)
     msgs = []
@@ -159,11 +185,13 @@ def check(o, cwd, hour, workers, trees, links_of):
     given = repo_name(o.get("repo"), trees)
     want = given or me.get("repo", "")
     tws = targets(sel, trees, given)
+    if "$" in sel or "$" in (o.get("repo") or ""):
+        msgs.append(f"대상 {sel} 에 변수가 있어 검사 못 함 — 풀린 경로로 다시")
     busy_ws = [w["path"] for w in tws if w.get("path") in live]
     if busy_ws:
         msgs.append(f"작업 공간 {busy_ws[0]} 에 살아 있는 작업자가 있음 — 같은 브랜치에 둘째 작업자 금지")
     tw = next((w for w in tws if w.get("repo") in OWNER_OF), tws[0] if tws else {})
-    if sel != "current" and not any(w in spec for w in READ_ONLY):
+    if sel != "current" and not spec.lstrip().startswith(READ_ONLY):
         bot = me.get("bot")
         repo = tw.get("repo") or want
         if bot in NO_CODE_BOTS and repo in OWNER_OF:

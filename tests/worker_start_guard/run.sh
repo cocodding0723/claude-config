@@ -20,7 +20,7 @@ exp "명세 속 항목 번호도 거부" "$W --worktree current --spec '항목 7
 exp "끝난 작업자만 있는 항목 통과" "$W --item 5 --worktree current --spec x" /w/design pass
 exp "살아 있는 작업자의 브랜치 거부" "$W --worktree branch:fix/a --spec x" /w/design deny
 exp "코드 안 고치는 봇의 게임 저장소 새 작업 공간 거부" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec 고침" /w/bots/dev deny
-exp "같은 경우 읽기 전용 명세 통과" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec '읽기 전용 조사'" /w/bots/dev pass
+exp "같은 경우 읽기 전용 명세 통과" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec '[읽기 전용] 조사'" /w/bots/dev pass
 exp "담당 봇은 통과" "$W --worktree new-child --spec 고침" /w/design pass
 exp "코드 안 고치는 봇도 claude-config 는 통과" "$W --repo name:claude-config --worktree new-child --spec 고침" /w/bots/dev pass
 exp "야간은 경고만" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec 고침" /w/bots/dev warn 3
@@ -35,7 +35,7 @@ exp "줄 이음 명령도 검사" "$W \\
  --item 771 --worktree current --spec x" /w/design deny
 exp "--repo path: 선택자 해석" "$W --repo path:/p/LoveRevolutionMaker --worktree new-child --spec 고침" /w/bots/dev deny
 exp "--repo id: 선택자 해석(claude-config 통과)" "$W --repo id:cc1 --worktree new-child --spec 고침" /w/bots/dev pass
-exp "같은 이름 브랜치는 저장소로 가름(claude-config 쪽은 작업자 없음)" "$W --repo name:claude-config --worktree branch:fix/a --spec 읽기 전용" /w/design pass
+exp "같은 이름 브랜치는 저장소로 가름(claude-config 쪽은 작업자 없음)" "$W --repo name:claude-config --worktree branch:fix/a --spec '[읽기 전용]'" /w/design pass
 exp "스크립트 읽기는 통과" "cat ~/.config/lrm-hubs/worker_start.sh" /w/drum pass
 exp "--help 는 통과" "orca orchestration worker-start --help" /w/drum pass
 exp "앞줄 명령 뒤 줄의 worker-start 검사" "cd /x
@@ -49,4 +49,10 @@ $W --item 771 --worktree current --spec x" /w/design deny
 exp "단어 중간 #는 주석 아님" "$W --task-title fix#12 --item 771 --worktree current" /w/design deny
 exp "--repo 없이 다른 저장소 branch: 도 검사" "$W --worktree branch:fix/a --spec 고침" /w/bots/dev deny
 exp "따옴표 안 #는 주석 아님" "$W --spec \"#3 수정\" --item 771 --worktree current" /w/design deny
+exp "이스케이프 따옴표 든 명세도 검사" "$W --spec \"버튼 \\\"확인; 취소\\\" 고침\" --item 771 --worktree current" /w/design deny
+exp "따옴표 사유 HANDOFF_OK 는 경고만" "HANDOFF_OK=\"긴급; 오너 지시\" $W --item 771 --worktree current --spec x" /w/design warn
+exp "명세의 야간 글자만으로는 안 풀림" "$W --item 771 --worktree current --spec '야간 스모크 실패 수정'" /w/design deny
+exp "[야간 자율] 표시는 경고만" "$W --item 771 --worktree current --spec '[야간 자율] 수정'" /w/design warn
+exp "읽기 전용 글자만으로는 담당 검사 안 풀림" "$W --repo name:LoveRevolutionMaker --worktree new-child --spec '필드를 읽기 전용 프로퍼티로'" /w/bots/dev deny
+exp "변수 대상은 거부" "P=/w/drum; $W --worktree path:\$P --spec 고침" /w/design deny
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
