@@ -230,7 +230,7 @@ def coordinators(now: "float | None" = None, limits: "Limits | None" = None) -> 
         elif not seen.last:
             why = "살아 있는 세션 없음"
         elif mins > limits.max_age_min:
-            why = f"{mins // 60}시간째 멈춤"
+            why = f"{time.strftime('%m-%d %H:%M', time.localtime(seen.last))}부터 멈춤"  # 경과 시간은 매시간 현황 문서 해시를 바꿈
         work = " ".join([e.get("title") or ""] + [lb for lb in labels if lb.startswith("branch:")])
         out.append({"epic": e["id"], "hub": flow.feature_hub(e), "work": work, "mins": mins, "why": why})
     return out

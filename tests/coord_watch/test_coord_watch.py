@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import os
 import sys
+import time
 import tempfile
 import unittest
 from unittest import mock
@@ -39,7 +40,7 @@ class AbandonedTest(unittest.TestCase):
     def test_day_old_and_sessionless_windows_are_abandoned_not_woken(self):
         rows = self.run_with([epic(id="a"), epic(id="b"), epic(id="c"), epic("intake", id="d")],
                              [seen(1500), cw.Seen(), seen(30)])
-        self.assertEqual([(r["hub"], r["why"]) for r in rows], [("a", "25시간째 멈춤"), ("b", "살아 있는 세션 없음")])
+        self.assertEqual([(r["hub"], r["why"]) for r in rows], [("a", time.strftime("%m-%d %H:%M부터 멈춤", time.localtime(NOW - 1500 * 60))), ("b", "살아 있는 세션 없음")])
         self.assertEqual(cw.judge(epic(), seen(1500), False, False, {}, L, NOW), ("skip", cw.ABANDONED))
 
     def test_working_session_is_not_abandoned(self):
