@@ -264,7 +264,7 @@ fi
 
 DEADLINE_LINE=""
 if [ "$DRY" = 0 ]; then
-  DEADLINE_LINE=$(python3 "$HERE/work_deadline.py" set --name "$HUB_SLUG" --kind coord ${DEADLINE:+--min "$DEADLINE"} 2>&1) || echo "⚠️ 시한 기록 실패: $DEADLINE_LINE" >&2
+  DEADLINE_LINE=$(python3 "$HERE/work_deadline.py" set --name "$HUB_SLUG" --kind coord ${DEADLINE:+--min "$DEADLINE"} ${DEADLINE:---keep} 2>&1) || echo "⚠️ 시한 기록 실패: $DEADLINE_LINE" >&2
 fi
 
 # Accelerator 기동 확인(경고만, 실패로 치지 않음). 켜져 있으면 unity-run 배치 임포트가 캐시를 씀

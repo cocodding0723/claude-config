@@ -63,6 +63,29 @@ class Deadline(unittest.TestCase):
         self.assertEqual(sorted(wd.prune(NOW + (wd.STALE_H + 1) * 3600, {"feat-open"})), ["worker:1-1", "worker:2-2"])
         self.assertEqual([r["name"] for r in wd.rows()], ["feat-open"])
 
+    def test_keep_does_not_reset_running_deadline(self):
+        wd.set_deadline("feat-a", "coord", 180, now=NOW)
+        self.assertEqual(wd.set_deadline("feat-a", "coord", now=NOW + 600, keep=True)["min"], 180)
+        self.assertEqual(wd.rows()[0]["start"], NOW)
+
+    def test_ended_worker_pruned_by_dispatch(self):
+        wd.set_deadline("worker:ctx_live", "fix", now=NOW)
+        wd.set_deadline("worker:ctx_done", "fix", now=NOW)
+        self.assertEqual(wd.prune(NOW + 60, None, {"ctx_live"}), ["worker:ctx_done"])
+        self.assertEqual(wd.prune(NOW + 60, None, None), [], "목록을 못 읽으면 마감 전 작업자는 둠")
+
+    def test_upkeep_keeps_intake_hub_and_alerts_after_prune(self):
+        wd.set_deadline("feat-intake", "coord", 10, now=NOW)
+        wd.set_deadline("worker:ctx_done", "fix", now=NOW)
+        sent = []
+        res = ip.deadline_upkeep(NOW + 3600, {}, lambda now: {"feat-intake"}, lambda: set(), lambda *a: sent.append(a[0]) or True)
+        self.assertEqual((res["gone"], sent), (["worker:ctx_done"], ["feat-intake"]), "끝난 작업자는 알림 전에 지움")
+
+    def test_hub_row_key_merges_with_other_hub_rows(self):
+        wd.set_deadline("feat-a", "coord", 10, now=NOW)
+        wd.set_deadline("worker:ctx_1", "fix", now=NOW, show="작업자 x")
+        self.assertEqual(sorted(r.key for r in ip.overdue_rows(NOW + 3600)), ["feat-a", "work:worker:ctx_1"])
+
     def test_decision_expiry_ignores_work_rows(self):
         wd.set_deadline("feat-a", "fix", now=NOW - 3600)
         with orca_item._locked(orca_item.DEADLINES) as dl:

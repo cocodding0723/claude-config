@@ -285,7 +285,8 @@ def overdue_rows(now: float, open_hubs=None) -> list:
     for r in wd.overdue(now):
         if open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs:
             continue
-        out.append(sd.Row("red", r.get("show") or r["name"], wd.over_text(r), key="work:" + r["name"], tags=["시한 넘김"]))
+        key = r["name"] if r["name"].startswith("feat-") else "work:" + r["name"]  # 허브 줄은 유기·순위·현황판 줄과 합침
+        out.append(sd.Row("red", r.get("show") or r["name"], wd.over_text(r), key=key, tags=["시한 넘김"]))
     return out
 
 
@@ -326,21 +327,39 @@ def deadline_alert(name: str, what: str, board: str, run=None) -> bool:
 def status_sources(hubs: dict, now: float) -> list:
     """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
     return [("진행 스냅샷", snapshot_rows), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now)),
-            ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: deadline_rows(now, hubs)), ("스프린트", sprint_rows)]
+            ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now)), ("스프린트", sprint_rows)]
 
 
-def deadline_rows(now: float, hubs: dict) -> list:
-    """닫힌 허브·오래된 작업자 시한을 정리하고 줄을 만든 뒤 알림"""
+def open_feature_hubs(now: float) -> set:
+    """단계와 무관하게 닫히지 않은 기능 카드의 허브(접수·검수 단계 포함)"""
+    import coord_watch
+
+    return {coord_watch.flow.feature_hub(e) for e in coord_watch.open_epics(coord_watch.Limits.from_env(), now, False) if e.get("status") != "closed"}
+
+
+def live_dispatches() -> set:
+    """아직 끝나지 않은 작업자 dispatch id. 조회 실패는 RuntimeError"""
+    import stall_watch
+
+    rows = stall_watch.list_workers("active", 5)
+    if rows is None:
+        raise RuntimeError("worker-list 조회 실패")
+    return {w.get("dispatchId") for w in rows if w.get("dispatchStatus") in stall_watch.RUNNING_TASK}
+
+
+def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=None) -> dict:
+    """끝난 시한 정리 → 처음 넘긴 시한 알림. 목록을 못 읽은 쪽은 그 판정만 건너뜀"""
     import work_deadline as wd
 
-    try:
-        open_hubs = {c["hub"] for c in coord_list(now)}
-    except Exception:  # noqa: BLE001 — 코디네이터 목록을 못 읽으면 닫힘 판정 없이 표시만
-        open_hubs = None
-    wd.prune(now, open_hubs)
-    rows = overdue_rows(now, open_hubs)
-    deadline_alerts(now, hubs, open_hubs)
-    return rows
+    def safe(fn):
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001 — 못 읽으면 정리 판정 없이 진행
+            return None
+
+    open_hubs = safe(lambda: (hubs_of or open_feature_hubs)(now))
+    gone = wd.prune(now, open_hubs, safe(workers_of or live_dispatches))
+    return {"gone": gone, "sent": deadline_alerts(now, hubs, open_hubs, send)}
 
 
 def coord_rows(now: float) -> list:
@@ -354,6 +373,11 @@ def refresh_status(hubs: dict, now: "float | None" = None, sources=None) -> dict
 
     now = time.time() if now is None else now
     rows, notes = [], []
+    if sources is None:
+        try:
+            deadline_upkeep(now, hubs)
+        except Exception as err:  # noqa: BLE001 — 정리·알림 실패가 문서를 막지 않게
+            notes.append(f"작업 시한 정리 못 함: {type(err).__name__} {str(err)[:80]}")
     for name, fn in sources if sources is not None else status_sources(hubs, now):
         try:
             rows += fn()

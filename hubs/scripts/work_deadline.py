@@ -6,7 +6,7 @@
 야간 자율 작업을 막지 않음: 표시·알림만 하고 닫거나 멈추지 않음.
 
 사용:
-  work_deadline.py set --name <허브·작업 이름> --kind fix|build|coord [--min N] [--label 글] [--show 이름]   시한 기록(다시 부르면 새로 시작)
+  work_deadline.py set --name <허브·작업 이름> --kind fix|build|coord [--min N] [--label 글] [--show 이름] [--keep]   시한 기록(다시 부르면 새로 시작)
   work_deadline.py clear --name <이름>                                                     시한 지움
   work_deadline.py list [--json]                                                           기록 전부(넘긴 것 표시)
 환경: LRM_HUB_DIR 작업 폴더
@@ -25,6 +25,7 @@ import time
 FILE = "orca-deadlines.json"
 PREFIX = "work:"
 DEFAULT_MIN = {"fix": 15, "build": 60, "coord": 60}
+WORKER = "worker:"  # 작업자 시한 이름 머리. 뒤는 dispatch id
 STALE_H = 6  # 작업자 시한 정리: 완료 신호가 없어 마감 뒤 이 시간이 지나면 지움
 KIND_LABEL = {"fix": "작은 수정", "build": "구현", "coord": "코디네이터 단계"}
 
@@ -55,13 +56,16 @@ def is_work(key: str) -> bool:
     return key.startswith(PREFIX)
 
 
-def set_deadline(name: str, kind: str, minutes: "int | None" = None, label: str = "", now: "float | None" = None, show: str = "") -> dict:
+def set_deadline(name: str, kind: str, minutes: "int | None" = None, label: str = "", now: "float | None" = None, show: str = "", keep: bool = False) -> dict:
+    """keep 이면 이미 있는 줄을 그대로 둠(재실행이 진행 중 시한·알림 기록을 초기화하지 않게)"""
     now = time.time() if now is None else now
     mins = int(minutes or DEFAULT_MIN[kind])
     row = {"name": name, "kind": kind, "min": mins, "start": now, "due": now + mins * 60, "label": label or KIND_LABEL[kind]}
     if show:
         row["show"] = show
     with table() as t:
+        if keep and PREFIX + name in t:
+            return dict(t[PREFIX + name])
         t[PREFIX + name] = row
     return row
 
@@ -96,8 +100,9 @@ def over_text(r: dict) -> str:
     return f"{r['label']} 시한 {r['min']}분 넘김(마감 {time.strftime('%H:%M', time.localtime(r['due']))})"
 
 
-def prune(now: float, open_hubs=None) -> list:
-    """닫힌 feat- 허브 시한과, 완료 신호가 없는 작업자 시한(마감 + STALE_H 시간 지남)을 지움"""
+def prune(now: float, open_hubs=None, live_workers=None) -> list:
+    """닫힌 feat- 허브 시한, 끝난 작업자(live_workers 에 dispatch 가 없음) 시한을 지움.
+    작업자 목록을 못 읽은 회차(None)는 마감 + STALE_H 시간 지난 작업자만 지움"""
     gone = []
     with table() as t:
         for k, r in list(t.items()):
@@ -105,7 +110,10 @@ def prune(now: float, open_hubs=None) -> list:
                 continue
             name = r.get("name", "")
             closed = open_hubs is not None and name.startswith("feat-") and name not in open_hubs
+            worker = name.startswith(WORKER)
+            ended = worker and live_workers is not None and name[len(WORKER):] not in live_workers
             stale = not name.startswith("feat-") and r.get("due", now) + STALE_H * 3600 <= now
+            closed = closed or ended
             if closed or stale:
                 gone.append(t.pop(k)["name"])
     return gone
@@ -120,6 +128,7 @@ def main(argv=None) -> int:
     s.add_argument("--min", type=int, default=0, help="분. 생략하면 종류 기본값(15·60·60)")
     s.add_argument("--label", default="")
     s.add_argument("--show", default="", help="현황 문서에 보일 이름(없으면 --name)")
+    s.add_argument("--keep", action="store_true", help="이미 있으면 그대로 둠")
     c = sub.add_parser("clear")
     c.add_argument("--name", required=True)
     ls = sub.add_parser("list")
@@ -130,7 +139,7 @@ def main(argv=None) -> int:
         return 2
     try:
         if a.cmd == "set":
-            r = set_deadline(a.name, a.kind, a.min or None, a.label, show=a.show)
+            r = set_deadline(a.name, a.kind, a.min or None, a.label, show=a.show, keep=a.keep)
             print(f"시한 기록: {a.name} {r['label']} {r['min']}분")
         elif a.cmd == "clear":
             print(f"시한 지움: {a.name}" if clear(a.name) else f"시한 없음: {a.name}")
