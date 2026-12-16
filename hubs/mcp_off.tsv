@@ -1,3 +1,3 @@
 # 폴더	끌 MCP 서버(쉼표 구분). 그 폴더에서 시작한 Claude 세션에 도구가 실리지 않음(.claude.json projects.<폴더>.disabledMcpServers)
-# 12-16 토큰: 개발짱짱짱 자동 실행 1회 도구 267개 중 claude.ai 연결 164개. 봇은 Slack·Notion·Drive 안 씀, Jira 는 로컬 atlassian
-~/.orca/bots/ops	claude.ai Claude Docs,claude.ai Slack,claude.ai Google Calendar,claude.ai Google Sheets,claude.ai Atlassian MCP,claude.ai Google Drive,claude.ai Notion
+# 12-16 토큰: 개발짱짱짱 자동 실행 1회 도구 267개 중 claude.ai 연결 164개. 봇은 Slack·Notion·Drive 안 씀. Claude Docs 는 보고·계획 문서용으로 둠, Jira 는 로컬 atlassian
+~/.orca/bots/ops	claude.ai Slack,claude.ai Google Calendar,claude.ai Google Sheets,claude.ai Atlassian MCP,claude.ai Google Drive,claude.ai Notion

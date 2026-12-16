@@ -39,15 +39,10 @@ def configs() -> list:
 
 
 def plan(data: dict, table: dict) -> dict:
-    """{폴더: 더할 서버}. 이미 꺼진 것은 뺌"""
+    """{폴더: 표대로 맞출 끈 목록}. 표가 그 폴더의 끈 목록 전체라 표에서 뺀 서버는 다시 켜짐. 이미 같으면 뺌"""
     projects = data.get("projects") or {}
-    todo = {}
-    for folder, names in table.items():
-        have = set((projects.get(folder) or {}).get("disabledMcpServers") or [])
-        add = [n for n in names if n not in have]
-        if add:
-            todo[folder] = add
-    return todo
+    return {f: names for f, names in table.items()
+            if sorted((projects.get(f) or {}).get("disabledMcpServers") or []) != sorted(names)}
 
 
 def apply(path: str, table: dict) -> dict:
@@ -56,9 +51,8 @@ def apply(path: str, table: dict) -> dict:
     todo = plan(data, table)
     if not todo:
         return {}
-    for folder, add in todo.items():
-        proj = data.setdefault("projects", {}).setdefault(folder, {})
-        proj["disabledMcpServers"] = list(proj.get("disabledMcpServers") or []) + add
+    for folder, names in todo.items():
+        data.setdefault("projects", {}).setdefault(folder, {})["disabledMcpServers"] = list(names)
     with open(path + ".mcp_off.tmp", "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
     os.replace(path + ".mcp_off.tmp", path)

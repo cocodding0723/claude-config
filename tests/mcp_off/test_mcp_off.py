@@ -16,7 +16,7 @@ class McpOff(unittest.TestCase):
             f.write("# 주석\n/bots/ops\tclaude.ai Slack,claude.ai Notion\n")
         self.cfg = os.path.join(self.dir, "c.json")
         with open(self.cfg, "w") as f:
-            json.dump({"projects": {"/bots/ops": {"disabledMcpServers": ["claude.ai Slack"], "x": 1}}, "keep": True}, f)
+            json.dump({"projects": {"/bots/ops": {"disabledMcpServers": ["claude.ai Slack", "claude.ai Docs"], "x": 1}}, "keep": True}, f)
 
     def load(self):
         with open(self.cfg) as f:
@@ -34,6 +34,12 @@ class McpOff(unittest.TestCase):
         self.assertEqual(d["projects"]["/bots/ops"]["x"], 1)
         self.assertTrue(d["keep"])
         self.assertEqual(mcp_off.plan(d, mcp_off.rows(self.table)), {})
+
+    def test_server_removed_from_table_is_turned_back_on(self):
+        with open(self.table, "w") as f:
+            f.write("/bots/ops\tclaude.ai Notion\n")
+        mcp_off.main(["--apply", "--table", self.table, "--config", self.cfg])
+        self.assertEqual(self.load()["projects"]["/bots/ops"]["disabledMcpServers"], ["claude.ai Notion"])
 
     def test_bad_table_is_2(self):
         with open(self.table, "w") as f:
