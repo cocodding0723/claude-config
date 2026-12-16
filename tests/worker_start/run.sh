@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# worker_start.sh 시험: 난이도별 모델 전달, 기본 normal, 인자 오류, --model 직접 지정 거부
+# worker_start.sh 시험: 문서 게시 안내 붙임, 난이도별 모델 전달, 기본 normal, 인자 오류, --model 직접 지정 거부
 # 사용: tests/worker_start/run.sh   종료 코드: 0 전부 통과, 1 실패
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
@@ -14,13 +14,16 @@ printf '#!/bin/sh\necho "$@" > "%s/args"\n' "$SB" > "$SB/orca"; chmod +x "$SB/or
 run() { LRM_ORCA="$SB/orca" LRM_MODELS="$SB/m.tsv" LRM_MODEL_DIFFICULTY="$SB/d.tsv" bash "$WS" "$@"; }
 
 run --role build --difficulty hard -- --spec "x y" --agent claude 2>/dev/null
-[ "$(cat "$SB/args")" = "orchestration worker-start --spec x y --agent claude --model claude-opus-5-5 --effort xhigh" ] && ok "hard → 표 모델로 worker-start" || ko "hard" "$(cat "$SB/args")"
+[ "$(head -1 "$SB/args")" = "orchestration worker-start --spec x y" ] && grep -q -- "--agent claude --model claude-opus-5-5 --effort xhigh" "$SB/args" && ok "hard → 표 모델로 worker-start" || ko "hard" "$(cat "$SB/args")"
 run --role build -- --spec s --agent claude 2>"$SB/err"
 grep -q -- "--model claude-sonnet-5-5 --effort high" "$SB/args" && grep -q "build · normal" "$SB/err" && ok "난이도 생략 = normal + stderr 한 줄" || ko "기본" "$(cat "$SB/args" "$SB/err")"
 run --role review --difficulty easy --author claude-sonnet-5-5 -- --spec s 2>/dev/null
 grep -q -- "--model claude-opus-5-5 --effort medium" "$SB/args" && ok "검수: 작성자 계열 건너뜀" || ko "검수" "$(cat "$SB/args")"
+grep -q "\[문서 게시\] .*Claude Docs" "$SB/args" && ok "spec 에 문서 게시 안내 붙음" || ko "게시 안내" "$(cat "$SB/args")"
+run --role build -- --spec "이미 [문서 게시] 있음" --agent claude 2>/dev/null
+[ "$(grep -c "문서 게시" "$SB/args")" = 1 ] && ok "안내 중복 없음" || ko "중복" "$(cat "$SB/args")"
 out=$(run --dry-run --role build --difficulty easy -- --spec "a b" 2>/dev/null)
-[[ "$out" == *"worker-start --spec a\\ b --model claude-haiku-5-5 --effort low"* ]] && ok "--dry-run 은 명령만 출력" || ko "dry-run" "$out"
+[[ "$out" == *"worker-start --spec "*"--model claude-haiku-5-5 --effort low"* ]] && ok "--dry-run 은 명령만 출력" || ko "dry-run" "$out"
 for bad in "--role build -- --spec s --model x" "--role build -- --spec s --effort=low" "--difficulty easy -- --spec s" "--role build" "--role build --difficulty extreme -- --spec s" "--role nope -- --spec s" "--spec s"; do
   rm -f "$SB/args"; run $bad >/dev/null 2>&1; rc=$?
   [ "$rc" = 2 ] && [ ! -f "$SB/args" ] && ok "거부(종료 2, 기동 안 함): $bad" || ko "거부 $bad" "rc=$rc"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 작업자 기동: 역할·난이도로 hubs/model_difficulty.tsv·models.tsv 에서 모델·effort 를 골라 orca orchestration worker-start 에 붙임
+# 작업자 기동: --spec 끝에 문서 게시 안내(publish_note.txt)를 붙이고, 역할·난이도로 hubs/model_difficulty.tsv·models.tsv 에서 모델·effort 를 골라 orca orchestration worker-start 에 붙임
 # 사용: worker_start.sh --role <역할> [--difficulty <easy|normal|hard>] [--author <모델>] [--size …] [--fails n] [--reason "…"] [--dry-run] -- <worker-start 인자…>
 #   난이도 생략 = normal. 기준은 hubs/model_difficulty.tsv 머리. --author·--size·--fails·--reason 은 model_for.sh 로 그대로 넘김
 #   --model·--effort 는 표에서 정하므로 -- 뒤에 주면 거부
@@ -32,6 +32,16 @@ for a in "$@"; do case "$a" in --model|--model=*|--effort|--effort=*) die "$a �
 ARGS=$("$HERE/model_for.sh" "$ROLE" --args --difficulty "$DIFF" ${PICK[@]+"${PICK[@]}"}) || exit 2
 read -r _ MODEL _ EFFORT <<<"$ARGS"
 echo "모델: $ROLE · $DIFF → $MODEL ($EFFORT)" >&2
+NOTE=$(cat "$HERE/publish_note.txt") || die "publish_note.txt 없음"
+ARGV=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --spec) [ $# -ge 2 ] || die "--spec 뒤에 값 필요"
+      case "$2" in *"[문서 게시]"*) ARGV+=("$1" "$2") ;; *) ARGV+=("$1" "$2"$'\n\n'"$NOTE") ;; esac; shift 2 ;;
+    *) ARGV+=("$1"); shift ;;
+  esac
+done
+set -- "${ARGV[@]}"
 CMD=("$ORCA" orchestration worker-start "$@" --model "$MODEL" --effort "$EFFORT")
 if [ "$DRY" = 1 ]; then printf '%q ' "${CMD[@]}"; echo; exit 0; fi
 exec "${CMD[@]}"
