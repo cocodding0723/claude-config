@@ -136,18 +136,29 @@ def last_talk(path: str) -> tuple:
     return last, said
 
 
-def live_status() -> dict:
-    """{세션 id: 상태} 살아 있는 세션만. 등록부를 못 읽으면 빈 dict"""
-    out = {}
+def live_status(strict: bool = False) -> dict:
+    """{세션 id: 상태} 살아 있는 세션만. 등록부를 못 읽으면 빈 dict.
+    strict 면 등록부 파일이 없거나 깨진 파일이 있을 때 RuntimeError(유기 판정을 하지 않게)"""
+    out, files, broken = {}, 0, 0
     for d in board_said.config_dirs():
         for p in glob.glob(os.path.join(glob.escape(d), "sessions", "*.json")):
+            files += 1
             try:
                 with open(p, encoding="utf-8") as f:
                     s = json.load(f)
-                os.kill(int(s["pid"]), 0)
-                out[s["sessionId"]] = s.get("status")
+                pid, sid = int(s["pid"]), s["sessionId"]
             except (OSError, ValueError, KeyError, TypeError):
+                broken += 1
                 continue
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            except PermissionError:
+                pass  # 다른 사용자 프로세스지만 살아 있음
+            out[sid] = s.get("status")
+    if strict and (not files or broken):
+        raise RuntimeError(f"세션 등록부 못 읽음(파일 {files}개 중 깨짐 {broken}개)")
     return out
 
 
@@ -218,7 +229,7 @@ def coordinators(now: "float | None" = None, limits: "Limits | None" = None) -> 
     """진행 단계 기능 코디네이터 [{epic, hub, work, mins, why}]. work = 순위 판정용 이름(제목·브랜치 label). why 가 있으면 유기. 읽기 전용"""
     now = time.time() if now is None else now
     limits = limits or Limits.from_env()
-    status, out = live_status(), []
+    status, out = live_status(strict=True), []
     for e in open_epics(limits, now, False):
         labels = e.get("labels") or []
         if e.get("status") == "closed" or not any(f"stage:{s}" in labels for s in OPEN_STAGES):

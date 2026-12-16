@@ -44,6 +44,22 @@ class AbandonedTest(unittest.TestCase):
         self.assertEqual([(r["hub"], r["why"]) for r in rows], [("a", time.strftime("%m-%d %H:%M부터 멈춤", time.localtime(NOW - 1500 * 60))), ("b", "살아 있는 세션 없음")])
         self.assertEqual(cw.judge(epic(), seen(1500), False, False, {}, L, NOW), ("skip", cw.ABANDONED))
 
+    def test_live_status_strict_refuses_broken_registry(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "sessions"))
+            with mock.patch.object(cw.board_said, "config_dirs", return_value=[d]):
+                with self.assertRaises(RuntimeError):
+                    cw.live_status(strict=True)
+                self.assertEqual(cw.live_status(), {})
+                with open(os.path.join(d, "sessions", "a.json"), "w") as f:
+                    json.dump({"pid": os.getpid(), "sessionId": "s1", "status": "idle"}, f)
+                with open(os.path.join(d, "sessions", "b.json"), "w") as f:
+                    f.write("{깨짐")
+                with self.assertRaises(RuntimeError):
+                    cw.live_status(strict=True)
+                os.unlink(os.path.join(d, "sessions", "b.json"))
+                self.assertEqual(cw.live_status(strict=True), {"s1": "idle"})
+
     def test_working_session_is_not_abandoned(self):
         self.assertEqual(self.run_with([epic(id="a")], [seen(1500, working=True)]), [])
 
