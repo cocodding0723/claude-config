@@ -275,6 +275,17 @@
             "command": "bash ~/.claude/hooks/docs-account-guard.sh"
           }
         ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Claude_Docs__batch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-hint.sh python3 -I ~/.claude/hooks/lib/docs_skeleton_guard.py",
+            "timeout": 10,
+            "statusMessage": "docs-skeleton-guard 검사 중"
+          }
+        ]
       }
     ],
     "PostToolUse": [
