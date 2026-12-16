@@ -21,6 +21,7 @@ import workspace_pr as ws  # noqa: E402  Orca 하위 작업 공간 상시 허용
 import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
 import dev_merge  # noqa: E402  ready·병합 기계 조건(12-10 항목 522)
+import owner_gate  # noqa: E402  보고 문서 → 오너 승인 순서(12-16 항목 776)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -380,7 +381,12 @@ def strip_body(toks):
 
 
 def owner_texts(item):
-    """항목 오너 댓글 원문들(item_asked 로 쪽 넘김). 조회 실패는 Unknown"""
+    """항목 오너 댓글 원문들. 조회 실패는 Unknown"""
+    return owner_texts_of(item_events(item))
+
+
+def item_events(item):
+    """항목 이벤트 전부(item_asked 로 쪽 넘김). 조회 실패는 Unknown"""
     mod = store_module_dir()
     if not mod:
         raise Unknown("항목 조회 모듈(item_asked.py)을 찾지 못함")
@@ -398,6 +404,28 @@ def owner_texts(item):
         events = item_asked.events_of(item, show)
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         raise Unknown(f"항목 {item} 조회 실패({e}) — Orca 앱 실행 확인 뒤 다시 실행")
+    return events
+
+
+REPORT_ITEM = "병합 인용에 항목 번호가 없음 — 보고 문서가 오너 승인보다 먼저 올라갔는지 항목에서 대조하므로 (항목 <번호>)를 붙여 다시 실행: " + QUOTE_EXAMPLE
+
+
+def report_why(body, repo, num):
+    """보고 문서(claude.ai) 링크가 오너 승인 댓글보다 먼저 항목에 있었나(12-16 항목 776). 통과면 ''"""
+    m = QUOTE_RE.search(body or "")
+    if not m:
+        return ""
+    quote, item = m.groups()
+    if not item:
+        return REPORT_ITEM.format(repo=repo, num=num)
+    events = item_events(item)
+    hit = lambda t: said(quote, t)  # noqa: E731
+    if not any(hit(t) for t in owner_texts_of(events)):  # 같은 세션 오너 발화로 받은 승인: 항목에 보고 문서가 있기만 하면 됨
+        return "" if owner_gate.reports(events) else owner_gate.ask_why(events, "")
+    return owner_gate.merge_why(events, hit)
+
+
+def owner_texts_of(events):
     return [str((e.get("data") or {}).get("text") or "") for e in events
             if (e.get("actor") or {}).get("kind") == "owner" and e.get("kind") == "commented"]
 
@@ -449,6 +477,10 @@ def check_merge(arg, repo, flags, body=""):
         raise Unknown("병합할 PR 번호·저장소를 알 수 없음 — gh pr merge <번호> -R <저장소> --merge 로 다시 실행")
     # 허용 범위: --body 의 '승인 인용: "<원문>" (항목 N)' 원문이 이 세션 사람 발화 한 줄이거나 항목 N 오너 댓글에 글자 그대로 있을 때만
     why = quote_why(body, repo, num)
+    if why:
+        return "deny", why
+    # 허용 범위(12-16 항목 776): 오너가 자료를 보고 승인했는지. 보고 문서 링크 댓글 시각 < 승인 댓글 시각일 때만
+    why = report_why(body, repo, num)
     if why:
         return "deny", why
     why = dev_merge.why_not_merge(repo, num, flags)
