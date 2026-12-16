@@ -9,6 +9,9 @@ import unittest
 
 REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TOOL = os.path.join(REPO, "hubs", "scripts", "device_test.py")
+sys.path.insert(0, os.path.join(REPO, "hubs", "scripts"))
+import pr_smoke_core as core  # noqa: E402
+import pr_smoke_judge as judge  # noqa: E402
 
 # 같은 기기 S1 이 mDNS·IP 두 줄, S2 는 USB 한 줄
 FAKE = textwrap.dedent("""\
@@ -23,6 +26,9 @@ FAKE = textwrap.dedent("""\
           *dumpsys*) echo "versionName=9.9" ;;
         esac ;;
       connect) echo "$2" > "$FAKE_CONNECT_LOG"; echo "failed to connect" ;;
+      logcat)
+        printf '12-16 23:00:00.000 I/Unity   ( 1234): 깨진 바이트 \\376 뒤\\n'
+        printf '12-16 23:00:01.000 E/AndroidRuntime( 1234): FATAL EXCEPTION: main\\n' ;;
       install) if [ -n "$FAKE_INSTALL_FAIL" ]; then echo "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]" >&2; exit 1; fi; echo Success ;;
     esac
     """)
@@ -76,6 +82,18 @@ class DeviceTest(unittest.TestCase):
     def test_expired_lease_is_taken(self):
         self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "a", LRM_DEVICE_LEASE_S="-1")
         self.assertEqual(self.run_tool("lock", "acquire", "--serial", "S1", "--owner", "b")[0], 0)
+
+    def test_logs_survive_broken_bytes(self):
+        out = os.path.join(self.tmp.name, "log.txt")
+        self.run_tool("lock", "acquire", "--serial", "S2", "--owner", "a")
+        rc, r = self.run_tool("logs", "--serial", "S2", "--owner", "a", "--filter", "all", "--out", out)
+        self.assertEqual(rc, 0, r)
+        with open(out, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("깨진 바이트 \ufffd 뒤", text)
+        pol = core.Policy(os.path.join(REPO, "hubs", "pr-smoke.tsv"))
+        errors, _ = judge.log_errors(text, pol, pol.text("app"))
+        self.assertEqual(len(errors), 1)  # 깨진 줄이 있어도 크래시 줄은 판정에 걸림
 
     def test_fetch_check_does_not_download(self):
         gh = os.path.join(self.tmp.name, "gh")

@@ -81,8 +81,10 @@ class Adb:
         return p
 
     def _once(self, cmd, args, timeout, binary):
+        # logcat 에는 UTF-8 이 아닌 바이트가 섞일 수 있음(12-10 S24). 그 글자만 바꾸고 나머지 로그는 살림
+        decode = {} if binary else {"encoding": "utf-8", "errors": "replace"}
         try:
-            return subprocess.run(cmd, capture_output=True, timeout=timeout, text=not binary)
+            return subprocess.run(cmd, capture_output=True, timeout=timeout, **decode)
         except FileNotFoundError:
             raise Fail(EXIT_ADB, "adb 없음. 조치: Android SDK platform-tools 를 PATH 에 넣거나 LRM_ADB 지정")
         except subprocess.TimeoutExpired:
@@ -491,7 +493,7 @@ def cmd_logs(a, adb):
         args += UNITY_TAGS
     text = adb.run(*args, serial=tid, timeout=120).stdout
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w") as f:
+    with open(a.out, "w", encoding="utf-8") as f:
         f.write(text)
     errs = sum(1 for l in text.splitlines() if re.search(r"\b(E|F)/|Exception|FATAL", l))
     return {"serial": a.serial, "file": os.path.abspath(a.out), "lines": text.count("\n"), "error_lines": errs}
