@@ -46,4 +46,6 @@ exp "운영 반영은 통과" "$B --ask '운영 서버에 반영할까요?'" pas
 exp "--title 맥락도 봄" "$B --title 'PR #12 병합' --ask '진행할까요?' --option '진행'" pass
 exp "업로드는 통과" "$B --ask '빌드를 스토어에 업로드할까요?'" pass
 exp "푸시는 통과" "$B --ask 'main 에 푸시할까요?'" pass
+exp "합쳐도는 통과" "$B --ask 'PR #12 를 dev 에 합쳐도 될까요?'" pass
+exp "전달은 통과" "$B --ask '이 결과를 기획팀에 전달할까요?'" pass
 printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]
