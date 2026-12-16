@@ -154,6 +154,11 @@ class Status(Base):
         with self.assertRaises(RuntimeError):
             ip.live_dispatches(lambda a: pages[0], pages=3)
 
+    def test_merge_prefers_merged_pr_and_keeps_block_reason(self):
+        rows = sd.merge([sd.Row("doing", "PR 1", key="pr:o/r#1"), sd.Row("done", "PR 1", key="pr:o/r#1"),
+                         sd.Row("block", "feat-a", "3 구현 · CI", key="feat-a"), sd.Row("red", "feat-a", "시한", key="feat-a")])
+        self.assertEqual([(r.section, r.what) for r in rows], [("red", "시한 · 막힘: 3 구현 · CI"), ("done", "")])
+
     def test_merge_keeps_decide_and_joins_red_text(self):
         rows = sd.merge([sd.Row("decide", "feat-a", "답 필요", key="feat-a"), sd.Row("red", "feat-a", "시한", key="feat-a", tags=["시한 넘김"]),
                          sd.Row("red", "feat-a", "역전", key="feat-a", tags=["순위 역전"])])

@@ -56,6 +56,8 @@ def merge(rows: list) -> list:
     소속(of) 허브가 빨강이면 그 허브의 진행 줄만 뺌(대기·막힘 이유는 남김)"""
     order = {k: i for i, k in enumerate(KEYS)}
     out, seen = [], {}
+    merged_prs = {r.key for r in rows if r.section == "done" and r.key.startswith("pr:")}
+    rows = [r for r in rows if r.section == "done" or r.key not in merged_prs]  # 병합된 PR 은 캐시된 진행 줄보다 '오늘 끝남' 우선
     for r in sorted(rows, key=lambda r: order.get(r.section, len(KEYS))):
         if r.of and r.section == "doing" and getattr(seen.get(r.of), "section", "") == "red":
             continue
@@ -65,6 +67,9 @@ def merge(rows: list) -> list:
                 first.tags += [t for t in r.tags if t not in first.tags]
                 if r.what and r.what not in first.what:
                     first.what = f"{first.what} · {r.what}" if first.what else r.what
+                continue
+            if r.section == "block" and first.section == "red" and r.what:
+                first.what = f"{first.what} · 막힘: {r.what}" if first.what else f"막힘: {r.what}"
                 continue
             if r.section != "decide":
                 continue
