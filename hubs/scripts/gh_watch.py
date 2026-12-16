@@ -19,6 +19,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # 설치 링크로 불려도 같은 폴더 모듈을 찾게
 import gh_watch_sinks as sinks  # noqa: E402
+import draft_gate  # noqa: E402
 
 DIR = os.environ.get("LRM_HUB_DIR") or os.path.expanduser("~/.config/lrm-hubs")
 GH = os.environ.get("LRM_GH", "gh")
@@ -307,6 +308,10 @@ class Watcher:
             ev_id = "ci:%s:%s:%s" % (repo, rid, rec["attempt"])
             if ev_id not in self.state.get("seen", []):
                 jobs = self.failed_jobs(repo, rid) if result == "failure" else []
+                real = draft_gate.real_fails(jobs, (pr or {}).get("draft"))
+                if jobs and not real:
+                    result, rec["draft_gate"] = "draft_gate", True
+                jobs = real
                 rec["failed_jobs"] = jobs
                 self.emit({"id": ev_id, "kind": "ci_done", "repo": repo, "pr": rec["pr"],
                            "title": short(pr["title"] if pr else run.get("display_title")),
@@ -315,6 +320,7 @@ class Watcher:
         elif result:
             self.mark("ci:%s:%s:%s" % (repo, rid, rec["attempt"]))
         rec.setdefault("failed_jobs", (rs["runs"].get(rid) or {}).get("failed_jobs", []))
+        rec.setdefault("draft_gate", (rs["runs"].get(rid) or {}).get("draft_gate", False))
         rs["runs"][rid] = rec
 
     def poll_runs(self, repo, rs, me):
@@ -369,7 +375,7 @@ def ci_summary(rs, pr):
             if cur is None or (r["id"], r["attempt"]) > (cur["id"], cur["attempt"]):
                 latest[r["name"]] = r
     runs = sorted(latest.values(), key=lambda r: r["name"] or "")
-    states = [("pending" if r["status"] in PENDING else RESULT.get(r["conclusion"], "other")) for r in runs]
+    states = [("pending" if r["status"] in PENDING else "draft_gate" if r.get("draft_gate") else RESULT.get(r["conclusion"], "other")) for r in runs]
     state = "none"
     for s in ("pending", "failure", "cancelled", "success"):
         if s in states:

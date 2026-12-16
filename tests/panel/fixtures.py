@@ -78,7 +78,9 @@ json.dump({"ok": True, "result": {"tasks": 5}}, open(os.path.join(fake, "tasks_a
 prs = [{"number": 1, "title": f"{mark}-gh", "statusCheckRollup": [{"conclusion": "SUCCESS"}]},
        {"number": 2, "statusCheckRollup": [{"conclusion": "SUCCESS"}, {"conclusion": "FAILURE"}]},
        {"number": 3, "statusCheckRollup": [{"state": "ERROR"}]},
-       {"number": 4, "statusCheckRollup": []}]
+       {"number": 4, "statusCheckRollup": []},
+       {"number": 5, "isDraft": True, "statusCheckRollup": [{"name": "AI Review Gate (3/3)", "conclusion": "FAILURE"}]},
+       {"number": 6, "isDraft": False, "statusCheckRollup": [{"name": "AI Review Gate (3/3)", "conclusion": "FAILURE"}]}]
 json.dump(prs, open(os.path.join(fake, "prs.json"), "w"), ensure_ascii=False)
 json.dump([{"number": n, "statusCheckRollup": []} for n in range(100)], open(os.path.join(fake, "prs_many.json"), "w"))
 

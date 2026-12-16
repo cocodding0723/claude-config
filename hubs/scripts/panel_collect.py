@@ -85,6 +85,8 @@ try:  # 입력 칸·대화상자 판별은 term_screen.py 한 곳. 없으면 대
 except Exception:  # noqa: BLE001 — 가져오기 실패가 수집 전체를 막지 않게 함
     screen_state = None
 
+import draft_gate  # noqa: E402
+
 
 class SourceError(Exception):
     """원료 하나의 실패. code 는 오류 종류만(timeout·missing·exit·parse·io·auth)"""
@@ -708,13 +710,15 @@ def collect_gh(repos):
     out, total_open, total_fail = [], 0, 0
     for repo in repos:
         prs = run_json([os.environ.get("PANEL_GH", "gh"), "pr", "list", "--repo", repo, "--state", "open",
-                        "--limit", str(GH_PR_LIMIT), "--json", "number,statusCheckRollup"], GH_TIMEOUT)
+                        "--limit", str(GH_PR_LIMIT), "--json", "number,isDraft,statusCheckRollup"], GH_TIMEOUT)
         if not isinstance(prs, list):
             raise SourceError("parse")
         fail = 0
         for pr in prs:
             checks = pr.get("statusCheckRollup") if isinstance(pr, dict) else None
-            if any(isinstance(c, dict) and (c.get("conclusion") in CI_FAIL or c.get("state") in CI_FAIL) for c in checks or []):
+            draft = isinstance(pr, dict) and pr.get("isDraft")
+            if any(isinstance(c, dict) and (c.get("conclusion") in CI_FAIL or c.get("state") in CI_FAIL)
+                   and not draft_gate.is_draft_gate(c.get("name") or c.get("context"), draft) for c in checks or []):
                 fail += 1
         out.append({"repo": repo, "open": len(prs), "ciFail": fail, "capped": len(prs) >= GH_PR_LIMIT})
         total_open += len(prs)

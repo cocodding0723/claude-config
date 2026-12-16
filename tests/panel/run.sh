@@ -114,14 +114,14 @@ near "$(aq '.finished[2].finishedAt')" 30 && [ "$(aq '.finished[2].hub')" = "일
 [ "$(q '.sources.gh.off')" = true ] && [ "$(ghn)" = 0 ] && ok "PANEL_GH_REPOS 없음 → gh 안 부름(off)" || ko "gh off" "calls=$(ghn)"
 R="PANEL_GH_REPOS=acme/app,acme/web"
 colenv "$R" --once
-[ "$(ghn)" = 2 ] && [ "$(q '.sources.gh.value.open')" = 8 ] && [ "$(q '.sources.gh.value.ciFail')" = 4 ] && [ "$(q '.sources.gh.ok')" = true ] && ok "gh: 저장소 2개 → 열린 PR 8·CI 실패 4" || ko "gh 집계" "calls=$(ghn) $(q '.sources.gh.value')"
+[ "$(ghn)" = 2 ] && [ "$(q '.sources.gh.value.open')" = 12 ] && [ "$(q '.sources.gh.value.ciFail')" = 6 ] && [ "$(q '.sources.gh.ok')" = true ] && ok "gh: 저장소 2개 → 열린 PR 12·CI 실패 6(draft Gate 실패 제외, Ready Gate 실패 포함)" || ko "gh 집계" "calls=$(ghn) $(q '.sources.gh.value')"
 GH_AT=$(q '.sources.gh.at')
 colenv "$R" --once
-[ "$(ghn)" = 2 ] && [ "$(q '.sources.gh.value.open')" = 8 ] && [ "$(q '.sources.gh.at')" = "$GH_AT" ] && grep -q 'gh=skip' "$LOG" && ok "gh: 5분 안 재실행 → 호출 안 함, 이전 값·시각 유지" || ko "gh 간격" "calls=$(ghn)"
+[ "$(ghn)" = 2 ] && [ "$(q '.sources.gh.value.open')" = 12 ] && [ "$(q '.sources.gh.at')" = "$GH_AT" ] && grep -q 'gh=skip' "$LOG" && ok "gh: 5분 안 재실행 → 호출 안 함, 이전 값·시각 유지" || ko "gh 간격" "calls=$(ghn)"
 touch -t 202601010000 "$H/.panel-gh.stamp"
 colenv "$R FAKE_GH_MODE=fail" --once
 [ "$(q '.sources.gh.value.capped')" = false ] && ok "gh: PR 4건 → capped:false" || ko "gh capped" "$(q '.sources.gh.value.capped')"
-[ "$(ghn)" = 3 ] && [ "$(q '.sources.gh.ok')" = false ] && [ "$(q '.sources.gh.stale')" = true ] && [ "$(q '.sources.gh.err')" = exit ] && [ "$(q '.sources.gh.value.open')" = 8 ] && [ "$(q '.sources.gh.at')" = "$GH_AT" ] && ok "gh 실패 → ok:false·stale·이전 값과 성공 시각 유지" || ko "gh 실패" "$(q '.sources.gh|del(.value)')"
+[ "$(ghn)" = 3 ] && [ "$(q '.sources.gh.ok')" = false ] && [ "$(q '.sources.gh.stale')" = true ] && [ "$(q '.sources.gh.err')" = exit ] && [ "$(q '.sources.gh.value.open')" = 12 ] && [ "$(q '.sources.gh.at')" = "$GH_AT" ] && ok "gh 실패 → ok:false·stale·이전 값과 성공 시각 유지" || ko "gh 실패" "$(q '.sources.gh|del(.value)')"
 touch -t 202601010000 "$H/.panel-gh.stamp"
 colenv "$R FAKE_GH_MODE=auth" --once
 [ "$(q '.sources.gh.err')" = auth ] && ok "gh 미인증 → err:auth" || ko "gh auth" "$(q '.sources.gh.err')"

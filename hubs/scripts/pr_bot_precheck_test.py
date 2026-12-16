@@ -10,8 +10,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 import pr_bot_precheck as m  # noqa: E402
 
 
-def pr(checks=(), reviews=(), comments=()):
-    return {"headRefOid": "abc" * 5, "mergeable": "MERGEABLE", "statusCheckRollup": list(checks),
+def pr(checks=(), reviews=(), comments=(), draft=False):
+    return {"headRefOid": "abc" * 5, "isDraft": draft, "mergeable": "MERGEABLE", "statusCheckRollup": list(checks),
             "reviews": list(reviews), "comments": list(comments)}
 
 
@@ -26,6 +26,12 @@ class Signals(unittest.TestCase):
                   {"name": "build", "conclusion": "FAILURE", "completedAt": "2026-12-01T02:00:00Z"},
                   {"context": "ci/legacy", "state": "ERROR", "startedAt": "2026-12-01T00:00:00Z"}]
         self.assertEqual(m.signals(pr(checks))["failed"], ["build", "ci/legacy"])
+
+    def test_draft_gate_not_failure(self):
+        checks = [{"name": "AI Review Gate (3/3)", "conclusion": "FAILURE"}, {"name": "build", "conclusion": "FAILURE"}]
+        self.assertEqual(m.signals(pr(checks[:1], draft=True))["failed"], [])
+        self.assertEqual(m.signals(pr(checks, draft=True))["failed"], ["build"])
+        self.assertEqual(m.signals(pr(checks[:1]))["failed"], ["AI Review Gate (3/3)"])
 
     def test_cancelled_skipped_not_failure(self):
         checks = [{"name": "a", "conclusion": "CANCELLED"}, {"name": "b", "conclusion": "SKIPPED"}]
