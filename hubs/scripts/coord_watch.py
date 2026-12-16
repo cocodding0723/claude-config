@@ -74,6 +74,7 @@ class Seen:
     last: float = 0.0
     said: float = 0.0
     working: bool = False
+    alive: int = 0  # 이 작업 공간의 살아 있는 세션 수(대화 기록 해석과 무관)
 
 
 # ── 판정 (부수효과 없음) ──
@@ -156,6 +157,7 @@ def seen_of(ws: str, status: dict) -> Seen:
         sid = os.path.basename(p)[:-len(".jsonl")]
         if sid not in status:
             continue
+        out.alive += 1
         out.working = out.working or status[sid] in WORKING
         try:
             last, said = last_talk(p)
@@ -225,9 +227,9 @@ def coordinators(now: "float | None" = None, limits: "Limits | None" = None) -> 
         seen = seen_of(ws, status) if ws and os.path.isdir(ws) else Seen()
         mins = int((now - seen.last) // 60) if seen.last else 0
         why = ""
-        if seen.working:
-            pass
-        elif not seen.last:
+        if seen.working or (seen.alive and not seen.last):
+            pass  # 산 세션인데 대화 기록을 못 읽은 창은 판정 보류
+        elif not seen.alive:
             why = "살아 있는 세션 없음"
         elif mins > limits.max_age_min:
             why = f"{time.strftime('%m-%d %H:%M', time.localtime(seen.last))}부터 멈춤"  # 경과 시간은 매시간 현황 문서 해시를 바꿈

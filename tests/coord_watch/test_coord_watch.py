@@ -22,7 +22,7 @@ def epic(stage="build", **kw):
 
 
 def seen(mins=30, said=100, working=False):
-    return cw.Seen(NOW - mins * 60, said, working)
+    return cw.Seen(NOW - mins * 60, said, working, 1)
 
 
 def rec(wakes=0, ago=30, **kw):
@@ -40,6 +40,7 @@ class AbandonedTest(unittest.TestCase):
     def test_day_old_and_sessionless_windows_are_abandoned_not_woken(self):
         rows = self.run_with([epic(id="a"), epic(id="b"), epic(id="c"), epic("intake", id="d")],
                              [seen(1500), cw.Seen(), seen(30)])
+        self.assertEqual(self.run_with([epic(id="e")], [cw.Seen(alive=1)]), [], "산 세션인데 대화 기록만 못 읽으면 유기 아님")
         self.assertEqual([(r["hub"], r["why"]) for r in rows], [("a", time.strftime("%m-%d %H:%M부터 멈춤", time.localtime(NOW - 1500 * 60))), ("b", "살아 있는 세션 없음")])
         self.assertEqual(cw.judge(epic(), seen(1500), False, False, {}, L, NOW), ("skip", cw.ABANDONED))
 
