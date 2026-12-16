@@ -87,6 +87,11 @@ class Status(Base):
         rows = ip.snapshot_rows(path)
         self.assertEqual([(r.section, r.key) for r in rows], [("decide", "d:1"), ("decide", "d:2"), ("doing", "hub:a"), ("doing", "hub:b"), ("block", "pr:o/r#1")])
 
+    def test_merge_keeps_decide_and_joins_red_text(self):
+        rows = sd.merge([sd.Row("decide", "feat-a", "답 필요", key="feat-a"), sd.Row("red", "feat-a", "시한", key="feat-a", tags=["시한 넘김"]),
+                         sd.Row("red", "feat-a", "역전", key="feat-a", tags=["순위 역전"])])
+        self.assertEqual([(r.section, r.what) for r in rows], [("red", "시한 · 역전"), ("decide", "답 필요")])
+
     def test_merged_today_uses_merged_at_with_zone(self):
         calls = []
 

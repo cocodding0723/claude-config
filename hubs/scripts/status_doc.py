@@ -51,7 +51,7 @@ class Row:
 
 
 def merge(rows: list) -> list:
-    """같은 key 는 앞 칸(빨강 우선) 한 줄로. 빨강 사유는 모아 붙임"""
+    """같은 key 는 앞 칸(빨강 우선) 한 줄로. 빨강끼리는 사유·본문을 모아 붙임. 오너 결정 줄은 빨강과 겹쳐도 따로 남김"""
     order = {k: i for i, k in enumerate(KEYS)}
     out, seen = [], {}
     for r in sorted(rows, key=lambda r: order.get(r.section, len(KEYS))):
@@ -59,6 +59,12 @@ def merge(rows: list) -> list:
             first = seen[r.key]
             if r.section == "red" and first.section == "red":
                 first.tags += [t for t in r.tags if t not in first.tags]
+                if r.what and r.what not in first.what:
+                    first.what = f"{first.what} · {r.what}" if first.what else r.what
+                continue
+            if r.section != "decide":
+                continue
+            out.append(r)
             continue
         if r.key:
             seen[r.key] = r
