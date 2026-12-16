@@ -61,9 +61,12 @@ python3 $S/change_doc.py check <폴더>                         # 남은 칸이 
 
 ## 게시와 전달
 
-- 개요를 페이지로, 상세 장(doctype 포함, render 가 넣음)을 `files` 로 함께 올린다(Artifact publish, `file_path=<폴더>/index.html`, `files={"code.html": ...}`).
-- 링크를 Orca 항목과 PR 본문 맨 위 한 줄에 붙인다.
-- 수정 뒤에는 같은 링크를 갱신한다(같은 파일 경로로 다시 publish). `render --since <조각.html>` 로 맨 위에 "지난번 이후 바뀐 것" 을 둔다.
+- 기본 경로는 Claude Docs 비공개 문서다(`mcp__claude_ai_Claude_Docs__batch`, 지연 목록이면 ToolSearch 로 불러온다). Home·작업자 세션 모두 쓸 수 있다(12-16 항목 757). `render` 결과의 사실 표·결정·위험을 문서 절로 옮긴다.
+- Artifact 도구가 실린 세션만 HTML 로 올린다. 개요를 페이지로, 상세 장(doctype 포함, render 가 넣음)을 `files` 로 함께 올린다(Artifact publish, `file_path=<폴더>/index.html`, `files={"code.html": ...}`).
+- 회사 계정이 아닌 세션의 게시는 `docs-account-guard` 가 거부한다. 거부되면 원본 파일을 두고 코디네이터에게 넘긴다.
+- 로컬 경로(`/tmp`·`/private/tmp`)만 주거나 `orca artifacts share` 공개 링크를 쓰지 않는다.
+- 링크를 Orca 항목과 PR 본문 맨 위 한 줄(`변경 문서: https://claude.ai/artifact/…`)에 붙인다.
+- 수정 뒤에는 같은 문서를 고친다. `render --since <조각.html>` 로 맨 위에 "지난번 이후 바뀐 것" 을 둔다.
 - 알림은 Orca 항목으로만. 수정 요청의 원본은 PR 리뷰다.
 
 ## 아티팩트 규칙(양식에 이미 들어 있음)
