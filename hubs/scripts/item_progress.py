@@ -343,7 +343,7 @@ def owner_turn(r: dict) -> bool:
 
 def owner_wait(r: dict, hubs: "dict | None") -> bool:
     """기능 시한 줄의 현황판 칸이 '사용자 답 기다림'이면 True(코디네이터 차례가 아님)"""
-    return r["name"].startswith("feat-") and f"- 상태: {STATES[1]}" in (hubs or {}).get(r["name"], "")
+    return r["name"].startswith("feat-") and (bool(r.get("wait")) or f"- 상태: {STATES[1]}" in (hubs or {}).get(r["name"], ""))
 
 
 def overdue_rows(now: float, open_hubs=None, hubs: "dict | None" = None) -> list:
@@ -439,7 +439,16 @@ def live_dispatches(fetch=None, pages: int = 10) -> set:
     raise RuntimeError(f"worker-list 조회 불완전(쪽 상한 {pages})")
 
 
-def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=None) -> dict:
+ASK_WAIT_S = 3 * 86400  # 결정 보고 뒤 대기로 보는 상한(답 여부는 여기서 못 봄, coord_watch.WAIT_MAX_S 와 같음)
+
+
+def _asked() -> dict:
+    import coord_watch
+
+    return coord_watch.last_decisions()
+
+
+def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=None, asked_of=None) -> dict:
     """끝난 시한 정리 → 처음 넘긴 시한 알림. 목록을 못 읽은 쪽은 그 판정만 건너뜀"""
     import work_deadline as wd
 
@@ -453,7 +462,11 @@ def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=
     open_hubs = None if stages is None else set(stages)
     if stages:
         wd.restage(stages, now)
-    wd.hold({h for h in (hubs or {}) if owner_wait({"name": h}, hubs)}, now)
+    asked = safe(asked_of or _asked) or {}
+    waiting = {h for h in (hubs or {}) if owner_wait({"name": h}, hubs)}
+    waiting |= {r["name"] for r in wd.rows() if r["name"].startswith("feat-") and r.get("start", now) <= asked.get(r["name"], 0) < now
+                and now - asked[r["name"]] < ASK_WAIT_S}  # 이번 단계에 올린 결정 보고(hub_report decide)는 현황판이 🟢 여도 대기
+    wd.hold(waiting, now)
     live = safe(workers_of or live_dispatches)
     gone = wd.prune(now, open_hubs, live)
     return {"gone": gone, "sent": deadline_alerts(now, hubs, open_hubs, send, live)}
