@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# ask_need 시험: 오너 결정 종류에 안 걸리는 질문만 경고.
+set -uo pipefail
+L="$(cd "$(dirname "$0")" && pwd -P)/../../claude/hooks/lib/ask_need.py"
+PASS=0 FAIL=0
+exp() { local out got; out=$(printf '%s' "$2" | python3 -I "$L"); got=pass; [ -n "$out" ] && got=warn; [ "$got" = "$3" ] && { PASS=$((PASS+1)); echo "PASS  $1"; } || { FAIL=$((FAIL+1)); echo "FAIL  $1 — 기대 $3, 실제 $got"; }; }
+B='orca bot item set 12 --status needs-you'
+exp "기술 선택 질문은 경고" "$B --ask '캐시 키를 A 방식으로 할까요?' --option 'A' --option 'B'" warn
+exp "순서 질문은 경고" "$B --ask '어느 것부터 할까요?' --option '1번 먼저'" warn
+exp "병합 질문은 통과" "$B --ask 'PR #12 병합할까요?' --option '병합'" pass
+exp "외부 전달 질문은 통과" "$B --ask '신수진 님께 DM 보낼까요?'" pass
+exp "비용 질문은 통과" "$B --ask '유료 요금제로 올릴까요?'" pass
+exp "삭제 질문은 통과" "$B --ask '코디네이터 8개를 삭제할까요?'" pass
+exp "취향 질문은 통과" "$B --ask '시안 A·B 중 어느 쪽?'" pass
+exp "선택지의 말도 봄" "$B --ask '어떻게 할까요?' --option '지금 병합' --option '보류'" pass
+exp "--ask 없는 명령은 통과" "$B --note x" pass
+exp "다른 명령은 통과" "ls -la" pass
+exp "따옴표 깨진 명령은 통과" "$B --ask 'abc" pass
+printf '\n결과: PASS %d, FAIL %d\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]

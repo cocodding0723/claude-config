@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""오너 질문 필요 검사(경고만, 항목 783 결정2). stdin: 명령 원문. 출력: 경고 hook JSON 한 줄 또는 빈 출력.
+대상: `orca bot item set … --ask "질문"`. 질문·선택지가 아래 종류에 하나도 안 걸리면 "진행 후 항목에 보고" 안내.
+거부하지 않음(야간 자율 작업 포함). 분해 실패는 통과."""
+import json
+import re
+import shlex
+import sys
+
+NEED = {  # 오너 결정이 필요한 종류 → 걸리는 말
+    "병합": r"병합|머지|merge|배포|출시|릴리스|release",
+    "외부 전달": r"보내|전송|공지|게시|공유|메일|DM|팀원|외부|고객|님께",
+    "비용": r"비용|결제|구매|요금|유료|계정|한도|크레딧|가격",
+    "되돌리기 어려움": r"삭제|지우|폐기|되돌릴 수 없|되돌리기 어려|영구|강제|초기화|마이그레이션|데이터 이전",
+    "취향": r"시안|디자인|색|모양|느낌|취향|톤|문구|이름|표정|연출|어느 쪽이 좋",
+}
+
+
+def asks(cmd):
+    try:
+        toks = shlex.split(cmd)
+    except ValueError:
+        return None
+    if "item" not in toks or "--ask" not in toks:
+        return None
+    out = []
+    for i, t in enumerate(toks[:-1]):
+        if t in ("--ask", "--option", "--context"):
+            out.append(toks[i + 1])
+    return " ".join(out)
+
+
+def main():
+    text = asks(sys.stdin.read())
+    if not text:
+        return
+    if any(re.search(p, text, re.I) for p in NEED.values()):
+        return
+    kinds = "·".join(NEED)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
+          f"ask-need: 이 질문은 오너 결정이 필요한 종류({kinds})에 안 걸림 — 되돌리기 쉬운 일이면 "
+          "추천안으로 진행하고 항목에 '무엇을 왜 골랐나' 를 댓글로 보고. 그래도 물어야 하면 그대로 진행"}},
+          ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

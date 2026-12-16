@@ -11,5 +11,8 @@ GUARD_DIR=$(cd "$(dirname "$(perl -MCwd=realpath -e 'print realpath shift' "${BA
 out=$(printf '%s' "$cmd" | python3 -I "$GUARD_DIR/lib/item_gate.py" 2>/dev/null)
 [ -n "$out" ] && { printf '%s\n' "$out"; exit 0; }
 printf '%s' "$cmd" | grep -q -- '--ask' || exit 0
-printf '%s' "$cmd" | python3 -I "$GUARD_DIR/lib/ask_repeat.py" || echo "item-ask-guard: 실행 실패 — 통과 처리" >&2
+out=$(printf '%s' "$cmd" | python3 -I "$GUARD_DIR/lib/ask_repeat.py") || echo "item-ask-guard: 실행 실패 — 통과 처리" >&2
+[ -n "$out" ] && { printf '%s\n' "$out"; exit 0; }
+# 항목 783 결정2: 병합·외부 전달·비용·되돌리기 어려움·취향에 안 걸리는 질문은 경고만(거부 없음, 야간 포함)
+printf '%s' "$cmd" | python3 -I "$GUARD_DIR/lib/ask_need.py" 2>/dev/null
 exit 0
