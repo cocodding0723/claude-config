@@ -77,6 +77,16 @@ class Tool:
             head = ""
         return res["apk"], head
 
+    def apk_ready(self, branch: str, repo: str, timeout: int = 0) -> None:
+        """받을 CI 개발 APK 산출물이 있는지만 확인(내려받지 않음). 없으면 StepError"""
+        self.call("fetch", "--check", *(["--branch", branch] if branch else []), "--repo", repo, timeout=timeout)
+
+    def online(self, timeout: int = 0) -> set:
+        """adb 목록 1회로 지금 연결된 기기 시리얼"""
+        found = {d["serial"]: d["id"] for d in self.call("devices", timeout=timeout).get("devices", []) if d.get("id")}
+        self._ids.update(found)
+        return set(found)
+
     def contains(self, repo: str, head: str, sha: str) -> bool:
         """sha(PR 병합 커밋)가 head(빌드 소스)의 조상인가. 확인 못 하면 False(통과로 잘못 적지 않게)"""
         if not (head and sha):
@@ -90,9 +100,7 @@ class Tool:
 
     def tid(self, serial: str) -> str:
         if serial not in self._ids:
-            for d in self.call("devices").get("devices", []):
-                if d.get("id"):
-                    self._ids[d["serial"]] = d["id"]
+            self.online()
         if serial not in self._ids:
             raise StepError(f"기기 {serial} 연결 안 됨")
         return self._ids[serial]
@@ -139,11 +147,22 @@ class DeviceRun:
         except StepError as err:
             self.out["error"] = str(err)
         finally:
+            self.check_link()
             try:
                 self.tool.call("lock", "release", "--serial", self.dev.serial, "--owner", self.owner)
             except StepError as err:
                 self.out["release_error"] = str(err)
         return self.save()
+
+    def check_link(self) -> None:
+        """끝에 끊겨 있으면 error 로 남김(실행 도중 끊긴 폰도 아침 보고에 이름이 나오게). 중단 중에는 반납을 늦추지 않게 건너뜀"""
+        if self.out.get("error") or self.stop.is_set():
+            return
+        try:
+            if self.dev.serial not in self.tool.online(self.pol.num("precheck_device_timeout")):
+                self.out["error"] = "회차 끝에 연결 끊김 확인"
+        except StepError:
+            pass
 
     def save(self) -> dict:
         core.write_json(os.path.join(self.day_path, "runs", f"device-{self.dev.name}.json"), self.out)

@@ -35,6 +35,7 @@ EXAMPLES = """예:
   device_test.py devices
   device_test.py lock acquire --serial R5CR30EPYZF --owner lrm:LRM-1 --wait 600
   device_test.py fetch --branch release/v1.0.4          # CI 개발 APK 받기 → {"apk": 경로}
+  device_test.py fetch --check                          # 받지 않고 있는지만
   device_test.py install --serial R5CR30EPYZF --owner lrm:LRM-1 --apk build/Android/lrm-dev.apk
   device_test.py launch  --serial R5CR30EPYZF --owner lrm:LRM-1 --clear-log
   device_test.py record start --serial R5CR30EPYZF --owner lrm:LRM-1 --seconds 120
@@ -80,8 +81,10 @@ class Adb:
         return p
 
     def _once(self, cmd, args, timeout, binary):
+        # logcat 에는 UTF-8 이 아닌 바이트가 섞일 수 있음(12-10 S24). 그 글자만 바꾸고 나머지 로그는 살림
+        decode = {} if binary else {"encoding": "utf-8", "errors": "replace"}
         try:
-            return subprocess.run(cmd, capture_output=True, timeout=timeout, text=not binary)
+            return subprocess.run(cmd, capture_output=True, timeout=timeout, **decode)
         except FileNotFoundError:
             raise Fail(EXIT_ADB, "adb 없음. 조치: Android SDK platform-tools 를 PATH 에 넣거나 LRM_ADB 지정")
         except subprocess.TimeoutExpired:
@@ -367,7 +370,7 @@ def cmd_install(a, adb):
     if not a.apk:
         # 기본은 가장 최신 CI 개발 APK(12-09 오너: "가장 최신 빌드로"). 로컬 빌드는 원격 카탈로그 불일치로 첫 화면 못 감
         fetched = cmd_fetch(argparse.Namespace(repo=a.repo, workflow="release-build.yml", branch=None, run=None,
-                                                prefix="android-dev-build-", out=FETCH_DIR), adb)
+                                                prefix="android-dev-build-", out=FETCH_DIR, check=False), adb)
         a.apk = fetched["apk"]
     if not os.path.isfile(a.apk):
         raise Fail(EXIT_USAGE, f"APK 없음: {a.apk}")
@@ -490,7 +493,7 @@ def cmd_logs(a, adb):
         args += UNITY_TAGS
     text = adb.run(*args, serial=tid, timeout=120).stdout
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w") as f:
+    with open(a.out, "w", encoding="utf-8") as f:
         f.write(text)
     errs = sum(1 for l in text.splitlines() if re.search(r"\b(E|F)/|Exception|FATAL", l))
     return {"serial": a.serial, "file": os.path.abspath(a.out), "lines": text.count("\n"), "error_lines": errs}
@@ -524,6 +527,8 @@ def cmd_fetch(a, adb):
     name = next((n for n in arts if n.startswith(a.prefix)), None)
     if not name:
         raise Fail(EXIT_BUSY, f"실행 {run} 에 {a.prefix}* 산출물 없음(만료?). 있는 것: {arts}")
+    if a.check:
+        return {"run": run, "artifact": name}
     dest = os.path.join(a.out, f"{run}-{name}")
     apk = next((os.path.join(r, f) for r, _, fs in os.walk(dest) for f in fs if f.endswith(".apk")), None) if os.path.isdir(dest) else None
     t0 = time.time()
@@ -573,6 +578,7 @@ def parser():
     s.add_argument("--run", help="실행 ID 직접 지정")
     s.add_argument("--prefix", default="android-dev-build-")
     s.add_argument("--out", default=FETCH_DIR)
+    s.add_argument("--check", action="store_true", help="받지 않고 산출물이 있는지만 확인(APK 는 수백 MB 라 짧은 사전 점검용)")
     s = dev(sub.add_parser("install", help="APK 설치(-r). 앱을 지우지 않음, 서명 충돌은 원인·조치로 실패"))
     s.add_argument("--apk", help="없으면 가장 최신 CI 개발 APK 를 받아 설치")
     s.add_argument("--repo", default="Basakansoft/LoveRevolutionMaker")
