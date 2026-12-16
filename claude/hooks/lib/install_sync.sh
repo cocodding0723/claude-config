@@ -16,8 +16,9 @@ br=$(git -C "$DIR" branch --show-current 2>/dev/null)
 
 pull() {
   [ "$br" = main ] || { note "갱신 안 함: 체크아웃 브랜치 ${br:-분리됨} — $DIR 에서 git switch main"; return; }
+  old=$(git -C "$DIR" rev-parse HEAD)
   out=$(git -C "$DIR" pull --ff-only --autostash -q origin main 2>&1) \
-    && note "갱신 $(git -C "$DIR" rev-parse --short HEAD)" \
+    && note "갱신 $(git -C "$DIR" rev-parse --short HEAD)$(git -C "$DIR" diff --quiet "$old" HEAD -- links.tsv claude/settings.base.json || echo " — 새 링크·훅 있음: $DIR/install.sh --dry-run 확인 뒤 install.sh")" \
     || note "갱신 실패: $(printf '%s' "$out" | grep -v '^\s*$' | tail -1) — $DIR 에서 git status 확인 뒤 git pull --ff-only --autostash"
 }
 
