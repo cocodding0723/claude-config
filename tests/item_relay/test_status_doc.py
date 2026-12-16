@@ -74,6 +74,13 @@ class Status(Base):
             self.assertEqual(ip.main(["status", "written", "--hash", digest]), 0)
         self.assertEqual(ip.main(["status", "pending"]), 1)
 
+    def test_pending_backs_off_same_failing_hash(self):
+        ip.refresh_status({}, now=1_800_000_000, sources=[("가", lambda: [sd.Row("doing", "x")])])
+        self.assertEqual(ip.main(["status", "pending"]), 0)
+        self.assertEqual(ip.main(["status", "pending"]), 1, "같은 본문 쓰기가 안 끝났으면 쉼")
+        ip.refresh_status({}, now=1_800_000_060, sources=[("가", lambda: [sd.Row("doing", "y")])])
+        self.assertEqual(ip.main(["status", "pending"]), 0, "본문이 바뀌면 바로")
+
     def test_written_old_hash_keeps_doc_in_sync(self):
         import contextlib
         import io

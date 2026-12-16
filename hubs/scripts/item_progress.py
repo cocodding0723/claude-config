@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -35,6 +36,7 @@ import status_doc as sd  # noqa: E402
 
 QUEUE = "orca-progress.json"  # {항목 번호: {epic, hub, block, hash, written}}
 STATUS = "orca-status.json"  # 현황 문서 {text, hash, written, at}
+RETRY_S = 30 * 60  # 같은 해시 쓰기를 다시 시도하기까지
 RECENT = 5  # written 이 받아 주는 직전 해시 수(봇이 쓰는 사이 수집이 돌아도 기록되게)
 NOTED = ("진행 스냅샷", "오늘 병합")  # 줄과 함께 문서 메모를 남기는 원료
 SNAP_OLD_S = 10 * 60  # panel_collect 90초 주기의 여러 배. 넘으면 낡은 스냅샷 메모
@@ -488,7 +490,14 @@ def status_cmd(a) -> int:
     with _locked_status() as st:
         row = dict(st)
     if a.action == "pending":
-        return 0 if row.get("hash") and row["hash"] != row.get("written") else 1
+        if not row.get("hash") or row["hash"] == row.get("written"):
+            return 1
+        now = time.time()
+        if row.get("tried") == row["hash"] and now - row.get("tried_at", 0) < RETRY_S:
+            return 1  # 같은 본문 쓰기가 실패 중이면 쉬었다 다시(봇 실행·채팅 줄이 2분마다 쌓이지 않게)
+        with _locked_status() as st:
+            st.update(tried=row["hash"], tried_at=now)
+        return 0
     if a.action == "link":
         print(doc.link)
         return 0
