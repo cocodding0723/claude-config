@@ -341,13 +341,18 @@ def owner_turn(r: dict) -> bool:
     return stage not in coord_watch.OPEN_STAGES
 
 
-def overdue_rows(now: float, open_hubs=None) -> list:
+def owner_wait(r: dict, hubs: "dict | None") -> bool:
+    """기능 시한 줄의 현황판 칸이 '사용자 답 기다림'이면 True(코디네이터 차례가 아님)"""
+    return r["name"].startswith("feat-") and f"- 상태: {STATES[1]}" in (hubs or {}).get(r["name"], "")
+
+
+def overdue_rows(now: float, open_hubs=None, hubs: "dict | None" = None) -> list:
     """시한 넘긴 작업 → 빨강 줄만. 닫힌 feat- 허브(열린 코디네이터 목록에 없음)는 뺌. 알림은 deadline_alerts 가 따로"""
     import work_deadline as wd
 
     out = []
     for r in wd.overdue(now):
-        if (open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs) or owner_turn(r):
+        if (open_hubs is not None and r["name"].startswith("feat-") and r["name"] not in open_hubs) or owner_turn(r) or owner_wait(r, hubs):
             continue
         key = r["name"] if r["name"].startswith("feat-") else "work:" + r["name"]  # 허브 줄은 유기·순위·현황판 줄과 합침
         out.append(sd.Row("red", r.get("show") or r["name"], wd.over_text(r), key=key, tags=["시한 넘김"]))
@@ -361,7 +366,7 @@ def deadline_alerts(now: float, hubs: "dict | None" = None, open_hubs=None, send
 
     sent = 0
     for r in wd.overdue(now):
-        if r.get("alerted") or owner_turn(r) or (r["name"].startswith("feat-") and (open_hubs is None or r["name"] not in open_hubs)):
+        if r.get("alerted") or owner_turn(r) or owner_wait(r, hubs) or (r["name"].startswith("feat-") and (open_hubs is None or r["name"] not in open_hubs)):
             continue
         if r["name"].startswith(wd.WORKER) and (live is None or r["name"][len(wd.WORKER):] not in live):
             continue
@@ -402,7 +407,7 @@ def deadline_alert(r: dict, what: str, board: str, run=None) -> bool:
 def status_sources(hubs: dict, now: float) -> list:
     """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
     return [("진행 스냅샷", lambda notes: snapshot_rows("", notes, now)), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda notes: merged_today(now, notes=notes)),
-            ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now)), ("스프린트", sprint_rows)]
+            ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now, hubs=hubs)), ("스프린트", sprint_rows)]
 
 
 def open_feature_hubs(now: float) -> dict:

@@ -44,6 +44,13 @@ class Deadline(unittest.TestCase):
         self.assertEqual(ip.deadline_alerts(NOW + 20 * 60, {}, {"feat-a"}, lambda *a: False), 0)
         self.assertEqual(ip.deadline_alerts(NOW + 21 * 60, {}, {"feat-a"}, lambda *a: True), 1, "실패하면 다음 회차 재시도")
 
+    def test_owner_wait_board_skips_red_and_alert(self):
+        wd.set_deadline("feat-a", "coord", 10, now=NOW)
+        hubs = {"feat-a": "- 상태: 🟡 사용자 답 기다림\n- 지금 단계: 3 구현"}
+        self.assertEqual(ip.overdue_rows(NOW + 3600, {"feat-a"}, hubs), [])
+        self.assertEqual(ip.deadline_alerts(NOW + 3600, hubs, {"feat-a"}, lambda *a: True), 0)
+        self.assertEqual(ip.deadline_alerts(NOW + 3600, {"feat-a": "- 상태: 🟢 진행"}, {"feat-a"}, lambda *a: True), 1)
+
     def test_worker_alert_waits_for_worker_list(self):
         wd.set_deadline("worker:ctx_1", "fix", 5, now=NOW)
         ok = lambda *a: True  # noqa: E731
