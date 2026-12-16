@@ -7,6 +7,7 @@
 ID 를 안 주면 자리표시(<file-id> 등)로 두고 종료 코드 0. 넓어서 글자가 10.5 미만이 되면 종료 코드 1(세로 배치·쪼개기).
 표식: embed caption 끝 '· PUML', 위젯 바깥 그룹 data-claude-anchor='puml-이름' — docs_skeleton.py check 가 이것만 도식으로 센다."""
 import argparse
+import colorsys
 import hashlib
 import json
 import os
@@ -39,18 +40,18 @@ def rgb(c):
 
 
 def tone(c):
-    """색 → 의미 이름. 무채색·밝은 바탕은 None"""
+    """색 → 의미 이름(색상각 기준). 무채색은 None"""
     v = rgb(c)
-    if not v:
+    if not v or max(v) - min(v) < 12:
         return None
-    r, g, b = v
-    if max(v) - min(v) < 40:
-        return None
-    if r > 180 and g < 150 and b < 150:
+    h = colorsys.rgb_to_hsv(*(x / 255 for x in v))[0] * 360
+    if h < 20 or h >= 330:
         return "critical"
-    if r > 200 and g > 150 and b < 150:
-        return "note" if g > 230 and b > 180 else "warning"
-    if g > r and g > b:
+    if 45 <= h < 70 and min(v) > 150:
+        return "note"
+    if h < 70:
+        return "warning"
+    if h < 170:
         return "good"
     return "accent"
 

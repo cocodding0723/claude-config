@@ -73,6 +73,11 @@ c=json.load(sys.stdin)['batch'][0]['payload']['code']
 assert '링크 요소' in c and c.count(\"data-claude-text-id='title'\") == 1
 assert \"<polygon points='1,1,2,2,3,1,1,1' fill='none' stroke=\" in c
 " && ok "puml_widget: 링크 요소 유지·속 빈 화살촉 유지·제목 ID 중복 없음" || ko "puml_widget 링크·화살촉" "$w"
+python3 -c "
+import sys; sys.path.insert(0, '$REPO/skills/doc-kit/scripts'); from puml_widget import tone
+got = {c: tone(c) for c in ('#FFE7E7', '#FFEBE9', '#E3F7E3', '#DAFBE1', '#FEFFDD', '#FFFFAA', '#FFA500', '#181818')}
+assert got == {'#FFE7E7': 'critical', '#FFEBE9': 'critical', '#E3F7E3': 'good', '#DAFBE1': 'good', '#FEFFDD': 'note', '#FFFFAA': 'note', '#FFA500': 'warning', '#181818': None}, got
+" && ok "puml_widget: 템플릿 옅은 강조색·메모색을 의미 색으로" || ko "puml_widget 색 판정" ""
 printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 100"><text x="5" y="20" font-size="13">넓음</text></svg>' > "$SVGF"
 python3 -I "$P" x.puml --svg "$SVGF" --title t --caption c >/dev/null 2>&1 && ko "넓은 도식" "통과함" || ok "puml_widget: 글자 10.5 미만이면 실패"
 rm -f "$SVGF"
