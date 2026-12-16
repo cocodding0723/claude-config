@@ -7,7 +7,7 @@ import re
 import time
 
 REV_RE = re.compile(r"<doc\b[^>]*\brev=['\"](\d+)|\"rev\"\s*:\s*(\d+)")
-KEY_RE = re.compile(r"artifact/([A-Za-z0-9_-]{8,})|\"slug\"\s*:\s*\"([0-9a-f-]{36})\"")
+KEY_RE = re.compile(r"artifact/([A-Za-z0-9_-]{8,})|\b([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b")
 
 
 def folder():
@@ -51,6 +51,11 @@ def doc_rev(text):
     """read 결과의 첫 <doc rev=…>. 본문 속 숫자는 보지 않음"""
     m = DOC_REV_RE.search(text or "")
     return int(m.group(1)) if m else 0
+
+
+def has_slug(ks):
+    """쓰기 훅은 slug 로 기록할 때가 있어, 통과 기록은 slug 를 알 때만 남김"""
+    return any(re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", k) for k in ks)
 
 
 def mark_write(ks, r=0):

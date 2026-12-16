@@ -118,8 +118,9 @@ why() { python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d
 [ -z "$(why 4TaJYhqvaEyt45fiic2fUT)" ] && ok "read 응답 frame 으로 통과 기록" || ko "통과 기록" "$(why 4TaJYhqvaEyt45fiic2fUT)"
 python3 -I -c "import sys,time;sys.path.insert(0,'$R');import doc_record as d;time.sleep(0.01);d.mark_write(['1c014704-79f5-42b9-a61f-b62d1fc6b0c8'])"
 grep -q "판 뒤에 수정됨" <<<"$(why 4TaJYhqvaEyt45fiic2fUT)" && ok "slug 로 수정 표시되면 주소 키도 재검사 요구" || ko "수정 뒤" "$(why 4TaJYhqvaEyt45fiic2fUT)"
-chg "" | run check --kind change --doc https://claude.ai/artifact/4TaJYhqvaEyt45fiic2fUT - >/dev/null
+chg "" | run check --kind change --doc https://claude.ai/artifact/4TaJYhqvaEyt45fiic2fUT --doc 1c014704-79f5-42b9-a61f-b62d1fc6b0c8 - >/dev/null
 grep -q "검사 실패" <<<"$(why 4TaJYhqvaEyt45fiic2fUT)" && ok "--doc 로 실패 기록" || ko "실패 기록" "$(why 4TaJYhqvaEyt45fiic2fUT)"
+wout=$(chg "" | run check --kind change --doc https://claude.ai/artifact/onlyshortid01 -); grep -q "WARN" <<<"$wout" && [ -z "$(why onlyshortid01)" ] && ok "slug 모르면 기록 안 남김(경고)" || ko "slug 없음" ""
 [ -z "$(why zzzzzzzzzzzz)" ] && ok "Claude Docs 로 안 쓴 문서(HTML 아티팩트)는 기록 요구 없음" || ko "HTML 예외" "$(why zzzzzzzzzzzz)"
 python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d;d.mark_write(['wrotebutnocheck'])"
 grep -q "기록 없음" <<<"$(why wrotebutnocheck)" && ok "Claude Docs 로 쓴 문서는 기록 없으면 사유" || ko "기록 없음" "$(why wrotebutnocheck)"
