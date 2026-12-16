@@ -8,6 +8,7 @@ cp "$FIX/sample-ok.html" "$T/ok.html"
 printf '<html><head><meta name="doc-kit-not-doc" content="PR 리뷰 퀴즈 게임"></head><body>quiz</body></html>' > "$T/quiz.html"
 printf '<html><head><meta name="doc-kit-not-doc" content=""></head><body>x</body></html>' > "$T/noreason.html"
 sed -e 's/data-check="ba"/data-x="ba"/' -e '1s/^/<meta name="doc-kit-kind" content="보고서">/' "$FIX/sample-ok.html" > "$T/report.html"
+sed '1s/^/<meta name="doc-kit-audience" content="개발자">/' "$FIX/sample-ok.html" > "$T/aud.html"
 mkdir -p "$T/sub" && cp "$T/bad.html" "$T/sub/only.html"
 printf '#!/bin/sh\necho "검사기 내부 오류" >&2; exit 1\n' > "$T/crash.py"
 pass=0; fail=0
@@ -26,6 +27,7 @@ expect "doc-kit-not-doc 사유 없으면 거부" "orca bot reply --text x --file
 expect "그림·md 는 검사 안 함" "orca bot item comment 1 --text x --file a.png --file b.md" allow
 expect "게시 아님(cat)은 무시" "cat bad.html" allow
 expect "없는 파일은 통과(오류는 orca 몫)" "orca artifacts share nope.html" allow
+expect "독자 표식은 --audience 로 넘김" "orca artifacts share aud.html" allow
 expect "보고서 표식 문서는 --report 로 검사해 허용" "orca artifacts share report.html" allow
 expect "여러 줄 명령의 둘째 게시도 검사" "orca status
 orca artifacts share bad.html" deny
@@ -38,6 +40,7 @@ expect "\$( ) 안 게시도 검사" "url=\$(orca artifacts share bad.html)" deny
 expect "괄호 안 게시도 검사" "(orca artifacts share bad.html)" deny
 expect "절대 경로 orca 도 검사" "/usr/local/bin/orca artifacts share bad.html" deny
 expect "ORCA_CLI_COMMAND 게시도 검사" "\"\$ORCA_CLI_COMMAND\" artifacts share bad.html" deny
+expect "옵션 값 뒤 파일도 검사" "orca artifacts share --title 보고서 bad.html" deny
 expect "cd 뒤 상대 경로를 cd 기준으로 검사" "cd sub && orca artifacts share only.html" deny
 out=$(DOC_KIT_CHECK="$T/crash.py" run "orca artifacts share bad.html"); case "$out" in *'"deny"'*) fail=$((fail + 1)); echo "FAIL  검사기 오류 — $out";; *) pass=$((pass + 1)); echo "PASS  검사기 자체 오류는 통과";; esac
 out=$(run "orca artifacts share bad.html"); case "$out" in *"doc-kit-not-doc"*"data-check=summary"*) pass=$((pass + 1)); echo "PASS  거부 사유에 실패 항목·예외 방법";; *) fail=$((fail + 1)); echo "FAIL  사유 — $out";; esac

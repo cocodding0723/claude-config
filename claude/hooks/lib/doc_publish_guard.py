@@ -55,12 +55,17 @@ def files(seg):
         elif t.startswith("--file="):
             got.append(t.split("=", 1)[1])
         i += 1
-    if art and not got and len(words) > 2:
-        got.append(words[2])
+    if art and not got:
+        got += [w for w in words[2:] if w.lower().endswith((".html", ".htm"))]
     return got
 
 
-def verdict(path):
+def meta(text, name):
+    m = re.search(r"<meta\s[^>]*name=[\"']" + name + r"[\"'][^>]*content=[\"']([^\"']+)[\"']", text, re.I)
+    return m.group(1).strip() if m else None
+
+
+def verdict(path, cwd):
     """(실패 사유 줄들) — 빈 목록이면 통과"""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -70,8 +75,11 @@ def verdict(path):
     if NOT_DOC.search(text):
         return []
     try:
-        args = [sys.executable, "-I", CHECK] + (["--report"] if KIND.search(text) else []) + [path]
-        r = subprocess.run(args, capture_output=True, text=True, timeout=20)
+        args = [sys.executable, "-I", CHECK] + (["--report"] if KIND.search(text) else [])
+        for opt, name in (("--audience", "doc-kit-audience"), ("--project", "doc-kit-project")):
+            if meta(text, name):
+                args += [opt, meta(text, name)]
+        r = subprocess.run(args + [path], capture_output=True, text=True, timeout=20, cwd=cwd if os.path.isdir(cwd) else None)
     except (OSError, subprocess.TimeoutExpired):
         return []
     if r.returncode != 1 or FAILED not in r.stdout:
@@ -98,7 +106,7 @@ def main():
             if not p.lower().endswith((".html", ".htm")):
                 continue
             full = os.path.join(cwd, os.path.expanduser(p))
-            why = verdict(full)
+            why = verdict(full, cwd)
             if why:
                 bad.append((p, why))
     if not bad:
@@ -106,6 +114,7 @@ def main():
     body = "\n".join(f"- {p}: " + " / ".join(w) for p, w in bad)
     why = ("doc-kit 검사 실패 HTML 은 게시 불가 — doc-kit 스킬 절차로 다시 만든 뒤 "
            f"`python3 {CHECK} <파일>` 통과를 확인하고 올릴 것. "
+           "독자·프로젝트를 바꿔 검사했다면 <meta name=\"doc-kit-audience\" content=\"개발자\">·<meta name=\"doc-kit-project\" content=\"이름\"> 를 넣는다. "
            "문서가 아닌 HTML(퀴즈·게임·캡처 뷰어)은 <head> 에 <meta name=\"doc-kit-not-doc\" content=\"사유\"> 추가.\n" + body)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                              "permissionDecisionReason": why}}, ensure_ascii=False))
