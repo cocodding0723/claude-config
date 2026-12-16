@@ -190,7 +190,7 @@ def main(argv=None):
         fails += plain_lang.fails(text, heads, summary_lines(text, heads))
     ks = doc_record.keys(frame(raw) + " ".join(a.doc or []))
     if ks:
-        doc_record.save(ks, fails, a.kind, doc_record.rev(text))
+        doc_record.save(ks, fails, a.kind, doc_record.doc_rev(text))
     for f in fails:
         print("FAIL  " + f)
     print(f"{'OK' if not fails else 'FAIL'}  {spec[a.kind]['name']} 검사 — 실패 {len(fails)}건")

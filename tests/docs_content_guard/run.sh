@@ -23,4 +23,6 @@ jq -cn '{tool_name:"mcp__claude_ai_Claude_Docs__update", tool_input:{container:{
 export DOC_CHECK_DIR=$(mktemp -d)
 jq -cn '{tool_name:"mcp__claude_ai_Claude_Docs__batch", tool_input:{container:{kind:"project",id:"1c014704-79f5-42b9-a61f-b62d1fc6b0c8"},batch:[{verb:"create",object:"utterance",payload:{}}]}, tool_response:{frame:{url:"https://claude.ai/artifact/4TaJYhqvaEyt45fiic2fUT"}}}' | python3 -I "$G" post
 [ -z "$(ls "$DOC_CHECK_DIR")" ] && { pass=$((pass + 1)); echo "PASS  post: 댓글만 다는 호출은 수정으로 안 셈"; } || { fail=$((fail + 1)); echo "FAIL  댓글 — $(ls "$DOC_CHECK_DIR")"; }
+jq -cn '{tool_name:"mcp__claude_ai_Claude_Docs__update", tool_input:{container:{kind:"project",id:"1c014704-79f5-42b9-a61f-b62d1fc6b0c8"}}, tool_response:[{type:"text",text:"{\"rev\":9,\"frame\":{\"slug\":\"1c014704-79f5-42b9-a61f-b62d1fc6b0c8\"}}"}]}' | python3 -I "$G" post
+[ "$(jq -r .rev "$DOC_CHECK_DIR/1c014704-79f5-42b9-a61f-b62d1fc6b0c8.write" 2>/dev/null)" = 9 ] && { pass=$((pass + 1)); echo "PASS  post: content 배열 응답의 판 번호"; } || { fail=$((fail + 1)); echo "FAIL  content 배열 — $(cat "$DOC_CHECK_DIR"/*.write 2>/dev/null)"; }
 echo "통과 $pass · 실패 $fail"; [ "$fail" = 0 ]

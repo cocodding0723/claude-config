@@ -39,9 +39,18 @@ def _read(key, ext):
         return None
 
 
+DOC_REV_RE = re.compile(r"<doc\b[^>]*\brev=['\"](\d+)")
+
+
 def rev(text):
-    """read·쓰기 응답의 문서 판 번호 중 가장 큰 것. 없으면 0"""
+    """쓰기 응답의 판 번호 중 가장 큰 것. 없으면 0"""
     return max((int(a or b) for a, b in REV_RE.findall(text or "")), default=0)
+
+
+def doc_rev(text):
+    """read 결과의 첫 <doc rev=…>. 본문 속 숫자는 보지 않음"""
+    m = DOC_REV_RE.search(text or "")
+    return int(m.group(1)) if m else 0
 
 
 def mark_write(ks, r=0):

@@ -136,6 +136,10 @@ for bad in "origin/dev..HEAD 범위" "a1b2c3d e4f5a6b 커밋" "/Users/me/x.md �
   [ $rc = 1 ] && grep -Eq "쉬운 말|빈 칸" <<<"$out" && ok "본문 거부: ${bad:0:14}" || ko "본문 거부 ${bad:0:14}" "$out"
 done
 rep 없음 "결정할 것: A 로 할까?" "" | run check --kind report - >/dev/null && ok "문장 속 물음표는 통과" || ko "문장 물음표" "실패함"
+out=$(rep 없음 "<table><row><cell><paragraph>결과</paragraph></cell><cell><paragraph>미정</paragraph></cell></row></table>" "" | run check --kind report -); rc=$?
+[ $rc = 1 ] && grep -q "빈 칸" <<<"$out" && ok "XML 칸 전체 '미정' 실패" || ko "XML 빈 칸" "$out"
+rep 없음 "[관련 문서](https://claude.ai/artifact/1c014704-79f5-42b9-a61f-b62d1fc6b0c8) https://x.test/a/1c014704-79f5-42b9-a61f-b62d1fc6b0c9" "" | run check --kind report - >/dev/null && ok "링크 주소 속 UUID 는 세션 번호 아님" || ko "링크 UUID" "실패함"
+[ "$(python3 -I -c "import sys;sys.path.insert(0,'$R');import doc_record as d;print(d.doc_rev(\"<doc node='a' rev='7'><text>\\\"rev\\\": 900</text></doc>\"))")" = 7 ] && ok "본문 속 rev 숫자는 판 번호 아님" || ko "doc_rev" ""
 rep 없음 "전투 진행 중 앱을 내리면 보상이 사라지던 문제" "" | run check --kind report - >/dev/null && ok "문장 속 '진행 중'은 통과" || ko "문장 진행 중" "실패함"
 expect_change "'버전'은 이전 캡처 아님" "![새 버전 이후 화면](blob/a)" fail "화면 캡처 전 없음"
 out=$(rep 없음 "에디터 녹화로 확인" "" | run check --kind report -); rc=$?

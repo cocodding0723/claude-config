@@ -46,9 +46,9 @@ def post(d, rec):
     if comment_only(ti):
         return
     ids = [str((ti.get("container") or {}).get("id") or "")]
-    text = json.dumps(d.get("tool_response") or "", ensure_ascii=False) + " " + " ".join(ids)
+    text = " ".join(strings(d.get("tool_response"))) + " " + json.dumps(d.get("tool_response") or "", ensure_ascii=False) + " " + " ".join(ids)
     ks = rec.keys(text) + [i for i in ids if len(i) == 36 and i.count("-") == 4]
-    rec.mark_write(sorted(set(ks)), rec.rev(json.dumps(d.get("tool_response") or "")))
+    rec.mark_write(sorted(set(ks)), rec.rev(text))
 
 
 def main():
