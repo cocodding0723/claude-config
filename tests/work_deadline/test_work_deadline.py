@@ -74,6 +74,8 @@ class Deadline(unittest.TestCase):
         self.assertEqual(wd.prune(NOW + 60, None, set()), [], "조회 뒤 막 생긴 줄은 목록에 없어도 둠")
         self.assertEqual(wd.prune(NOW + 1800, None, {"ctx_live"}), ["worker:ctx_done"])
         self.assertEqual(wd.prune(NOW + 1800, None, None), [], "목록을 못 읽으면 마감 전 작업자는 둠")
+        self.assertEqual(wd.prune(NOW + 10 * 3600, None, {"ctx_live"}), [], "살아 있다고 확인된 작업자는 오래돼도 둠")
+        self.assertEqual(wd.prune(NOW + 10 * 3600, None, None), ["worker:ctx_live"], "목록을 못 읽으면 마감 + 6시간 뒤 정리")
 
     def test_restage_restarts_coord_deadline(self):
         wd.set_deadline("feat-a", "coord", 60, now=NOW)

@@ -129,7 +129,8 @@ def prune(now: float, open_hubs=None, live_workers=None) -> list:
             closed = open_hubs is not None and name.startswith("feat-") and name not in open_hubs
             worker = name.startswith(WORKER)
             ended = worker and live_workers is not None and name[len(WORKER):] not in live_workers
-            stale = not name.startswith("feat-") and r.get("due", now) + STALE_H * 3600 <= now
+            stale = (not name.startswith("feat-") and not (worker and live_workers is not None)
+                     and r.get("due", now) + STALE_H * 3600 <= now)
             fresh = r.get("start", 0) > now - FRESH_S  # 목록 조회(캐시 포함) 뒤 새로 생긴 줄은 그 목록에 없을 수 있음
             closed = (closed or ended) and not fresh
             if closed or stale:
