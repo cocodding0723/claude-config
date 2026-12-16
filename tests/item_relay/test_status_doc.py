@@ -1,0 +1,71 @@
+import json
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "hubs", "scripts"))
+import item_progress as ip  # noqa: E402
+import status_doc as sd  # noqa: E402
+
+from test_item_relay import Base  # noqa: E402
+
+OUTLINE = ("<doc node='n' rev='7' outline='true'><paragraph id='ab1.0' heading='1'>제목</paragraph>"
+           "<paragraph id='.14'><date id='.15' value='2026-12-16'/></paragraph><list id='.60'><gap blocks='3'/></list></doc>")
+
+
+class Render(unittest.TestCase):
+    def test_sections_in_owner_order(self):
+        rows = [sd.Row("done", "끝"), sd.Row("block", "막"), sd.Row("wait", "대"), sd.Row("doing", "진"),
+                sd.Row("decide", "결"), sd.Row("red", "빨", tags=["유기"])]
+        text = sd.render(rows, "12-16 10:00")
+        heads = [ln for ln in text.splitlines() if ln.startswith("## ")]
+        self.assertEqual([h.split()[1] for h in heads], ["🔴", "🟡", "🟢", "⏳", "🚧", "✅"])
+
+    def test_same_key_keeps_red_and_joins_reasons(self):
+        rows = [sd.Row("doing", "feat-a", key="feat-a"), sd.Row("red", "feat-a", key="feat-a", tags=["유기"]),
+                sd.Row("red", "feat-a", key="feat-a", tags=["시한 넘김"])]
+        text = sd.render(rows, "t")
+        self.assertEqual(text.count("feat-a"), 1)
+        self.assertIn("유기 · 시한 넘김", text)
+
+    def test_digest_ignores_stamp_line(self):
+        rows = [sd.Row("doing", "a\nb")]
+        self.assertEqual(sd.digest(sd.render(rows, "10:00")), sd.digest(sd.render(rows, "10:02")))
+        self.assertIn("- a b", sd.render(rows, "t"))
+
+    def test_payload_replaces_all_but_title_with_rev_guard(self):
+        args = sd.payload(OUTLINE, "본문", sd.Doc())
+        op = args["payload"]["ops"][0]
+        self.assertEqual(op["target"]["ids"], ["ab1.14", "ab1.60"])
+        self.assertEqual(op["ifRev"], 7)
+        self.assertEqual(sd.xml_of(json.dumps({"data": {"xml": OUTLINE}})), OUTLINE)
+
+
+class Status(Base):
+    def test_refresh_marks_change_once_and_failed_source_is_note(self):
+        def boom():
+            raise OSError("없음")
+
+        src = [("가", lambda: [sd.Row("doing", "x")]), ("나", boom)]
+        first = ip.refresh_status({}, now=1_800_000_000, sources=src)
+        self.assertTrue(first["changed"])
+        self.assertIn("나 못 읽음", first["notes"][0])
+        self.assertFalse(ip.refresh_status({}, now=1_800_000_120, sources=src)["changed"])
+
+    def test_snapshot_rows_skip_ledger_and_map_decisions(self):
+        path = os.path.join(os.environ["LRM_HUB_DIR"], "snap.json")
+        items = [{"key": "ledger:F1", "bucket": "doing", "title": "장부", "group": "장부"},
+                 {"key": "d:1", "bucket": "wait", "title": "결정 하나", "group": "결정"},
+                 {"key": "pr:o/r#1", "bucket": "block", "title": "PR #1", "group": "PR", "link": "u"}]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"items": items}, f)
+        rows = ip.snapshot_rows(path)
+        self.assertEqual([(r.section, r.key) for r in rows], [("decide", "결정"), ("block", "pr:o/r#1")])
+
+    def test_board_rows_pick_section_from_state(self):
+        rows = ip.board_rows({"feat-a": "- 상태: 🔴 막힘\n- 지금 단계: 3 구현\n- 막힌 이유: CI"})
+        self.assertEqual((rows[0].section, rows[0].what), ("block", "3 구현 · CI"))
+
+
+if __name__ == "__main__":
+    unittest.main()

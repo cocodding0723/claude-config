@@ -12,6 +12,8 @@
   item_progress.py collect [--bot 개발짱짱짱] [--item N] [--json]   현황 수집(바뀐 것만 대기 표에)
   item_progress.py show --item N                                    대기 표의 그 항목 칸 출력
   item_progress.py flush [--dry-run]                                대기 칸을 항목 설명에 씀(봇 채팅 실행 안에서만 됨)
+  item_progress.py status show|pending|read-args|payload|written     작업 현황 문서 한 장(collect 가 함께 만듦, status_doc 참고)
+현황 문서(12-16 항목 780): collect 회차마다 전체 코디네이터·작업자·PR 을 한 장(orca-status.json)으로 만들고, 바뀌었을 때만 봇이 고정 문서에 옮김.
 환경: LRM_HUB_DIR 작업 폴더 · ORCA_BIN · BOARD_DIR 작업판
 종료 코드: 0 성공(바뀐 것 없음 포함), 1 조회·쓰기 실패, 2 인자 오류
 """
@@ -29,12 +31,19 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import item_relay  # noqa: E402
+import status_doc as sd  # noqa: E402
 
 QUEUE = "orca-progress.json"  # {항목 번호: {epic, hub, block, hash, written}}
+STATUS = "orca-status.json"  # 현황 문서 {text, hash, written, at}
+SNAPSHOT = "progress.json"  # progress_collect 스냅샷(panel_collect 가 90초마다). 3.10 전용 모듈이라 파일만 읽음
+SNAP_SKIP = ("장부",)  # 개인 장부 줄은 현황 문서에서 뺌
+MERGED = "orca-status-merged.json"  # 오늘 병합 PR 조회 캐시 {at, day, rows}
+MERGED_TTL_S = 600  # 2분 회차마다 gh 를 부르지 않게
 HEAD = "## 진행 (자동 갱신)"
 REST_RE = re.compile(r"^참고\s*$", re.M)  # 진행 칸 다음에 오는 원래 설명의 시작
 UPDATED_RE = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC")
 STATES = ("🔴 막힘", "🟡 사용자 답 기다림", "🟢 진행")  # feature_board.render 첫 줄 머리
+BOARD_SECTION = dict(zip(STATES, ("block", "decide", "doing")))
 TODO_MAX = 5  # 남은 카드 이름을 보이는 개수
 
 
@@ -122,7 +131,7 @@ def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
         epic = item_relay.epic_of_item(it)
         if epic and "." not in epic:
             epics.setdefault(it["hub"], epic)
-    boards = {}
+    boards, hubs = {}, {}
     for it in items:
         key = str(it["number"])
         if only and key != only:
@@ -134,6 +143,7 @@ def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
             if epic not in boards:
                 boards[epic] = block((reader or board_text)(epic))
             text = boards[epic]
+            hubs[it["hub"]] = text
         except Exception as err:  # noqa: BLE001 — 한 기능의 작업판 조회 실패가 다른 기능을 막지 않게
             res["skipped"].append((key, f"{type(err).__name__}: {str(err)[:120]}"))
             continue
@@ -145,7 +155,138 @@ def collect(bot: str, only: str = "", lister=None, reader=None) -> dict:
                 continue
             q[key] = {"epic": epic, "hub": it["hub"], "block": text, "hash": digest, "written": row.get("written", "")}
         res["changed"].append(key)
+    if not only:
+        injected = None if reader is None else [("기능 현황판", lambda: board_rows(hubs))]  # 시험 주입 때 gh·스냅샷을 부르지 않음
+        res["status"] = refresh_status(hubs, sources=injected)
     return res
+
+
+# ── 현황 문서 한 장 ──
+def _status_path() -> str:
+    return os.path.join(item_relay.hub_dir(), STATUS)
+
+
+def snapshot_rows(path: str = "") -> list:
+    """progress.json 항목 → 줄. 결정 묶음은 오너 결정, 나머지는 버킷 그대로"""
+    with open(path or os.path.join(item_relay.hub_dir(), SNAPSHOT), encoding="utf-8") as f:
+        snap = json.load(f)
+    rows = []
+    for it in snap.get("items") or []:
+        group, bucket = it.get("group") or "", it.get("bucket") or ""
+        if group in SNAP_SKIP or bucket not in sd.KEYS:
+            continue
+        section = "decide" if group == "결정" else bucket
+        key = it["key"] if it.get("key", "").startswith("pr:") else group
+        rows.append(sd.Row(section, it.get("title") or key, link=it.get("link") or "", key=key))
+    return rows
+
+
+def board_rows(hubs: dict) -> list:
+    """기능 현황판 진행 칸 → 줄(허브마다 한 줄). 상태 머리로 칸을 고름"""
+    rows = []
+    for hub, text in hubs.items():
+        state = next((st for st in STATES if f"- 상태: {st}" in text), "")
+        if not state:
+            continue
+        stage = re.search(r"- 지금 단계: (.+)", text)
+        why = re.search(r"- (?:막힌 이유|오너 할 일): (.+)", text if state != STATES[2] else "")
+        what = (stage.group(1) if stage else "") + (f" · {why.group(1)}" if why and why.group(1) != "없음" else "")
+        rows.append(sd.Row(BOARD_SECTION[state], hub, what, key=hub))
+    return rows
+
+
+def merged_today(now: float, run=None) -> list:
+    """오늘 병합된 내 PR(오늘 끝남). gh 조회는 MERGED_TTL_S 동안 캐시"""
+    day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    path = os.path.join(item_relay.hub_dir(), MERGED)
+    try:
+        with open(path, encoding="utf-8") as f:
+            cache = json.load(f)
+        if cache.get("day") == day and now - cache.get("at", 0) < MERGED_TTL_S:
+            return [sd.Row("done", r["name"], link=r["link"], key=r["key"]) for r in cache["rows"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    import subprocess
+
+    gh = os.environ.get("LRM_DIGEST_GH") or "gh"
+    p = (run or subprocess.run)([gh, "search", "prs", "--author", "@me", "--merged", f">={day}", "--json", "number,title,url,repository", "--limit", "50"],
+                                capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    if p.returncode != 0:
+        raise RuntimeError((p.stderr or "gh 실패").strip()[:120])
+    rows = [{"name": f"PR {pr['repository']['name']}#{pr['number']} {pr['title']}", "link": pr["url"],
+             "key": f"pr:{pr['repository']['nameWithOwner']}#{pr['number']}"} for pr in json.loads(p.stdout or "[]")]
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"at": now, "day": day, "rows": rows}, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+    return [sd.Row("done", r["name"], link=r["link"], key=r["key"]) for r in rows]
+
+
+def status_sources(hubs: dict, now: float) -> list:
+    """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
+    return [("진행 스냅샷", snapshot_rows), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda: merged_today(now))]
+
+
+def refresh_status(hubs: dict, now: "float | None" = None, sources=None) -> dict:
+    """현황 문서를 다시 만들고 바뀌었으면 기록. 원료 하나가 실패해도 나머지로 만들고 실패는 맨 위 메모"""
+    import time
+
+    now = time.time() if now is None else now
+    rows, notes = [], []
+    for name, fn in sources if sources is not None else status_sources(hubs, now):
+        try:
+            rows += fn()
+        except Exception as err:  # noqa: BLE001 — 원료 하나의 실패가 문서 전체를 막지 않게
+            notes.append(f"{name} 못 읽음: {type(err).__name__} {str(err)[:80]}")
+    text = sd.render(rows, datetime.fromtimestamp(now).strftime("%m-%d %H:%M"), tuple(notes))
+    digest = sd.digest(text)
+    with _locked_status() as st:
+        changed = st.get("hash") != digest
+        if changed:
+            st.update(text=text, hash=digest, at=now)
+    return {"changed": changed, "rows": len(rows), "notes": notes}
+
+
+@contextlib.contextmanager
+def _locked_status():
+    with open(_status_path() + ".lock", "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            with open(_status_path(), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+        yield data
+        with open(_status_path() + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(_status_path() + ".tmp", _status_path())
+
+
+def status_cmd(a) -> int:
+    doc = sd.Doc.from_env()
+    with _locked_status() as st:
+        row = dict(st)
+    if a.action == "pending":
+        return 0 if row.get("hash") and row["hash"] != row.get("written") else 1
+    if a.action == "read-args":
+        print(json.dumps(sd.outline_args(doc), ensure_ascii=False))
+        return 0
+    if not row.get("text"):
+        print("현황 문서 없음 — collect 먼저", file=sys.stderr)
+        return 1
+    if a.action == "show":
+        print(row["text"], end="")
+    elif a.action == "payload":
+        raw = sys.stdin.read() if a.outline in ("", "-") else open(a.outline, encoding="utf-8").read()
+        print(json.dumps(sd.payload(sd.xml_of(raw), row["text"], doc), ensure_ascii=False))
+        print(f"해시 {row['hash']}", file=sys.stderr)
+    else:
+        with _locked_status() as st:
+            if st.get("hash") != a.hash:
+                print(f"해시 {a.hash} 는 지금 것({st.get('hash')})과 다름 — 다시 payload 부터", file=sys.stderr)
+                return 1
+            st["written"] = a.hash
+        print(f"현황 문서 갱신: {doc.link}")
+    return 0
 
 
 def pending() -> list:
@@ -206,7 +347,13 @@ def main(argv=None) -> int:
     s.add_argument("--item", required=True)
     f = sub.add_parser("flush")
     f.add_argument("--dry-run", action="store_true")
+    st = sub.add_parser("status", help="현황 문서: show 본문 · pending 바뀜이면 0 · read-args 읽기 인자 · payload 갱신 인자 · written 쓴 해시 기록")
+    st.add_argument("action", choices=("show", "pending", "read-args", "payload", "written"))
+    st.add_argument("--outline", default="-", help="payload: read 결과 파일(- = 표준 입력)")
+    st.add_argument("--hash", default="", help="written: payload 때 받은 해시")
     a = p.parse_args(argv)
+    if a.cmd == "status":
+        return status_cmd(a)
     if a.cmd == "show":
         with queue() as q:
             row = q.get(a.item)
