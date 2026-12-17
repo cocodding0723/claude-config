@@ -54,14 +54,12 @@ class Resolver:
             try:
                 todo_facts.load_local(f, pc.HUB_DIR, self.conf["ledger"])
             except Exception as e:  # noqa: BLE001 — 로컬 기록 오류는 결정 근거를 '모름'으로 둠
-                f.cards = {}
                 f.errors.append(f"결정 카드 기록 읽기 실패({type(e).__name__})")
             self._facts = f
         return self._facts
 
     def one(self, ref):
         kind, rid = ref["kind"], ref["id"]
-        f = self.facts()
         if kind == "pr":
             repo, _, num = rid.rpartition("#")
             if not repo and len(self.conf["repos"]) != 1:  # 옛 '#N' 단축형: 저장소가 여럿이면 어느 PR 인지 알 수 없음
@@ -73,9 +71,8 @@ class Resolver:
             if info["state"] == MERGED_STATE:
                 return CLOSED
             return UNMERGED if info["state"] == CLOSED_STATE else OPEN
-        if kind == "decision":
-            done = f.cards.get(rid)
-            return UNKNOWN if done is None else (CLOSED if done else OPEN)
+        if kind == "decision":  # 결정 답은 Orca 항목이 추적(12-09)해 여기서는 모름
+            return UNKNOWN
         if kind == "task":
             state = (self.task_states() or {}).get(rid)
             return UNKNOWN if state is None else (CLOSED if state in TASK_ENDED else OPEN)
