@@ -191,6 +191,11 @@ class Status(Base):
                          sd.Row("hub", "feat-a", "3 구현 · CI", key="feat-a", tags=["막힘"]), sd.Row("red", "feat-a", "시한", key="feat-a")])
         self.assertEqual([(r.section, r.what) for r in rows], [("red", "시한 · 막힘: 3 구현 · CI"), ("done", "")])
 
+    def test_merge_keeps_hub_block_beside_coordinator_and_drops_merged_owner(self):
+        rows = sd.merge(ip.agent_rows([{"hub": "feat-a", "work": "w", "mins": 0}], 1000.0)
+                        + [sd.Row("hub", "feat-a", "CI", key="feat-a", tags=["막힘"]), sd.Row("owner", "PR 1", key="pr:o/r#1:merge"), sd.Row("done", "PR 1", key="pr:o/r#1")])
+        self.assertEqual([(r.section, r.since) for r in rows], [("agent", 1000.0), ("hub", 0.0), ("done", 0.0)])
+
     def test_merge_keeps_decide_and_joins_red_text(self):
         rows = sd.merge([sd.Row("owner", "feat-a", "답 필요", key="feat-a"), sd.Row("red", "feat-a", "시한", key="feat-a", tags=["시한 넘김"]),
                          sd.Row("red", "feat-a", "역전", key="feat-a", tags=["순위 역전"])])

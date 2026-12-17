@@ -72,7 +72,7 @@ def merge(rows: list) -> list:
     order = {k: i for i, k in enumerate(KEYS)}
     out, seen = [], {}
     merged_prs = {r.key for r in rows if r.section == "done" and r.key.startswith("pr:")}
-    rows = [r for r in rows if r.section == "done" or r.key not in merged_prs]
+    rows = [r for r in rows if r.section == "done" or r.key.removesuffix(":merge") not in merged_prs]
     for r in sorted(rows, key=lambda r: order.get(r.section, len(KEYS))):
         if r.of and r.section == "hub" and "진행" in r.tags and getattr(seen.get(r.of), "section", "") == "red":
             continue

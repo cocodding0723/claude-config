@@ -459,7 +459,7 @@ def work_title(work: str) -> str:
 
 def agent_rows(coords: list, now: float) -> list:
     """코디네이터 → 표 줄. 마지막 활동은 대화 기록 시각"""
-    return [sd.Row("agent", c["hub"], work_title(c.get("work") or ""), key=c["hub"], since=now - c.get("mins", 0) * 60 if c.get("mins") else 0.0,
+    return [sd.Row("agent", c["hub"], work_title(c.get("work") or ""), key="coord:" + c["hub"], since=now - c.get("mins", 0) * 60 if c.get("mins") or not c.get("why") else 0.0,
                    cols={"who": "코디네이터", "state": "멈춤" if c.get("why") else "작업 중"}) for c in coords]
 
 
