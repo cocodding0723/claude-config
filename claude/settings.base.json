@@ -515,10 +515,10 @@
     },
     "claude-opus-5-5": {
       "effortLevel": "low",
-      "autoCompactWindow": 400000
+      "autoCompactWindow": 150000
     },
     "claude-fable-5-2": {
-      "autoCompactWindow": 400000
+      "autoCompactWindow": 150000
     }
   },
   "skipDangerousModePermissionPrompt": true,
