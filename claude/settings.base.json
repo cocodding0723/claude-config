@@ -105,6 +105,7 @@
   },
   "model": "opus",
   "autoContinueAtUsageLimit": true,
+  "autoCompactWindow": 150000,
   "hooks": {
     "PreToolUse": [
       {

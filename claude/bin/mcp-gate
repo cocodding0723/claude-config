@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# 프로젝트 종류가 맞을 때만 MCP 서버를 띄움. 아니면 바로 끝내 도구 목록이 세션 시작 문맥에 실리지 않게 함
+# 사용: mcp-gate <unity|flutter> -- <서버 명령...>
+# 판정 기준 폴더: git 최상위, git 밖이면 현재 폴더
+# 종료 코드: 2 인자 오류, 3 종류 불일치(서버 안 띄움)
+set -u
+kind=${1:-}; shift || true
+[ "${1:-}" = "--" ] && shift
+if [ -z "$kind" ] || [ $# -eq 0 ]; then
+  echo "사용: mcp-gate <unity|flutter> -- <서버 명령...>" >&2; exit 2
+fi
+root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+case "$kind" in
+  unity) [ -f "$root/ProjectSettings/ProjectVersion.txt" ] ;;
+  flutter) [ -f "$root/pubspec.yaml" ] ;;
+  *) echo "모르는 종류: $kind (unity|flutter)" >&2; exit 2 ;;
+esac || { echo "mcp-gate: $root 은 $kind 프로젝트가 아님, 서버 생략" >&2; exit 3; }
+exec "$@"
