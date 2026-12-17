@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""봇·작업자 세션 시작 문맥에서 안 쓰는 플러그인·claude.ai 연결 도구를 뺀다.
+
+봇 폴더(~/.orca/bots/*): .claude/settings.local.json 의 enabledPlugins 에서 PLUGINS 를 끔.
+작업자 폴더(~/orca/workspaces/*/*): 계정 프로필 .claude.json projects[경로].disabledMcpServers 에 CONNECTORS 추가.
+Claude Docs·Slack·Atlassian 은 보고·티켓에 쓰므로 그대로 둠.
+
+사용: session-diet [--apply] [--revert]   (기본은 미리보기)
+환경: ORCA_BOTS_DIR, ORCA_WORKSPACES_DIR, CLAUDE_CONFIG_DIR
+종료 코드: 0 완료, 2 파일 오류"""
+import glob
+import json
+import os
+import sys
+
+PLUGINS = ["unity@claude-plugins-official", "exa@claude-plugins-official", "i-have-adhd@i-have-adhd"]
+CONNECTORS = ["claude.ai Google Calendar", "claude.ai Google Drive", "claude.ai Google Sheets", "claude.ai Notion"]
+HOME = os.path.expanduser("~")
+
+
+def load(p, default):
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def save(p, d):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    t = p + ".diet-tmp"
+    with open(t, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(t, p)
+
+
+def bots(apply, revert):
+    root = os.environ.get("ORCA_BOTS_DIR") or os.path.join(HOME, ".orca", "bots")
+    n = 0
+    for b in sorted(glob.glob(os.path.join(root, "*", ""))):
+        p = os.path.join(b, ".claude", "settings.local.json")
+        d = load(p, {})
+        ep = d.setdefault("enabledPlugins", {})
+        before = dict(ep)
+        for k in PLUGINS:
+            if revert:
+                ep.pop(k, None)
+            else:
+                ep[k] = False
+        if not ep:
+            d.pop("enabledPlugins")
+        if ep != before:
+            n += 1
+            if apply:
+                save(p, d)
+    return n
+
+
+def workers(apply, revert):
+    root = os.environ.get("ORCA_WORKSPACES_DIR") or os.path.join(HOME, "orca", "workspaces")
+    cfg = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or HOME, ".claude.json")
+    d = load(cfg, None)
+    if d is None:
+        print(f"설정 없음: {cfg}", file=sys.stderr)
+        sys.exit(2)
+    prefix = root.rstrip("/") + "/"
+    n = 0
+    for path, proj in d.get("projects", {}).items():
+        if not path.startswith(prefix) or path.count("/") - prefix.count("/") != 1:
+            continue
+        cur = proj.get("disabledMcpServers") or []
+        new = [c for c in cur if c not in CONNECTORS] if revert else cur + [c for c in CONNECTORS if c not in cur]
+        if new != cur:
+            proj["disabledMcpServers"] = new
+            n += 1
+    if apply and n:
+        save(cfg, d)
+    return n
+
+
+def main():
+    apply, revert = "--apply" in sys.argv, "--revert" in sys.argv
+    b, w = bots(apply, revert), workers(apply, revert)
+    mode = "적용" if apply else "미리보기(--apply 로 적용)"
+    print(f"{mode}: 봇 {b}곳 플러그인, 작업자 {w}곳 연결 도구 {'복원' if revert else '끔'}")
+
+
+if __name__ == "__main__":
+    main()
