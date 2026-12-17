@@ -39,7 +39,7 @@ STATUS = "orca-status.json"  # 현황 문서 {text, hash, written, at}
 RETRY_FREE = 2  # 같은 해시를 바로 다시 시도하는 횟수(문서 rev 충돌 같은 한 번 실패)
 RETRY_S = 30 * 60  # 같은 해시 쓰기를 다시 시도하기까지
 RECENT = 5  # written 이 받아 주는 직전 해시 수(봇이 쓰는 사이 수집이 돌아도 기록되게)
-NOTED = ("진행 스냅샷", "오늘 병합")  # 줄과 함께 문서 메모를 남기는 원료
+NOTED = ("진행 스냅샷", "오늘 병합", "열린 PR")  # 줄과 함께 문서 메모를 남기는 원료
 SNAP_OLD_S = 10 * 60  # panel_collect 90초 주기의 여러 배. 넘으면 낡은 스냅샷 메모
 SNAPSHOT = "progress.json"  # progress_collect 스냅샷(panel_collect 가 90초마다). 3.10 전용 모듈이라 파일만 읽음
 SNAP_SKIP = ("장부",)  # 개인 장부 줄은 현황 문서에서 뺌
@@ -49,7 +49,9 @@ HEAD = "## 진행 (자동 갱신)"
 REST_RE = re.compile(r"^참고\s*$", re.M)  # 진행 칸 다음에 오는 원래 설명의 시작
 UPDATED_RE = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC")
 STATES = ("🔴 막힘", "🟡 사용자 답 기다림", "🟢 진행")  # feature_board.render 첫 줄 머리
-BOARD_SECTION = dict(zip(STATES, ("block", "decide", "doing")))
+BOARD_STATE = {STATES[0]: "막힘", STATES[2]: "진행"}
+SNAP_STATE = {"doing": "진행", "wait": "대기", "block": "막힘"}  # progress.json 버킷 → 허브 줄 상태
+STOPPED = "정지 허브: "  # progress_collect.STOPPED_LABEL 줄 머리(3.10 전용 모듈이라 값만 맞춤)
 TODO_MAX = 5  # 남은 카드 이름을 보이는 개수
 FAIL_BACKOFF_S = 1800  # 쓰기 실패한 칸을 다시 시도하기까지 쉬는 시간
 FAIL_LIMIT = 3  # 같은 칸이 이만큼 실패하면 내용이 바뀔 때까지 접음(12-16 precheck 빈 실행)
@@ -200,13 +202,31 @@ def snapshot_rows(path: str = "", notes: "list | None" = None, now: "float | Non
     rows = []
     for it in snap.get("items") or []:
         group, bucket = it.get("group") or "", it.get("bucket") or ""
-        if group in SNAP_SKIP or bucket not in sd.KEYS:
+        if group in SNAP_SKIP or bucket not in SNAP_STATE:
             continue
-        section = "decide" if group == "결정" else bucket
         key = it.get("key") or f"{group}:{it.get('title') or ''}"
-        of = group if key.startswith("hub:") else ""  # 허브 줄은 같은 허브의 빨강 줄이 있으면 빠짐
-        rows.append(sd.Row(section, it.get("title") or key, link=it.get("link") or "", key=key, of=of))
+        title, since = it.get("title") or key, it.get("since") or 0.0
+        if key.startswith("pr:"):
+            continue  # 열린 PR 은 pr_rows 표가 맡음
+        if group == "결정":
+            rows.append(sd.Row("owner", title.removeprefix("결정 "), "Orca 항목", link=it.get("link") or "", key=key, tags=["결정"], since=since))
+        elif title.startswith(STOPPED):
+            rows.append(sd.Row("archive", title.removeprefix(STOPPED), key=key))
+        elif bucket == "wait":
+            rows.append(sd.Row("owner", title, group, link=it.get("link") or "", key=key, tags=[owner_kind(title)], since=since))
+        else:
+            of = group if key.startswith("hub:") else ""  # 허브 줄은 같은 허브의 빨강 줄이 있으면 빠짐
+            rows.append(sd.Row("hub", title, link=it.get("link") or "", key=key, of=of, tags=[SNAP_STATE[bucket]], since=since))
     return rows
+
+
+def owner_kind(text: str) -> str:
+    """사용자 답 줄 → 오너 할 일 종류"""
+    if "병합" in text:
+        return "병합 승인"
+    if "ready" in text:
+        return "ready 승인"
+    return "결정" if "결정" in text else "답"
 
 
 def board_rows(hubs: dict) -> list:
@@ -219,7 +239,10 @@ def board_rows(hubs: dict) -> list:
         stage = re.search(r"- 지금 단계: (.+)", text)
         why = re.search(r"- (?:막힌 이유|오너 할 일): (.+)", text if state != STATES[2] else "")
         what = (stage.group(1) if stage else "") + (f" · {why.group(1)}" if why and why.group(1) != "없음" else "")
-        rows.append(sd.Row(BOARD_SECTION[state], hub, what, key=hub))
+        if state == STATES[1]:
+            rows.append(sd.Row("owner", hub, what, key=hub, tags=[owner_kind(what)]))
+        else:
+            rows.append(sd.Row("hub", hub, what, key=hub, tags=[BOARD_STATE[state]]))
     return rows
 
 
@@ -407,9 +430,164 @@ def deadline_alert(r: dict, what: str, board: str, run=None) -> bool:
 
 
 def status_sources(hubs: dict, now: float) -> list:
-    """(이름, 줄 만드는 함수). 기능마다 원료를 더함"""
+    """(이름, 줄 만드는 함수). 기능마다 원료를 더함. 코디네이터 목록은 빨강·표·PR 담당이 같은 조회를 씀"""
+    held = {}
+
+    def coords():
+        if "v" not in held:
+            held["v"] = coord_list(now)
+        return held["v"]
+
     return [("진행 스냅샷", lambda notes: snapshot_rows("", notes, now)), ("기능 현황판", lambda: board_rows(hubs)), ("오늘 병합", lambda notes: merged_today(now, notes=notes)),
-            ("코디네이터", lambda: coord_rows(now)), ("작업 시한", lambda: overdue_rows(now, hubs=hubs)), ("스프린트", sprint_rows)]
+            ("코디네이터", lambda: coord_rows(now, coords())), ("작업자", lambda: worker_rows()), ("봇", lambda: bot_rows()),
+            ("열린 PR", lambda notes: pr_rows(now, notes=notes, branches=branch_hubs(coords))),
+            ("작업 시한", lambda: overdue_rows(now, hubs=hubs)), ("스프린트", sprint_rows)]
+
+
+def branch_hubs(coords) -> dict:
+    """브랜치 → 코디네이터 허브. 코디네이터 목록을 못 읽으면 빈 표(담당 '—')"""
+    try:
+        cs = coords()
+    except Exception:  # noqa: BLE001 — 담당 칸만 비움. 실패 메모는 코디네이터 원료가 남김
+        return {}
+    return {w[len("branch:"):]: c["hub"] for c in cs for w in (c.get("work") or "").split() if w.startswith("branch:")}
+
+
+def work_title(work: str) -> str:
+    return " ".join(w for w in work.split() if not w.startswith("branch:"))
+
+
+def agent_rows(coords: list, now: float) -> list:
+    """코디네이터 → 표 줄. 마지막 활동은 대화 기록 시각"""
+    return [sd.Row("agent", c["hub"], work_title(c.get("work") or ""), key="coord:" + c["hub"], since=now - c.get("mins", 0) * 60 if c.get("mins") or not c.get("why") else 0.0,
+                   cols={"who": "코디네이터", "state": "멈춤" if c.get("why") else "작업 중"}) for c in coords]
+
+
+WORKER_STATE = {"working": "작업 중", "done": "끝남(보고 대기)"}
+
+
+def worker_rows(fetch=None) -> list:
+    """살아 있는 작업자 → 표 줄. 이름은 작업 공간(저장소/폴더). 작업 중일 때만 마지막 관측 시각을 활동으로 봄"""
+    import stall_watch
+
+    res = (fetch or stall_watch.orca_json)(["orchestration", "worker-list", "--json", "--full", "--terminal-state", "active", "--limit", "100"])
+    if res is None or not isinstance(res.get("workers"), list):
+        raise RuntimeError("worker-list 조회 실패")
+    out = []
+    for w in res["workers"]:
+        if not isinstance(w, dict) or w.get("dispatchStatus") not in stall_watch.RUNNING_TASK | {"pending"}:
+            continue
+        pj = w.get("projection") or {}
+        act = (pj.get("stage") or {}).get("activity") or ""
+        ws = ((pj.get("workspace") or {}).get("id") or "").rpartition("::")[2]
+        name = "/".join(ws.rstrip("/").split("/")[-2:]) or w.get("dispatchId") or "?"
+        model = (pj.get("provider") or {}).get("model") or ""
+        seen = ((pj.get("evidence") or {}).get("lastObservedAt") or 0) / 1000 if act == "working" else 0.0
+        out.append(sd.Row("agent", name, model, since=seen,
+                          cols={"who": "작업자", "state": WORKER_STATE.get(act, "모름")}))
+    return out
+
+
+def bot_rows(run=None) -> list:
+    """Slack 봇 연결(bot_alive 종료 코드 0 연결·3 끊김)"""
+    import subprocess
+
+    p = (run or subprocess.run)([sys.executable, os.path.join(os.path.dirname(os.path.realpath(__file__)), "bot_alive.py")],
+                                capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+    state = {0: "연결됨", 3: "끊김"}.get(p.returncode, "모름")
+    return [sd.Row("agent", "Slack 봇", "일감 접수·보고 전달", key="bot:slack", cols={"who": "봇", "state": state})]
+
+
+PRS = "orca-status-prs.json"  # 열린 PR 조회 캐시 {at, rows}
+PRS_TTL_S = 300
+PR_JSON = "number,title,url,isDraft,reviewDecision,mergeable,statusCheckRollup,createdAt,headRefName"
+AI_CHECK = "AI Review Gate"  # LRM CI 의 AI 리뷰 관문 이름
+FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+
+
+def check_state(checks: list) -> str:
+    """검사 묶음 → 실패·진행·성공·없음. 건너뜀은 셈하지 않음"""
+    real = [c for c in checks if (c.get("conclusion") or c.get("state") or "") not in ("SKIPPED", "NEUTRAL")]
+    if not real:
+        return "없음"
+    if any((c.get("conclusion") or c.get("state") or "") in FAILED for c in real):
+        return "실패"
+    if any((c.get("status") or "COMPLETED") != "COMPLETED" or (c.get("state") or "") == "PENDING" for c in real):
+        return "진행"
+    return "성공"
+
+
+def pr_cols(pr: dict) -> dict:
+    checks = [c for c in pr.get("statusCheckRollup") or [] if isinstance(c, dict)]
+    ai = [c for c in checks if AI_CHECK in (c.get("name") or c.get("context") or "")]
+    ci = [c for c in checks if c not in ai]
+    review = {"CHANGES_REQUESTED": "변경 요청", "APPROVED": "승인"}.get(pr.get("reviewDecision") or "", "")
+    return {"draft": "draft" if pr.get("isDraft") else "ready", "ci": check_state(ci), "ai": check_state(ai).replace("성공", "통과"),
+            "conflict": {"CONFLICTING": "충돌", "MERGEABLE": "없음"}.get(pr.get("mergeable") or "", "모름"), "review": review}
+
+
+def _repos() -> list:
+    raw = os.environ.get("LRM_DIGEST_REPOS") or os.environ.get("PANEL_GH_REPOS") or ""
+    if not raw:
+        try:
+            with open(os.path.join(item_relay.hub_dir(), "panel.env"), encoding="utf-8") as f:
+                raw = next((v.strip().strip("'\"") for k, _, v in (ln.strip().partition("=") for ln in f) if k == "PANEL_GH_REPOS"), "")
+        except OSError:
+            raw = ""
+    return [r for r in re.split(r"[\s,]+", raw) if r] or [""]
+
+
+def _pr_query(run=None) -> list:
+    import subprocess
+
+    out = []
+    for repo in _repos():
+        cmd = [_gh(), "pr", "list", "--author", "@me", "--state", "open", "--limit", "100", "--json", PR_JSON] + (["--repo", repo] if repo else [])
+        p = (run or subprocess.run)(cmd, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        if p.returncode != 0:
+            raise RuntimeError((p.stderr or "gh 실패").strip()[:120])
+        name = repo.split("/")[-1]
+        for pr in json.loads(p.stdout or "[]"):
+            created = datetime.fromisoformat(pr["createdAt"].replace("Z", "+00:00")).timestamp() if pr.get("createdAt") else 0.0
+            out.append({"key": f"pr:{repo}#{pr['number']}", "name": f"{name}#{pr['number']}" if name else f"#{pr['number']}", "title": pr.get("title") or "",
+                        "link": pr.get("url") or "", "since": created, "branch": pr.get("headRefName") or "", "cols": pr_cols(pr)})
+    return out
+
+
+def pr_rows(now: float, run=None, notes: "list | None" = None, branches: "dict | None" = None) -> list:
+    """내 열린 PR → PR 표 줄 + 병합만 남은 PR 의 오너 할 일. gh 조회는 PRS_TTL_S 동안 캐시, 실패하면 이전 값과 메모"""
+    import subprocess
+
+    path = os.path.join(item_relay.hub_dir(), PRS)
+    old = None
+    try:
+        with open(path, encoding="utf-8") as f:
+            cache = json.load(f)
+        old = cache["rows"]
+        fresh = now - cache.get("at", 0) < PRS_TTL_S
+    except (OSError, ValueError, KeyError, TypeError):
+        fresh = False
+    if fresh:
+        got = old
+    else:
+        try:
+            got = _pr_query(run)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"at": now, "rows": got}, f, ensure_ascii=False)
+            os.replace(path + ".tmp", path)
+        except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as err:
+            if old is None:
+                raise
+            if notes is not None:
+                notes.append(f"열린 PR: 조회 실패로 이전 값 — {str(err)[:80]}")
+            got = old
+    rows = []
+    for r in got:
+        cols = dict(r["cols"], owner=(branches or {}).get(r.get("branch"), ""))
+        rows.append(sd.Row("pr", r["name"], r["title"], link=r["link"], key=r["key"], since=r["since"], cols=cols))
+        if cols["draft"] == "ready" and cols["ci"] == "성공" and cols["ai"] in ("통과", "없음") and cols["conflict"] == "없음" and cols["review"] != "변경 요청":
+            rows.append(sd.Row("owner", f"{r['name']} {r['title']}", "GitHub PR", link=r["link"], key=r["key"] + ":merge", tags=["병합 승인"], since=r["since"]))
+    return rows
 
 
 def open_feature_hubs(now: float) -> dict:
@@ -474,9 +652,9 @@ def deadline_upkeep(now: float, hubs: dict, hubs_of=None, workers_of=None, send=
     return {"gone": gone, "sent": deadline_alerts(now, hubs, open_hubs, send, live)}
 
 
-def coord_rows(now: float) -> list:
-    coords = coord_list(now)
-    return abandoned_rows(now, lambda _: coords) + rank_rows(coords)
+def coord_rows(now: float, coords: "list | None" = None) -> list:
+    coords = coord_list(now) if coords is None else coords
+    return abandoned_rows(now, lambda _: coords) + rank_rows(coords) + agent_rows(coords, now)
 
 
 def refresh_status(hubs: dict, now: "float | None" = None, sources=None, extra_notes=()) -> dict:
@@ -495,7 +673,7 @@ def refresh_status(hubs: dict, now: "float | None" = None, sources=None, extra_n
             rows += fn(notes) if name in NOTED else fn()
         except Exception as err:  # noqa: BLE001 — 원료 하나의 실패가 문서 전체를 막지 않게
             notes.append(f"{name} 못 읽음: {type(err).__name__} {str(err)[:80]}")
-    text = sd.render(rows, datetime.fromtimestamp(now).strftime("%m-%d %H:%M"), tuple(notes))
+    text = sd.render(rows, datetime.fromtimestamp(now).strftime("%m-%d %H:%M"), tuple(notes), now, bool(sd.Doc.from_env().diagram))
     digest = sd.digest(text)
     with _locked_status() as st:
         changed = st.get("hash") != digest

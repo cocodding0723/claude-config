@@ -1,0 +1,16 @@
+@startuml
+top to bottom direction
+skinparam shadowing false
+skinparam defaultFontSize 13
+rectangle "봇\n일감 접수·현황 갱신" as bot
+rectangle "코디네이터\n기능 하나를 맡아 나눔" as coord
+rectangle "작업자\n구현·테스트·커밋" as worker
+rectangle "PR\nCI → AI 리뷰 → ready" as pr
+rectangle "오너\n결정·병합 승인" as owner #FFE0E0
+bot --> coord : 일감
+coord --> worker : 카드
+worker --> pr : push
+pr --> owner : 병합 승인 요청
+coord --> owner : 결정 요청
+owner --> coord : 답
+@enduml
