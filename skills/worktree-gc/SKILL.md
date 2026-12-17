@@ -1,6 +1,6 @@
 ---
 name: worktree-gc
-description: List git worktrees of the current repo with their status and remove the stale ones one by one after explicit per-item confirmation. Use when the user asks to clean up, prune, or garbage-collect worktrees, or after session-start reports stale worktrees.
+description: "List worktrees and remove stale ones after per-item confirmation. Use for clean up/prune/gc worktrees or after session-start reports stale worktrees."
 ---
 
 # worktree-gc

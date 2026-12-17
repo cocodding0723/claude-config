@@ -1,6 +1,6 @@
 ---
 name: make-mistakes-impossible
-description: 같은 지적이 두 번 나오면 규칙 문장을 더하지 않고 구조(훅·스크립트 검사·타입·lint·템플릿)로 막는다. 공통 규칙·메모리에서 반복 규칙을 찾아 구조화 후보 표를 보고하고, 구현은 승인 뒤에 한다. "또 같은 실수", "구조로 막아", "규칙 말고 검사로", `/make-mistakes-impossible` 요청에 사용한다.
+description: "반복 지적을 규칙 문장 대신 구조(훅·검사·lint·템플릿)로 막는 후보 표 보고. \"또 같은 실수\", \"구조로 막아\", `/make-mistakes-impossible` 요청에 사용."
 ---
 
 # make-mistakes-impossible

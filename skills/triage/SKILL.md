@@ -1,6 +1,6 @@
 ---
 name: triage
-description: "현재 저장소의 Crashlytics 크래시와 GitHub 이슈를 수집해 우선순위대로 골라 dev 기반 워크트리(feature/fix-*, feature/*)에서 수정·테스트하고 검수 대기 상태로 남긴다. '트리아지', '이슈 처리해줘', '크래시 잡아줘' 요청에 사용한다. 커밋·push·PR은 하지 않는다."
+description: "Crashlytics 크래시·GitHub 이슈를 우선순위로 골라 dev 워크트리에서 수정·테스트(커밋 없음). \"트리아지\", \"이슈 처리해줘\", \"크래시 잡아줘\" 요청에 사용."
 argument-hint: "[최대 워크트리 수=1] [--source crashlytics|github|all] [--dry-run]"
 ---
 

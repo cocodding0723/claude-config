@@ -1,6 +1,6 @@
 ---
 name: web-tool-design
-description: 게임 데이터 웹 편집 도구처럼 내부용 관리 화면(시트 행 보기·검증·편집 표)을 만들 때 쓰는 규칙. Node 내장 모듈 + 순수 JS 의 자체 완결 페이지를 전제한다. frontend-design 스킬을 기본 과정으로 함께 적용하고, 이 스킬은 관리 도구에 맞게 범위를 좁힌다.
+description: "게임 데이터 웹 편집 도구 같은 내부 관리 화면(Node 내장 + 순수 JS) 규칙. frontend-design 과 함께 적용."
 ---
 
 # 웹 관리 도구 디자인

@@ -1,6 +1,6 @@
 ---
 name: repo-reality-check
-description: CLAUDE.md·검증 하네스 문서·허브 공통 규칙이 실제 파일·명령·설정과 맞는지 점검해 HTML 보고서로 낸다. 없는 경로·명령, 낡은 표, 서로 어긋난 규칙을 찾는다. "문서가 현실과 맞는지", "CLAUDE.md 점검", "규칙 낡았는지 봐줘" 요청에 사용한다. 수정은 승인 뒤에만 한다.
+description: "CLAUDE.md·하네스 문서·허브 규칙이 실제 파일·명령과 맞는지 점검해 HTML 보고. \"문서가 현실과 맞는지\", \"CLAUDE.md 점검\", \"규칙 낡았는지 봐줘\" 요청에 사용."
 ---
 
 # repo-reality-check
