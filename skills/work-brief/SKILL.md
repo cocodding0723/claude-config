@@ -1,6 +1,6 @@
 ---
 name: work-brief
-description: 내 Jira 티켓(LRM)과 로컬 워크트리·PR 상태를 한 번에 대조해 진행 브리핑을 낸다. "브리핑", "지라 티켓 얼마나 됐어", "작업 현황", "워크스페이스 점검", `/work-brief` 요청에 사용한다. 읽기 전용이며 정리·삭제는 worktree-gc 가 맡는다.
+description: "내 Jira 티켓(LRM)과 워크트리·PR 상태 대조 브리핑(읽기 전용). \"브리핑\", \"지라 티켓 얼마나 됐어\", \"작업 현황\", \"워크스페이스 점검\", `/work-brief` 요청에 사용."
 ---
 
 # work-brief

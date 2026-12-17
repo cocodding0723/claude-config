@@ -1,6 +1,6 @@
 ---
 name: orca-feature
-description: 게임 기능 하나를 맡을 코디네이터를 사용자의 명령으로 열고, 목록을 보고, 끝낸다(feature_open.sh·feature_close.sh 를 대신 실행). `/orca-feature open 우편함 dev`(티켓도 함께 발급), `/orca-feature open LRM-612 우편함 dev`, `/orca-feature close lrm-612`, `/orca-feature`, "기능 코디네이터 열어줘", "코디네이터 끝내줘" 요청에 사용한다. 티켓 없는 일반 허브는 orca-hub-create 가 맡는다.
+description: "기능 코디네이터 열기·목록·끝내기(feature_open.sh·feature_close.sh). `/orca-feature open <이름> dev`, `/orca-feature open LRM-612 <이름> dev`, `/orca-feature close lrm-612`, \"기능 코디네이터 열어줘\", \"코디네이터 끝내줘\" 요청에 사용."
 ---
 
 # orca-feature — 기능 코디네이터 열기·끝내기

@@ -1,6 +1,6 @@
 ---
 name: pretty-code
-description: 연애혁명 키우기 C# 코드를 "검수자가 빨리 읽고 믿을 수 있는 코드"로 정리하는 통합 기준. 리팩토링·기능 구현·리뷰 반영 커밋 전에 적용한다. 개행·중괄호(csharp-readable-layout), 주석 제거(기본 없음), 함수 동사 사전, 클래스 네이밍, 매직 값, MVP·DDD·SOLID, 비동기·리소스 수명, 프레임워크(ZLinq·R3·UniTask·VContainer) 활용, 프로젝트 규칙을 한 번에 점검한다. "pretty code", "코드 정리", "가독성 좋게", "좋은 코드 가이드대로" 요청에 사용한다. 동작 변경은 하지 않는다.
+description: "연애혁명 키우기 C# 코드 정리 통합 기준(개행·주석·동사 사전·네이밍·매직 값·MVP·DDD·비동기·ZLinq·R3·UniTask·VContainer). 커밋 전과 \"pretty code\", \"코드 정리\", \"가독성 좋게\", \"좋은 코드 가이드대로\" 요청에 사용. 동작 불변."
 ---
 
 # pretty-code

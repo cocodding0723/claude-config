@@ -1,6 +1,6 @@
 ---
 name: blast-radius
-description: PR 전에 diff 밖에서 깨질 곳(호출처·구독·직렬화·프리팹 참조·Addressables 주소·시트 키)을 찾고, "안전하다"는 판단을 테스트·컴파일·grep 실행 결과로 증명한다. "영향 범위", "이거 바꾸면 어디 깨져", "blast radius" 요청이나 믿기 어려운 작은 diff 검토에 사용한다.
+description: "diff 밖 영향(호출처·구독·직렬화·프리팹·Addressables·시트 키)을 찾아 테스트·grep 으로 증명. \"영향 범위\", \"어디 깨져\", \"blast radius\" 요청에 사용."
 ---
 
 # blast-radius

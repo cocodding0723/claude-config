@@ -1,6 +1,6 @@
 ---
 name: pr-game
-description: PR 내용을 브리핑으로 이해시키고, 배경 지식 없는 사람도 설명을 읽으며 푸는 배우기 문항과 PR 을 열어 봐야 풀리는 확인 문항으로 나눠 푸는 HTML 게임 한 파일을 만든다. "PR 게임 만들어줘", "리뷰 게임", "이 PR 읽었는지 확인할 퀴즈", "PR 이해도 게임", "/pr-game" 요청에 사용한다. 읽을 문서만 필요하면 explain-diff, 결함 판정은 safe-code-review 다.
+description: "PR 브리핑 + 배우기·확인 문항 HTML 게임 생성. \"PR 게임 만들어줘\", \"리뷰 게임\", \"PR 이해도 게임\", \"/pr-game\" 요청에 사용."
 ---
 
 # pr-game

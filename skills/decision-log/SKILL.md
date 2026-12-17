@@ -1,6 +1,6 @@
 ---
 name: decision-log
-description: 허브·워커가 사람 없이 내린 결정을 작업 공간의 decisions.tsv 에 한 줄씩(시각·무엇·왜·근거·결과·되돌리기) 남기고, 보고할 때 첨부한다. 무인·장시간 작업, 사용자 부재 중 판단, "결정 기록 남겨", `/decision-log` 요청에 사용한다.
+description: "사람 없이 내린 결정을 decisions.tsv 에 기록·보고 첨부. 무인 작업, \"결정 기록 남겨\", `/decision-log` 요청에 사용."
 ---
 
 # decision-log

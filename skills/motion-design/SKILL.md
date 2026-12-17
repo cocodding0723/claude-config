@@ -1,6 +1,6 @@
 ---
 name: motion-design
-description: 게임 UI 연출·트윈(DOTween)을 설계·검토할 때의 기준. 트윈 시간·Ease, 연출 과다 경계, 디즈니 12원칙 중 UI 에 쓸 것, DOTween 수명 관리, 성능 예산, 움직임 줄이기, 녹화로 판정. "연출 기준", "트윈 얼마나", "연출이 과하다", "모션 점검", "DOTween 패턴", `/motion-design` 요청과 UI·VFX 연출 작업 계획에 사용한다. 그림·이펙트 제작 자체와 셰이더 작성법은 범위 밖이다.
+description: "게임 UI 연출·DOTween 트윈 설계·검토 기준. \"연출 기준\", \"트윈 얼마나\", \"연출이 과하다\", \"모션 점검\", \"DOTween 패턴\", `/motion-design` 요청에 사용."
 ---
 
 # 모션 디자인 기준

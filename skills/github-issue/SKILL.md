@@ -1,6 +1,6 @@
 ---
 name: github-issue
-description: "tracker_of.py 가 github 인 저장소에서 버그·작업을 다른 사람이 이슈만 보고 재현·착수·확인할 수 있게 상세한 한국어 GitHub Issue 로 등록하고 Project 보드에 올린다. 'GitHub 이슈 등록', '이슈 만들어줘', '티켓 발급'(그 저장소 트래커가 github 일 때) 요청과 허브의 작업 선발급에 사용한다. 진행 댓글 규칙도 포함한다. Jira 저장소면 jira-issue, 규칙 없이 초안만 필요하면 manage-issues 가 맡는다."
+description: "트래커가 github 인 저장소에 상세 한국어 GitHub Issue 등록 + Project 보드. \"GitHub 이슈 등록\", \"이슈 만들어줘\", \"티켓 발급\"(github 저장소) 요청과 작업 선발급에 사용. Jira 면 jira-issue."
 ---
 
 # GitHub 이슈 등록
