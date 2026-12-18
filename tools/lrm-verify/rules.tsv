@@ -1,7 +1,7 @@
 # 바뀐 줄에만 적용하는 텍스트 규칙. id<TAB>scope<TAB>정규식<TAB>메시지(원인 — 조치)<TAB>등급(warn 이면 경고만, 비우면 차단)
 # 예외는 그 줄 끝에 // lrm-verify: allow <id> <이유>
 async-void	line	\basync\s+void\b	async void — 예외가 사라짐. UniTaskVoid·UniTask 로 바꿀 것
-sync-wait	line	\.(Result|Wait\(\)|GetAwaiter\(\)\.GetResult\(\))	비동기 결과를 동기로 기다림 — 메인 스레드 멈춤. await 로
+sync-wait	line	\.(Result\b|Wait\(\)|GetAwaiter\(\)\.GetResult\(\))	비동기 결과를 동기로 기다림 — 메인 스레드 멈춤. await 로
 find-api	line	\b(GameObject\.Find|FindObjectOfType|FindObjectsOfType|FindAnyObjectByType)\b	이름·전역 탐색 — 주입(VContainer)·직렬화 참조로
 thread-sleep	line	\bThread\.Sleep\b	Thread.Sleep — UniTask.Delay 로
 debug-log	line	\bDebug\.(Log|LogWarning)\(	Debug.Log 직접 호출 — 프로젝트 Logger 로
