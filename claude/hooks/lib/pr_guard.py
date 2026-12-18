@@ -22,6 +22,7 @@ import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
 import dev_merge  # noqa: E402  ready·병합 기계 조건(12-10 항목 522)
 import owner_gate  # noqa: E402  보고 문서 → 오너 승인 순서(12-16 항목 776)
+import ticket_rule  # noqa: E402  jira 저장소 PR 의 티켓 키(오너 12-17)
 
 HOME = os.path.expanduser("~")
 EV = {}  # 훅 입력의 세션 정보(transcript_path·session_id). main() 이 채움
@@ -246,6 +247,9 @@ def check_create(toks, flags, repo, here):
     head = head or current_branch(here)
     if not REPO_RE.fullmatch(repo or "") or not head:
         raise Unknown("새 PR 의 저장소·브랜치를 알 수 없음(-R·--head 로 지정)")
+    why = ticket_rule.why_missing(repo, head, toks)
+    if why:
+        return "deny", why
     if ws.WORK_BRANCH.match(head):  # 작업 브랜치 draft 는 카드 없이(사용자 12-01). 되돌릴 수 있고 ready·병합은 따로 막음
         return None
     if ws.allowed(here, repo, head, origin_repo) or plan_ok(pa.find_pr, repo, head, base) or prompt_ok("pr"):

@@ -311,6 +311,16 @@ exp "pr-draft: bash -c 안 create 는 거부" $PD 'bash -c "gh pr create -t x"' 
 exp "pr-draft: 연결 명령 뒤 create 는 거부" $PD 'git push -u origin HEAD && gh pr create --fill' "$PR" deny
 exp "pr-draft: gh api 로 PR 생성(draft 아님)은 거부" $PD 'gh api repos/Org/RepoA/pulls -f title=t -f head=x -f base=main' "$PR" deny
 exp "pr-draft: gh api 로 draft PR 생성은 승인 확인 불가라 ask" $PD 'gh api repos/Org/RepoA/pulls -f title=t -F draft=true' "$PR" ask
+# 티켓 키(오너 12-17): trackers.tsv 가 jira 인 저장소만. 표에 없는 저장소(RepoA)는 위 시험 그대로
+TT="$SB/home/.config/claude-config"; mkdir -p "$TT"; printf 'Org/Lrm\tjira:LRM\nOrg/Gh\tgithub\n' > "$TT/trackers.tsv"
+exp "pr-ticket: jira 저장소 키 없는 PR 거부" $PD 'gh pr create --draft -R Org/Lrm --head feat/x -t "작업"' "$PR" deny
+exp "pr-ticket: 제목에 [LRM-12] 있으면 통과" $PD 'gh pr create --draft -R Org/Lrm --head feat/x -t "[LRM-12] 작업"' "$PR"
+exp "pr-ticket: --title= 형태도 인식" $PD 'gh pr create --draft -R Org/Lrm --head feat/x --title="LRM-7 작업"' "$PR"
+exp "pr-ticket: 브랜치에 lrm-34 있으면 통과" $PD 'gh pr create --draft -R Org/Lrm --head feat/lrm-34-x --fill' "$PR"
+exp "pr-ticket: 본문에만 키 있으면 거부" $PD 'gh pr create --draft -R Org/Lrm --head feat/x -t t --body "LRM-1"' "$PR" deny
+exp "pr-ticket: XLRM-1 같은 다른 키는 거부" $PD 'gh pr create --draft -R Org/Lrm --head feat/x -t "XLRM-1"' "$PR" deny
+exp "pr-ticket: github 트래커 저장소는 검사 없음" $PD 'gh pr create --draft -R Org/Gh --head feat/x -t t' "$PR"
+rm -f "$TT/trackers.tsv"
 mkdir -p "$HUB"
 # ready·병합은 기계 조건만(12-10 항목 522). 가짜 gh 가 PR 상태를 돌려줌: FAKE_PR(pr view JSON)·FAKE_UNRES(미해결 스레드 수)
 FG="$SB/fakegh"; mkdir -p "$FG"
