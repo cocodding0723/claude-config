@@ -8,7 +8,7 @@ SB=$(mktemp -d); trap 'rm -rf -- "${SB:?}"' EXIT
 PASS=0 FAIL=0
 ok() { PASS=$((PASS + 1)); echo "PASS  $1"; }
 ko() { FAIL=$((FAIL + 1)); echo "FAIL  $1 — $2"; }
-printf 'build\tclaude-sonnet-5-5,claude-opus-5-5\thigh\t-\t구현\nreview\tclaude-opus-5-5,claude-sonnet-5-5\thigh\t-\t리뷰\n' > "$SB/m.tsv"
+printf 'build\tclaude-sonnet-5-5,claude-opus-5-5\thigh\t-\t구현\nreview\tclaude-opus-5-5,claude-sonnet-5-5\thigh\t-\t리뷰\nimage\tcodex/gpt-6.2-sol\tmedium\t-\t그림\nquick\tcopilot/auto\t-\t-\t조회\n' > "$SB/m.tsv"
 printf 'build\tclaude-haiku-5-5:low\t-\tclaude-opus-5-5:xhigh\nreview\tclaude-sonnet-5-5:medium\t-\t-\n' > "$SB/d.tsv"
 printf '#!/bin/sh\necho "$@" > "%s/args"\necho "dispatch ctx_$(od -An -N4 -tx1 /dev/urandom | tr -d " \\n")"\n' "$SB" > "$SB/orca"; chmod +x "$SB/orca"
 run() { LRM_HUB_DIR="$SB/hub" LRM_ORCA="$SB/orca" LRM_MODELS="$SB/m.tsv" LRM_MODEL_DIFFICULTY="$SB/d.tsv" bash "$WS" "$@"; }
@@ -45,6 +45,17 @@ out=$(run --dry-run --role build --difficulty easy -- --spec "a b" 2>/dev/null)
 for bad in "--role build -- --spec s --model x" "--role build -- --spec s --effort=low" "--difficulty easy -- --spec s" "--role build" "--role build --difficulty extreme -- --spec s" "--role nope -- --spec s" "--spec s"; do
   rm -f "$SB/args"; run $bad >/dev/null 2>&1; rc=$?
   [ "$rc" = 2 ] && [ ! -f "$SB/args" ] && ok "거부(종료 2, 기동 안 함): $bad" || ko "거부 $bad" "rc=$rc"
+done
+out=$(run --dry-run --role image -- --spec "그림" 2>/dev/null)
+[[ "$out" == *"--agent codex --model gpt-6.2-sol --effort medium"* ]] && ok "image → 표의 에이전트·모델" || ko "image" "$out"
+out=$(run --dry-run --role quick -- --spec "파일 위치 print 찾기" 2>/dev/null)
+[[ "$out" == *"--agent copilot --model auto"* && "$out" != *"--effort"* ]] && ok "quick → copilot, effort 없음" || ko "quick" "$out"
+for bad in "커밋해" "push 까지" "PR 열기" "gh pr view 뒤 병합"; do
+  rm -f "$SB/args"; run --role quick -- --spec "$bad" >/dev/null 2>&1; rc=$?
+  [ "$rc" = 2 ] && [ ! -f "$SB/args" ] && ok "quick 쓰기 지시 거부: $bad" || ko "quick $bad" "rc=$rc"
+done
+for bad in "--role quick -- --task t1" "--role quick -- --spec-file f" "--role image -- --spec s --agent claude"; do
+  run $bad >/dev/null 2>&1; [ $? = 2 ] && ok "거부: $bad" || ko "거부 $bad" ""
 done
 bash "$WS" --help | grep -q -- '--difficulty' && ok "--help" || ko "--help" ""
 echo "통과 $PASS · 실패 $FAIL"
