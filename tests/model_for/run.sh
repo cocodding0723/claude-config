@@ -13,7 +13,7 @@ ko() { FAIL=$((FAIL + 1)); echo "FAIL  $1 — $2"; }
 # 1) 실제 표: 기동 경로가 읽는 역할마다 모델·effort 가 나옴
 for r in coord feat-coord plan build review qa doc ops; do
   a=$(bash "$MF" "$r" --args 2>&1); rc=$?
-  [[ "$rc" = 0 && "$a" =~ ^--model\ claude-[a-z0-9-]+\ --effort\ (low|medium|high|xhigh|max)$ ]] && ok "실제 표 $r --args" || ko "실제 표 $r" "rc=$rc $a"
+  [[ "$rc" = 0 && "$a" =~ ^(--agent\ codex\ )?--model\ (claude-)?[a-z0-9.-]+\ --effort\ (low|medium|high|xhigh|max)$ ]] && ok "실제 표 $r --args" || ko "실제 표 $r" "rc=$rc $a"
 done
 up=$(awk -F'\t' '$1=="build" {print $4}' "$REAL")
 [ -n "$(awk -F'\t' -v t="${up%%:*}" '$1==t' "$REAL")" ] && ok "실제 표 build 올림 대상 줄 있음(${up%%:*})" || ko "올림 대상" "$up"
@@ -69,8 +69,8 @@ ln -s "$MF" "$SB/model_for.sh"
 
 # 12-03 사용자 결정: 기능 코디네이터는 Sonnet, 계획·검수 역할은 Opus
 first() { awk -F'\t' -v r="$1" '$1==r {split($2,a,","); print a[1]}' "$REAL"; }
-[ "$(first feat-coord)" = claude-sonnet-5-5 ] && [ "$(first plan)" = claude-opus-5-5 ] && [ "$(first review)" = claude-opus-5-5 ] \
-  && ok "기능 코디네이터 Sonnet·계획·검수 Opus(12-03)" || ko "12-03 역할 모델" "$(first feat-coord)/$(first plan)/$(first review)"
+[ "$(first feat-coord)" = claude-sonnet-5-5 ] && [ "$(first plan)" = claude-opus-5-5 ] && [ "$(first review)" = codex/gpt-6.3-astra ] \
+  && ok "기능 코디네이터 Sonnet·계획 Opus·검수 astra(12-18)" || ko "12-03 역할 모델" "$(first feat-coord)/$(first plan)/$(first review)"
 
 # 6) 난이도(12-07 결정): 시험용 난이도 표
 D="$SB/d.tsv"
@@ -89,7 +89,7 @@ md bad --difficulty easy >/dev/null 2>&1; rc=$?; [ "$rc" = 2 ] && ok "난이도 
 # 실제 난이도 표: 역할마다 세 난이도가 형식에 맞고, 기능 코디네이터 hard=Opus·easy=Sonnet
 for r in coord feat-coord plan build review qa doc ops; do for d in easy normal hard; do
   a=$(bash "$MF" "$r" --args --difficulty "$d" 2>&1); rc=$?
-  [[ "$rc" = 0 && "$a" =~ ^--model\ claude-[a-z0-9-]+\ --effort\ (low|medium|high|xhigh|max)$ ]] || ko "실제 난이도 표 $r $d" "rc=$rc $a"
+  [[ "$rc" = 0 && "$a" =~ ^(--agent\ codex\ )?--model\ (claude-)?[a-z0-9.-]+\ --effort\ (low|medium|high|xhigh|max)$ ]] || ko "실제 난이도 표 $r $d" "rc=$rc $a"
 done; done; ok "실제 난이도 표 역할 8 × 난이도 3 형식"
 [[ "$(bash "$MF" feat-coord --difficulty hard)" = claude-opus-* && "$(bash "$MF" feat-coord --difficulty easy)" = claude-sonnet-* ]] \
   && ok "기능 코디네이터 hard Opus·easy Sonnet(12-07)" || ko "12-07 feat-coord" "$(bash "$MF" feat-coord --difficulty hard)"
@@ -98,6 +98,8 @@ done; done; ok "실제 난이도 표 역할 8 × 난이도 3 형식"
 [ "$(bash "$MF" image --args)" = "--agent codex --model gpt-6.2-sol --effort medium" ] && ok "image → codex" || ko "image" "$(bash "$MF" image --args 2>&1)"
 [ "$(bash "$MF" quick --args)" = "--agent copilot --model auto" ] && ok "quick → copilot, effort 생략" || ko "quick" "$(bash "$MF" quick --args 2>&1)"
 [ "$(bash "$MF" build --agent)" = claude ] && [ "$(bash "$MF" image --agent)" = codex ] && ok "--agent" || ko "--agent" ""
-[ "$(bash "$MF" review --args --author claude-opus-5-5)" = "--agent codex --model gpt-6.3-astra --effort high" ] && ok "review 2차 Codex astra" || ko "review 2차" "$(bash "$MF" review --args --author claude-opus-5-5 2>&1)"
+[ "$(bash "$MF" review --args)" = "--agent codex --model gpt-6.3-astra --effort high" ] && ok "review 기본 Codex astra" || ko "review 기본" "$(bash "$MF" review --args 2>&1)"
+[ "$(bash "$MF" review --args --author codex/gpt-6.3-astra)" = "--model claude-fable-5-1 --effort high" ] && ok "--author astra → fable" || ko "--author astra" "$(bash "$MF" review --args --author codex/gpt-6.3-astra 2>&1)"
+[ "$(bash "$MF" review --args --author claude-fable-5-1)" = "--agent codex --model gpt-6.3-astra --effort high" ] && ok "--author fable → astra" || ko "--author fable" "$(bash "$MF" review --args --author claude-fable-5-1 2>&1)"
 echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]
