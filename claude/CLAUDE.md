@@ -6,7 +6,7 @@
 정적 분석 → 로컬 작업 → ready → AI 리뷰 CI → 지적 수정 → 병합. 기계가 막는 곳은 ready·병합 둘(`pr-draft-guard`), 나머지 승인 카드 없음.
 1. 정적 분석: 구조·기능 리뷰 `python3 ~/.config/lrm-hubs/adv_review.py --pr <N> --head <SHA>`(Ready 직전 1회: ready 관문이 머리 커밋 결과를 요구하면 그때 실행, ready 뒤 push 는 다시 안 돎, 결과는 PR 댓글), Pretty code 는 C# 만 `pretty-code`. 커밋 전 `comment-lint`·컴파일·관련 테스트, 깨진 커밋 금지, 커밋마다 판단·불확실 부분을 PR 본문에 모은다. 작업 브랜치 커밋·일반 push·draft PR 은 무승인, 큰 기능(커밋 3개+ 또는 하루+)은 첫 커밋 검증 뒤 draft PR 을 일찍 연다.
 2. 로컬 작업: 에딧모드 테스트 포함 `lrm-verify gate`(기록 `~/.config/lrm-hubs/local-verify/<커밋>.json` 자동). dev 야간 스모크가 이틀 연속 통과할 때까지 스모크는 필수 아님. E2E: 없음.
-3. ready: `gh pr ready <N>`, 조건(CI 성공·미해결 스레드 0·충돌 없음·정적 분석 결과·로컬 검증 기록) 통과면 누구나. 변경 문서: Ready 로 만든 작업자가 doc-kit change_doc → 아티팩트 → 항목·PR 에 `변경 문서: <링크>` 한 줄. 4. AI 리뷰 CI → 5. 지적 수정: fixup 커밋 push·스레드 답변·해결, 같은 지적 3회면 결정 카드.
+3. ready: `gh pr ready <N>`, 조건(CI 성공·미해결 스레드 0·충돌 없음·정적 분석 결과·로컬 검증 기록) 통과면 누구나. 화면·동작이 바뀌는 PR 은 본문에 비포|애프터 이미지 표(`create-pr`, `gh --attach`), 화면 변경이 없으면 생략(12-18 오너). 4. AI 리뷰 CI → 5. 지적 수정: fixup 커밋 push·스레드 답변·해결, 같은 지적 3회면 결정 카드.
 6. 병합: 오너가 말로 승인한 PR 만 봇·메인 세션이 `gh pr merge <N> -R <저장소> --merge --body '승인 인용: "<오너 원문>" (항목 M)'`(원문은 항목 오너 댓글과 글자 그대로). 작업자·코디네이터는 Ready 까지 만들고 보고. 일감에 "병합까지" 가 있으면 미리 승인이고 그 문장을 넘김 글·작업자 지시문에 그대로 싣는다. 리베이스는 사용자 승인, 강제 push 는 사용자 직접.
 
 ## 기능 단위 커밋

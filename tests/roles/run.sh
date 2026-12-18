@@ -30,7 +30,7 @@ require(len(role) + len(common) <= 3000,
 detail = (root / "skills/orca-hub-create/references/rules-detail.md").read_text(encoding="utf-8")
 for text, phrases in (
     (common, (
-        "① 변경 문서 링크로 결과 확인 ② 라이브·강제 push", "계획·구조안은 묻지 않고 기록으로 보낸 뒤 진행",
+        "① PR 이미지 표로 결과 확인 ② 라이브·강제 push", "계획·구조안은 묻지 않고 기록으로 보낸 뒤 진행",
         "decisions.tsv", "구현자와 다른 모델 검수", "board-claim <카드> <이름>",
         "board-merge <카드> <작업자>", "git merge·bd close 직접 금지",
         "board-merge-check", "AI 흔적 금지", "Co-Authored-By·Generated with",
