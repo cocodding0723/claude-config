@@ -93,5 +93,11 @@ for r in coord feat-coord plan build review qa doc ops; do for d in easy normal 
 done; done; ok "실제 난이도 표 역할 8 × 난이도 3 형식"
 [[ "$(bash "$MF" feat-coord --difficulty hard)" = claude-opus-* && "$(bash "$MF" feat-coord --difficulty easy)" = claude-sonnet-* ]] \
   && ok "기능 코디네이터 hard Opus·easy Sonnet(12-07)" || ko "12-07 feat-coord" "$(bash "$MF" feat-coord --difficulty hard)"
+# 12-18 오너 결정(항목 889): 에이전트/모델 칸
+[ "$(bash "$MF" qa)" = claude-haiku-5-5 ] && ok "qa 기본 Haiku(12-18)" || ko "qa" "$(bash "$MF" qa)"
+[ "$(bash "$MF" image --args)" = "--agent codex --model gpt-6.2-sol --effort medium" ] && ok "image → codex" || ko "image" "$(bash "$MF" image --args 2>&1)"
+[ "$(bash "$MF" quick --args)" = "--agent copilot --model auto" ] && ok "quick → copilot, effort 생략" || ko "quick" "$(bash "$MF" quick --args 2>&1)"
+[ "$(bash "$MF" build --agent)" = claude ] && [ "$(bash "$MF" image --agent)" = codex ] && ok "--agent" || ko "--agent" ""
+[ "$(bash "$MF" review --args --author claude-opus-5-5)" = "--agent codex --model gpt-6.3-astra --effort high" ] && ok "review 2차 Codex astra" || ko "review 2차" "$(bash "$MF" review --args --author claude-opus-5-5 2>&1)"
 echo "통과 $PASS · 실패 $FAIL"
 [ "$FAIL" = 0 ]
