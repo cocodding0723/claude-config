@@ -294,20 +294,26 @@ class MergeTest(unittest.TestCase):
         self.assertIn("draft", self.why(pr(draft=True)))
 
     def test_no_doc_link_blocked(self):
-        why = self.why(pr(body="본문"))
-        self.assertIn("변경 문서 링크 없음", why)
-        self.assertIn("doc-kit", why)
+        why = self.why(pr(body="본문", files=("A.prefab",)))
+        self.assertIn("비포|애프터 이미지가 없음", why)
+        self.assertIn("--attach", why)
+
+    def test_image_table_passes(self):
+        self.assertEqual(self.why(pr(body="| 비포 | 애프터 |\n| ![a](https://github.com/user-attachments/assets/1-2) |", files=("A.prefab",))), "")
+
+    def test_no_screen_files_need_no_image(self):
+        self.assertEqual(self.why(pr(body="본문", files=("A.cs", "notes.txt"))), "")
 
     def test_doc_link_in_comment_passes(self):
         self.assertEqual(self.why(pr(body="", comments=["변경 문서 https://claude.ai/code/artifact/0f-9"])), "")
 
     def test_artifact_without_doc_word_blocked(self):
         """다른 아티팩트(게임·리뷰 퀴즈 등) 링크만으로는 통과 못 함"""
-        self.assertIn("변경 문서 링크 없음", self.why(pr(body="PR 게임: https://claude.ai/artifact/q1\n변경 문서는 나중에")))
+        self.assertIn("이미지가 없음", self.why(pr(body="PR 게임: https://claude.ai/artifact/q1\n변경 문서는 나중에", files=("A.prefab",))))
 
     def test_txt_or_image_needs_link(self):
-        for f in ("notes.txt", "a.png"):
-            self.assertIn("변경 문서 링크 없음", self.why(pr(body="", files=(f,))), f)
+        for f in ("ui.uss", "a.png"):
+            self.assertIn("이미지가 없음", self.why(pr(body="", files=(f,))), f)
 
     def test_doc_only_pr_needs_no_link(self):
         self.assertEqual(self.why(pr(body="", files=("docs/a.md", "README.md"))), "")
@@ -394,7 +400,7 @@ class MergeTest(unittest.TestCase):
 
     def test_over_100_files_no_exception(self):
         info = dict(pr(body="", files=("docs/a.md",)), changedFiles=150)
-        self.assertIn("변경 문서 링크 없음", self.why(info))
+        self.assertIn("이미지가 없음", self.why(info))
 
     def test_app_generated_only_needs_no_link(self):
         info = dict(pr(body="", files=("Tools/game-data/data/a.json", "Assets/Resources/Localization/ko.csv")),
@@ -411,12 +417,12 @@ class MergeTest(unittest.TestCase):
             self.assertEqual(dm.why_not_merge(R, 1, ["--merge"], info), "", files)
 
     def test_app_mixed_files_blocked(self):
-        info = dict(pr(body="", files=("Tools/game-data/data/a.json", "A.cs")), author={"login": "app/lrm-localization-ci"})
-        self.assertIn("변경 문서 링크 없음", self.why(info))
+        info = dict(pr(body="", files=("Tools/game-data/data/a.json", "A.prefab")), author={"login": "app/lrm-localization-ci"})
+        self.assertIn("이미지가 없음", self.why(info))
 
     def test_human_generated_only_blocked(self):
-        info = dict(pr(body="", files=("Tools/game-data/data/a.json",)), author={"login": "someone"})
-        self.assertIn("변경 문서 링크 없음", self.why(info))
+        info = dict(pr(body="", files=("Tools/game-data/data/a.png",)), author={"login": "someone"})
+        self.assertIn("이미지가 없음", self.why(info))
 
     def test_release_base_blocked(self):
         self.assertIn("오너가 직접", self.why(pr(base="release/1.0")))
@@ -636,7 +642,7 @@ class SessionQuoteTest(unittest.TestCase):
         with mock.patch.object(pr_guard, "item_events", return_value=[]):
             res = self.run_merge([("2026-12-10T11:50:00Z", "병합해", self.H)])
         self.assertEqual(res[0], "deny")
-        self.assertIn("보고 문서", res[1])
+        self.assertIn("검토 자료", res[1])
 
     def test_old_owner_line_passes(self):
         self.assertEqual(self.run_merge([("2026-12-09T08:00:00Z", "병합해", self.H)])[0], "allow")

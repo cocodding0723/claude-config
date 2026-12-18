@@ -1,5 +1,5 @@
 """오너 질문·항목 글 검사(12-16 항목 776). item-ask-guard.sh 가 부름. stdin: 원본 명령 → 거부면 hook JSON 한 줄.
-막는 곳: `bot item set N --status needs-you|--ask`(보고 문서 링크 없음·화면 질문인데 전·후 그림 없음), 항목 글 속 로컬 경로.
+막는 곳: `bot item set N --status needs-you|--ask`(검토 자료 없음·화면 질문인데 전·후 그림 없음), 항목 글 속 로컬 경로.
 막지 않는 곳: 다른 명령·항목 조회 실패(야간 진행을 막지 않음)."""
 import json
 import os
@@ -43,7 +43,8 @@ def why(cmd, events_of):
             return (f"항목 글에 로컬 경로({paths[0]})가 있음 — 오너 휴대폰에서 열리지 않음. 그림·녹화·HTML 은 --file 로 붙이고, "
                     "문서는 claude.ai 문서 링크로 바꿔 다시 실행")
         asking = sub == "set" and num and ("--ask" in flags or "needs-you" in flags.get("--status", []))
-        if not asking:
+        # 허용 범위(12-18 오너): 같은 명령의 --file 첨부도 검토 자료로 인정
+        if not asking or "--file" in flags:
             continue
         try:
             events = events_of(num)

@@ -28,7 +28,7 @@ description: "구조안·변경 해설·설계 기록(계획·계약·규약·�
 | 보고서 | 여러 커밋에 걸친 작업 결과를 남에게 넘길 때 | [report.md](references/report.md) | 자체 완결 HTML |
 | 비주얼 | 화면이 바뀌는 변경을 받는 사람에게 보여 줄 때 | [visual.md](references/visual.md) | 자체 완결 HTML |
 | 결정 | Orca 항목 질문에 붙여 바로 고르게 할 때 | 아래 «결정 문서» | `templates/decide.html` |
-| 변경 문서 | 봇 PR 을 관리자에게 넘길 때(Ready 뒤), 구현 전 설계·구조 확인 | [change-doc.md](references/change-doc.md) | HTML 아티팩트(아티팩트 도구가 없으면 Claude Docs 문서) |
+| 변경 문서 | 구현 전 설계·구조 확인(요청 때만, Ready 는 PR 비포·애프터 이미지 표로 대체 12-18) | [change-doc.md](references/change-doc.md) | HTML 아티팩트(아티팩트 도구가 없으면 Claude Docs 문서) |
 
 기록 유형은 하위 종류(설계 기록·계획·계약·규약·폴더형·데이터 명세·런북)를 [record.md](references/record.md) 가 다룬다. HTML 레이아웃·코드 강조·다크 모드는 [html-spec.md](references/html-spec.md), 한국어 기술 문서 일반 원칙은 [korean-technical-writing.md](references/korean-technical-writing.md).
 

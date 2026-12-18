@@ -31,7 +31,12 @@ class AskTest(unittest.TestCase):
         return ig.why(cmd, lambda n: events)
 
     def test_ask_without_report_denied(self):
-        self.assertIn("보고 문서", self.run_why("orca bot item set 5 --status needs-you --ask '병합할까?'", []))
+        self.assertIn("검토 자료", self.run_why("orca bot item set 5 --status needs-you --ask '병합할까?'", []))
+
+    def test_pr_link_or_file_passes(self):
+        pr = ev("bot", "검토 자료: https://github.com/o/r/pull/7", 1)
+        self.assertEqual(self.run_why("orca bot item set 5 --ask '병합할까?'", [pr]), "")
+        self.assertEqual(self.run_why("orca bot item set 5 --status needs-you --file a.png --ask '병합할까?'", []), "")
 
     def test_ask_with_report_passes(self):
         self.assertEqual(self.run_why("orca bot item set 5 --ask '병합할까?'", [ev("bot", DOC, 1)]), "")
