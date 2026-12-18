@@ -661,6 +661,14 @@ uexp "said: 메인 대화의 '에픽 만들어' 는 Jira 발급 통과" "$(uline
 uexp "said: Jira 발급은 허브·작업자 세션도 통과(11-17)" "$(uline '에픽 만들어')" pass "$JS" worker jira
 uexp "said: '티켓 발급하지 마' 여도 발급 훅은 막지 않음(11-17)" "$(uline '티켓 발급하지 마')" pass "$JS" main jira
 uexp "said: 사용자 지시로 Jira 상태 변경은 허용 안 함" "$(uline '티켓 만들어')" deny '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-90","transition":{"id":"31"}}}' main jira
+# 봇 세션 Jira 상태 이동(항목 837): transition 만 무승인, edit status 는 그대로
+UB="$SB/home/.claude/projects/$(printf '%s' "$SB/home/.orca/bots" | sed 's/[^A-Za-z0-9]/-/g')-devbot"; mkdir -p "$UB"; printf '%s\n' "$(uline x)" > "$UB/b1.jsonl"
+bjira() { local out; out=$(printf '%s' "$1" | jq -c --arg tp "$2" '. + {transcript_path:$tp}' | HOME="$SB/home" ORCA_ROLE= bash "$H/jira-approval-guard.sh" 2>/dev/null); [ -z "$out" ] && echo pass || printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision'; }
+JT='{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-91","transitionId":"41"}}'
+[ "$(bjira "$JT" "$UB/b1.jsonl")" = pass ] && ok "bot: 봇 세션 Jira 상태 이동 통과" || ko "bot: 봇 세션 Jira 상태 이동" "$(bjira "$JT" "$UB/b1.jsonl")"
+[ "$(bjira '{"tool_name":"mcp__atlassian__executeWrite","tool_input":{"name":"transitionJiraIssue","inputs":{"issueIdOrKey":"LRM-91","transitionId":"41"}}}' "$UB/b1.jsonl")" = pass ] && ok "bot: executeWrite 경유 상태 이동 통과" || ko "bot: executeWrite 경유" x
+[ "$(bjira '{"tool_name":"mcp__atlassian__editJiraIssue","tool_input":{"issueIdOrKey":"LRM-91","fields":{"status":{"name":"완료"}}}}' "$UB/b1.jsonl")" = deny ] && ok "bot: 봇이어도 edit status 는 거부" || ko "bot: edit status" x
+[ "$(bjira "$JT" "$UW/b2.jsonl")" = deny ] && ok "bot: 작업자 세션 상태 이동은 거부" || ko "bot: 작업자 세션" x
 chmod 000 "$PA/P1.json"
 exp "plan: 계획 기록을 못 읽으면 ask" $PD 'gh pr create --draft -R Org/RepoA --head wip/plan -t t' "$PR" ask
 jexp "plan: Jira 상태 전환도 계획 기록을 못 읽으면 ask" '{"tool_name":"mcp__atlassian__transitionJiraIssue","tool_input":{"issueIdOrKey":"LRM-77","transition":{"id":"41"}}}' ask

@@ -16,6 +16,7 @@ import pr_guard as pg  # noqa: E402  승인 기록 조회 재사용
 import plan_approval as pa  # noqa: E402
 import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
 import delegation  # noqa: E402  사용자 기간 위임(12-01)
+import prompt_approval as ua  # noqa: E402  봇 세션 판별 재사용
 
 TOOLS = ("mcp__atlassian__", "mcp__claude_ai_Atlassian_MCP__")  # 로컬 MCP · claude.ai 커넥터. 도구 이름은 같고 머리말만 다름
 CARD = ("slack_notify.sh --kind decide --decision-id {did} --options '1=승인 => {what},2=보류 => 하지 않음' "
@@ -108,6 +109,9 @@ def main():
     if name in ("executeWrite", "executeDestructive"):  # discover 경유 우회
         name, inp = inp.get("name", ""), inp.get("inputs") or {}
     try:
+        # 허용 범위(항목 837 오너 "봇도옮길수 있게"): 봇 세션(~/.orca/bots/<봇>, prompt_approval.bot_session)의 transitionJiraIssue 만 무승인. edit status·생성·삭제·다른 세션은 그대로
+        if name == "transitionJiraIssue" and ua.bot_session(h):
+            return
         t = target(name, inp)
         if not t:
             return
