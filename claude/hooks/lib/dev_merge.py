@@ -32,6 +32,8 @@ DOC_KIT = os.environ.get("DOC_KIT_SCRIPTS") or os.path.normpath(os.path.join(HER
 THREAD_PAGES = 20  # 2,000개까지. 넘으면 조회 실패로 봄
 DOC_LINK_FREE = re.compile(r"(\.md$|^docs/)")  # 변경 문서 링크 없이 병합되는 문서 파일(.txt·그림 제외)
 DOC_ONLY = re.compile(r"(\.(md|txt|png|jpe?g|gif|svg|puml)$|^docs/)")  # 이것만 바뀐 커밋은 정적 분석·로컬 검증 기록을 이어 씀
+IMAGE = re.compile(r"https://github\.com/user-attachments/")  # gh --attach 업로드 이미지
+SCREEN = re.compile(r"\.(prefab|unity|uxml|uss|png|jpe?g|gif|webp|anim|controller|html|css|dart)$", re.I)  # 화면이 바뀔 수 있는 파일
 DOC_LINK = re.compile(r"https://claude\.ai/(?:code/)?artifact/[\w\-]+")  # 변경 문서(doc-kit change_doc) 아티팩트 주소
 WAIT = "진행 중"  # 기다리면 풀리는 거부의 표시(deny_hint·hook_stats 가 이 낱말로 가름)
 
@@ -384,11 +386,13 @@ def doc_why(info, repo=""):
             and all(any(f.startswith(g) for g in gen) for f in files):
         return ""
     texts = [info.get("body") or ""] + [c.get("body") or "" for c in info.get("comments") or []]
-    # 아티팩트 링크와 '변경 문서' 낱말이 같은 줄에 있어야 함(다른 아티팩트 링크로 통과하지 않게)
-    if any(DOC_LINK.search(l) and "변경 문서" in l for t in texts for l in t.splitlines()):
+    # 허용 범위(12-18 오너): 아티팩트 변경 문서 대신 PR 본문 비포|애프터 이미지(user-attachments)도 인정. 화면 파일이 없는 PR 은 통과
+    if any(DOC_LINK.search(l) and "변경 문서" in l for t in texts for l in t.splitlines()) or any(IMAGE.search(t) for t in texts):
         return ""
-    return ("변경 문서 링크 없음 — doc-kit change_doc 으로 변경 문서를 만들어 게시한 뒤 "
-            "'변경 문서: https://claude.ai/artifact/…'(또는 claude.ai/code/artifact/…)처럼 낱말과 주소를 한 줄로 PR 본문이나 댓글에 남길 것")
+    if files and not any(SCREEN.search(f) for f in files):
+        return ""
+    return ("화면 파일이 바뀌었는데 PR 본문에 비포|애프터 이미지가 없음 — create-pr 스킬대로 "
+            "gh pr edit <N> --body-file pr.md --attach './before.png#비포' --attach './after.png#애프터' 로 이미지 표를 넣을 것")
 
 
 def doc_links(info):
