@@ -18,6 +18,7 @@ import push_targets as pt  # noqa: E402  따옴표·heredoc·cd 해석 재사용
 import plan_approval as pa  # noqa: E402
 import prompt_approval as ua  # noqa: E402  메인 대화의 사용자 직접 지시
 import workspace_pr as ws  # noqa: E402  Orca 하위 작업 공간 상시 허용
+import shot_check  # noqa: E402
 import feature_plan as fp  # noqa: E402  기능의 계획 승인(작업판)
 import approval_request as areq  # noqa: E402  거부 → 봇 항목 승인 질문(12-03)
 import dev_merge  # noqa: E402  ready·병합 기계 조건(12-10 항목 522)
@@ -278,7 +279,10 @@ def gate_ready(r, n):
     # 허용 범위 완화(거부→확인 창): gh 조회가 재시도 뒤에도 실패한 판정 불가만. 사람이 확인 창에서 정하고, 조건 미충족은 그대로 거부
     if why == dev_merge.FETCH_FAIL:
         return "ask", UNKNOWN_REASON.format(pr=f"{r}#{n}")
-    return ("deny", READY_REASON.format(why=why, pr=f"{r}#{n}")) if why else None
+    if why:
+        return "deny", READY_REASON.format(why=why, pr=f"{r}#{n}")
+    shot = shot_check.check(r, n)
+    return ("allow", shot) if shot else None
 
 
 def api_checks(toks, here):
@@ -508,11 +512,13 @@ def walk(cmd, here):
 
 
 def check_cmd(cmd, here, depth=0):
+    note = None
     for toks, where in walk(cmd, here):
         res = check_segment(toks, where, depth)
-        if res:
+        if res and res[0] != "allow":
             return res
-    return None
+        note = note or res
+    return note
 
 
 def merge_target(cmd, here):
