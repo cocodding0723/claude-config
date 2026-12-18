@@ -3,7 +3,7 @@
 import re
 
 REPORT = re.compile(r"https://claude\.ai/\S*artifact/[\w\-]+")
-MEDIA = re.compile(r"https://\S+\.(?:png|jpe?g|gif|webp|mp4|mov|webm)\b|전·후|전/후|before.?after|녹화|스크린샷|그림", re.I)
+MEDIA = re.compile(r"https://\S+\.(?:png|jpe?g|gif|webp|mp4|mov|webm)\b|https://github\.com/user-attachments/assets/[\w\-]+|전·후|전/후|before.?after|녹화|스크린샷|그림", re.I)
 UI_ASK = re.compile(r"UI|화면|프리팹|팝업|버튼|레이아웃|연출|그림|디자인", re.I)
 LOCAL = re.compile(r"(?<![\w/])(?:/Users/|/private/|/tmp/|~/)\S+")
 MAKE = "doc-kit report 로 보고 문서를 Claude 문서로 게시하고 orca bot item comment <항목> --text '보고 문서: <claude.ai 링크>' 로 먼저 올린 뒤 다시 실행"
